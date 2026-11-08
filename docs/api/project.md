@@ -83,6 +83,7 @@
 * `relatedApps`: 10개까지. `url`은 1000자까지이고, `name`은 Google Play·웹에서 필수(200자까지)다. App Store는 공개 조회한 이름을 쓰므로 `name`을 보지 않는다.
 * `gitHubRepositories`: 10개까지. 아래 "GitHub 저장소".
 * `relatedApps`·`gitHubRepositories`를 빼면 빈 목록이다. 가장 작은 본문은 `{"name": "…", "from": "2025-03"}`이다.
+* 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released` 등)은 무시한다.
 
 ## 관련 앱
 
