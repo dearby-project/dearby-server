@@ -1,0 +1,34 @@
+package io.wid.dearby.application.profile
+
+import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.HandleProblem
+import io.wid.dearby.domain.profile.HandleRules
+
+// 프로필 오류와 응답의 code. 저장소 구현은 유일 키 충돌을 여기 예외로 바꾼다
+object ProfileErrors {
+    const val PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
+    const val PROFILE_ALREADY_EXISTS = "PROFILE_ALREADY_EXISTS"
+
+    // 내 프로필을 아직 만들지 않았거나 그 핸들의 프로필이 없다(404)
+    fun notFound(logMessage: String) = NotFoundException("프로필을 찾을 수 없습니다", logMessage, PROFILE_NOT_FOUND)
+
+    fun alreadyExists(userId: UserId) =
+        ConflictException("이미 프로필이 있습니다", "Profile already exists for user $userId", PROFILE_ALREADY_EXISTS)
+
+    // 형식 틀림·예약어는 400, 사용 중은 409. code는 HandleProblem.code(HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN)
+    fun handle(problem: HandleProblem, handle: String): RuntimeException = when (problem) {
+        HandleProblem.INVALID -> InvalidInputException(
+            "핸들은 ${HandleRules.MIN_LENGTH}~${HandleRules.MAX_LENGTH}자의 영문 소문자·숫자·밑줄·마침표로 쓰고, " +
+                "마침표는 처음과 끝에 두거나 이어 쓸 수 없습니다",
+            "Invalid handle",
+            problem.code,
+        )
+
+        HandleProblem.RESERVED -> InvalidInputException("쓸 수 없는 핸들입니다", "Reserved handle: $handle", problem.code)
+
+        HandleProblem.TAKEN -> ConflictException("이미 쓰고 있는 핸들입니다", "Handle taken: $handle", problem.code)
+    }
+}
