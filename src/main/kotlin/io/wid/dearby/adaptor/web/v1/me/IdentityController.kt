@@ -1,9 +1,9 @@
 package io.wid.dearby.adaptor.web.v1.me
 
+import io.wid.dearby.adaptor.identity.apple.AppleIdTokenCredential
+import io.wid.dearby.adaptor.identity.apple.AppleWebCredential
 import io.wid.dearby.adaptor.identity.discord.DiscordCredential
 import io.wid.dearby.adaptor.identity.google.GoogleCredential
-import io.wid.dearby.adaptor.web.v1.auth.AppleSignInRequest
-import io.wid.dearby.adaptor.web.v1.auth.AppleWebExchangeRequest
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.application.user.UserService
@@ -45,15 +45,15 @@ class IdentityController(private val users: UserService, private val auth: AuthS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleSignInRequest) =
-        auth.link(jwt.userId(), request.toCredential())
+    fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleIdTokenCredential) =
+        auth.link(jwt.userId(), credential)
 
     // 애플 웹 방식(Android): /v1/auth/apple/web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple/web/exchange")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleWebExchangeRequest) =
-        auth.link(jwt.userId(), request.toCredential())
+    fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleWebCredential) =
+        auth.link(jwt.userId(), credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/discord")

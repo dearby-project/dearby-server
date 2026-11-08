@@ -1,5 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.auth
 
+import io.wid.dearby.adaptor.identity.apple.AppleIdTokenCredential
+import io.wid.dearby.adaptor.identity.apple.AppleWebCredential
 import io.wid.dearby.adaptor.identity.discord.DiscordCredential
 import io.wid.dearby.adaptor.identity.google.GoogleCredential
 import io.wid.dearby.application.auth.AuthService
@@ -30,12 +32,12 @@ class SignInController(private val auth: AuthService) {
 
     @PermitAll
     @PostMapping("/apple")
-    fun apple(@Valid @RequestBody request: AppleSignInRequest): TokenPair = auth.signIn(request.toCredential())
+    fun apple(@Valid @RequestBody credential: AppleIdTokenCredential): TokenPair = auth.signIn(credential)
 
     // 애플 웹 방식(Android)의 마지막 단계(AppleWebController의 start·callback 다음)
     @PermitAll
     @PostMapping("/apple/web/exchange")
-    fun appleWeb(@Valid @RequestBody request: AppleWebExchangeRequest): TokenPair = auth.signIn(request.toCredential())
+    fun appleWeb(@Valid @RequestBody credential: AppleWebCredential): TokenPair = auth.signIn(credential)
 
     @PermitAll
     @PostMapping("/discord")
