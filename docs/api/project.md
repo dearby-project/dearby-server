@@ -19,7 +19,7 @@
 | 메서드·경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
 | GET /v1/me/projects | 없음 | 200 `{items: [프로젝트]}` |
-| POST /v1/me/projects | 프로젝트 본문 | 201 프로젝트, `Location: /v1/me/projects/{id}` |
+| POST /v1/me/projects | 프로젝트 본문 | 201 프로젝트 |
 | GET /v1/me/projects/{projectId} | 없음 | 200 프로젝트 |
 | PUT /v1/me/projects/{projectId} | 프로젝트 본문 | 200 프로젝트 |
 | DELETE /v1/me/projects/{projectId} | 없음 | 204 |

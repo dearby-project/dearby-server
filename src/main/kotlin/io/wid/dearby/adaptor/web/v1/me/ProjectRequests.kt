@@ -1,6 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.me
 
-import io.wid.dearby.application.project.ProjectForm
+import io.wid.dearby.application.project.ProjectDraft
 import io.wid.dearby.application.project.RelatedAppLink
 import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
@@ -13,7 +13,7 @@ import jakarta.validation.constraints.Size
 import java.time.YearMonth
 
 // 프로젝트 만들기·고치기 본문(docs/api/project.md). 고치기도 같은 모양을 통째로 보낸다(빠진 관련 앱·저장소는 지운다).
-// 핸들러는 @Valid로 형식만 보고 ProjectForm으로 바꿔 넘긴다. from·to는 "2025-03" 모양의 연·월이고 to가 없으면 진행 중이다
+// 핸들러는 @Valid로 형식만 보고 ProjectDraft로 바꿔 넘긴다. from·to는 "2025-03" 모양의 연·월이고 to가 없으면 진행 중이다
 data class ProjectRequest(
     @field:NotBlank @field:Size(max = Project.MAX_NAME_LENGTH) val name: String,
     val from: YearMonth,
@@ -23,7 +23,7 @@ data class ProjectRequest(
     @field:Valid @field:Size(max = Project.MAX_GITHUB_REPOSITORY_COUNT)
     val gitHubRepositories: List<GitHubRepositoryRequest> = emptyList(),
 ) {
-    fun toForm() = ProjectForm(
+    fun toDraft() = ProjectDraft(
         name = name.trim(),
         from = from,
         to = to,

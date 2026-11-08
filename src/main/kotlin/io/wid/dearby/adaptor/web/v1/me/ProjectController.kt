@@ -12,7 +12,6 @@ import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
-import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -24,7 +23,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
-import java.net.URI
 import java.time.YearMonth
 import java.util.UUID
 
@@ -42,18 +40,14 @@ class ProjectController(private val projectService: ProjectService) {
     // 201과 만든 프로젝트. 목록 맨 뒤에 둔다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
-    fun create(
-        @AuthenticationPrincipal jwt: Jwt,
-        @Valid @RequestBody request: ProjectRequest,
-    ): ResponseEntity<ProjectResponse> {
-        val project = projectService.create(jwt.userId(), request.toForm())
-        return ResponseEntity.created(URI.create("/v1/me/projects/${project.id}")).body(ProjectResponse.from(project))
-    }
+    @ResponseStatus(HttpStatus.CREATED)
+    fun create(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: ProjectRequest) =
+        ProjectResponse.from(projectService.create(jwt.userId(), request.toDraft()))
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/{projectId}")
     fun get(@AuthenticationPrincipal jwt: Jwt, @PathVariable("projectId") projectId: UUID) =
-        ProjectResponse.from(projectService.find(jwt.userId(), projectId))
+        ProjectResponse.from(projectService.get(jwt.userId(), projectId))
 
     // 폼 하나를 통째로 저장한다(시안의 프로젝트 폼). 200과 바뀐 프로젝트
     @RolesAllowed(UserRole.Name.USER)
@@ -62,7 +56,7 @@ class ProjectController(private val projectService: ProjectService) {
         @AuthenticationPrincipal jwt: Jwt,
         @PathVariable("projectId") projectId: UUID,
         @Valid @RequestBody request: ProjectRequest,
-    ) = ProjectResponse.from(projectService.update(jwt.userId(), projectId, request.toForm()))
+    ) = ProjectResponse.from(projectService.update(jwt.userId(), projectId, request.toDraft()))
 
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{projectId}")

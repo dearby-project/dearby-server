@@ -39,7 +39,7 @@ class ProjectService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun find(userId: UserId, projectId: ProjectId): Project =
+    fun get(userId: UserId, projectId: ProjectId): Project =
         projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
 
     /**
@@ -50,8 +50,8 @@ class ProjectService(
      * @throws AuthenticationFailedException 계정이 지워졌을 때
      */
     @Throws(InvalidInputException::class, UpstreamFailedException::class, AuthenticationFailedException::class)
-    fun create(userId: UserId, projectForm: ProjectForm): Project {
-        val project = project(UUID.randomUUID(), userId, projectForm, emptyMap())
+    fun create(userId: UserId, projectDraft: ProjectDraft): Project {
+        val project = project(UUID.randomUUID(), userId, projectDraft, emptyMap())
         projectRepository.create(project)
         return project
     }
@@ -64,9 +64,9 @@ class ProjectService(
      * @throws UpstreamFailedException 새로 넣은 App Store 앱의 조회가 시간 초과·실패했을 때
      */
     @Throws(NotFoundException::class, InvalidInputException::class, UpstreamFailedException::class)
-    fun update(userId: UserId, projectId: ProjectId, projectForm: ProjectForm): Project {
+    fun update(userId: UserId, projectId: ProjectId, projectDraft: ProjectDraft): Project {
         val savedProject = projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
-        val project = project(projectId, userId, projectForm, savedProject.relatedApps.associateBy { it.url })
+        val project = project(projectId, userId, projectDraft, savedProject.relatedApps.associateBy { it.url })
         if (!projectRepository.replace(project)) throw notFound(userId, projectId)
         return project
     }
@@ -98,16 +98,16 @@ class ProjectService(
     private fun project(
         projectId: ProjectId,
         userId: UserId,
-        projectForm: ProjectForm,
+        projectDraft: ProjectDraft,
         savedApps: Map<String, RelatedApp>,
     ) = Project(
         id = projectId,
         userId = userId,
-        name = projectForm.name,
-        from = projectForm.from,
-        to = projectForm.to,
-        relatedApps = projectForm.relatedAppLinks.map { relatedApp(it, savedApps) },
-        gitHubRepositories = projectForm.gitHubRepositories,
+        name = projectDraft.name,
+        from = projectDraft.from,
+        to = projectDraft.to,
+        relatedApps = projectDraft.relatedAppLinks.map { relatedApp(it, savedApps) },
+        gitHubRepositories = projectDraft.gitHubRepositories,
     )
 
     // 공개 정보를 읽는 종류(App Store)는 그 이름·아이콘·개발자를 쓰고, 아니면 사용자가 넣은 이름을 쓴다.
