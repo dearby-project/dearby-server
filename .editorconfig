@@ -1,0 +1,52 @@
+# 편집기 공통 설정. IntelliJ와 ktlint(저장할 때 도는 CLI, Gradle의 lint·format)가 같은 파일을 읽는다
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# Kotlin: ktlint intellij_idea 스타일(Kotlin 코딩 컨벤션, IntelliJ 기본 정렬과 맞춘 스타일).
+# ij_kotlin_* 중 ktlint도 읽는 값은 ktlint 1.8.0의 intellij_idea 기본값(ktlint generateEditorConfig)대로 적어 IntelliJ가 같은 값을 쓰게 하고(와일드카드 import만 더 엄격히),
+# IntelliJ만 읽는 값은 Reformat Code·Optimize Imports가 ktlint 위반을 만들지 않게 맞춘다(ktlint 문서 rules/configuration-intellij-idea)
+[*.{kt,kts}]
+ktlint_code_style = intellij_idea
+# IntelliJ 기본 오른쪽 여백과 같다. 넘는 코드 줄은 ktlint 위반이고, ktlint는 서명·인자 목록을 이 길이에 맞춰 나눈다
+max_line_length = 120
+# IntelliJ의 Kotlin 기본값을 Kotlin 코딩 컨벤션으로 둔다(이어지는 줄 4칸, 길면 인자마다 줄바꿈)
+ij_kotlin_code_style_defaults = KOTLIN_OFFICIAL
+# import 순서: IntelliJ 기본 배치. 나머지 → java → javax → kotlin → 별칭(^)
+ij_kotlin_imports_layout = *,java.**,javax.**,kotlin.**,^
+# 와일드카드 import를 쓰지 않는다. IntelliJ는 이름 수로도, 패키지 목록으로도 *로 합치지 않고 ktlint는 모든 *를 위반으로 본다.
+# 목록을 비우는 값으로 unset이 아니라 none을 쓴다: intellij_idea 스타일의 ktlint는 unset을 기본 목록(java.util.* 허용)으로 읽는다
+ij_kotlin_name_count_to_use_star_import = 2147483647
+ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+ij_kotlin_packages_to_use_import_on_demand = none
+# 끝 쉼표: 여러 줄 목록에 붙인다. ktlint는 강제하고 IntelliJ는 허용한다
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# when: 여러 줄 분기가 하나라도 있으면 분기 사이에 빈 줄을 둔다. 줄을 바꾼 화살표 앞은 더 들여쓰지 않는다
+ij_kotlin_line_break_after_multiline_when_entry = true
+ij_kotlin_indent_before_arrow_on_new_line = false
+# 빈 줄: ktlint는 연속 빈 줄과 닫는 중괄호 앞 빈 줄을 위반으로 본다. IntelliJ도 Reformat에서 그만큼만 남긴다
+ij_kotlin_keep_blank_lines_in_code = 1
+ij_kotlin_keep_blank_lines_in_declarations = 1
+ij_kotlin_keep_blank_lines_before_right_brace = 0
+
+[*.{yaml,yml}]
+indent_size = 2
+
+[*.sql]
+indent_size = 4
+
+[*.md]
+# 목록 안 목록은 4칸이다. 번호 목록(1.) 아래에서도 안쪽 목록으로 읽힌다
+indent_size = 4
+# 줄 끝 공백 두 칸은 강제 줄바꿈이라 지우지 않는다
+trim_trailing_whitespace = false
+
+[*.bat]
+end_of_line = crlf
