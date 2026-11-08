@@ -1,5 +1,6 @@
 package io.wid.dearby.application.user.required
 
+import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.user.IdentityProvider
@@ -15,4 +16,9 @@ interface UserIdentityRepository {
      */
     @Throws(ConflictException::class)
     fun create(userId: UserId, profile: IdentityProfile)
+
+    fun findAllByUser(userId: UserId): List<StoredIdentity>
+
+    // 그 사용자에게 연결된 provider 계정을 끊는다. 없었으면 false
+    fun delete(provider: IdentityProvider, userId: UserId): Boolean
 }

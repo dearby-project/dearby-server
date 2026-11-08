@@ -7,6 +7,7 @@ import io.wid.dearby.domain.user.IdentityProvider
 object IdentityConflicts {
     const val IDENTITY_ALREADY_LINKED = "IDENTITY_ALREADY_LINKED"
     const val PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
+    const val LAST_SIGN_IN_METHOD = "LAST_SIGN_IN_METHOD"
 
     fun identityAlreadyLinked(provider: IdentityProvider) = ConflictException(
         "이 계정은 이미 다른 Dearby 계정에 연결되어 있습니다", "$provider identity already linked", IDENTITY_ALREADY_LINKED,

@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USER_IDENTITIES
 import io.wid.dearby.application.user.IdentityConflicts
+import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.application.user.required.IdentityProfile
 import io.wid.dearby.application.user.required.UserIdentityRepository
 import io.wid.dearby.domain.UserId
@@ -40,6 +41,14 @@ class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepo
             }
         }
     }
+
+    override fun findAllByUser(userId: UserId): List<StoredIdentity> =
+        dsl.selectFrom(USER_IDENTITIES).where(USER_IDENTITIES.USER_ID.eq(userId)).fetch().map {
+            StoredIdentity(IdentityProvider.valueOf(it.provider!!), it.subject!!, it.email, it.displayName, it.avatarUrl, it.createdAt!!)
+        }
+
+    override fun delete(provider: IdentityProvider, userId: UserId): Boolean =
+        dsl.deleteFrom(USER_IDENTITIES).where(USER_IDENTITIES.PROVIDER.eq(provider.name), USER_IDENTITIES.USER_ID.eq(userId)).execute() == 1
 
     private fun constraintOf(e: DuplicateKeyException): String? =
         generateSequence<Throwable>(e) { it.cause }.filterIsInstance<PSQLException>().firstOrNull()?.serverErrorMessage?.constraint
