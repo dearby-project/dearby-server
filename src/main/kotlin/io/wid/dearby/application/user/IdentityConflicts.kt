@@ -10,10 +10,14 @@ object IdentityConflicts {
     const val LAST_SIGN_IN_METHOD = "LAST_SIGN_IN_METHOD"
 
     fun identityAlreadyLinked(provider: IdentityProvider) = ConflictException(
-        "이 계정은 이미 다른 Dearby 계정에 연결되어 있습니다", "$provider identity already linked", IDENTITY_ALREADY_LINKED,
+        "이 계정은 이미 다른 Dearby 계정에 연결되어 있습니다",
+        "$provider identity already linked",
+        IDENTITY_ALREADY_LINKED,
     )
 
     fun providerAlreadyLinked(provider: IdentityProvider) = ConflictException(
-        "같은 서비스의 다른 계정이 이미 연결되어 있습니다. 먼저 연결을 해제해 주세요", "User already has a $provider identity", PROVIDER_ALREADY_LINKED,
+        "같은 서비스의 다른 계정이 이미 연결되어 있습니다. 먼저 연결을 해제해 주세요",
+        "User already has a $provider identity",
+        PROVIDER_ALREADY_LINKED,
     )
 }

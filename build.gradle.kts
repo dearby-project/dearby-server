@@ -68,7 +68,12 @@ tasks.bootRun {
 fun testDbSetting(property: String, env: String, default: String): String =
     providers.gradleProperty(property).orElse(providers.environmentVariable(env)).getOrElse(default)
 
-val testDbUrl = testDbSetting("testDbUrl", "TEST_DB_URL", "jdbc:postgresql://localhost:${System.getenv("TEST_DB_PORT") ?: "5435"}/dearby_server_test")
+val testDbUrl =
+    testDbSetting(
+        "testDbUrl",
+        "TEST_DB_URL",
+        "jdbc:postgresql://localhost:${System.getenv("TEST_DB_PORT") ?: "5435"}/dearby_server_test",
+    )
 val testDbUser = testDbSetting("testDbUser", "TEST_DB_USER", "dearby_server_test")
 val testDbPassword = testDbSetting("testDbPassword", "TEST_DB_PASSWORD", "dearby_server_test")
 check(testDbUrl.substringAfterLast('/').substringBefore('?').endsWith("_test")) {

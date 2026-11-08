@@ -20,7 +20,12 @@ interface IdentityVerifier {
      * @throws ServiceUnavailableException 제공자 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws UpstreamFailedException 제공자(공개키·토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
-    @Throws(AuthenticationFailedException::class, InvalidInputException::class, ServiceUnavailableException::class, UpstreamFailedException::class)
+    @Throws(
+        AuthenticationFailedException::class,
+        InvalidInputException::class,
+        ServiceUnavailableException::class,
+        UpstreamFailedException::class,
+    )
     fun verify(credential: ProviderCredential): ExternalIdentity
 
     companion object {

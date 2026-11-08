@@ -64,7 +64,12 @@ class AuthService(
      * @throws ServiceUnavailableException 제공자 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws UpstreamFailedException 제공자(공개키·토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
-    @Throws(AuthenticationFailedException::class, InvalidInputException::class, ServiceUnavailableException::class, UpstreamFailedException::class)
+    @Throws(
+        AuthenticationFailedException::class,
+        InvalidInputException::class,
+        ServiceUnavailableException::class,
+        UpstreamFailedException::class,
+    )
     fun signIn(credential: ProviderCredential): TokenPair {
         val identity = verify(credential)
         val user = users.findByIdentity(identity) ?: try {
@@ -73,7 +78,10 @@ class AuthService(
             // 같은 외부 계정으로 동시에 처음 로그인했다: 만들기 트랜잭션이 끝난 뒤 먼저 만든 사용자를 찾아 로그인한다
             if (e.code != IdentityConflicts.IDENTITY_ALREADY_LINKED) throw e
             users.findByIdentity(identity)
-                ?: throw AuthenticationFailedException("로그인하지 못했습니다. 다시 시도해 주세요", "No owner after duplicate ${identity.provider} identity")
+                ?: throw AuthenticationFailedException(
+                    "로그인하지 못했습니다. 다시 시도해 주세요",
+                    "No owner after duplicate ${identity.provider} identity",
+                )
         }
         rememberAppleToken(identity)
         return tokens.issue(user)
@@ -98,8 +106,11 @@ class AuthService(
      * @throws UpstreamFailedException 제공자가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
     @Throws(
-        ConflictException::class, AuthenticationFailedException::class, InvalidInputException::class,
-        ServiceUnavailableException::class, UpstreamFailedException::class,
+        ConflictException::class,
+        AuthenticationFailedException::class,
+        InvalidInputException::class,
+        ServiceUnavailableException::class,
+        UpstreamFailedException::class,
     )
     fun link(userId: UserId, credential: ProviderCredential) {
         val identity = verify(credential)
@@ -115,7 +126,8 @@ class AuthService(
      */
     @Throws(ConflictException::class, NotFoundException::class, AuthenticationFailedException::class)
     fun unlink(userId: UserId, provider: IdentityProvider) {
-        val stored = users.identities(userId).firstOrNull { it.provider == provider }?.let { it to storedProviderToken(it) }
+        val stored = users.identities(userId).firstOrNull { it.provider == provider }
+            ?.let { it to storedProviderToken(it) }
         linkFlow.unlink(userId, provider)
         stored?.let { (profile, token) -> revokeProviderToken(userId, profile, token) }
     }
@@ -128,9 +140,11 @@ class AuthService(
     }
 
     // 제공자로 고르는 곳은 여기 하나다(IdentityVerifierConfig의 Map)
-    private fun verifier(provider: IdentityProvider): IdentityVerifier = checkNotNull(verifiers[provider]) { "No verifier for $provider" }
+    private fun verifier(provider: IdentityProvider): IdentityVerifier =
+        checkNotNull(verifiers[provider]) { "No verifier for $provider" }
 
-    private fun verify(credential: ProviderCredential): ExternalIdentity = verifier(credential.provider).verify(credential)
+    private fun verify(credential: ProviderCredential): ExternalIdentity =
+        verifier(credential.provider).verify(credential)
 
     // 로그인·연결 뒤 애플 토큰을 저장하거나 바꾼다. 가입 트랜잭션과 묶지 않고, 실패해도 로그만 남기고 로그인은 그대로 간다(다음 로그인 때 다시 저장된다)
     private fun rememberAppleToken(identity: ExternalIdentity) {
@@ -153,8 +167,15 @@ class AuthService(
         when (profile.provider) {
             IdentityProvider.APPLE -> {
                 val revoked = token != null && appleTokenClient.revoke(token.refreshToken, token.clientId)
-                if (!revoked) log.warn("Apple token not revoked for user {} (token {})", userId, if (token == null) "missing" else "rejected")
+                if (!revoked) {
+                    log.warn(
+                        "Apple token not revoked for user {} (token {})",
+                        userId,
+                        if (token == null) "missing" else "rejected",
+                    )
+                }
             }
+
             IdentityProvider.GOOGLE, IdentityProvider.DISCORD -> {}
         }
     }

@@ -21,7 +21,8 @@ import java.security.KeyFactory
 import java.security.interfaces.ECPrivateKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Instant
-import java.util.*
+import java.util.Base64
+import java.util.Date
 
 // 애플 토큰 엔드포인트. client secret은 .p8 키로 서명한 ES256 JWT(iss = 팀 ID, sub = client_id, 5분). 토큰·응답 본문은 로그에 남기지 않는다
 @Component
@@ -35,7 +36,8 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
 
     // authorization code를 애플 refresh token으로 바꾼다. 키가 없거나 실패하면 null(로그인은 막지 않는다)
     fun refreshToken(authorizationCode: String, clientId: String): String? {
-        val secret = clientSecret(clientId) ?: return null.also { log.warn("Apple key not configured; Apple refresh token not stored") }
+        val secret = clientSecret(clientId)
+            ?: return null.also { log.warn("Apple key not configured; Apple refresh token not stored") }
         val form = form(clientId, secret, "code" to authorizationCode, "grant_type" to "authorization_code")
         // 웹 방식(Services ID)으로 받은 code는 인가 요청의 redirect_uri와 같아야 한다
         if (clientId == properties.servicesId) properties.callbackUrl?.let { form.add("redirect_uri", it) }
@@ -86,10 +88,14 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
         if (properties.teamId.isNullOrBlank() || properties.keyId.isNullOrBlank()) return null
         return try {
             val pem = Files.readString(Path.of(path)).replace(Regex("-----[A-Z ]+-----|\\s"), "")
-            KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem))) as ECPrivateKey
+            KeyFactory.getInstance("EC")
+                .generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem))) as ECPrivateKey
         } catch (e: Exception) {
             // 경로가 이 기기에 없거나(예: 컨테이너 경로) 형식이 다르다. 경로 값은 로그에 남기지 않는다
-            log.warn("Apple private key (APPLE_PRIVATE_KEY_PATH) unreadable: {}; Apple token exchange and revocation are off", e.javaClass.simpleName)
+            log.warn(
+                "Apple private key (APPLE_PRIVATE_KEY_PATH) unreadable: {}; Apple token exchange and revocation are off",
+                e.javaClass.simpleName,
+            )
             null
         }
     }
@@ -101,7 +107,8 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
             values.forEach { (name, value) -> add(name, value) }
         }
 
-    private fun status(e: RestClientException) = (e as? RestClientResponseException)?.statusCode?.value() ?: e.javaClass.simpleName
+    private fun status(e: RestClientException) =
+        (e as? RestClientResponseException)?.statusCode?.value() ?: e.javaClass.simpleName
 
     private companion object {
         const val AUDIENCE = "https://appleid.apple.com"

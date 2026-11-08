@@ -26,7 +26,8 @@ class AppleWebController(private val auth: AuthService) {
     // 앱이 Custom Tab으로 열 애플 인가 주소. Services ID·콜백 주소가 없으면 503
     @PermitAll
     @PostMapping("/web/start")
-    fun start(@Valid @RequestBody request: AppleWebStartRequest) = AppleWebStartResponse(auth.startAppleWeb(request.verifierHash))
+    fun start(@Valid @RequestBody request: AppleWebStartRequest) =
+        AppleWebStartResponse(auth.startAppleWeb(request.verifierHash))
 
     // 애플이 사용자 브라우저에서 form_post로 보낸다. 결과(1회용 code 또는 error)를 붙여 앱으로 303
     @PermitAll
@@ -42,7 +43,11 @@ class AppleWebController(private val auth: AuthService) {
         val first = name.path("firstName").asString("").trim()
         val last = name.path("lastName").asString("").trim()
         if (first.isEmpty() && last.isEmpty()) return null
-        return if ((first + last).any { it in '가'..'힣' }) last + first else listOf(first, last).filter { it.isNotEmpty() }.joinToString(" ")
+        return if ((first + last).any { it in '가'..'힣' }) {
+            last + first
+        } else {
+            listOf(first, last).filter { it.isNotEmpty() }.joinToString(" ")
+        }
     }
 }
 

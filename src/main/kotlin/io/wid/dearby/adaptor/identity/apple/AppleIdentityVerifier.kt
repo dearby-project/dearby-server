@@ -10,15 +10,15 @@ import io.wid.dearby.application.auth.AppleIdTokenCredential
 import io.wid.dearby.application.auth.AppleIdentity
 import io.wid.dearby.application.auth.AppleWebCallback
 import io.wid.dearby.application.auth.AppleWebCredential
-import io.wid.dearby.application.auth.required.AppleWebFlow
-import io.wid.dearby.application.auth.required.IdentityVerifier
-import io.wid.dearby.application.auth.required.NonceIssuer
 import io.wid.dearby.application.auth.ProviderCredential
 import io.wid.dearby.application.auth.SignInState
-import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
+import io.wid.dearby.application.auth.required.AppleWebFlow
+import io.wid.dearby.application.auth.required.IdentityVerifier
+import io.wid.dearby.application.auth.required.NonceIssuer
+import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
@@ -31,7 +31,8 @@ import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
 import java.security.MessageDigest
-import java.util.*
+import java.util.Base64
+import java.util.UUID
 
 // 애플 로그인 확인(docs/api/auth.md "애플"). iOS·웹(Apple JS)은 identity token을 보내고(AppleIdTokenCredential),
 // Android는 웹 방식(Services ID, 서버 콜백)을 거친 1회용 결과를 보낸다(AppleWebCredential).
@@ -44,7 +45,9 @@ class AppleIdentityVerifier(
     private val states: SignInStateRepository,
     private val appleTokens: RestAppleTokenClient,
     requestFactory: ClientHttpRequestFactory,
-) : IdentityVerifier, NonceIssuer, AppleWebFlow {
+) : IdentityVerifier,
+    NonceIssuer,
+    AppleWebFlow {
 
     override val provider = IdentityProvider.APPLE
 
@@ -96,10 +99,17 @@ class AppleIdentityVerifier(
         }
         return try {
             requireConfigured()
-            val started = states.consume(UUID.fromString(state), SignInStep.NONCE, provider)?.takeIf { it.verifierHash != null }
+            val started = states.consume(UUID.fromString(state), SignInStep.NONCE, provider)
+                ?.takeIf { it.verifierHash != null }
                 ?: throw AuthenticationFailedException("로그인 요청이 없거나 만료되었습니다")
-            val identity = withAppleToken(decode(idToken, started.nonce!!).copy(displayName = cleanDisplayName(callback.displayName)), callback.authorizationCode)
-            val code = states.issue(SignInStep.CALLBACK, SignInState(provider, verifierHash = started.verifierHash, identity = identity))
+            val identity = withAppleToken(
+                decode(idToken, started.nonce!!).copy(displayName = cleanDisplayName(callback.displayName)),
+                callback.authorizationCode,
+            )
+            val code = states.issue(
+                SignInStep.CALLBACK,
+                SignInState(provider, verifierHash = started.verifierHash, identity = identity),
+            )
             appRedirect("code", code.toString())
         } catch (e: AuthenticationFailedException) {
             callbackFailed(e)
@@ -127,7 +137,10 @@ class AppleIdentityVerifier(
             ?.takeIf { it.verifierHash == null }?.nonce
             ?.takeIf { MessageDigest.isEqual(it.toByteArray(), credential.nonce.toByteArray()) }
             ?: throw AuthenticationFailedException("nonce가 없거나 만료되었습니다")
-        return withAppleToken(decode(credential.idToken, issued).copy(displayName = cleanDisplayName(credential.displayName)), credential.code)
+        return withAppleToken(
+            decode(credential.idToken, issued).copy(displayName = cleanDisplayName(credential.displayName)),
+            credential.code,
+        )
     }
 
     // 웹 방식의 마지막 단계: 콜백이 저장한 결과를 verifier로 꺼낸다. 실패하면 처음부터 다시
@@ -146,7 +159,13 @@ class AppleIdentityVerifier(
         jwt.requireNonce(nonce, NAME)
         val clientId = jwt.audience.orEmpty().firstOrNull { it in properties.allowedClientIds }
             ?: throw AuthenticationFailedException("$NAME 로그인을 확인하지 못했습니다", "Apple token aud not allowed")
-        return AppleIdentity(jwt.requireSubject(NAME), jwt.getClaimAsString("email")?.takeIf { it.isNotBlank() }, null, clientId, null)
+        return AppleIdentity(
+            jwt.requireSubject(NAME),
+            jwt.getClaimAsString("email")?.takeIf { it.isNotBlank() },
+            null,
+            clientId,
+            null,
+        )
     }
 
     // authorization code를 애플 refresh token으로 바꿔 둔다. 키가 없거나 교환이 실패해도 로그인은 막지 않는다
@@ -164,7 +183,9 @@ class AppleIdentityVerifier(
     }
 
     private fun requireConfigured() {
-        if (properties.allowedClientIds.isEmpty()) throw IdentityVerifier.disabled(NAME, "dearby.apple.client-ids(APPLE_CLIENT_IDS) missing")
+        if (properties.allowedClientIds.isEmpty()) {
+            throw IdentityVerifier.disabled(NAME, "dearby.apple.client-ids(APPLE_CLIENT_IDS) missing")
+        }
     }
 
     private companion object {
@@ -174,7 +195,8 @@ class AppleIdentityVerifier(
 
         fun stateId(nonce: String): UUID = UUID.nameUUIDFromBytes("dearby/apple/nonce/$nonce".toByteArray())
 
-        fun sha256(value: String): String =
-            Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
+        fun sha256(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray()),
+        )
     }
 }

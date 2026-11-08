@@ -33,42 +33,59 @@ class IdentityController(private val users: UserService, private val auth: AuthS
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping
-    fun list(@AuthenticationPrincipal jwt: Jwt) = IdentityListResponse(users.identities(jwt.userId()).map(IdentityResponse::from))
+    fun list(@AuthenticationPrincipal jwt: Jwt) =
+        IdentityListResponse(users.identities(jwt.userId()).map(IdentityResponse::from))
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/google")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: GoogleSignInRequest) = auth.link(jwt.userId(), request.toCredential())
+    fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: GoogleSignInRequest) =
+        auth.link(jwt.userId(), request.toCredential())
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleSignInRequest) = auth.link(jwt.userId(), request.toCredential())
+    fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleSignInRequest) =
+        auth.link(jwt.userId(), request.toCredential())
 
     // 애플 웹 방식(Android): /v1/auth/apple/web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple/web/exchange")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleWebExchangeRequest) = auth.link(jwt.userId(), request.toCredential())
+    fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: AppleWebExchangeRequest) =
+        auth.link(jwt.userId(), request.toCredential())
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/discord")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: DiscordSignInRequest) = auth.link(jwt.userId(), request.toCredential())
+    fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: DiscordSignInRequest) =
+        auth.link(jwt.userId(), request.toCredential())
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{provider}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unlink(@AuthenticationPrincipal jwt: Jwt, @PathVariable("provider") provider: IdentityProvider) = auth.unlink(jwt.userId(), provider)
+    fun unlink(@AuthenticationPrincipal jwt: Jwt, @PathVariable("provider") provider: IdentityProvider) =
+        auth.unlink(jwt.userId(), provider)
 }
 
 data class IdentityListResponse(val items: List<IdentityResponse>)
 
 // provider는 소문자(apple·google·discord). email은 애플이 준 가린 이메일 그대로일 수 있다. avatarUrl은 구글 사진·디스코드 아바타(애플은 null)
-data class IdentityResponse(val provider: String, val email: String?, val displayName: String?, val avatarUrl: String?, val linkedAt: OffsetDateTime) {
+data class IdentityResponse(
+    val provider: String,
+    val email: String?,
+    val displayName: String?,
+    val avatarUrl: String?,
+    val linkedAt: OffsetDateTime,
+) {
     companion object {
-        fun from(identity: StoredIdentity) =
-            IdentityResponse(identity.provider.apiName, identity.email, identity.displayName, identity.avatarUrl, identity.linkedAt)
+        fun from(identity: StoredIdentity) = IdentityResponse(
+            identity.provider.apiName,
+            identity.email,
+            identity.displayName,
+            identity.avatarUrl,
+            identity.linkedAt,
+        )
     }
 }

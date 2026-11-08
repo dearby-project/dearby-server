@@ -1,7 +1,7 @@
 package io.wid.dearby.application.auth
 
 import io.wid.dearby.domain.user.IdentityProvider
-import java.util.*
+import java.util.UUID
 
 // 간편 로그인 증표: 클라이언트가 제공자에게 받아 보내는 값. 제공자마다 모양이 달라 나눈다.
 // 로그인(POST /v1/auth/{provider})과 연결(POST /v1/me/identities/{provider})의 요청 본문이 같다

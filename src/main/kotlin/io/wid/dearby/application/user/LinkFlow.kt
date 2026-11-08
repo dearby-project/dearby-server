@@ -27,7 +27,9 @@ class LinkFlow(private val users: UserRepository, private val identities: UserId
         if (owner == userId) return
         if (owner != null) throw IdentityConflicts.identityAlreadyLinked(profile.provider)
         users.findById(userId) ?: throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId")
-        if (identities.findAllByUser(userId).any { it.provider == profile.provider }) throw IdentityConflicts.providerAlreadyLinked(profile.provider)
+        if (identities.findAllByUser(userId).any { it.provider == profile.provider }) {
+            throw IdentityConflicts.providerAlreadyLinked(profile.provider)
+        }
         identities.create(userId, profile)
     }
 
@@ -40,12 +42,18 @@ class LinkFlow(private val users: UserRepository, private val identities: UserId
     @Throws(ConflictException::class, NotFoundException::class, AuthenticationFailedException::class)
     @Transactional
     fun unlink(userId: UserId, provider: IdentityProvider): StoredIdentity {
-        if (!users.lockForUpdate(userId)) throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId")
+        if (!users.lockForUpdate(userId)) {
+            throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId")
+        }
         val linked = identities.findAllByUser(userId)
         val target = linked.firstOrNull { it.provider == provider }
             ?: throw NotFoundException("연결된 계정이 없습니다", "No $provider identity for user $userId")
         if (linked.size <= 1) {
-            throw ConflictException("마지막 로그인 수단은 해제할 수 없습니다", "Last sign-in method for user $userId", IdentityConflicts.LAST_SIGN_IN_METHOD)
+            throw ConflictException(
+                "마지막 로그인 수단은 해제할 수 없습니다",
+                "Last sign-in method for user $userId",
+                IdentityConflicts.LAST_SIGN_IN_METHOD,
+            )
         }
         identities.delete(provider, userId)
         return target

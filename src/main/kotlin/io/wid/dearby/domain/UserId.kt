@@ -1,5 +1,5 @@
 package io.wid.dearby.domain
 
-import java.util.*
+import java.util.UUID
 
 typealias UserId = UUID

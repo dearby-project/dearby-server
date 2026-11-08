@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
-import java.util.*
+import java.util.UUID
 
 // 로그인한 사용자 자신의 계정(docs/api/auth.md "내 계정"). 로그인 필요(@RolesAllowed USER)
 @RestController

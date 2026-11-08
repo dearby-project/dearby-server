@@ -44,14 +44,22 @@ class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepo
 
     override fun findAllByUser(userId: UserId): List<StoredIdentity> =
         dsl.selectFrom(USER_IDENTITIES).where(USER_IDENTITIES.USER_ID.eq(userId)).fetch().map {
-            StoredIdentity(IdentityProvider.valueOf(it.provider!!), it.subject!!, it.email, it.displayName, it.avatarUrl, it.createdAt!!)
+            StoredIdentity(
+                IdentityProvider.valueOf(it.provider!!),
+                it.subject!!,
+                it.email,
+                it.displayName,
+                it.avatarUrl,
+                it.createdAt!!,
+            )
         }
 
-    override fun delete(provider: IdentityProvider, userId: UserId): Boolean =
-        dsl.deleteFrom(USER_IDENTITIES).where(USER_IDENTITIES.PROVIDER.eq(provider.name), USER_IDENTITIES.USER_ID.eq(userId)).execute() == 1
+    override fun delete(provider: IdentityProvider, userId: UserId): Boolean = dsl.deleteFrom(USER_IDENTITIES)
+        .where(USER_IDENTITIES.PROVIDER.eq(provider.name), USER_IDENTITIES.USER_ID.eq(userId))
+        .execute() == 1
 
-    private fun constraintOf(e: DuplicateKeyException): String? =
-        generateSequence<Throwable>(e) { it.cause }.filterIsInstance<PSQLException>().firstOrNull()?.serverErrorMessage?.constraint
+    private fun constraintOf(e: DuplicateKeyException): String? = generateSequence<Throwable>(e) { it.cause }
+        .filterIsInstance<PSQLException>().firstOrNull()?.serverErrorMessage?.constraint
 
     private companion object {
         const val USER_PROVIDER_KEY = "user_identities_user_id_provider_key"

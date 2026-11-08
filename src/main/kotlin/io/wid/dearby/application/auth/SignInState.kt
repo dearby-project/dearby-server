@@ -2,7 +2,7 @@ package io.wid.dearby.application.auth
 
 import io.wid.dearby.domain.user.IdentityProvider
 import java.security.SecureRandom
-import java.util.*
+import java.util.Base64
 
 // 외부 로그인 중간 상태(SignInStateRepository). NONCE: 서버가 발급한 nonce(애플 웹 방식이면 앱이 보낸 verifier 해시도),
 // CALLBACK: 애플 웹 방식 콜백에서 확인한 애플 계정

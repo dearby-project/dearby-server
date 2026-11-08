@@ -23,18 +23,25 @@ class SnakeCaseBinding {
     // Boot의 MVC 자동 설정이 이 어댑터를 쓴다. 기본 어댑터에서 데이터 바인더 공장만 바꾼다
     @Bean
     fun snakeCaseBindingRegistrations(): WebMvcRegistrations = object : WebMvcRegistrations {
-        override fun getRequestMappingHandlerAdapter(): RequestMappingHandlerAdapter = object : RequestMappingHandlerAdapter() {
-            override fun createDataBinderFactory(binderMethods: List<InvocableHandlerMethod>): InitBinderDataBinderFactory =
-                object : ServletRequestDataBinderFactory(binderMethods, webBindingInitializer) {
-                    override fun createBinderInstance(target: Any?, objectName: String, request: NativeWebRequest): ServletRequestDataBinder =
-                        SnakeCaseRequestDataBinder(target, objectName)
-                }
-        }
+        override fun getRequestMappingHandlerAdapter(): RequestMappingHandlerAdapter =
+            object : RequestMappingHandlerAdapter() {
+                override fun createDataBinderFactory(
+                    binderMethods: List<InvocableHandlerMethod>,
+                ): InitBinderDataBinderFactory =
+                    object : ServletRequestDataBinderFactory(binderMethods, webBindingInitializer) {
+                        override fun createBinderInstance(
+                            target: Any?,
+                            objectName: String,
+                            request: NativeWebRequest,
+                        ): ServletRequestDataBinder = SnakeCaseRequestDataBinder(target, objectName)
+                    }
+            }
     }
 }
 
 // Spring의 기본 바인더(요청 값, 그다음 URI 변수·헤더)에 snake_case 별칭을 더한다
-class SnakeCaseRequestDataBinder(target: Any?, objectName: String) : ExtendedServletRequestDataBinder(target, objectName) {
+class SnakeCaseRequestDataBinder(target: Any?, objectName: String) :
+    ExtendedServletRequestDataBinder(target, objectName) {
 
     // 생성자 바인딩(Kotlin data class): 이름 idToken으로 찾다가 없으면 camelCase로 바꾸면 idToken이 되는 요청 이름(id_token)으로 찾는다
     override fun construct(request: ServletRequest) {
@@ -53,9 +60,9 @@ class SnakeCaseRequestDataBinder(target: Any?, objectName: String) : ExtendedSer
 
     private class SnakeCaseValueResolver(private val delegate: DataBinder.ValueResolver) : DataBinder.ValueResolver {
 
-        override fun resolveValue(name: String, paramType: Class<*>): Any? =
-            delegate.resolveValue(name, paramType)
-                ?: delegate.names.firstOrNull { it != name && snakeToCamel(it) == name }?.let { delegate.resolveValue(it, paramType) }
+        override fun resolveValue(name: String, paramType: Class<*>): Any? = delegate.resolveValue(name, paramType)
+            ?: delegate.names.firstOrNull { it != name && snakeToCamel(it) == name }
+                ?.let { delegate.resolveValue(it, paramType) }
 
         // 중첩 객체·목록 생성자 바인딩이 이름 목록으로 값이 있는지 본다. camelCase 별칭도 보이게 한다
         override fun getNames(): Set<String> = delegate.names + delegate.names.map(::snakeToCamel)
