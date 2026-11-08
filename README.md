@@ -17,6 +17,19 @@ docker compose up -d
 
 접속 정보 기본값은 `postgres-test`다. 바꾸려면 Gradle 속성(`-PtestDbUrl`·`-PtestDbUser`·`-PtestDbPassword`)이나 환경 변수(`TEST_DB_URL`·`TEST_DB_USER`·`TEST_DB_PASSWORD`)를 쓴다. 빌드마다 비우는 DB라 이름이 `_test`로 끝나야 한다. 포트만 바꿀 때는 `TEST_DB_PORT`를 compose와 Gradle에 같은 값으로 준다.
 
+## 린트
+
+```sh
+./gradlew lint     # ktlint 검사 + detekt. 코드 생성 DB 없이 돈다
+./gradlew format   # ktlint로 서식을 고친다. 고칠 수 없는 위반은 남겨 알린다
+```
+
+서식은 ktlint 1.8.0(intellij_idea 스타일, 한 줄 120자)이 보고 규칙은 `.editorconfig`에 있다. IntelliJ도 같은 파일을 읽으므로 Reformat Code가 ktlint 위반을 만들지 않게 값을 맞춰 두었다. 다만 ktlint가 더 엄격한 곳(한 줄에 들어가는 클래스 머리 합치기 등)은 IntelliJ가 고쳐 주지 않으니 `./gradlew format`을 쓴다. 코드 냄새는 detekt 2.0.0-alpha.6이 기본 규칙에 `config/detekt/detekt.yml`의 조정만 얹어 본다. 둘 다 `check`에 들어 있어 `build`와 CI에서도 돈다.
+
+파일을 저장할 때 그 파일만 고치려면 ktlint CLI를 쓴다(`brew install ktlint`, `ktlint -F 파일`). Gradle과 결과가 같으려면 CLI도 1.8.0이어야 한다.
+
+커밋할 때는 `.githooks/pre-commit`이 `./gradlew lint`로 전체를 검사하고, 실패하면 커밋을 막는다. `./gradlew format`으로 고친 뒤 남은 위반(긴 문자열·와일드카드 import 등)은 손으로 고친다. 이 훅은 컴파일(`build`·`bootRun`)할 때 Gradle이 git에 연결해 둔다(`core.hooksPath=.githooks`, 작업 `installGitHooks`). git 저장소가 아니거나 CI면 건너뛴다.
+
 ## 로컬 실행
 
 ```sh

@@ -3,15 +3,15 @@ package io.wid.dearby.adaptor.persistence
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.SIGN_IN_STATES
 import io.wid.dearby.application.auth.AppleIdentity
 import io.wid.dearby.application.auth.SignInState
+import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.application.auth.required.SignInStateRepository.Companion.TTL
-import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.domain.user.IdentityProvider
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.*
+import java.util.UUID
 
 @Repository
 class JooqSignInStateRepository(private val dsl: DSLContext) : SignInStateRepository {
@@ -52,7 +52,9 @@ class JooqSignInStateRepository(private val dsl: DSLContext) : SignInStateReposi
                     provider = provider,
                     nonce = it.nonce,
                     verifierHash = it.verifierHash,
-                    identity = it.subject?.let { subject -> AppleIdentity(subject, it.email, it.displayName, checkNotNull(it.clientId), it.refreshToken) },
+                    identity = it.subject?.let { subject ->
+                        AppleIdentity(subject, it.email, it.displayName, checkNotNull(it.clientId), it.refreshToken)
+                    },
                 )
             }
 

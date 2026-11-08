@@ -9,7 +9,8 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.*
+import java.util.HexFormat
+import java.util.UUID
 
 // 토큰은 UUID(SecureRandom 122비트)이고 DB에는 SHA-256(hex)만 둔다
 @Repository

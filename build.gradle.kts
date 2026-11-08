@@ -1,3 +1,5 @@
+import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
+
 // Flyway Gradle 플러그인은 DB 지원 모듈을 빌드 스크립트 클래스패스에서만 찾는다
 buildscript {
     dependencies {
@@ -12,6 +14,8 @@ plugins {
     id("io.spring.dependency-management") version "1.1.7"
     id("org.flywaydb.flyway") version "12.4.0"
     id("org.jooq.jooq-codegen-gradle") version "3.21.7"
+    id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+    id("dev.detekt") version "2.0.0-alpha.6"
 }
 
 group = "io.wid"
@@ -64,7 +68,12 @@ tasks.bootRun {
 fun testDbSetting(property: String, env: String, default: String): String =
     providers.gradleProperty(property).orElse(providers.environmentVariable(env)).getOrElse(default)
 
-val testDbUrl = testDbSetting("testDbUrl", "TEST_DB_URL", "jdbc:postgresql://localhost:${System.getenv("TEST_DB_PORT") ?: "5435"}/dearby_server_test")
+val testDbUrl =
+    testDbSetting(
+        "testDbUrl",
+        "TEST_DB_URL",
+        "jdbc:postgresql://localhost:${System.getenv("TEST_DB_PORT") ?: "5435"}/dearby_server_test",
+    )
 val testDbUser = testDbSetting("testDbUser", "TEST_DB_USER", "dearby_server_test")
 val testDbPassword = testDbSetting("testDbPassword", "TEST_DB_PASSWORD", "dearby_server_test")
 check(testDbUrl.substringAfterLast('/').substringBefore('?').endsWith("_test")) {
@@ -120,4 +129,56 @@ tasks.jooqCodegen {
 // 생성 코드를 소스로 등록한다. 태스크를 넘기므로 compileKotlin이 jooqCodegen에 의존한다
 sourceSets.main {
     kotlin.srcDir(tasks.jooqCodegen)
+}
+
+// 린트: ktlint(서식, 규칙은 .editorconfig)와 detekt(코드 냄새, 조정은 config/detekt/detekt.yml). 둘 다 check에 들어가 build·CI에서 돈다.
+// ./gradlew lint는 검사만 하고 ./gradlew format은 ktlint로 고친다. 저장할 때는 ktlint CLI가 그 파일 하나만 고친다
+ktlint {
+    version = "1.8.0" // 저장할 때 도는 Homebrew ktlint CLI와 같은 버전
+    verbose = true // 위반마다 규칙 이름을 붙인다(CLI 출력처럼)
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom("config/detekt/detekt.yml")
+    basePath = layout.projectDirectory
+}
+
+// main 소스 세트에는 jOOQ 생성 코드도 들어 있어 그대로 두면 ktlint가 생성 코드까지 보고, 코드 생성 DB를 비우고 다시 만드는
+// 작업(flywayClean → jooqCodegen)을 먼저 돌린다. 직접 쓴 코드만 보게 해서 린트가 DB 없이 돈다. detekt 기본 작업은 원래 src/만 본다
+listOf("runKtlintCheckOverMainSourceSet", "runKtlintFormatOverMainSourceSet").forEach {
+    tasks.named<BaseKtLintCheckTask>(it) { setSource(file("src/main/kotlin")) }
+}
+
+// 린트 도구는 자기가 빌드된 Kotlin 컴파일러로 돌아야 한다. Spring 의존성 관리가 모든 설정의 Kotlin을 프로젝트 버전으로 맞추므로
+// 린트 도구 설정에서는 도구가 요청한 버전으로 되돌린다(ktlint-gradle FAQ, detekt 문서 "Gradle runtime dependencies")
+configurations.matching { it.name.startsWith("ktlint") || it.name.startsWith("detekt") }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") requested.version?.let(::useVersion)
+    }
+}
+
+tasks.register("lint") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "ktlint 검사와 detekt를 돌린다(커밋 전 검사·CI). 코드 생성 DB 없이 돈다"
+    dependsOn(tasks.ktlintCheck, tasks.detekt)
+}
+
+tasks.register("format") {
+    group = "formatting"
+    description = "ktlint로 서식을 고친다. 고칠 수 없는 위반은 남겨 알린다"
+    dependsOn(tasks.ktlintFormat)
+}
+
+// 커밋 전 검사(.githooks/pre-commit이 ./gradlew lint를 돌린다)를 git에 연결한다. 컴파일할 때마다 맞춰 두므로 손으로 설정하지 않는다.
+// git 저장소가 아닌 곳과 CI(CI 환경 변수)에서는 건너뛴다
+val installGitHooks = tasks.register<Exec>("installGitHooks") {
+    description = "git core.hooksPath를 .githooks로 맞춘다"
+    val gitDir = layout.projectDirectory.file(".git").asFile // worktree에서는 파일이다
+    onlyIf { gitDir.exists() && System.getenv("CI") == null }
+    commandLine("git", "config", "core.hooksPath", ".githooks")
+}
+
+tasks.compileKotlin {
+    dependsOn(installGitHooks)
 }

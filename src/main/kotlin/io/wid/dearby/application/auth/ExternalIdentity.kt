@@ -40,5 +40,7 @@ data class DiscordIdentity(
     override val provider: IdentityProvider get() = IdentityProvider.DISCORD
 }
 
-// 제공자가 준 이름을 저장할 모양으로: 앞뒤 공백을 지우고 200자(user_identities.display_name)까지, 비면 null
-fun cleanDisplayName(value: String?): String? = value?.trim()?.take(200)?.ifEmpty { null }
+// 제공자가 준 이름을 저장할 모양으로: 앞뒤 공백을 지우고 저장 칸 길이(200자)까지, 비면 null
+fun cleanDisplayName(value: String?): String? = value?.trim()?.take(MAX_DISPLAY_NAME)?.ifEmpty { null }
+
+private const val MAX_DISPLAY_NAME = 200 // user_identities.display_name

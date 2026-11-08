@@ -23,7 +23,7 @@ class ApiExceptionHandler {
 
     // 읽을 수 없는 요청 본문: 파서 메시지에는 보낸 값(토큰·인가 코드)이 들어 있어 응답·로그에 남기지 않는다
     @ExceptionHandler(HttpMessageNotReadableException::class)
-    fun unreadable(e: HttpMessageNotReadableException): ProblemDetail {
+    fun unreadable(): ProblemDetail {
         log.info("400 unreadable request body")
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "요청 본문을 읽을 수 없습니다")
     }
@@ -40,7 +40,10 @@ class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun typeMismatch(e: MethodArgumentTypeMismatchException): ProblemDetail {
         log.info("400 type mismatch: {}", e.name)
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, if (e.name == "provider") "모르는 로그인 수단입니다" else "요청 값이 올바르지 않습니다: ${e.name}")
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.BAD_REQUEST,
+            if (e.name == "provider") "모르는 로그인 수단입니다" else "요청 값이 올바르지 않습니다: ${e.name}",
+        )
     }
 
     @ExceptionHandler(InvalidInputException::class)
@@ -59,7 +62,8 @@ class ApiExceptionHandler {
     fun upstreamFailed(e: UpstreamFailedException) = problem(HttpStatus.BAD_GATEWAY, e.detail, e)
 
     @ExceptionHandler(ServiceUnavailableException::class)
-    fun serviceUnavailable(e: ServiceUnavailableException) = problem(HttpStatus.SERVICE_UNAVAILABLE, e.detail, e, e.code)
+    fun serviceUnavailable(e: ServiceUnavailableException) =
+        problem(HttpStatus.SERVICE_UNAVAILABLE, e.detail, e, e.code)
 
     // 정상적인 요청 실패(4xx)와 설정 없음·외부 서비스 실패(5xx)라 info로 남긴다. 외부 실패의 자세한 원인은 호출한 쪽이 warn으로 남긴다
     private fun problem(status: HttpStatus, detail: String, e: RuntimeException, code: String? = null): ProblemDetail {

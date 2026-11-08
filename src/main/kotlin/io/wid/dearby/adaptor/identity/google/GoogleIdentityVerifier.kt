@@ -7,14 +7,14 @@ import io.wid.dearby.adaptor.identity.requireNonce
 import io.wid.dearby.adaptor.identity.requireSubject
 import io.wid.dearby.application.auth.GoogleCredential
 import io.wid.dearby.application.auth.GoogleIdentity
-import io.wid.dearby.application.auth.required.IdentityVerifier
-import io.wid.dearby.application.auth.required.NonceIssuer
 import io.wid.dearby.application.auth.ProviderCredential
 import io.wid.dearby.application.auth.SignInState
-import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
+import io.wid.dearby.application.auth.required.IdentityVerifier
+import io.wid.dearby.application.auth.required.NonceIssuer
+import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.user.IdentityProvider
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -24,7 +24,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimNames
 import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter
 import org.springframework.stereotype.Component
 import java.security.MessageDigest
-import java.util.*
+import java.util.UUID
 
 // 구글 로그인 확인(docs/api/auth.md "구글"): 서버가 발급한 nonce(1회용 10분)를 소비하고, 앱의 구글 SDK가 받은 ID 토큰을
 // 구글 공개키 서명·iss(두 표기)·aud(허용 client id 중 하나)·만료·nonce로 확인한다. 구글 토큰은 받지 않으므로 폐기할 것도 없다
@@ -34,7 +34,8 @@ class GoogleIdentityVerifier(
     private val properties: GoogleProperties,
     private val states: SignInStateRepository,
     requestFactory: ClientHttpRequestFactory,
-) : IdentityVerifier, NonceIssuer {
+) : IdentityVerifier,
+    NonceIssuer {
 
     override val provider = IdentityProvider.GOOGLE
 
@@ -45,7 +46,9 @@ class GoogleIdentityVerifier(
         claimValidator(JwtClaimNames.AUD) { jwt -> jwt.audience.orEmpty().any { it in properties.allowedClientIds } },
     ).apply {
         // 기본 변환은 iss를 URL로 바꾸는데 구글의 두 번째 표기(accounts.google.com)는 URL이 아니다. 문자열 그대로 두고 위에서 비교한다
-        setClaimSetConverter(MappedJwtClaimSetConverter.withDefaults(mapOf(JwtClaimNames.ISS to Converter<Any, Any> { it })))
+        setClaimSetConverter(
+            MappedJwtClaimSetConverter.withDefaults(mapOf(JwtClaimNames.ISS to Converter<Any, Any> { it })),
+        )
     }
 
     // 앱이 구글 SDK 요청에 그대로 넣을 nonce. 응답은 nonce만이라 상태 id는 nonce에서 정해지는 UUID로 둔다(nonce는 256비트 난수라 추측할 수 없다)
@@ -66,13 +69,16 @@ class GoogleIdentityVerifier(
         val jwt = decoder.decodeIdToken(credential.idToken, NAME)
         jwt.requireNonce(issued, NAME)
         // 인증되지 않은 이메일은 저장하지 않는다. 이름·사진은 프로필을 채울 때 쓸 수 있게 남긴다(사진 주소가 저장 칸보다 길면 버린다)
-        val email = jwt.getClaimAsString("email")?.takeIf { it.isNotBlank() && jwt.getClaimAsBoolean("email_verified") == true }
+        val email = jwt.getClaimAsString("email")
+            ?.takeIf { it.isNotBlank() && jwt.getClaimAsBoolean("email_verified") == true }
         val picture = jwt.getClaimAsString("picture")?.takeIf { it.isNotBlank() && it.length <= MAX_AVATAR_URL }
         return GoogleIdentity(jwt.requireSubject(NAME), email, cleanDisplayName(jwt.getClaimAsString("name")), picture)
     }
 
     private fun requireConfigured() {
-        if (properties.allowedClientIds.isEmpty()) throw IdentityVerifier.disabled(NAME, "dearby.google.client-ids(GOOGLE_CLIENT_IDS) missing")
+        if (properties.allowedClientIds.isEmpty()) {
+            throw IdentityVerifier.disabled(NAME, "dearby.google.client-ids(GOOGLE_CLIENT_IDS) missing")
+        }
     }
 
     private companion object {

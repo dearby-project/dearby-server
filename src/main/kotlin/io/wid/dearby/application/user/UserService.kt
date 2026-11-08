@@ -10,7 +10,7 @@ import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.util.*
+import java.util.UUID
 
 // 계정과 외부 계정: 사용자 찾기·가입·삭제. 프로필은 다루지 않는다.
 // '만들다가 중복이면 다시 찾기'는 부르는 쪽(AuthService)이 한다. 이 클래스 안에서 서로 부르면 프록시를 거치지 않아 트랜잭션이 적용되지 않고,
@@ -33,7 +33,8 @@ class UserService(private val users: UserRepository, private val identities: Use
     @Throws(AuthenticationFailedException::class)
     @Transactional(readOnly = true)
     fun summary(userId: UserId): AccountSummary {
-        val createdAt = users.findCreatedAt(userId) ?: throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId")
+        val createdAt = users.findCreatedAt(userId)
+            ?: throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId")
         return AccountSummary(createdAt, identities.findAllByUser(userId).map { it.provider }.toSet())
     }
 

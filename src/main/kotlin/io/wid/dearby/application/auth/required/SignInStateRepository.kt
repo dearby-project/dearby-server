@@ -4,7 +4,7 @@ import io.wid.dearby.application.auth.SignInState
 import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.domain.user.IdentityProvider
 import java.time.Duration
-import java.util.*
+import java.util.UUID
 
 // 한 번만 꺼낼 수 있는 외부 로그인(애플·구글) 중간 상태. 구현은 adaptor/persistence
 interface SignInStateRepository {
