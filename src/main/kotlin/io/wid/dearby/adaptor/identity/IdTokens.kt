@@ -48,11 +48,13 @@ fun JwtDecoder.decodeIdToken(token: String, providerName: String): Jwt = try {
     throw AuthenticationFailedException(
         "$providerName 로그인을 확인하지 못했습니다",
         "$providerName ID token rejected: ${e.message}",
+        cause = e,
     )
 } catch (e: JwtException) {
     throw UpstreamFailedException(
         "$providerName 로그인을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요",
         "$providerName ID token not verified: ${e.message}",
+        cause = e,
     )
 }
 

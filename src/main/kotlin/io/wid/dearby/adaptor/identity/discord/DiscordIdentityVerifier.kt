@@ -16,6 +16,7 @@ import io.wid.dearby.domain.user.IdentityProvider
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.ClientHttpRequestFactory
 import org.springframework.security.oauth2.jwt.JwtClaimNames
@@ -108,14 +109,18 @@ class DiscordIdentityVerifier(
                 .body(form).retrieve().body(JsonNode::class.java) ?: throw unavailable("Discord token response empty")
         } catch (e: RestClientResponseException) {
             val error = runCatching { e.getResponseBodyAs(JsonNode::class.java)?.text("error") }.getOrNull()
-            if (e.statusCode.value() == 400) {
-                throw AuthenticationFailedException(FAILED, "Discord token exchange rejected: ${error ?: 400}")
+            if (e.statusCode.value() == HttpStatus.BAD_REQUEST.value()) {
+                throw AuthenticationFailedException(
+                    FAILED,
+                    "Discord token exchange rejected: ${error ?: e.statusCode.value()}",
+                    cause = e,
+                )
             }
             log.warn("Discord token exchange failed: status {} error {}", e.statusCode.value(), error)
-            throw unavailable("Discord token exchange failed: ${e.statusCode.value()}")
+            throw unavailable("Discord token exchange failed: ${e.statusCode.value()}", e)
         } catch (e: RestClientException) {
             log.warn("Discord token exchange failed: {}", e.javaClass.simpleName)
-            throw unavailable("Discord token exchange failed: ${e.javaClass.simpleName}")
+            throw unavailable("Discord token exchange failed: ${e.javaClass.simpleName}", e)
         }
     }
 
@@ -125,16 +130,18 @@ class DiscordIdentityVerifier(
             .accept(MediaType.APPLICATION_JSON)
             .retrieve().body(JsonNode::class.java) ?: throw unavailable("Discord /users/@me empty")
     } catch (e: RestClientResponseException) {
-        if (e.statusCode.value() == 401) throw AuthenticationFailedException(FAILED, "Discord /users/@me 401")
+        if (e.statusCode.value() == HttpStatus.UNAUTHORIZED.value()) {
+            throw AuthenticationFailedException(FAILED, "Discord /users/@me 401", cause = e)
+        }
         log.warn("Discord /users/@me failed: status {}", e.statusCode.value())
-        throw unavailable("Discord /users/@me failed: ${e.statusCode.value()}")
+        throw unavailable("Discord /users/@me failed: ${e.statusCode.value()}", e)
     } catch (e: RestClientException) {
         log.warn("Discord /users/@me failed: {}", e.javaClass.simpleName)
-        throw unavailable("Discord /users/@me failed: ${e.javaClass.simpleName}")
+        throw unavailable("Discord /users/@me failed: ${e.javaClass.simpleName}", e)
     }
 
-    private fun unavailable(logMessage: String) =
-        UpstreamFailedException("$NAME 로그인을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요", logMessage)
+    private fun unavailable(logMessage: String, cause: Throwable? = null) =
+        UpstreamFailedException("$NAME 로그인을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요", logMessage, cause)
 
     private fun JsonNode.text(field: String): String? =
         path(field).takeIf { it.isString }?.stringValue()?.takeIf { it.isNotBlank() }

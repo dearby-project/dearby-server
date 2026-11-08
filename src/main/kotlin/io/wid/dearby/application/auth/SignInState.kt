@@ -17,6 +17,8 @@ data class SignInState(
 )
 
 // 서버가 발급하는 1회용 값: 256비트 난수의 base64url(패딩 없음, 43자)
-fun newNonce(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
+fun newNonce(): String =
+    Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(NONCE_BYTES).also(random::nextBytes))
 
+private const val NONCE_BYTES = 32 // 256비트
 private val random = SecureRandom()

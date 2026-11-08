@@ -147,6 +147,7 @@ class AuthService(
         verifier(credential.provider).verify(credential)
 
     // 로그인·연결 뒤 애플 토큰을 저장하거나 바꾼다. 가입 트랜잭션과 묶지 않고, 실패해도 로그만 남기고 로그인은 그대로 간다(다음 로그인 때 다시 저장된다)
+    @Suppress("TooGenericExceptionCaught") // 저장이 왜 실패하든 로그인은 막지 않는다
     private fun rememberAppleToken(identity: ExternalIdentity) {
         if (identity !is AppleIdentity || identity.refreshToken == null) return
         try {

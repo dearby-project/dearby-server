@@ -83,6 +83,8 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
         }
     }
 
+    // 키를 읽다 무엇이 틀리든(경로·형식·알고리즘) 애플 토큰 교환·폐기만 끄고 서버는 그대로 뜬다
+    @Suppress("TooGenericExceptionCaught")
     private fun loadKey(): ECPrivateKey? {
         val path = properties.privateKeyPath?.takeIf { it.isNotBlank() } ?: return null
         if (properties.teamId.isNullOrBlank() || properties.keyId.isNullOrBlank()) return null

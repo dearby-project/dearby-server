@@ -23,7 +23,7 @@ class ApiExceptionHandler {
 
     // 읽을 수 없는 요청 본문: 파서 메시지에는 보낸 값(토큰·인가 코드)이 들어 있어 응답·로그에 남기지 않는다
     @ExceptionHandler(HttpMessageNotReadableException::class)
-    fun unreadable(e: HttpMessageNotReadableException): ProblemDetail {
+    fun unreadable(): ProblemDetail {
         log.info("400 unreadable request body")
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "요청 본문을 읽을 수 없습니다")
     }
