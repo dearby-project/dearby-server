@@ -1,0 +1,69 @@
+package io.wid.dearby.adaptor.web
+
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.UpstreamFailedException
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
+import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+
+// 오류 본문은 RFC 9457 ProblemDetail. 응답에는 detail(사용자에게 보여도 되는 문장)과 클라이언트가 구분할 code만 싣고 내부 메시지는 로그에만 남긴다
+@RestControllerAdvice
+class ApiExceptionHandler {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    // 읽을 수 없는 요청 본문: 파서 메시지에는 보낸 값(토큰·인가 코드)이 들어 있어 응답·로그에 남기지 않는다
+    @ExceptionHandler(HttpMessageNotReadableException::class)
+    fun unreadable(e: HttpMessageNotReadableException): ProblemDetail {
+        log.info("400 unreadable request body")
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "요청 본문을 읽을 수 없습니다")
+    }
+
+    // @Valid 요청 DTO의 검사 실패: 보낸 값은 싣지 않고 틀린 칸 이름만 알린다
+    @ExceptionHandler(MethodArgumentNotValidException::class)
+    fun invalidBody(e: MethodArgumentNotValidException): ProblemDetail {
+        val fields = e.bindingResult.fieldErrors.map { it.field }.distinct().sorted()
+        log.info("400 invalid request body: {}", fields)
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다: ${fields.joinToString()}")
+    }
+
+    // 경로 변수를 바꾸지 못했다(모르는 제공자 이름 등)
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    fun typeMismatch(e: MethodArgumentTypeMismatchException): ProblemDetail {
+        log.info("400 type mismatch: {}", e.name)
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, if (e.name == "provider") "모르는 로그인 수단입니다" else "요청 값이 올바르지 않습니다: ${e.name}")
+    }
+
+    @ExceptionHandler(InvalidInputException::class)
+    fun invalidInput(e: InvalidInputException) = problem(HttpStatus.BAD_REQUEST, e.detail, e)
+
+    @ExceptionHandler(AuthenticationFailedException::class)
+    fun authenticationFailed(e: AuthenticationFailedException) = problem(HttpStatus.UNAUTHORIZED, e.detail, e)
+
+    @ExceptionHandler(NotFoundException::class)
+    fun notFound(e: NotFoundException) = problem(HttpStatus.NOT_FOUND, e.detail, e)
+
+    @ExceptionHandler(ConflictException::class)
+    fun conflict(e: ConflictException) = problem(HttpStatus.CONFLICT, e.detail, e, e.code)
+
+    @ExceptionHandler(UpstreamFailedException::class)
+    fun upstreamFailed(e: UpstreamFailedException) = problem(HttpStatus.BAD_GATEWAY, e.detail, e)
+
+    @ExceptionHandler(ServiceUnavailableException::class)
+    fun serviceUnavailable(e: ServiceUnavailableException) = problem(HttpStatus.SERVICE_UNAVAILABLE, e.detail, e, e.code)
+
+    // 정상적인 요청 실패(4xx)와 설정 없음·외부 서비스 실패(5xx)라 info로 남긴다. 외부 실패의 자세한 원인은 호출한 쪽이 warn으로 남긴다
+    private fun problem(status: HttpStatus, detail: String, e: RuntimeException, code: String? = null): ProblemDetail {
+        log.info("{} {}", status.value(), e.message)
+        return ProblemDetail.forStatusAndDetail(status, detail).apply { code?.let { setProperty("code", it) } }
+    }
+}

@@ -1,0 +1,20 @@
+package io.wid.dearby.adaptor.persistence
+
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USER_ROLES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
+import io.wid.dearby.application.user.required.UserRepository
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.user.User
+import io.wid.dearby.domain.user.UserRole
+import org.jooq.DSLContext
+import org.springframework.stereotype.Repository
+
+@Repository
+class JooqUserRepository(private val dsl: DSLContext) : UserRepository {
+
+    override fun findById(id: UserId): User? {
+        if (!dsl.fetchExists(USERS, USERS.ID.eq(id))) return null
+        val roles = dsl.select(USER_ROLES.ROLE).from(USER_ROLES).where(USER_ROLES.USER_ID.eq(id)).fetchInto(UserRole::class.java)
+        return User(id, roles)
+    }
+}

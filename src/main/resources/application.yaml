@@ -9,3 +9,19 @@ spring:
   threads:
     virtual:
       enabled: true
+  # access token의 roles 클레임(JwtTokenService가 TokenClaims.ROLES 이름으로 넣는다)을 ROLE_ 권한으로 바꾼다. 핸들러의 @RolesAllowed가 이 권한을 본다.
+  # 사용자 id는 sub 그대로라 principal-claim-name은 기본값
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          authorities-claim-name: roles
+          authority-prefix: ROLE_
+
+dearby:
+  # 서비스 토큰(docs/api/auth.md). access token은 RS256 JWT, refresh token은 무작위 값(DB에는 해시만)
+  jwt:
+    key-path: ${JWT_KEY_PATH} # RSA 개인키(PKCS#8 PEM) 경로. 파일이 없으면 기동할 때 만든다
+    issuer: ${JWT_ISSUER} # access token의 iss. 검증도 이 값으로 한다
+    access-token-ttl: 1m
+    refresh-token-ttl: 90d

@@ -31,6 +31,10 @@ val flywayMigration: Configuration = configurations.create("flywayMigration")
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-validation") // 요청 DTO의 @Valid
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    // 서비스 access token(RS256 JWT) 서명·검증. 애플·구글 ID 토큰 검증에도 같은 Nimbus 라이브러리를 쓴다
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.flywaydb:flyway-database-postgresql")
