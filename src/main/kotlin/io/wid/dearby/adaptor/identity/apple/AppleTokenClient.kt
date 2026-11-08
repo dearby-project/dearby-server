@@ -6,7 +6,6 @@ import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.ECDSASigner
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
-import io.wid.dearby.application.auth.required.AppleTokenClient
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
@@ -24,12 +23,13 @@ import java.time.Instant
 import java.util.Base64
 import java.util.Date
 
-// 애플 토큰 엔드포인트. client secret은 .p8 키로 서명한 ES256 JWT(iss = 팀 ID, sub = client_id, 5분). 토큰·응답 본문은 로그에 남기지 않는다
+// 애플 토큰 엔드포인트: authorization code를 애플 refresh token으로 바꾸고, 보관한 토큰을 폐기한다.
+// client secret은 .p8 키로 서명한 ES256 JWT(iss = 팀 ID, sub = client_id, 5분). 토큰·응답 본문은 로그에 남기지 않는다
 @Component
-class RestAppleTokenClient(private val properties: AppleProperties, builder: RestClient.Builder) : AppleTokenClient {
+class AppleTokenClient(private val appleProperties: AppleProperties, restClientBuilder: RestClient.Builder) {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = builder.baseUrl(properties.apiBaseUrl).build()
+    private val http = restClientBuilder.baseUrl(appleProperties.apiBaseUrl).build()
 
     // 키 파일은 처음 쓸 때 한 번 읽는다. 설정이 없거나 읽지 못하면 null이고 토큰을 받지도 폐기하지도 않는다(기동·로그인은 막지 않는다)
     private val key: ECPrivateKey? by lazy { loadKey() }
@@ -40,7 +40,7 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
             ?: return null.also { log.warn("Apple key not configured; Apple refresh token not stored") }
         val form = form(clientId, secret, "code" to authorizationCode, "grant_type" to "authorization_code")
         // 웹 방식(Services ID)으로 받은 code는 인가 요청의 redirect_uri와 같아야 한다
-        if (clientId == properties.servicesId) properties.callbackUrl?.let { form.add("redirect_uri", it) }
+        if (clientId == appleProperties.servicesId) appleProperties.callbackUrl?.let { form.add("redirect_uri", it) }
         return try {
             http.post().uri("/auth/token").contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form)
                 .retrieve().body(JsonNode::class.java)?.path("refresh_token")?.asString(null)
@@ -50,7 +50,8 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
         }
     }
 
-    override fun revoke(refreshToken: String, clientId: String): Boolean {
+    // 보관한 애플 refresh token을 폐기한다. 키가 없거나 실패하면 false(해제·삭제는 막지 않는다)
+    fun revoke(refreshToken: String, clientId: String): Boolean {
         val secret = clientSecret(clientId) ?: return false
         return try {
             http.post().uri("/auth/revoke").contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -67,7 +68,7 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
         val key = key ?: return null
         val now = Instant.now()
         val claims = JWTClaimsSet.Builder()
-            .issuer(properties.teamId)
+            .issuer(appleProperties.teamId)
             .subject(clientId)
             .audience(AUDIENCE)
             .issueTime(Date.from(now))
@@ -75,7 +76,7 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
             .build()
         // 키가 P-256이 아니면 서명하지 못한다. 그때도 로그인·해제는 막지 않는다
         return try {
-            SignedJWT(JWSHeader.Builder(JWSAlgorithm.ES256).keyID(properties.keyId).build(), claims)
+            SignedJWT(JWSHeader.Builder(JWSAlgorithm.ES256).keyID(appleProperties.keyId).build(), claims)
                 .apply { sign(ECDSASigner(key)) }.serialize()
         } catch (e: JOSEException) {
             log.warn("Apple client secret not signed: {}", e.javaClass.simpleName)
@@ -86,8 +87,8 @@ class RestAppleTokenClient(private val properties: AppleProperties, builder: Res
     // 키를 읽다 무엇이 틀리든(경로·형식·알고리즘) 애플 토큰 교환·폐기만 끄고 서버는 그대로 뜬다
     @Suppress("TooGenericExceptionCaught")
     private fun loadKey(): ECPrivateKey? {
-        val path = properties.privateKeyPath?.takeIf { it.isNotBlank() } ?: return null
-        if (properties.teamId.isNullOrBlank() || properties.keyId.isNullOrBlank()) return null
+        val path = appleProperties.privateKeyPath?.takeIf { it.isNotBlank() } ?: return null
+        if (appleProperties.teamId.isNullOrBlank() || appleProperties.keyId.isNullOrBlank()) return null
         return try {
             val pem = Files.readString(Path.of(path)).replace(Regex("-----[A-Z ]+-----|\\s"), "")
             KeyFactory.getInstance("EC")

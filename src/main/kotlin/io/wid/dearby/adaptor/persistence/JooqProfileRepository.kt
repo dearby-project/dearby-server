@@ -20,15 +20,15 @@ import java.time.ZoneOffset
 
 // 프로필(profiles)과 소셜 링크(profile_social_links). 소셜 링크는 고칠 때 지우고 다시 넣는다(종류마다 하나라 몇 줄 안 된다)
 @Repository
-class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
+class JooqProfileRepository(private val dslContext: DSLContext) : ProfileRepository {
 
     override fun find(userId: UserId): Profile? =
-        dsl.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId)).fetchOne()?.let(::toProfile)
+        dslContext.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId)).fetchOne()?.let(::toProfile)
 
     override fun findByHandle(handle: String): Profile? =
-        dsl.selectFrom(PROFILES).where(PROFILES.HANDLE.eq(handle)).fetchOne()?.let(::toProfile)
+        dslContext.selectFrom(PROFILES).where(PROFILES.HANDLE.eq(handle)).fetchOne()?.let(::toProfile)
 
-    override fun lockHandle(userId: UserId): String? = dsl.select(PROFILES.HANDLE).from(PROFILES)
+    override fun lockHandle(userId: UserId): String? = dslContext.select(PROFILES.HANDLE).from(PROFILES)
         .where(PROFILES.USER_ID.eq(userId))
         .forUpdate()
         .fetchOne()?.value1()
@@ -37,7 +37,7 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
     override fun create(profile: Profile) {
         val now = now()
         try {
-            dsl.insertInto(PROFILES)
+            dslContext.insertInto(PROFILES)
                 .set(PROFILES.USER_ID, profile.userId)
                 .set(PROFILES.HANDLE, profile.handle)
                 .set(PROFILES.NAME, profile.fields.name)
@@ -59,7 +59,7 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
 
     // 프로필 행을 먼저 고쳐(행 잠금) 같은 사용자의 저장이 겹쳐도 소셜 링크가 섞이지 않는다
     override fun updateFields(userId: UserId, fields: ProfileFields): Boolean {
-        val updated = dsl.update(PROFILES)
+        val updated = dslContext.update(PROFILES)
             .set(PROFILES.NAME, fields.name)
             .set(PROFILES.JOB, fields.job)
             .set(PROFILES.BIO, fields.bio)
@@ -68,7 +68,7 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
             .where(PROFILES.USER_ID.eq(userId))
             .execute() == 1
         if (updated) {
-            dsl.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId)).execute()
+            dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId)).execute()
             insertSocialLinks(userId, fields.socialLinks)
         }
         return updated
@@ -77,7 +77,7 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
     // 여기서 날 수 있는 유일 키 충돌은 handle(profiles_handle_key)뿐이다
     override fun updateHandle(userId: UserId, handle: String) {
         try {
-            dsl.update(PROFILES)
+            dslContext.update(PROFILES)
                 .set(PROFILES.HANDLE, handle)
                 .set(PROFILES.UPDATED_AT, now())
                 .where(PROFILES.USER_ID.eq(userId))
@@ -89,7 +89,7 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
 
     private fun insertSocialLinks(userId: UserId, socialLinks: List<SocialLink>) {
         socialLinks.forEach {
-            dsl.insertInto(PROFILE_SOCIAL_LINKS)
+            dslContext.insertInto(PROFILE_SOCIAL_LINKS)
                 .set(PROFILE_SOCIAL_LINKS.USER_ID, userId)
                 .set(PROFILE_SOCIAL_LINKS.TYPE, it.type.name)
                 .set(PROFILE_SOCIAL_LINKS.URL, it.url)
@@ -99,7 +99,9 @@ class JooqProfileRepository(private val dsl: DSLContext) : ProfileRepository {
 
     private fun toProfile(record: ProfilesRecord): Profile {
         val userId = record.userId!!
-        val socialLinks = dsl.selectFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId)).fetch()
+        val socialLinks = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
+            .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId))
+            .fetch()
             .map { SocialLink(SocialLinkType.valueOf(it.type!!), it.url!!) }
             .sortedBy { it.type }
         val fields = ProfileFields(record.name!!, record.job, record.bio, record.bioLink, socialLinks)

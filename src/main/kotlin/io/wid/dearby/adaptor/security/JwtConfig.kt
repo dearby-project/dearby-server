@@ -19,14 +19,14 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 class JwtConfig {
 
     @Bean
-    fun rsaKey(properties: JwtProperties): RSAKey = loadOrCreateRsaKey(properties.keyPath)
+    fun rsaKey(jwtProperties: JwtProperties): RSAKey = loadOrCreateRsaKey(jwtProperties.keyPath)
 
     @Bean
     fun jwtEncoder(rsaKey: RSAKey): JwtEncoder = NimbusJwtEncoder(ImmutableJWKSet(JWKSet(rsaKey)))
 
     @Bean
-    fun jwtDecoder(rsaKey: RSAKey, properties: JwtProperties): JwtDecoder =
+    fun jwtDecoder(rsaKey: RSAKey, jwtProperties: JwtProperties): JwtDecoder =
         NimbusJwtDecoder.withPublicKey(rsaKey.toRSAPublicKey()).build().apply {
-            setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.issuer))
+            setJwtValidator(JwtValidators.createDefaultWithIssuer(jwtProperties.issuer))
         }
 }

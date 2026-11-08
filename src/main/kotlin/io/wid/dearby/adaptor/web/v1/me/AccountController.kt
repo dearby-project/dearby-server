@@ -20,14 +20,14 @@ import java.util.UUID
 // 로그인한 사용자 자신의 계정(docs/api/auth.md "내 계정"). 로그인 필요(@RolesAllowed USER)
 @RestController
 @RequestMapping("/v1/me")
-class AccountController(private val users: UserService, private val auth: AuthService) {
+class AccountController(private val userService: UserService, private val authService: AuthService) {
 
     // 가입일과 연결된 로그인 수단. 토큰은 맞지만 계정이 지워졌으면 401
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping
     fun me(@AuthenticationPrincipal jwt: Jwt): MeResponse {
         val userId = jwt.userId()
-        val summary = users.summary(userId)
+        val summary = userService.summary(userId)
         return MeResponse(
             userId,
             summary.createdAt,
@@ -43,7 +43,7 @@ class AccountController(private val users: UserService, private val auth: AuthSe
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@AuthenticationPrincipal jwt: Jwt) = auth.deleteAccount(jwt.userId())
+    fun delete(@AuthenticationPrincipal jwt: Jwt) = authService.deleteAccount(jwt.userId())
 }
 
 data class MeResponse(val id: UUID, val createdAt: OffsetDateTime, val signInMethods: SignInMethodsResponse)

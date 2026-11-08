@@ -1,18 +1,20 @@
 package io.wid.dearby.adaptor.identity.discord
 
 import io.wid.dearby.adaptor.identity.claimValidator
+import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
 import io.wid.dearby.adaptor.identity.idTokenDecoder
 import io.wid.dearby.adaptor.identity.requireSubject
-import io.wid.dearby.application.auth.DiscordCredential
-import io.wid.dearby.application.auth.DiscordIdentity
-import io.wid.dearby.application.auth.ProviderCredential
-import io.wid.dearby.application.auth.cleanDisplayName
-import io.wid.dearby.application.auth.required.IdentityVerifier
+import io.wid.dearby.application.auth.required.ExternalIdentity
+import io.wid.dearby.application.auth.required.LoginProvider
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.user.IdentityProvider
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
@@ -33,33 +35,35 @@ import tools.jackson.databind.JsonNode
 // state는 클라이언트가 확인하고 서버 상태는 없다. 디스코드 토큰은 저장하지 않는다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 디스코드 오류 이름만)
 @Component
 @EnableConfigurationProperties(DiscordProperties::class)
-class DiscordIdentityVerifier(
-    private val properties: DiscordProperties,
-    builder: RestClient.Builder,
-    requestFactory: ClientHttpRequestFactory,
-) : IdentityVerifier {
+class DiscordLoginProvider(
+    private val discordProperties: DiscordProperties,
+    restClientBuilder: RestClient.Builder,
+    clientHttpRequestFactory: ClientHttpRequestFactory,
+) : LoginProvider {
 
     override val provider = IdentityProvider.DISCORD
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = builder.baseUrl(properties.apiBaseUrl).defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
+    private val http = restClientBuilder.baseUrl(discordProperties.apiBaseUrl)
+        .defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT)
+        .build()
     private val decoder = idTokenDecoder(
-        properties.jwkSetUri,
-        requestFactory,
+        discordProperties.jwkSetUri,
+        clientHttpRequestFactory,
         claimValidator(JwtClaimNames.ISS) { it.getClaimAsString(JwtClaimNames.ISS) == ISSUER },
-        claimValidator(JwtClaimNames.AUD) { it.audience.orEmpty().contains(properties.clientId) },
+        claimValidator(JwtClaimNames.AUD) { it.audience.orEmpty().contains(discordProperties.clientId) },
     )
 
     // 꺼져 있으면 503, 허용하지 않은 redirectUri면 디스코드를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
     override fun verify(credential: ProviderCredential): DiscordIdentity {
         check(credential is DiscordCredential) { "Not a Discord credential: ${credential.provider}" }
-        if (!properties.isConfigured()) {
-            throw IdentityVerifier.disabled(
+        if (!discordProperties.isConfigured()) {
+            throw LoginProvider.disabled(
                 NAME,
                 "dearby.discord client-id·client-secret·redirect-uris(DISCORD_*) missing",
             )
         }
-        if (credential.redirectUri !in properties.allowedRedirectUris) {
+        if (credential.redirectUri !in discordProperties.allowedRedirectUris) {
             throw InvalidInputException("허용하지 않은 redirectUri입니다", "Discord redirectUri not in DISCORD_REDIRECT_URIS")
         }
 
@@ -96,8 +100,8 @@ class DiscordIdentityVerifier(
     // 400(invalid_grant: 코드 만료·이미 씀, verifier·redirect_uri 불일치)은 로그인 실패, 그 밖(401 invalid_client = 설정 오류, 429, 5xx, 네트워크)은 502
     private fun exchange(credential: DiscordCredential): JsonNode {
         val form = LinkedMultiValueMap<String, String>().apply {
-            add("client_id", properties.clientId)
-            add("client_secret", properties.clientSecret)
+            add("client_id", discordProperties.clientId)
+            add("client_secret", discordProperties.clientSecret)
             add("grant_type", "authorization_code")
             add("code", credential.code)
             add("redirect_uri", credential.redirectUri)
@@ -156,4 +160,24 @@ class DiscordIdentityVerifier(
         const val USER_AGENT = "DiscordBot (https://dearby.wid.io.kr, 1)"
         val REQUIRED_SCOPES = setOf("openid", "identify")
     }
+}
+
+// 디스코드가 redirectUri로 돌려준 인가 코드, 인가 요청의 code_challenge(S256)를 만든 원래 값(RFC 7636 형식: 영문·숫자와 - . _ ~ 로 된 43~128자),
+// 인가 요청에 쓴 주소 그대로(DISCORD_REDIRECT_URIS 중 하나). 로그인·연결의 요청 본문이고 핸들러는 @Valid로 형식만 본다
+data class DiscordCredential(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
+    @field:NotBlank val redirectUri: String,
+) : ProviderCredential {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
+}
+
+// 디스코드 계정: id_token의 sub(사용자 id), /users/@me의 인증된 email, global_name 또는 username, 아바타 주소
+data class DiscordIdentity(
+    override val subject: String,
+    override val email: String?,
+    override val displayName: String?,
+    override val avatarUrl: String?,
+) : ExternalIdentity {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
 }

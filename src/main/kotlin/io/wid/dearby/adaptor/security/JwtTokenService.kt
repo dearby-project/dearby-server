@@ -17,29 +17,29 @@ import java.time.Instant
 // access token은 RS256 JWT(sub = 사용자 id, roles = 역할 이름, exp), refresh token은 JWT가 아닌 무작위 값(DB에는 해시만)
 @Service
 class JwtTokenService(
-    private val encoder: JwtEncoder,
-    private val refreshTokens: RefreshTokenRepository,
-    private val properties: JwtProperties,
+    private val jwtEncoder: JwtEncoder,
+    private val refreshTokenRepository: RefreshTokenRepository,
+    private val jwtProperties: JwtProperties,
 ) : TokenService {
 
     override fun issue(user: User) = TokenPair(
         accessToken = accessToken(user),
-        refreshToken = refreshTokens.issue(user.id, properties.refreshTokenTtl),
+        refreshToken = refreshTokenRepository.issue(user.id, jwtProperties.refreshTokenTtl),
         user = AuthenticatedUser(user.id, user.roles),
     )
 
-    override fun consumeRefreshToken(refreshToken: String): UserId? = refreshTokens.consume(refreshToken)
+    override fun consumeRefreshToken(refreshToken: String): UserId? = refreshTokenRepository.consume(refreshToken)
 
     private fun accessToken(user: User): String {
         val now = Instant.now()
         val claims = JwtClaimsSet.builder()
-            .issuer(properties.issuer)
+            .issuer(jwtProperties.issuer)
             .subject(user.id.toString())
             .claim(TokenClaims.ROLES, user.roles.map { it.name })
             .issuedAt(now)
-            .expiresAt(now + properties.accessTokenTtl)
+            .expiresAt(now + jwtProperties.accessTokenTtl)
             .build()
         val header = JwsHeader.with(SignatureAlgorithm.RS256).build()
-        return encoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
     }
 }

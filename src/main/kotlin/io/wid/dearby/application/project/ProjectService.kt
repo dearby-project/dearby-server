@@ -20,13 +20,13 @@ import java.util.UUID
 
 // 내 프로젝트(docs/api/project.md): 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
 // 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
-// 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 여기 하나다(AppLinkResolverConfig의 Map).
+// 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 AppLinkResolvers 하나다.
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
 // 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다
 @Service
 class ProjectService(
     private val projectRepository: ProjectRepository,
-    private val appLinkResolvers: Map<AppLinkType, AppLinkResolver>,
+    private val appLinkResolvers: AppLinkResolvers,
 ) {
 
     // 내 프로젝트(목록 순서는 만든 순서)
@@ -152,7 +152,7 @@ class ProjectService(
             text.length <= RelatedApp.MAX_URL_LENGTH
         if (!acceptable || host.isNullOrBlank()) throw InvalidInputException(INVALID_URL + url)
         val appLinkType = AppLinkType.of(host)
-        val appLinkResolver = appLinkResolvers.getValue(appLinkType)
+        val appLinkResolver = appLinkResolvers[appLinkType]
         return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
     }
 

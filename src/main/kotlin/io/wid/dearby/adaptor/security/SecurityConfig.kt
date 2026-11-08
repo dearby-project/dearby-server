@@ -17,14 +17,14 @@ import org.springframework.security.web.SecurityFilterChain
 class SecurityConfig {
 
     @Bean
-    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
-        http {
+    fun securityFilterChain(httpSecurity: HttpSecurity): SecurityFilterChain {
+        httpSecurity {
             csrf { disable() }
             cors { disable() }
             sessionManagement { sessionCreationPolicy = SessionCreationPolicy.STATELESS }
             authorizeHttpRequests { authorize(anyRequest, permitAll) }
             oauth2ResourceServer { jwt { } }
         }
-        return http.build()
+        return httpSecurity.build()
     }
 }

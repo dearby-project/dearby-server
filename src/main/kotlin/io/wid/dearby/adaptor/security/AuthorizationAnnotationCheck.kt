@@ -14,11 +14,11 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 // 하나라도 빠지면 기동하지 않는다. Spring 기본 에러 핸들러처럼 이 프로젝트 패키지 밖의 핸들러는 보지 않는다
 @Component
 class AuthorizationAnnotationCheck(
-    @Qualifier("requestMappingHandlerMapping") private val handlerMapping: RequestMappingHandlerMapping,
+    @Qualifier("requestMappingHandlerMapping") private val requestMappingHandlerMapping: RequestMappingHandlerMapping,
 ) : SmartInitializingSingleton {
 
     override fun afterSingletonsInstantiated() {
-        val missing = handlerMapping.handlerMethods
+        val missing = requestMappingHandlerMapping.handlerMethods
             .filterValues { it.beanType.name.startsWith(BASE_PACKAGE) && !it.hasAuthorization() }
             .map { (mapping, method) -> "${method.beanType.simpleName}.${method.method.name} $mapping" }
         check(missing.isEmpty()) { "인가 애너테이션(@RolesAllowed·@PermitAll·@DenyAll)이 없는 핸들러: $missing" }

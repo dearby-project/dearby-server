@@ -8,7 +8,7 @@ import io.wid.dearby.domain.project.AppLinkType
 import java.net.URI
 
 // 관련 앱 링크 한 종류(App Store·Google Play·웹)의 처리. 구현은 종류마다 하나씩 adaptor/applink에 있고
-// ProjectService가 종류로 골라 쓴다(AppLinkResolverConfig의 Map. 2026-11-09 사용자 결정: 종류가 늘어도 분기가 퍼지지 않게 전략으로 나눈다)
+// AppLinkResolvers가 종류로 골라 준다(2026-11-09 사용자 결정: 종류가 늘어도 분기가 퍼지지 않게 전략으로 나눈다)
 interface AppLinkResolver {
 
     val appLinkType: AppLinkType

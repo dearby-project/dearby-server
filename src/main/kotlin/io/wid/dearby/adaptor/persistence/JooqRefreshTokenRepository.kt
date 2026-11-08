@@ -14,12 +14,12 @@ import java.util.UUID
 
 // 토큰은 UUID(SecureRandom 122비트)이고 DB에는 SHA-256(hex)만 둔다
 @Repository
-class JooqRefreshTokenRepository(private val dsl: DSLContext) : RefreshTokenRepository {
+class JooqRefreshTokenRepository(private val dslContext: DSLContext) : RefreshTokenRepository {
 
     override fun issue(userId: UserId, ttl: Duration): String {
         val token = UUID.randomUUID().toString()
         val now = now()
-        dsl.insertInto(REFRESH_TOKENS)
+        dslContext.insertInto(REFRESH_TOKENS)
             .set(REFRESH_TOKENS.TOKEN_HASH, hash(token))
             .set(REFRESH_TOKENS.USER_ID, userId)
             .set(REFRESH_TOKENS.EXPIRES_AT, now.plus(ttl))
@@ -31,7 +31,7 @@ class JooqRefreshTokenRepository(private val dsl: DSLContext) : RefreshTokenRepo
     // 조건부 update라 같은 토큰으로 동시에 요청해도 한 번만 성공
     override fun consume(token: String): UserId? {
         val now = now()
-        return dsl.update(REFRESH_TOKENS)
+        return dslContext.update(REFRESH_TOKENS)
             .set(REFRESH_TOKENS.REVOKED_AT, now)
             .where(
                 REFRESH_TOKENS.TOKEN_HASH.eq(hash(token)),

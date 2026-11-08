@@ -18,6 +18,6 @@ interface UserRepository {
     // 트랜잭션 안에서 사용자 행을 잠근다(select for update). 없는 사용자면 false
     fun lockForUpdate(id: UserId): Boolean
 
-    // 사용자를 지운다. 역할·외부 로그인 연결·refresh token·애플 토큰은 FK cascade로 함께 지워진다
+    // 사용자를 지운다. 역할·외부 로그인 연결·refresh token·제공자 토큰은 FK cascade로 함께 지워진다
     fun delete(id: UserId)
 }
