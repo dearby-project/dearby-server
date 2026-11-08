@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 뼈대만 있고 도메인 테이블과 기능 API는 없다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)과 내 계정 API만 있다: [docs/api/auth.md](docs/api/auth.md).
 
 필요한 것: JDK 25, Docker
 
@@ -20,12 +20,19 @@ docker compose up -d
 ## 로컬 실행
 
 ```sh
-cp .env.local.example .env.local   # DB_* 값을 채운다
+cp .env.local.example .env.local   # DB_*·JWT_* 값을 채운다. 로그인 제공자 값은 비워 두면 그 로그인만 꺼진다
 docker compose --env-file .env.local --profile dev up -d
 ./gradlew bootRun
 ```
 
-`--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 DB_* 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다.
+`--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다. access token 서명 키는 `JWT_KEY_PATH`(예: `data/jwt/private.pem`)에 없으면 처음 뜰 때 만든다.
+
+## 구조
+
+`adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
+
+- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다.
+- `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 저장소·외부 계정 제공자·토큰 서명 포트는 adaptor가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
 
 ## 마이그레이션
 
