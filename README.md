@@ -50,6 +50,10 @@ docker compose --env-file .env.local --profile dev up -d
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
 
+## 이름
+
+주입받는 필드와 인자(생성자, `@Bean` 메서드)는 타입 이름을 소문자로 시작해 그대로 쓴다: `userService`·`tokenService`·`userRepository`·`userIdentityRepository`·`refreshTokenRepository`·`dslContext`. 서비스와 저장소가 같은 복수형(`users`·`identities`)으로 불려 헷갈리지 않게 하려는 것이다(2026-11-09 결정). 복수형은 `Map`·`List`처럼 여러 개를 담은 것에만 쓴다(`loginProviders`).
+
 ## 마이그레이션
 
 `src/main/resources/db/migration`에 `V{번호}__{설명}.sql`을 추가한다. 앱이 뜰 때 Flyway가 적용한다. DB 이름(테이블·컬럼)만 snake_case로 쓰고 JSON·쿼리·코드는 camelCase로 쓴다.

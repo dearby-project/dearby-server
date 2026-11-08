@@ -18,17 +18,17 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 @Repository
-class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepository {
+class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdentityRepository {
 
     override fun findUserId(provider: IdentityProvider, subject: String): UserId? =
-        dsl.select(USER_IDENTITIES.USER_ID).from(USER_IDENTITIES)
+        dslContext.select(USER_IDENTITIES.USER_ID).from(USER_IDENTITIES)
             .where(USER_IDENTITIES.PROVIDER.eq(provider.name), USER_IDENTITIES.SUBJECT.eq(subject))
             .fetchOne()?.value1()
 
     // 유일 키 충돌은 제약 이름으로 가려 도메인 충돌로 바꾼다(PostgreSQL 기본 이름: 기본 키 user_identities_pkey, unique (user_id, provider)는 아래 이름)
     override fun create(userId: UserId, profile: IdentityProfile) {
         try {
-            dsl.insertInto(USER_IDENTITIES)
+            dslContext.insertInto(USER_IDENTITIES)
                 .set(USER_IDENTITIES.PROVIDER, profile.provider.name)
                 .set(USER_IDENTITIES.SUBJECT, profile.subject)
                 .set(USER_IDENTITIES.USER_ID, userId)
@@ -45,7 +45,7 @@ class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepo
         }
     }
 
-    override fun updateProfile(profile: IdentityProfile): UserId? = dsl.update(USER_IDENTITIES)
+    override fun updateProfile(profile: IdentityProfile): UserId? = dslContext.update(USER_IDENTITIES)
         .set(USER_IDENTITIES.EMAIL, profile.sentOrStored(IdentityField.EMAIL, USER_IDENTITIES.EMAIL, profile.email))
         .set(
             USER_IDENTITIES.DISPLAY_NAME,
@@ -60,7 +60,7 @@ class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepo
         .fetchOne(USER_IDENTITIES.USER_ID)
 
     override fun findAllByUser(userId: UserId): List<StoredIdentity> =
-        dsl.selectFrom(USER_IDENTITIES).where(USER_IDENTITIES.USER_ID.eq(userId)).fetch().map {
+        dslContext.selectFrom(USER_IDENTITIES).where(USER_IDENTITIES.USER_ID.eq(userId)).fetch().map {
             StoredIdentity(
                 IdentityProvider.valueOf(it.provider!!),
                 it.subject!!,
@@ -71,7 +71,7 @@ class JooqUserIdentityRepository(private val dsl: DSLContext) : UserIdentityRepo
             )
         }
 
-    override fun delete(provider: IdentityProvider, userId: UserId): Boolean = dsl.deleteFrom(USER_IDENTITIES)
+    override fun delete(provider: IdentityProvider, userId: UserId): Boolean = dslContext.deleteFrom(USER_IDENTITIES)
         .where(USER_IDENTITIES.PROVIDER.eq(provider.name), USER_IDENTITIES.USER_ID.eq(userId))
         .execute() == 1
 

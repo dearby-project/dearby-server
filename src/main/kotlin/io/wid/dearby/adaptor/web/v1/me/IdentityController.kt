@@ -29,44 +29,44 @@ import java.time.OffsetDateTime
 // 다른 Dearby 계정에 연결된 외부 계정 409 IDENTITY_ALREADY_LINKED, 이 계정에 같은 제공자의 다른 계정이 이미 있으면 409 PROVIDER_ALREADY_LINKED
 @RestController
 @RequestMapping("/v1/me/identities")
-class IdentityController(private val users: UserService, private val auth: AuthService) {
+class IdentityController(private val userService: UserService, private val authService: AuthService) {
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping
     fun list(@AuthenticationPrincipal jwt: Jwt) =
-        IdentityListResponse(users.identities(jwt.userId()).map(IdentityResponse::from))
+        IdentityListResponse(userService.identities(jwt.userId()).map(IdentityResponse::from))
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/google")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: GoogleCredential) =
-        auth.link(jwt.userId(), credential)
+        authService.link(jwt.userId(), credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleIdTokenCredential) =
-        auth.link(jwt.userId(), credential)
+        authService.link(jwt.userId(), credential)
 
     // 애플 웹 방식(Android): /v1/auth/apple/web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple/web/exchange")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleWebCredential) =
-        auth.link(jwt.userId(), credential)
+        authService.link(jwt.userId(), credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/discord")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: DiscordCredential) =
-        auth.link(jwt.userId(), credential)
+        authService.link(jwt.userId(), credential)
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{provider}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun unlink(@AuthenticationPrincipal jwt: Jwt, @PathVariable("provider") provider: IdentityProvider) =
-        auth.unlink(jwt.userId(), provider)
+        authService.unlink(jwt.userId(), provider)
 }
 
 data class IdentityListResponse(val items: List<IdentityResponse>)

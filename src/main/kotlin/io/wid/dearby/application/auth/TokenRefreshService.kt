@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional
 
 // refresh token 회전과 로그아웃(POST /v1/auth/refresh·logout)
 @Service
-class TokenRefreshService(private val users: UserService, private val tokens: TokenService) {
+class TokenRefreshService(private val userService: UserService, private val tokenService: TokenService) {
 
     /**
      * 쓴 refresh token은 폐기하고(회전) 사용자를 다시 읽어 최신 역할로 새 쌍을 발급한다. 발급이 실패하면 폐기도 되돌린다.
@@ -17,14 +17,15 @@ class TokenRefreshService(private val users: UserService, private val tokens: To
     @Throws(AuthenticationFailedException::class)
     @Transactional
     fun refresh(refreshToken: String): TokenPair {
-        val userId = tokens.consumeRefreshToken(refreshToken) ?: throw AuthenticationFailedException(INVALID)
-        val user = users.findById(userId) ?: throw AuthenticationFailedException(INVALID, "User not found: $userId")
-        return tokens.issue(user)
+        val userId = tokenService.consumeRefreshToken(refreshToken) ?: throw AuthenticationFailedException(INVALID)
+        val user = userService.findById(userId)
+            ?: throw AuthenticationFailedException(INVALID, "User not found: $userId")
+        return tokenService.issue(user)
     }
 
     // 이미 무효여도 성공으로 본다
     fun logout(refreshToken: String) {
-        tokens.consumeRefreshToken(refreshToken)
+        tokenService.consumeRefreshToken(refreshToken)
     }
 
     private companion object {

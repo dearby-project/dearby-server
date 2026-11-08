@@ -19,29 +19,29 @@ import org.springframework.web.bind.annotation.RestController
 // 연결된 외부 계정이면 그 사용자로, 처음 보는 외부 계정이면 사용자를 만들어 200 TokenPair. 토큰 없이 받는다(@PermitAll)
 @RestController
 @RequestMapping("/v1/auth")
-class SignInController(private val auth: AuthService) {
+class SignInController(private val authService: AuthService) {
 
     // 증표에 넣을 1회용 nonce(구글·애플, 10분). 모르는 제공자 이름·nonce를 쓰지 않는 제공자(디스코드) 400, 꺼져 있으면 503
     @PermitAll
     @PostMapping("/{provider}/nonce")
-    fun nonce(@PathVariable("provider") provider: IdentityProvider) = NonceResponse(auth.issueNonce(provider))
+    fun nonce(@PathVariable("provider") provider: IdentityProvider) = NonceResponse(authService.issueNonce(provider))
 
     @PermitAll
     @PostMapping("/google")
-    fun google(@Valid @RequestBody credential: GoogleCredential): TokenPair = auth.signIn(credential)
+    fun google(@Valid @RequestBody credential: GoogleCredential): TokenPair = authService.signIn(credential)
 
     @PermitAll
     @PostMapping("/apple")
-    fun apple(@Valid @RequestBody credential: AppleIdTokenCredential): TokenPair = auth.signIn(credential)
+    fun apple(@Valid @RequestBody credential: AppleIdTokenCredential): TokenPair = authService.signIn(credential)
 
     // 애플 웹 방식(Android)의 마지막 단계(AppleWebController의 start·callback 다음)
     @PermitAll
     @PostMapping("/apple/web/exchange")
-    fun appleWeb(@Valid @RequestBody credential: AppleWebCredential): TokenPair = auth.signIn(credential)
+    fun appleWeb(@Valid @RequestBody credential: AppleWebCredential): TokenPair = authService.signIn(credential)
 
     @PermitAll
     @PostMapping("/discord")
-    fun discord(@Valid @RequestBody credential: DiscordCredential): TokenPair = auth.signIn(credential)
+    fun discord(@Valid @RequestBody credential: DiscordCredential): TokenPair = authService.signIn(credential)
 }
 
 data class NonceResponse(val nonce: String)
