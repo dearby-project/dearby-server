@@ -1,0 +1,233 @@
+# 로그인 API
+
+2026-11-08 결정: 로그인은 디스코드·구글·애플 세 가지만 쓴다. 패스키는 없다. 프로필과 핸들은 다음 단계에서 붙인다.
+
+- 어느 제공자든 처음 로그인하면 그 자리에서 계정(역할 USER)을 만든다.
+- 이메일로 계정을 합치지 않는다. 다른 제공자로 로그인하면 다른 계정이 된다. 한 계정으로 묶으려면 로그인한 상태에서 다른 제공자를 연결한다.
+- 한 계정에는 제공자마다 외부 계정 하나만 연결된다. 외부 계정 하나는 한 계정에만 연결된다.
+
+## 공통
+
+- 기본 경로 `/v1`, JSON 이름은 camelCase, 시각은 ISO 8601이다.
+- 폼·쿼리 값은 snake_case 이름도 받는다(같은 값이 두 이름으로 오면 camelCase가 이긴다). 예: 애플 콜백의 `id_token`. JSON 본문은 camelCase만 받는다.
+- 오류 본문은 RFC 9457 ProblemDetail이다. `detail`은 사용자에게 보여도 되는 문장이고, 앱이 경우를 나눠야 할 때만 `code`가 붙는다. 앱은 상태 코드와 `code`로 분기하고 `detail`은 안내 문구로만 쓴다.
+
+```json
+{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "마지막 로그인 수단은 해제할 수 없습니다", "instance": "/v1/me/identities/google", "code": "LAST_SIGN_IN_METHOD"}
+```
+
+### 인증과 인가
+
+- 로그인한 사용자용 경로는 `Authorization: Bearer <accessToken>`이 필요하다. 토큰이 없으면 401이고 `WWW-Authenticate: Bearer` 헤더가 붙는다. 역할(USER)이 없는 토큰이면 403이다.
+- 인가는 각 핸들러에 붙인 표준 애너테이션이 정한다: 로그인 사용자용은 `@RolesAllowed(UserRole.Name.USER)`, refresh·로그인·nonce·애플 웹 방식·로그아웃은 `@PermitAll`. 애너테이션이 빠진 핸들러가 있으면 서버가 뜨지 않는다.
+- access token의 `roles` 클레임이 `ROLE_` 권한이 된다(`spring.security.oauth2.resourceserver.jwt.authorities-claim-name`·`authority-prefix`).
+- Bearer가 붙어 있으면 어느 경로든 핸들러보다 먼저 확인한다. 그래서 앱은 refresh·로그인·nonce를 부를 때 만료된 access token을 `Authorization`에 붙이지 않는다. 잘못됐거나 만료된 Bearer가 오면 그 경로가 `@PermitAll`이어도 401이다.
+
+### 토큰
+
+로그인·refresh 성공 응답(TokenPair):
+
+```json
+{"accessToken": "<JWT>", "refreshToken": "<무작위 값>", "user": {"id": "<사용자 UUID>", "roles": ["USER"]}}
+```
+
+- access token: 서버가 `JWT_KEY_PATH`의 RSA 키로 서명한 RS256 JWT. `sub` 사용자 id, `roles` 역할, `iss` 서버(`JWT_ISSUER`), `exp` 1분 뒤.
+- refresh token: JWT가 아닌 무작위 값. 90일. 서버에는 해시만 둔다. 한 번 쓰면 폐기하고 새 쌍을 준다(회전).
+- 앱 동작: access token으로 401을 받으면 refresh를 한 번 한다. refresh도 401이면 저장한 토큰을 지우고 로그아웃 상태로 돌아간다. 네트워크 오류·5xx면 토큰을 남긴다. 동시에 여러 요청이 401을 받아도 refresh는 한 번만 한다(회전하므로 두 번째는 401이다).
+
+## 엔드포인트
+
+본문이 제공자마다 다른 로그인·연결은 제공자별 경로이고, 본문이 없거나 모두 같은 nonce·해제는 경로 변수 `{provider}`(apple·google·discord)로 받는다. 모르는 제공자 이름은 400이다.
+
+| 메서드·경로 | 인가 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| POST /v1/auth/{provider}/nonce | 없음 | 없음 | 200 `{nonce}` (구글·애플, 10분, 한 번만) |
+| POST /v1/auth/google | 없음 | `{idToken, nonce}` | 200 TokenPair |
+| POST /v1/auth/apple | 없음 | `{idToken, nonce, code?, displayName?}` | 200 TokenPair |
+| POST /v1/auth/apple/web/start | 없음 | `{verifierHash}` | 200 `{authorizeUrl}` |
+| POST /v1/auth/apple/callback | 없음 | 애플 form_post | 303 `dearby://auth/apple?code=…` 또는 `?error=cancelled\|failed` |
+| POST /v1/auth/apple/web/exchange | 없음 | `{code, verifier}` | 200 TokenPair |
+| POST /v1/auth/discord | 없음 | `{code, codeVerifier, redirectUri}` | 200 TokenPair |
+| POST /v1/auth/refresh | 없음 | `{refreshToken}` | 200 TokenPair |
+| POST /v1/auth/logout | 없음 | `{refreshToken}` | 204 (이미 무효여도 204) |
+| GET /v1/me | USER | 없음 | 200 `{id, createdAt, signInMethods: {apple, google, discord}}` |
+| DELETE /v1/me | USER | 없음 | 204 (이미 지운 계정이어도 204) |
+| GET /v1/me/identities | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
+| POST /v1/me/identities/google | USER | 로그인과 같다 | 204 |
+| POST /v1/me/identities/apple | USER | 로그인과 같다 | 204 |
+| POST /v1/me/identities/apple/web/exchange | USER | `{code, verifier}` | 204 |
+| POST /v1/me/identities/discord | USER | 로그인과 같다 | 204 |
+| DELETE /v1/me/identities/{provider} | USER | 없음 | 204 |
+
+- 로그인 응답은 새 계정이든 기존 계정이든 200이다. 처음 가입인지는 다음 단계의 프로필 상태로 판단한다.
+- 형식이 틀린 본문(빈 값, 틀린 모양)은 제공자 설정과 관계없이 400이다. 형식이 맞으면 꺼진 제공자는 503 `PROVIDER_DISABLED`다.
+
+### 꺼진 제공자
+
+설정 값이 비어 있는 제공자는 꺼진다. 서버는 그대로 뜨고 그 제공자의 경로만 503 `PROVIDER_DISABLED`를 준다. 아무 제공자도 설정하지 않아도 로컬 개발은 된다(refresh·내 계정 경로는 그대로 동작한다). 앱은 503 `PROVIDER_DISABLED`를 받으면 그 버튼을 숨긴다.
+
+| 제공자 | 켜지는 조건 |
+| --- | --- |
+| 구글 | `GOOGLE_CLIENT_IDS`가 하나 이상 |
+| 애플 | `APPLE_CLIENT_IDS`가 하나 이상. 웹 방식은 `APPLE_SERVICES_ID`·`APPLE_CALLBACK_URL`도 있어야 하고 없으면 `/web/start`만 503 |
+| 디스코드 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET`·`DISCORD_REDIRECT_URIS` 모두 |
+
+## 구글
+
+1. `POST /v1/auth/google/nonce`로 nonce를 받는다.
+2. 앱의 구글 SDK 요청에 그 nonce를 그대로 넣는다(iOS `GIDSignIn`의 nonce, Android `GetGoogleIdOption`의 nonce).
+3. SDK가 준 ID 토큰을 `POST /v1/auth/google {idToken, nonce}`로 보낸다. 연결은 같은 본문을 `POST /v1/me/identities/google`로 보낸다.
+
+서버가 확인하는 것: 구글 공개키(`https://www.googleapis.com/oauth2/v3/certs`) 서명, `iss`가 `https://accounts.google.com` 또는 `accounts.google.com`, `aud`가 `GOOGLE_CLIENT_IDS` 중 하나, 만료, `nonce` 클레임이 서버가 발급한 값과 같고 아직 쓰지 않았는지. 계정 식별자는 `sub`다. 이메일은 `email_verified`가 true일 때만 저장하고 이름(`name`)·사진(`picture`)을 함께 둔다. 구글 토큰은 받지 않으므로 해제·삭제 때 폐기할 것도 없다.
+
+`GOOGLE_CLIENT_IDS`에는 Android가 `serverClientId`로 쓰는 웹 클라이언트 id와 iOS 클라이언트 id를 쉼표로 함께 넣는다(두 SDK가 `aud`를 다르게 보낸다).
+
+## 애플
+
+### 네이티브(iOS)와 웹(Apple JS)
+
+1. `POST /v1/auth/apple/nonce`로 nonce를 받는다.
+2. 인가 요청에 그 nonce를 해시하지 않고 그대로 넣는다(iOS `ASAuthorizationAppleIDRequest.nonce`, scope `fullName`·`email`).
+3. `POST /v1/auth/apple {idToken, nonce, code, displayName}`: `idToken`은 identity token, `code`는 authorization code, `displayName`은 첫 인가 때만 오는 이름. 연결은 같은 본문을 `POST /v1/me/identities/apple`로 보낸다.
+
+Apple JS(웹)는 Services ID로 같은 흐름을 쓴다. 그 Services ID도 `APPLE_CLIENT_IDS`에 넣는다.
+
+### 웹 방식(Android)
+
+1. 앱이 무작위 verifier(43자 이상)를 만들고 `verifierHash = BASE64URL(SHA256(verifier))`(패딩 없음, 43자)를 `POST /v1/auth/apple/web/start`로 보낸다.
+2. 받은 `authorizeUrl`을 Custom Tab으로 연다.
+3. 애플이 Services ID의 Return URL(`APPLE_CALLBACK_URL`, 이 서버의 `/v1/auth/apple/callback`)로 form_post한다. 서버는 identity token을 확인하고 authorization code를 애플 토큰으로 바꾼 뒤 `dearby://auth/apple?code=<1회용>`으로 돌려보낸다. 취소면 `?error=cancelled`, 그 밖의 실패는 `?error=failed`다. 주소에 토큰은 싣지 않는다.
+4. 앱은 그 code와 verifier로 `POST /v1/auth/apple/web/exchange`(로그인) 또는 `POST /v1/me/identities/apple/web/exchange`(연결)를 부른다. 결과 code는 10분, 한 번만 쓰고, verifier가 없는 다른 앱은 바꿔 갈 수 없다. 401이면 처음부터 다시 한다.
+
+애플은 https Return URL만 받고 localhost를 받지 않는다. 그래서 로컬 서버로는 웹 방식을 끝까지 확인할 수 없다(https 터널이 필요하다).
+
+### 서버가 확인하는 것
+
+애플 공개키(`https://appleid.apple.com/auth/keys`) 서명, `iss`가 `https://appleid.apple.com`, `aud`가 `APPLE_CLIENT_IDS` 중 하나, 만료, `nonce`가 서버가 발급한 값과 같고 아직 쓰지 않았는지. 계정 식별자는 `sub`이고 이메일은 받은 그대로 둔다(가린 이메일 `@privaterelay.appleid.com`일 수 있다).
+
+### 애플 토큰
+
+App Store 심사 기준 5.1.1(v)에 따라 계정 삭제 때 애플 토큰을 폐기한다. 서버는 authorization code를 `.p8` 키(`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY_PATH`)로 서명한 client secret으로 애플 refresh token으로 바꿔 `apple_tokens`에 둔다(기존 서비스처럼 평문, 로그인·연결 뒤 저장하거나 바꾼다). 연결 해제·계정 삭제 때 그 토큰을 폐기한다. 키가 없거나 읽지 못하면, 또는 교환·저장·폐기가 실패하면 로그만 남기고 로그인·해제·삭제는 그대로 진행한다. 다음 로그인 때 다시 저장된다.
+
+## 디스코드
+
+### 흐름(PKCE)
+
+1. 앱·웹이 `codeVerifier`(영문·숫자와 `-` `.` `_` `~`로 된 43~128자 무작위 값), `codeChallenge = BASE64URL(SHA256(codeVerifier))`, 무작위 `state`를 만든다.
+2. 디스코드 인가 주소를 연다.
+
+```
+https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIENT_ID>&scope=openid%20identify%20email&redirect_uri=<redirectUri>&state=<state>&code_challenge=<codeChallenge>&code_challenge_method=S256
+```
+
+   - iOS: `ASWebAuthenticationSession`, callback scheme `discord-<DISCORD_CLIENT_ID>`
+   - Android: Custom Tab과 scheme `discord-<DISCORD_CLIENT_ID>`의 intent filter
+   - 웹: 브라우저를 그 주소로 보내고 돌아오는 페이지(예: `/auth/discord/callback`)에서 `code`·`state`를 읽는다
+
+3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다(`iss`가 있으면 `https://discord.com`인지도). `error=access_denied`면 사용자가 취소한 것이다.
+4. `POST /v1/auth/discord {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 연결은 같은 본문을 `POST /v1/me/identities/discord`로 보낸다.
+
+앱·웹은 디스코드 Client ID(공개 값)를 빌드 설정으로 가진다. 서버가 꺼져 있으면 4번에서 503 `PROVIDER_DISABLED`다.
+
+### 서버가 확인하는 것
+
+1. 서버 상태 없이 `redirectUri`가 `DISCORD_REDIRECT_URIS`에 글자 그대로 있는지 본다(없으면 400, 디스코드를 부르지 않는다).
+2. `https://discord.com/api/v10/oauth2/token`에 client id·client secret·`code`·`redirect_uri`·`code_verifier`로 코드를 바꾼다.
+3. 받은 `id_token`을 디스코드 공개키(`https://discord.com/api/oauth2/keys`, RS256) 서명, `iss` `https://discord.com`, `aud` `DISCORD_CLIENT_ID`, 만료로 확인하고 `sub`(디스코드 사용자 id)로 계정을 정한다. 구글·애플과 같은 ID 토큰 구조다.
+4. 받은 access token으로 `/users/@me`를 한 번 불러 이름(`global_name`, 없으면 `username`)·아바타·인증된 이메일(`verified`가 true일 때만)을 채운다. 그 `id`가 `sub`와 다르면 401이다.
+5. 디스코드 토큰은 저장하지 않는다.
+
+코드가 만료됐거나 이미 썼거나 verifier·redirect_uri가 맞지 않으면(`invalid_grant`) 401, scope에 `openid identify`가 없어 `id_token`이 오지 않으면 400, 디스코드가 응답하지 않거나 5xx·429·`invalid_client`(설정 오류)면 502다.
+
+### 서버 콜백 대신 PKCE를 쓰는 이유
+
+같은 디스코드 앱의 "디스코드 연결"(기존 서비스)은 서버 콜백 방식이다. 로그인은 클라이언트 PKCE가 더 맞아 이렇게 정했다.
+
+- 디스코드 문서가 비밀 값을 가진 서버가 있는 모바일 앱에 권하는 방식이 이것이다: 앱이 PKCE로 인가 코드를 받아 code·verifier·redirect URI를 서버에 보내고, 서버가 client secret과 함께 바꾼다.
+- 서버에 디스코드용 상태 표·콜백 경로·1회용 결과 code가 필요 없고 서버 호출이 한 번이다.
+- iOS·Android·웹이 같은 흐름을 쓰고 redirect URI만 다르다.
+- 로그인에는 결과를 묶을 Bearer가 없어서, 서버 콜백이면 Android에서 다른 앱이 가로챈 결과를 쓰지 못하게 하는 verifier 묶기(애플 웹 방식처럼)를 따로 만들어야 한다. PKCE는 그 일을 표준으로 한다.
+- 대신 redirect URI를 클라이언트마다(앱 scheme, 웹 origin마다) 포털에 등록해야 하고, 클라이언트가 Client ID를 가져야 한다.
+
+### 디스코드 개발자 포털에 등록할 redirect URI
+
+포털 > 앱 > OAuth2 > Redirects에 아래 값을 등록하고, 서버의 `DISCORD_REDIRECT_URIS`에도 같은 값을 쉼표로 넣는다. 기존 "디스코드 연결"용 서버 콜백은 로그인에 쓰지 않는다.
+
+| 쓰는 곳 | redirect URI |
+| --- | --- |
+| iOS·Android 앱(로컬·운영 같다) | `discord-<DISCORD_CLIENT_ID>:/authorize/callback` |
+| 로컬 웹 개발 서버(3000번 포트일 때) | `http://localhost:3000/auth/discord/callback` |
+| 운영 웹(웹을 붙일 때) | `https://<웹 도메인>/auth/discord/callback` |
+
+로컬 `.env.local` 예: `DISCORD_REDIRECT_URIS=discord-<DISCORD_CLIENT_ID>:/authorize/callback,http://localhost:3000/auth/discord/callback`
+
+앱 scheme은 디스코드 문서가 모바일에 쓰는 `discord-<앱 ID>:/authorize/callback` 모양을 따랐다. `dearby://auth/discord` 같은 다른 scheme을 포털이 받는지는 확인하지 않았다.
+
+### 로컬에서 손으로 확인하기
+
+웹 앱이 없어도 확인할 수 있다. 위 로컬 웹 redirect URI를 등록하고, 1번 값으로 인가 주소를 브라우저에서 연다. 승인하면 브라우저가 `http://localhost:3000/auth/discord/callback?code=…&state=…`로 가며(페이지가 없어도 주소창에 보인다), 그 code와 codeVerifier로 `POST /v1/auth/discord`를 부른다. 인가 코드는 몇 분 안에 만료되고 한 번만 쓸 수 있다.
+
+## 내 계정
+
+### GET /v1/me
+
+`{id, createdAt, signInMethods: {apple, google, discord}}`. `createdAt`은 가입 시각, `signInMethods`는 제공자별 연결 여부다. 토큰은 맞지만 계정이 지워졌으면 401이다.
+
+### GET /v1/me/identities
+
+`{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다. 이름·이메일·사진은 연결할 때(처음 로그인할 때) 받은 값이고 다시 로그인해도 바꾸지 않는다.
+
+### 연결: POST /v1/me/identities/{google|apple|apple/web/exchange|discord}
+
+로그인한 상태에서 다른 제공자의 증표를 로그인과 같은 본문으로 보낸다. 같은 확인을 거쳐 204.
+
+- 그 외부 계정이 이미 이 계정에 연결돼 있으면 그대로 204
+- 다른 계정에 연결된 외부 계정이면 409 `IDENTITY_ALREADY_LINKED`
+- 이 계정에 같은 제공자의 다른 계정이 이미 있으면 409 `PROVIDER_ALREADY_LINKED`(먼저 해제한다)
+
+### 해제: DELETE /v1/me/identities/{provider}
+
+204. 연결된 외부 계정이 하나뿐이면 409 `LAST_SIGN_IN_METHOD`, 그 제공자가 연결돼 있지 않으면 404다. 애플이면 보관한 애플 토큰을 폐기한다(실패해도 해제는 된다). 두 수단을 동시에 해제해도 하나는 남는다(사용자 행을 잠근다).
+
+### 계정 삭제: DELETE /v1/me
+
+204. 되돌릴 수 없다. 보관한 애플 토큰 폐기를 먼저 시도하고(실패해도 진행) 계정과 역할·외부 계정 연결·refresh token·애플 토큰을 지운다. 이미 발급한 access token은 1분 안에 끝난다. 앱은 성공하면 저장한 토큰을 지운다.
+
+## 오류
+
+| 상태 | code | 언제 |
+| --- | --- | --- |
+| 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용하지 않은 디스코드 redirectUri, 디스코드 scope 부족 |
+| 401 | | access token 없음·잘못됨·만료(로그인 사용자용 경로, Bearer가 붙은 모든 경로), 제공자 증표 확인 실패, nonce·인가 코드·웹 방식 결과가 없음·만료·이미 씀, refresh token 무효, 지워진 계정 |
+| 403 | | 역할(USER)이 없는 토큰 |
+| 404 | | 해제하려는 제공자가 연결돼 있지 않음 |
+| 409 | `IDENTITY_ALREADY_LINKED` | 연결하려는 외부 계정이 다른 계정에 연결돼 있음 |
+| 409 | `PROVIDER_ALREADY_LINKED` | 같은 제공자의 다른 계정이 이미 연결돼 있음 |
+| 409 | `LAST_SIGN_IN_METHOD` | 마지막 로그인 수단은 해제할 수 없음 |
+| 502 | | 제공자(공개키·토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류 |
+| 503 | `PROVIDER_DISABLED` | 그 제공자의 설정이 비어 있음 |
+
+## 설정
+
+값은 환경 변수로 넣는다. 로컬은 `.env.local`(`.env.local.example` 참고)을 local 프로필이 읽는다. 외부 호출은 연결 5초·읽기 10초에서 끊는다(`spring.http.clients`).
+
+| 키 | 뜻 |
+| --- | --- |
+| `JWT_KEY_PATH` | access token 서명용 RSA 개인키(PKCS#8 PEM) 경로. 없으면 기동할 때 만든다. 여러 서버·재배포 사이에 유지되는 경로여야 한다(필수) |
+| `JWT_ISSUER` | access token의 `iss`(필수) |
+| `APPLE_CLIENT_IDS` | identity token `aud`로 받을 값(쉼표 구분): iOS 번들 ID, Services ID |
+| `APPLE_SERVICES_ID` | 웹 방식 인가 요청의 client_id |
+| `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple/callback`, https) |
+| `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY_PATH` | 애플 토큰 받기·폐기용 `.p8` 키(이 기기의 파일 경로) |
+| `GOOGLE_CLIENT_IDS` | ID 토큰 `aud`로 허용할 OAuth 클라이언트 id(쉼표 구분) |
+| `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` | 디스코드 개발자 포털 앱의 Client ID·Client Secret("디스코드 연결"과 같은 앱) |
+| `DISCORD_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교) |
+
+## 기존 서비스(dearby-api)와 다른 점
+
+- 패스키가 없다. 처음 보는 외부 계정은 202(`linkToken`)로 고르게 하지 않고 바로 계정을 만든다(`/register` 없음).
+- 연결은 `linkToken` 대신 그 제공자의 증표를 보낸다. 다른 계정에 연결된 외부 계정은 400이 아니라 409 `IDENTITY_ALREADY_LINKED`, 같은 제공자 중복은 409 `PROVIDER_ALREADY_LINKED`다.
+- 애플 nonce 응답은 `{nonce}`이고 로그인 본문은 `{idToken, nonce, code, displayName}`이다(기존 `{challengeId, nonce}`, `{challengeId, identityToken, authorizationCode, displayName}`).
+- 디스코드 로그인이 새로 생겼다.
+- 애플 토큰은 `user_identities`가 아니라 auth가 쓰는 `apple_tokens`에 둔다.
+- 꺼진 제공자의 503에 `code: PROVIDER_DISABLED`가 붙고, 제공자 호출 실패는 401이 아니라 502다.
