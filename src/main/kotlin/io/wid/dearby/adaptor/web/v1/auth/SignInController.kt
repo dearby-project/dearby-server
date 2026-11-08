@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
-// 간편 로그인(docs/api/auth.md). 본문이 제공자마다 달라 제공자별 엔드포인트로 받고, 모두 같은 AuthService.signIn을 부른다(제공자 분기는 AuthService 한 곳).
+// 간편 로그인(docs/api/auth.md). 본문이 제공자마다 달라 제공자별 엔드포인트로 받고, 모두 같은 AuthService.signIn을 부른다(제공자를 고르는 곳은 LoginProviders 한 곳).
 // 연결된 외부 계정이면 그 사용자로, 처음 보는 외부 계정이면 사용자를 만들어 200 TokenPair. 토큰 없이 받는다(@PermitAll)
 @RestController
 @RequestMapping("/v1/auth")

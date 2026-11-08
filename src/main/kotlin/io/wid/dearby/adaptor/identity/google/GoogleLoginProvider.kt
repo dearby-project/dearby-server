@@ -12,8 +12,7 @@ import io.wid.dearby.application.auth.SignInState
 import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
-import io.wid.dearby.application.auth.required.IdentityVerifier
-import io.wid.dearby.application.auth.required.NonceIssuer
+import io.wid.dearby.application.auth.required.LoginProvider
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.user.IdentityProvider
@@ -30,20 +29,21 @@ import java.util.UUID
 // 구글 공개키 서명·iss(두 표기)·aud(허용 client id 중 하나)·만료·nonce로 확인한다. 구글 토큰은 받지 않으므로 폐기할 것도 없다
 @Component
 @EnableConfigurationProperties(GoogleProperties::class)
-class GoogleIdentityVerifier(
-    private val properties: GoogleProperties,
-    private val states: SignInStateRepository,
-    requestFactory: ClientHttpRequestFactory,
-) : IdentityVerifier,
-    NonceIssuer {
+class GoogleLoginProvider(
+    private val googleProperties: GoogleProperties,
+    private val signInStateRepository: SignInStateRepository,
+    clientHttpRequestFactory: ClientHttpRequestFactory,
+) : LoginProvider {
 
     override val provider = IdentityProvider.GOOGLE
 
     private val decoder = idTokenDecoder(
-        properties.jwkSetUri,
-        requestFactory,
+        googleProperties.jwkSetUri,
+        clientHttpRequestFactory,
         claimValidator(JwtClaimNames.ISS) { it.getClaimAsString(JwtClaimNames.ISS) in ISSUERS },
-        claimValidator(JwtClaimNames.AUD) { jwt -> jwt.audience.orEmpty().any { it in properties.allowedClientIds } },
+        claimValidator(JwtClaimNames.AUD) { jwt ->
+            jwt.audience.orEmpty().any { it in googleProperties.allowedClientIds }
+        },
     ).apply {
         // 기본 변환은 iss를 URL로 바꾸는데 구글의 두 번째 표기(accounts.google.com)는 URL이 아니다. 문자열 그대로 두고 위에서 비교한다
         setClaimSetConverter(
@@ -55,7 +55,7 @@ class GoogleIdentityVerifier(
     override fun issueNonce(): String {
         requireConfigured()
         val nonce = newNonce()
-        states.issue(SignInStep.NONCE, SignInState(provider, nonce = nonce), stateId(nonce))
+        signInStateRepository.issue(SignInStep.NONCE, SignInState(provider, nonce = nonce), stateId(nonce))
         return nonce
     }
 
@@ -63,7 +63,7 @@ class GoogleIdentityVerifier(
         check(credential is GoogleCredential) { "Not a Google credential: ${credential.provider}" }
         requireConfigured()
         // nonce는 한 번만 쓴다. ID 토큰의 nonce 클레임은 앱이 SDK 요청에 넣은 값이 그대로 돌아온다(해시하지 않는다)
-        val issued = states.consume(stateId(credential.nonce), SignInStep.NONCE, provider)?.nonce
+        val issued = signInStateRepository.consume(stateId(credential.nonce), SignInStep.NONCE, provider)?.nonce
             ?.takeIf { MessageDigest.isEqual(it.toByteArray(), credential.nonce.toByteArray()) }
             ?: throw AuthenticationFailedException("nonce가 없거나 만료되었습니다")
         val jwt = decoder.decodeIdToken(credential.idToken, NAME)
@@ -76,8 +76,8 @@ class GoogleIdentityVerifier(
     }
 
     private fun requireConfigured() {
-        if (properties.allowedClientIds.isEmpty()) {
-            throw IdentityVerifier.disabled(NAME, "dearby.google.client-ids(GOOGLE_CLIENT_IDS) missing")
+        if (googleProperties.allowedClientIds.isEmpty()) {
+            throw LoginProvider.disabled(NAME, "dearby.google.client-ids(GOOGLE_CLIENT_IDS) missing")
         }
     }
 

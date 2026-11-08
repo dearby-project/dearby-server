@@ -3,8 +3,6 @@ package io.wid.dearby.application.auth
 import io.wid.dearby.application.auth.required.AppleTokenClient
 import io.wid.dearby.application.auth.required.AppleTokenRepository
 import io.wid.dearby.application.auth.required.AppleWebFlow
-import io.wid.dearby.application.auth.required.IdentityVerifier
-import io.wid.dearby.application.auth.required.NonceIssuer
 import io.wid.dearby.application.auth.required.TokenService
 import io.wid.dearby.application.user.IdentityConflicts
 import io.wid.dearby.application.user.UserService
@@ -28,7 +26,7 @@ import java.net.URI
 // 동시 가입의 중복 키 오류 뒤 PostgreSQL이 그 트랜잭션의 다음 쿼리를 거절하므로(current transaction is aborted) 다시 찾기가 실패한다
 @Service
 class AuthService(
-    private val verifiers: Map<IdentityProvider, IdentityVerifier>,
+    private val loginProviders: LoginProviders,
     private val appleWeb: AppleWebFlow,
     private val users: UserService,
     private val appleTokens: AppleTokenRepository,
@@ -38,22 +36,13 @@ class AuthService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    init {
-        // IdentityVerifierConfig가 만든 Map 빈이 그대로 들어왔는지(키가 빈 이름이 아니라 제공자인지) 기동 로그로 남긴다
-        log.info("Identity verifiers: {}", verifiers.keys)
-    }
-
     /**
-     * 증표에 넣을 1회용 nonce(구글·애플, 10분). nonce를 쓰는 제공자의 확인 구현이 NonceIssuer도 구현한다.
-     * @throws InvalidInputException nonce를 쓰지 않는 제공자(디스코드)일 때
+     * 증표에 넣을 1회용 nonce(10분). nonce를 쓰는 제공자만 발급한다(LoginProvider.issueNonce).
+     * @throws InvalidInputException nonce를 쓰지 않는 제공자일 때
      * @throws ServiceUnavailableException 제공자 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      */
     @Throws(InvalidInputException::class, ServiceUnavailableException::class)
-    fun issueNonce(provider: IdentityProvider): String {
-        val verifier = verifier(provider)
-        if (verifier !is NonceIssuer) throw InvalidInputException("${provider.apiName} 로그인은 nonce를 쓰지 않습니다")
-        return verifier.issueNonce()
-    }
+    fun issueNonce(provider: IdentityProvider): String = loginProviders[provider].issueNonce()
 
     /**
      * 연결된 외부 계정이면 그 사용자로, 처음 보는 외부 계정이면 사용자를 만들어 토큰을 발급한다.
@@ -69,7 +58,7 @@ class AuthService(
         UpstreamFailedException::class,
     )
     fun signIn(credential: ProviderCredential): TokenPair {
-        val identity = verify(credential)
+        val identity = loginProviders.verify(credential)
         val user = users.findByIdentity(identity) ?: try {
             users.createWithIdentity(identity)
         } catch (e: ConflictException) {
@@ -111,7 +100,7 @@ class AuthService(
         UpstreamFailedException::class,
     )
     fun link(userId: UserId, credential: ProviderCredential) {
-        val identity = verify(credential)
+        val identity = loginProviders.verify(credential)
         users.link(userId, identity)
         rememberAppleToken(identity)
     }
@@ -136,13 +125,6 @@ class AuthService(
         users.identities(userId).forEach { revokeProviderToken(userId, it, storedProviderToken(it)) }
         users.delete(userId)
     }
-
-    // 제공자로 고르는 곳은 여기 하나다(IdentityVerifierConfig의 Map)
-    private fun verifier(provider: IdentityProvider): IdentityVerifier =
-        checkNotNull(verifiers[provider]) { "No verifier for $provider" }
-
-    private fun verify(credential: ProviderCredential): ExternalIdentity =
-        verifier(credential.provider).verify(credential)
 
     // 로그인·연결 뒤 애플 토큰을 저장하거나 바꾼다. 가입 트랜잭션과 묶지 않고, 실패해도 로그만 남기고 로그인은 그대로 간다(다음 로그인 때 다시 저장된다)
     @Suppress("TooGenericExceptionCaught") // 저장이 왜 실패하든 로그인은 막지 않는다

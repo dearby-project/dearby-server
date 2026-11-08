@@ -16,8 +16,7 @@ import io.wid.dearby.application.auth.SignInStep
 import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
 import io.wid.dearby.application.auth.required.AppleWebFlow
-import io.wid.dearby.application.auth.required.IdentityVerifier
-import io.wid.dearby.application.auth.required.NonceIssuer
+import io.wid.dearby.application.auth.required.LoginProvider
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ServiceUnavailableException
@@ -40,13 +39,12 @@ import java.util.UUID
 // authorization code는 .p8 키로 애플 refresh token으로 바꿔 AppleIdentity에 담는다(연결 해제·계정 삭제 때 폐기, App Store 심사 기준 5.1.1(v))
 @Component
 @EnableConfigurationProperties(AppleProperties::class)
-class AppleIdentityVerifier(
+class AppleLoginProvider(
     private val properties: AppleProperties,
     private val states: SignInStateRepository,
     private val appleTokens: RestAppleTokenClient,
     requestFactory: ClientHttpRequestFactory,
-) : IdentityVerifier,
-    NonceIssuer,
+) : LoginProvider,
     AppleWebFlow {
 
     override val provider = IdentityProvider.APPLE
@@ -72,9 +70,9 @@ class AppleIdentityVerifier(
     override fun start(verifierHash: String): String {
         requireConfigured()
         val servicesId = properties.servicesId?.takeIf { it.isNotBlank() }
-            ?: throw IdentityVerifier.disabled(NAME, "dearby.apple.services-id(APPLE_SERVICES_ID) missing")
+            ?: throw LoginProvider.disabled(NAME, "dearby.apple.services-id(APPLE_SERVICES_ID) missing")
         val callbackUrl = properties.callbackUrl?.takeIf { it.isNotBlank() }
-            ?: throw IdentityVerifier.disabled(NAME, "dearby.apple.callback-url(APPLE_CALLBACK_URL) missing")
+            ?: throw LoginProvider.disabled(NAME, "dearby.apple.callback-url(APPLE_CALLBACK_URL) missing")
         val nonce = newNonce()
         val state = states.issue(SignInStep.NONCE, SignInState(provider, nonce = nonce, verifierHash = verifierHash))
         return UriComponentsBuilder.fromUriString(AUTHORIZE_URL)
@@ -184,7 +182,7 @@ class AppleIdentityVerifier(
 
     private fun requireConfigured() {
         if (properties.allowedClientIds.isEmpty()) {
-            throw IdentityVerifier.disabled(NAME, "dearby.apple.client-ids(APPLE_CLIENT_IDS) missing")
+            throw LoginProvider.disabled(NAME, "dearby.apple.client-ids(APPLE_CLIENT_IDS) missing")
         }
     }
 
