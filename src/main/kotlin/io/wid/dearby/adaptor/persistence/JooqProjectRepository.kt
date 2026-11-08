@@ -1,0 +1,182 @@
+package io.wid.dearby.adaptor.persistence
+
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProjectGithubRepositoriesRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProjectRelatedAppsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProjectsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECTS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECT_GITHUB_REPOSITORIES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECT_RELATED_APPS
+import io.wid.dearby.application.project.required.ProjectRepository
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppPlatform
+import io.wid.dearby.domain.project.AppSource
+import io.wid.dearby.domain.project.GitHubRepository
+import io.wid.dearby.domain.project.Project
+import io.wid.dearby.domain.project.ProjectId
+import io.wid.dearby.domain.project.RelatedApp
+import io.wid.dearby.domain.project.RepositoryRole
+import org.jooq.DSLContext
+import org.jooq.Result
+import org.jooq.impl.DSL
+import org.postgresql.util.PSQLException
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneOffset
+
+// 프로젝트와 딸린 관련 앱·GitHub 저장소(projects·project_related_apps·project_github_repositories). 연·월은 그달 1일의 date로 둔다.
+// create·replace는 여러 테이블에 쓰므로 여기서 한 트랜잭션으로 묶는다. 넘겨 주기만 하는 application 컴포넌트를 따로 두지 않으려는 것이고,
+// App Store 조회(네트워크)는 ProjectService가 트랜잭션 밖에서 끝낸 뒤 부른다
+@Repository
+class JooqProjectRepository(private val dslContext: DSLContext) : ProjectRepository {
+
+    override fun findAllByUser(userId: UserId): List<Project> = projects(
+        dslContext.selectFrom(PROJECTS)
+            .where(PROJECTS.USER_ID.eq(userId))
+            .orderBy(PROJECTS.POSITION, PROJECTS.CREATED_AT)
+            .fetch(),
+    )
+
+    override fun find(userId: UserId, projectId: ProjectId): Project? = projects(
+        dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId)).fetch(),
+    ).singleOrNull()
+
+    // 목록 맨 뒤(그 사용자의 가장 큰 순서 + 1)에 둔다. 동시에 만들어 순서가 같아지면 만든 시각으로 가른다.
+    // 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
+    @Transactional
+    override fun create(project: Project) {
+        val now = now()
+        val position = dslContext.select(DSL.coalesce(DSL.max(PROJECTS.POSITION).plus(1), 0))
+            .from(PROJECTS)
+            .where(PROJECTS.USER_ID.eq(project.userId))
+            .fetchSingle()
+            .value1()
+        try {
+            dslContext.insertInto(PROJECTS)
+                .set(PROJECTS.ID, project.id)
+                .set(PROJECTS.USER_ID, project.userId)
+                .set(PROJECTS.NAME, project.name)
+                .set(PROJECTS.PERIOD_FROM, project.from.atDay(1))
+                .set(PROJECTS.PERIOD_TO, project.to?.atDay(1))
+                .set(PROJECTS.POSITION, position)
+                .set(PROJECTS.CREATED_AT, now)
+                .set(PROJECTS.UPDATED_AT, now)
+                .execute()
+        } catch (e: DataIntegrityViolationException) {
+            if (constraintOf(e) != USER_FOREIGN_KEY) throw e
+            throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: ${project.userId}", e)
+        }
+        insertItems(project)
+    }
+
+    // 주인 사용자의 프로젝트 행을 잠가(select for update) 동시에 고쳐도 차례로 쓴다. 딸린 행은 지우고 다시 넣는다
+    @Transactional
+    override fun replace(project: Project): Boolean {
+        val locked = dslContext.selectOne()
+            .from(PROJECTS)
+            .where(PROJECTS.ID.eq(project.id), PROJECTS.USER_ID.eq(project.userId))
+            .forUpdate()
+            .fetchOne() != null
+        if (!locked) return false
+        dslContext.update(PROJECTS)
+            .set(PROJECTS.NAME, project.name)
+            .set(PROJECTS.PERIOD_FROM, project.from.atDay(1))
+            .set(PROJECTS.PERIOD_TO, project.to?.atDay(1))
+            .set(PROJECTS.UPDATED_AT, now())
+            .where(PROJECTS.ID.eq(project.id))
+            .execute()
+        dslContext.deleteFrom(PROJECT_RELATED_APPS).where(PROJECT_RELATED_APPS.PROJECT_ID.eq(project.id)).execute()
+        dslContext.deleteFrom(PROJECT_GITHUB_REPOSITORIES)
+            .where(PROJECT_GITHUB_REPOSITORIES.PROJECT_ID.eq(project.id))
+            .execute()
+        insertItems(project)
+        return true
+    }
+
+    override fun delete(userId: UserId, projectId: ProjectId): Boolean =
+        dslContext.deleteFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId)).execute() == 1
+
+    // 관련 앱·저장소는 넣은 순서가 position(0부터)이다
+    private fun insertItems(project: Project) {
+        project.relatedApps.forEachIndexed { position, relatedApp ->
+            dslContext.insertInto(PROJECT_RELATED_APPS)
+                .set(PROJECT_RELATED_APPS.PROJECT_ID, project.id)
+                .set(PROJECT_RELATED_APPS.POSITION, position)
+                .set(PROJECT_RELATED_APPS.APP_LINK_TYPE, relatedApp.appLinkType.name)
+                .set(PROJECT_RELATED_APPS.APP_PLATFORM, relatedApp.appPlatform.name)
+                .set(PROJECT_RELATED_APPS.URL, relatedApp.url)
+                .set(PROJECT_RELATED_APPS.NAME, relatedApp.name)
+                .set(PROJECT_RELATED_APPS.ICON_URL, relatedApp.iconUrl)
+                .set(PROJECT_RELATED_APPS.DEVELOPER, relatedApp.developer)
+                .set(PROJECT_RELATED_APPS.RELEASED, relatedApp.released)
+                .set(PROJECT_RELATED_APPS.APP_SOURCE, relatedApp.appSource.name)
+                .execute()
+        }
+        project.gitHubRepositories.forEachIndexed { position, gitHubRepository ->
+            dslContext.insertInto(PROJECT_GITHUB_REPOSITORIES)
+                .set(PROJECT_GITHUB_REPOSITORIES.PROJECT_ID, project.id)
+                .set(PROJECT_GITHUB_REPOSITORIES.POSITION, position)
+                .set(PROJECT_GITHUB_REPOSITORIES.FULL_NAME, gitHubRepository.fullName)
+                .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole.name)
+                .execute()
+        }
+    }
+
+    // 딸린 관련 앱·저장소는 프로젝트마다가 아니라 표마다 한 번씩 읽어 붙인다
+    private fun projects(projectRecords: Result<ProjectsRecord>): List<Project> {
+        if (projectRecords.isEmpty()) return emptyList()
+        val projectIds = projectRecords.map { it.id!! }
+        val relatedApps = dslContext.selectFrom(PROJECT_RELATED_APPS)
+            .where(PROJECT_RELATED_APPS.PROJECT_ID.`in`(projectIds))
+            .orderBy(PROJECT_RELATED_APPS.POSITION)
+            .fetch()
+            .groupBy({ it.projectId!! }, ::relatedApp)
+        val gitHubRepositories = dslContext.selectFrom(PROJECT_GITHUB_REPOSITORIES)
+            .where(PROJECT_GITHUB_REPOSITORIES.PROJECT_ID.`in`(projectIds))
+            .orderBy(PROJECT_GITHUB_REPOSITORIES.POSITION)
+            .fetch()
+            .groupBy({ it.projectId!! }, ::gitHubRepository)
+        return projectRecords.map {
+            Project(
+                id = it.id!!,
+                userId = it.userId!!,
+                name = it.name!!,
+                from = YearMonth.from(it.periodFrom!!),
+                to = it.periodTo?.let(YearMonth::from),
+                relatedApps = relatedApps[it.id].orEmpty(),
+                gitHubRepositories = gitHubRepositories[it.id].orEmpty(),
+            )
+        }
+    }
+
+    private fun relatedApp(record: ProjectRelatedAppsRecord) = RelatedApp(
+        appLinkType = AppLinkType.valueOf(record.appLinkType!!),
+        appPlatform = AppPlatform.valueOf(record.appPlatform!!),
+        url = record.url!!,
+        name = record.name!!,
+        iconUrl = record.iconUrl,
+        developer = record.developer,
+        released = record.released,
+        appSource = AppSource.valueOf(record.appSource!!),
+    )
+
+    private fun gitHubRepository(record: ProjectGithubRepositoriesRecord) =
+        GitHubRepository(record.fullName!!, RepositoryRole.valueOf(record.repositoryRole!!))
+
+    private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
+
+    // 제약 이름으로 어떤 위반인지 가린다(JooqUserIdentityRepository와 같은 방식)
+    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
+        .filterIsInstance<PSQLException>()
+        .firstOrNull()
+        ?.serverErrorMessage
+        ?.constraint
+
+    private companion object {
+        const val USER_FOREIGN_KEY = "projects_user_id_fkey" // PostgreSQL 기본 이름
+    }
+}
