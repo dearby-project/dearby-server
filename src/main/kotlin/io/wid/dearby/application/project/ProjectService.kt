@@ -1,0 +1,168 @@
+package io.wid.dearby.application.project
+
+import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.ProjectRepository
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppSource
+import io.wid.dearby.domain.project.Project
+import io.wid.dearby.domain.project.ProjectId
+import io.wid.dearby.domain.project.RelatedApp
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.UUID
+
+// 내 프로젝트(docs/api/project.md): 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
+// 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
+// 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 여기 하나다(AppLinkResolverConfig의 Map).
+// 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
+// 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다
+@Service
+class ProjectService(
+    private val projectRepository: ProjectRepository,
+    private val appLinkResolvers: Map<AppLinkType, AppLinkResolver>,
+) {
+
+    // 내 프로젝트(목록 순서는 만든 순서)
+    @Transactional(readOnly = true)
+    fun list(userId: UserId): List<Project> = projectRepository.findAllByUser(userId)
+
+    /**
+     * 내 프로젝트 하나.
+     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때(다른 사용자의 프로젝트가 있는지는 알리지 않는다)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun find(userId: UserId, projectId: ProjectId): Project =
+        projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
+
+    /**
+     * 만들어 내 프로젝트 목록 맨 뒤에 둔다.
+     * @throws InvalidInputException 작업 기간의 끝이 시작보다 앞일 때, 관련 앱 주소가 틀렸거나 App Store에서 찾을 수 없을 때,
+     * Google Play·웹 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때
+     * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
+     * @throws AuthenticationFailedException 계정이 지워졌을 때
+     */
+    @Throws(InvalidInputException::class, UpstreamFailedException::class, AuthenticationFailedException::class)
+    fun create(userId: UserId, projectForm: ProjectForm): Project {
+        val project = project(UUID.randomUUID(), userId, projectForm, emptyMap())
+        projectRepository.create(project)
+        return project
+    }
+
+    /**
+     * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않고 저장한 정보를 쓴다.
+     * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
+     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때
+     * @throws InvalidInputException 만들기와 같다
+     * @throws UpstreamFailedException 새로 넣은 App Store 앱의 조회가 시간 초과·실패했을 때
+     */
+    @Throws(NotFoundException::class, InvalidInputException::class, UpstreamFailedException::class)
+    fun update(userId: UserId, projectId: ProjectId, projectForm: ProjectForm): Project {
+        val savedProject = projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
+        val project = project(projectId, userId, projectForm, savedProject.relatedApps.associateBy { it.url })
+        if (!projectRepository.replace(project)) throw notFound(userId, projectId)
+        return project
+    }
+
+    /**
+     * 지운다. 딸린 관련 앱·저장소도 함께 지워진다.
+     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun delete(userId: UserId, projectId: ProjectId) {
+        if (!projectRepository.delete(userId, projectId)) throw notFound(userId, projectId)
+    }
+
+    /**
+     * 저장 전에 관련 앱 링크를 읽어 본다: 종류·저장할 주소와 App Store의 공개 정보(이름·아이콘·개발자, 조회되면 출시).
+     * Google Play·웹은 공개 정보 없이 종류와 주소만 준다.
+     * @throws InvalidInputException 주소가 틀렸을 때
+     * @throws NotFoundException App Store에서 앱을 찾지 못했을 때
+     * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
+     */
+    @Throws(InvalidInputException::class, NotFoundException::class, UpstreamFailedException::class)
+    fun previewRelatedApp(url: String): RelatedAppPreview {
+        val appLink = appLink(url)
+        return RelatedAppPreview(appLink.appLinkType, appLink.url, appLink.appLinkResolver.lookup(appLink.url))
+    }
+
+    // savedApps: 고치기에서 이미 저장한 관련 앱(저장할 모양의 주소가 키)
+    private fun project(
+        projectId: ProjectId,
+        userId: UserId,
+        projectForm: ProjectForm,
+        savedApps: Map<String, RelatedApp>,
+    ) = Project(
+        id = projectId,
+        userId = userId,
+        name = projectForm.name,
+        from = projectForm.from,
+        to = projectForm.to,
+        relatedApps = projectForm.relatedAppLinks.map { relatedApp(it, savedApps) },
+        gitHubRepositories = projectForm.gitHubRepositories,
+    )
+
+    // 공개 정보를 읽는 종류(App Store)는 그 이름·아이콘·개발자를 쓰고, 아니면 사용자가 넣은 이름을 쓴다.
+    // 이미 저장한 주소의 공개 정보(released가 있다)는 다시 조회하지 않는다. 그 뒤 스토어에서 바뀌거나 내려가도 저장한 값 그대로다
+    private fun relatedApp(relatedAppLink: RelatedAppLink, savedApps: Map<String, RelatedApp>): RelatedApp {
+        val appLink = appLink(relatedAppLink.url)
+        savedApps[appLink.url]?.takeIf { it.released != null }?.let { return it }
+        val appListing = lookupForSave(appLink)
+        val name = appListing?.name
+            ?: relatedAppLink.name
+            ?: throw InvalidInputException("앱 이름을 넣어 주세요: ${appLink.url}")
+        return RelatedApp(
+            appLinkType = appLink.appLinkType,
+            appPlatform = appLink.appLinkType.appPlatform,
+            url = appLink.url,
+            name = name,
+            iconUrl = appListing?.iconUrl,
+            developer = appListing?.developer,
+            released = appListing?.released,
+            appSource = AppSource.LINK,
+        )
+    }
+
+    // 저장할 때 스토어에서 찾을 수 없는 앱은 넣을 수 없다(400). 미리 보기에서는 같은 경우가 404다
+    private fun lookupForSave(appLink: AppLink): AppListing? = try {
+        appLink.appLinkResolver.lookup(appLink.url)
+    } catch (e: NotFoundException) {
+        throw InvalidInputException("${e.detail}: ${appLink.url}", e.message ?: e.detail, cause = e)
+    }
+
+    // 사용자가 넣은 주소 → 종류(호스트)·저장할 주소·처리 구현. https만 받고 앞에 https://가 없으면 붙여 읽는다(moa.app → https://moa.app).
+    // 사용자 정보가 든 주소(https://apps.apple.com@다른.호스트)는 보이는 곳과 실제 호스트가 달라 받지 않는다
+    private fun appLink(url: String): AppLink {
+        val text = url.trim().let { if ("://" in it) it else "https://$it" }
+        val uri = try {
+            URI(text)
+        } catch (e: URISyntaxException) {
+            throw InvalidInputException(INVALID_URL + url, "App link is not a URI", cause = e)
+        }
+        val host = uri.host
+        val acceptable = uri.scheme.equals("https", ignoreCase = true) && uri.userInfo == null &&
+            text.length <= RelatedApp.MAX_URL_LENGTH
+        if (!acceptable || host.isNullOrBlank()) throw InvalidInputException(INVALID_URL + url)
+        val appLinkType = AppLinkType.of(host)
+        val appLinkResolver = appLinkResolvers.getValue(appLinkType)
+        return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
+    }
+
+    private fun notFound(userId: UserId, projectId: ProjectId) =
+        NotFoundException("프로젝트를 찾을 수 없습니다", "Project $projectId not found for user $userId")
+
+    // 종류를 정하고 저장할 모양으로 바꾼 링크와 그 종류의 처리 구현
+    private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)
+
+    private companion object {
+        const val INVALID_URL = "올바른 https 주소가 아닙니다: "
+    }
+}

@@ -1,0 +1,31 @@
+package io.wid.dearby.application.project.required
+
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.project.Project
+import io.wid.dearby.domain.project.ProjectId
+
+// 프로젝트 저장소. 프로젝트와 딸린 관련 앱·GitHub 저장소를 한 묶음으로 읽고 쓴다. 구현은 adaptor/persistence.
+// 늘 주인 사용자와 함께 찾는다: 다른 사용자의 프로젝트는 없는 것과 같다
+interface ProjectRepository {
+
+    // 그 사용자의 프로젝트(목록 순서대로)
+    fun findAllByUser(userId: UserId): List<Project>
+
+    // 그 사용자의 프로젝트. 없거나 다른 사용자의 것이면 null
+    fun find(userId: UserId, projectId: ProjectId): Project?
+
+    /**
+     * 그 사용자의 프로젝트 목록 맨 뒤에 만든다. 프로젝트와 딸린 행을 한 트랜잭션에 쓴다.
+     * @throws AuthenticationFailedException 사용자가 없을 때(토큰은 맞지만 계정이 지워졌다)
+     */
+    @Throws(AuthenticationFailedException::class)
+    fun create(project: Project)
+
+    // 그 사용자의 프로젝트를 통째로 바꾼다(딸린 행은 지우고 다시 넣는다). 한 트랜잭션에 쓰고 동시에 고치면 차례로 쓴다.
+    // 없거나 다른 사용자의 것이면 false
+    fun replace(project: Project): Boolean
+
+    // 지운다(딸린 행은 FK cascade). 없거나 다른 사용자의 것이면 false
+    fun delete(userId: UserId, projectId: ProjectId): Boolean
+}
