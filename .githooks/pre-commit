@@ -1,0 +1,5 @@
+#!/bin/sh
+# 커밋 전 전체 린트(ktlint 검사 + detekt). 실패하면 커밋을 막는다. 서식은 ./gradlew format으로 고친다
+# --continue: 앞 작업이 실패해도 두 도구를 모두 돌려 지적을 한 번에 보여 준다
+# git이 저장소 최상위에서 이 훅을 부른다. core.hooksPath 연결은 build.gradle.kts의 installGitHooks가 한다
+exec ./gradlew lint --continue

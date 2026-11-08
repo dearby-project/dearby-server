@@ -169,3 +169,16 @@ tasks.register("format") {
     description = "ktlint로 서식을 고친다. 고칠 수 없는 위반은 남겨 알린다"
     dependsOn(tasks.ktlintFormat)
 }
+
+// 커밋 전 검사(.githooks/pre-commit이 ./gradlew lint를 돌린다)를 git에 연결한다. 컴파일할 때마다 맞춰 두므로 손으로 설정하지 않는다.
+// git 저장소가 아닌 곳과 CI(CI 환경 변수)에서는 건너뛴다
+val installGitHooks = tasks.register<Exec>("installGitHooks") {
+    description = "git core.hooksPath를 .githooks로 맞춘다"
+    val gitDir = layout.projectDirectory.file(".git").asFile // worktree에서는 파일이다
+    onlyIf { gitDir.exists() && System.getenv("CI") == null }
+    commandLine("git", "config", "core.hooksPath", ".githooks")
+}
+
+tasks.compileKotlin {
+    dependsOn(installGitHooks)
+}

@@ -28,6 +28,8 @@ docker compose up -d
 
 파일을 저장할 때 그 파일만 고치려면 ktlint CLI를 쓴다(`brew install ktlint`, `ktlint -F 파일`). Gradle과 결과가 같으려면 CLI도 1.8.0이어야 한다.
 
+커밋할 때는 `.githooks/pre-commit`이 `./gradlew lint`로 전체를 검사하고, 실패하면 커밋을 막는다. `./gradlew format`으로 고친 뒤 남은 위반(긴 문자열·와일드카드 import 등)은 손으로 고친다. 이 훅은 컴파일(`build`·`bootRun`)할 때 Gradle이 git에 연결해 둔다(`core.hooksPath=.githooks`, 작업 `installGitHooks`). git 저장소가 아니거나 CI면 건너뛴다.
+
 ## 로컬 실행
 
 ```sh
