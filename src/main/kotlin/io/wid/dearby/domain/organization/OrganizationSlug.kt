@@ -1,7 +1,7 @@
 package io.wid.dearby.domain.organization
 
 // 조직 주소(slug) 규칙(docs/api/organization.md "slug"). 웹 주소의 첫 경로로 쓰므로 웹이 쓰는 최상위 경로와 겹치는 이름은 막는다.
-// 형식은 DB check(V5__organizations.sql)와 같다
+// 형식은 DB check(V3__organizations.sql)와 같다
 object OrganizationSlug {
     const val MIN_LENGTH = 2
     const val MAX_LENGTH = 40
