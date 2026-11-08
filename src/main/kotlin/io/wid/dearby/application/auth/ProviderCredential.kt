@@ -30,3 +30,9 @@ data class AppleIdTokenCredential(
 
 // 웹 방식: 콜백이 앱 주소로 돌려준 1회용 code와 앱이 만든 verifier(web/start에 보낸 해시의 원래 값)
 data class AppleWebCredential(val code: UUID, val verifier: String) : AppleCredential
+
+// 디스코드: 디스코드가 redirectUri로 돌려준 인가 코드, 인가 요청의 code_challenge(S256)를 만든 원래 값,
+// 인가 요청에 쓴 주소 그대로(DISCORD_REDIRECT_URIS 중 하나)
+data class DiscordCredential(val code: String, val codeVerifier: String, val redirectUri: String) : ProviderCredential {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
+}

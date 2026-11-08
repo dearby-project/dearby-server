@@ -35,6 +35,9 @@ class SignInController(private val auth: AuthService) {
     @PostMapping("/apple/web/exchange")
     fun appleWeb(@Valid @RequestBody request: AppleWebExchangeRequest): TokenPair = auth.signIn(request.toCredential())
 
+    @PermitAll
+    @PostMapping("/discord")
+    fun discord(@Valid @RequestBody request: DiscordSignInRequest): TokenPair = auth.signIn(request.toCredential())
 }
 
 data class NonceResponse(val nonce: String)

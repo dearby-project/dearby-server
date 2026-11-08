@@ -2,8 +2,10 @@ package io.wid.dearby.adaptor.web.v1.auth
 
 import io.wid.dearby.application.auth.AppleIdTokenCredential
 import io.wid.dearby.application.auth.AppleWebCredential
+import io.wid.dearby.application.auth.DiscordCredential
 import io.wid.dearby.application.auth.GoogleCredential
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import java.util.*
 
@@ -32,4 +34,13 @@ data class AppleWebExchangeRequest(
     @field:NotBlank val verifier: String,
 ) {
     fun toCredential() = AppleWebCredential(code, verifier)
+}
+
+// codeVerifier는 RFC 7636 형식(영문·숫자와 - . _ ~ 로 된 43~128자)
+data class DiscordSignInRequest(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
+    @field:NotBlank val redirectUri: String,
+) {
+    fun toCredential() = DiscordCredential(code, codeVerifier, redirectUri)
 }

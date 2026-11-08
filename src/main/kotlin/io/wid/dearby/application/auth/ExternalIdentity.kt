@@ -30,5 +30,15 @@ data class AppleIdentity(
     override val avatarUrl: String? get() = null
 }
 
+// 디스코드: id_token의 sub(사용자 id), /users/@me의 인증된 email, global_name 또는 username, 아바타 주소
+data class DiscordIdentity(
+    override val subject: String,
+    override val email: String?,
+    override val displayName: String?,
+    override val avatarUrl: String?,
+) : ExternalIdentity {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
+}
+
 // 제공자가 준 이름을 저장할 모양으로: 앞뒤 공백을 지우고 200자(user_identities.display_name)까지, 비면 null
 fun cleanDisplayName(value: String?): String? = value?.trim()?.take(200)?.ifEmpty { null }

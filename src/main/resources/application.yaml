@@ -42,3 +42,8 @@ dearby:
   # 구글 로그인(docs/api/auth.md "구글"). ID 토큰 aud로 허용하는 OAuth 클라이언트 id(쉼표 구분: 웹, iOS). 비어 있으면 구글 로그인 경로는 503
   google:
     client-ids: ${GOOGLE_CLIENT_IDS:}
+  # 디스코드 로그인(docs/api/auth.md "디스코드"). 셋 중 하나라도 비어 있으면 디스코드 로그인 경로는 503
+  discord:
+    client-id: ${DISCORD_CLIENT_ID:} # 개발자 포털 앱의 Client ID. id_token의 aud
+    client-secret: ${DISCORD_CLIENT_SECRET:}
+    redirect-uris: ${DISCORD_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). 포털 OAuth2 Redirects에도 같은 값을 등록한다
