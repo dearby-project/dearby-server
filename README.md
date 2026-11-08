@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)과 내 계정 API만 있다: [docs/api/auth.md](docs/api/auth.md).
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정 API([docs/api/auth.md](docs/api/auth.md))와 조직 API([docs/api/organization.md](docs/api/organization.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
