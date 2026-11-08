@@ -1,5 +1,7 @@
 package io.wid.dearby.application.auth
 
+import io.wid.dearby.application.auth.required.AppleTokenRepository
+import io.wid.dearby.application.auth.required.AppleWebFlow
 import io.wid.dearby.application.auth.required.IdentityVerifier
 import io.wid.dearby.application.auth.required.NonceIssuer
 import io.wid.dearby.application.auth.required.TokenService
@@ -13,16 +15,19 @@ import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.user.IdentityProvider
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import java.net.URI
 
 // 간편 로그인(docs/api/auth.md)의 순서만 잡는다: 증표 확인 → 외부 계정으로 사용자 찾기 → 없으면 사용자와 연결 만들기
-// → 동시에 처음 로그인해 충돌(IDENTITY_ALREADY_LINKED)이면 다시 찾기 → 토큰 발급.
+// → 동시에 처음 로그인해 충돌(IDENTITY_ALREADY_LINKED)이면 다시 찾기 → 애플 토큰 저장 → 토큰 발급.
 // 이메일로 계정을 합치지 않는다(2026-11-08 사용자 결정): 다른 제공자의 계정은 다른 사용자가 된다.
 // 여기에는 @Transactional을 붙이지 않는다. 증표 확인은 제공자 네트워크 호출이라 트랜잭션 밖에서 하고, 바깥 트랜잭션이 있으면 만들기가 거기에 합류해
 // 동시 가입의 중복 키 오류 뒤 PostgreSQL이 그 트랜잭션의 다음 쿼리를 거절하므로(current transaction is aborted) 다시 찾기가 실패한다
 @Service
 class AuthService(
     private val verifiers: Map<IdentityProvider, IdentityVerifier>,
+    private val appleWeb: AppleWebFlow,
     private val users: UserService,
+    private val appleTokens: AppleTokenRepository,
     private val tokens: TokenService,
 ) {
 
@@ -63,11 +68,32 @@ class AuthService(
             users.findByIdentity(identity)
                 ?: throw AuthenticationFailedException("로그인하지 못했습니다. 다시 시도해 주세요", "No owner after duplicate ${identity.provider} identity")
         }
+        rememberAppleToken(identity)
         return tokens.issue(user)
     }
+
+    /**
+     * 애플 웹 방식(Android): 앱이 만든 verifier의 해시를 받아 두고 애플 인가 주소를 준다.
+     * @throws ServiceUnavailableException 애플 설정(APPLE_CLIENT_IDS·Services ID·콜백 주소)이 비어 있을 때(PROVIDER_DISABLED)
+     */
+    @Throws(ServiceUnavailableException::class)
+    fun startAppleWeb(verifierHash: String): String = appleWeb.start(verifierHash)
+
+    // 애플 웹 방식 콜백. 실패도 예외 대신 앱 주소의 error로 알린다(브라우저가 보낸 요청)
+    fun completeAppleWeb(callback: AppleWebCallback): URI = appleWeb.complete(callback)
 
     // 제공자로 고르는 곳은 여기 하나다(IdentityVerifierConfig의 Map)
     private fun verifier(provider: IdentityProvider): IdentityVerifier = checkNotNull(verifiers[provider]) { "No verifier for $provider" }
 
     private fun verify(credential: ProviderCredential): ExternalIdentity = verifier(credential.provider).verify(credential)
+
+    // 로그인·연결 뒤 애플 토큰을 저장하거나 바꾼다. 가입 트랜잭션과 묶지 않고, 실패해도 로그만 남기고 로그인은 그대로 간다(다음 로그인 때 다시 저장된다)
+    private fun rememberAppleToken(identity: ExternalIdentity) {
+        if (identity !is AppleIdentity || identity.refreshToken == null) return
+        try {
+            appleTokens.save(identity.subject, identity.clientId, identity.refreshToken)
+        } catch (e: RuntimeException) {
+            log.warn("Apple token not saved: {}", e.javaClass.simpleName)
+        }
+    }
 }

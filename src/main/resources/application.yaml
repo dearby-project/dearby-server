@@ -30,6 +30,15 @@ dearby:
     issuer: ${JWT_ISSUER} # access token의 iss. 검증도 이 값으로 한다
     access-token-ttl: 1m
     refresh-token-ttl: 90d
+  # 애플 로그인(docs/api/auth.md "애플"). APPLE_CLIENT_IDS가 비어 있으면 애플 로그인 경로는 503
+  apple:
+    client-ids: ${APPLE_CLIENT_IDS:} # identity token aud로 받을 값(쉼표 구분): iOS 번들 ID, Services ID
+    services-id: ${APPLE_SERVICES_ID:} # 웹 방식(Android) 인가 요청의 client_id. APPLE_CALLBACK_URL과 함께 있어야 웹 방식을 쓴다
+    callback-url: ${APPLE_CALLBACK_URL:} # Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple/callback, https만)
+    # 연결 해제·계정 삭제 때 애플 토큰 폐기(.p8 키). 하나라도 없거나 키 파일을 읽지 못하면 토큰을 받지도 폐기하지도 않는다(로그인은 된다)
+    team-id: ${APPLE_TEAM_ID:}
+    key-id: ${APPLE_KEY_ID:}
+    private-key-path: ${APPLE_PRIVATE_KEY_PATH:}
   # 구글 로그인(docs/api/auth.md "구글"). ID 토큰 aud로 허용하는 OAuth 클라이언트 id(쉼표 구분: 웹, iOS). 비어 있으면 구글 로그인 경로는 503
   google:
     client-ids: ${GOOGLE_CLIENT_IDS:}

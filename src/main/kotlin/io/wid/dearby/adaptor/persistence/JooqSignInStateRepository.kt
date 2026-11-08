@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.SIGN_IN_STATES
+import io.wid.dearby.application.auth.AppleIdentity
 import io.wid.dearby.application.auth.SignInState
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.application.auth.required.SignInStateRepository.Companion.TTL
@@ -24,6 +25,12 @@ class JooqSignInStateRepository(private val dsl: DSLContext) : SignInStateReposi
             .set(SIGN_IN_STATES.PROVIDER, state.provider.name)
             .set(SIGN_IN_STATES.STEP, step.name)
             .set(SIGN_IN_STATES.NONCE, state.nonce)
+            .set(SIGN_IN_STATES.VERIFIER_HASH, state.verifierHash)
+            .set(SIGN_IN_STATES.SUBJECT, state.identity?.subject)
+            .set(SIGN_IN_STATES.EMAIL, state.identity?.email)
+            .set(SIGN_IN_STATES.DISPLAY_NAME, state.identity?.displayName)
+            .set(SIGN_IN_STATES.CLIENT_ID, state.identity?.clientId)
+            .set(SIGN_IN_STATES.REFRESH_TOKEN, state.identity?.refreshToken)
             .set(SIGN_IN_STATES.EXPIRES_AT, now.plus(TTL))
             .execute()
         return id
@@ -40,7 +47,14 @@ class JooqSignInStateRepository(private val dsl: DSLContext) : SignInStateReposi
             )
             .returning()
             .fetchOne()
-            ?.let { SignInState(provider = provider, nonce = it.nonce) }
+            ?.let {
+                SignInState(
+                    provider = provider,
+                    nonce = it.nonce,
+                    verifierHash = it.verifierHash,
+                    identity = it.subject?.let { subject -> AppleIdentity(subject, it.email, it.displayName, checkNotNull(it.clientId), it.refreshToken) },
+                )
+            }
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 }

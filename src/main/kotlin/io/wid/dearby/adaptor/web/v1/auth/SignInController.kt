@@ -26,6 +26,15 @@ class SignInController(private val auth: AuthService) {
     @PostMapping("/google")
     fun google(@Valid @RequestBody request: GoogleSignInRequest): TokenPair = auth.signIn(request.toCredential())
 
+    @PermitAll
+    @PostMapping("/apple")
+    fun apple(@Valid @RequestBody request: AppleSignInRequest): TokenPair = auth.signIn(request.toCredential())
+
+    // 애플 웹 방식(Android)의 마지막 단계(AppleWebController의 start·callback 다음)
+    @PermitAll
+    @PostMapping("/apple/web/exchange")
+    fun appleWeb(@Valid @RequestBody request: AppleWebExchangeRequest): TokenPair = auth.signIn(request.toCredential())
+
 }
 
 data class NonceResponse(val nonce: String)
