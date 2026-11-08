@@ -16,7 +16,7 @@ import io.wid.dearby.domain.user.IdentityProvider
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
-// 간편 로그인(docs/api/auth.md)의 순서만 잡는다: 증표 확인 → 외부 계정으로 사용자 찾기 → 없으면 사용자와 연결 만들기
+// 간편 로그인(docs/api/auth.md)의 순서만 잡는다: 증표 확인 → 외부 계정으로 사용자 찾기(받은 이름·이메일·사진으로 갱신) → 없으면 사용자와 연결 만들기
 // → 동시에 처음 로그인해 충돌(IDENTITY_ALREADY_LINKED)이면 다시 찾기 → 제공자 후처리 → 토큰 발급. 연결·해제·탈퇴도 같은 식으로 순서만 잡는다.
 // 제공자마다 다른 일은 LoginProviders가 고른 LoginProvider가 한다.
 // 이메일로 계정을 합치지 않는다(2026-11-08 사용자 결정): 다른 제공자의 계정은 다른 사용자가 된다.
@@ -40,7 +40,7 @@ class AuthService(
     fun issueNonce(provider: IdentityProvider): String = loginProviders[provider].issueNonce()
 
     /**
-     * 연결된 외부 계정이면 그 사용자로, 처음 보는 외부 계정이면 사용자를 만들어 토큰을 발급한다.
+     * 연결된 외부 계정이면 그 사용자로(이름·이메일·사진은 받은 값으로 갱신), 처음 보는 외부 계정이면 사용자를 만들어 토큰을 발급한다.
      * @throws AuthenticationFailedException 증표가 틀렸거나(서명·발급자·대상·만료·nonce) nonce·인가 코드가 없거나 만료·이미 쓰였을 때
      * @throws InvalidInputException 증표가 그 제공자의 요청 규칙에 맞지 않을 때(허용하지 않은 redirectUri, 모자란 scope)
      * @throws ServiceUnavailableException 제공자 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
@@ -54,12 +54,12 @@ class AuthService(
     )
     fun signIn(credential: ProviderCredential): TokenPair {
         val identity = loginProviders.verify(credential)
-        val user = userService.findByIdentity(identity) ?: try {
+        val user = userService.refreshIdentity(identity) ?: try {
             userService.createWithIdentity(identity)
         } catch (e: ConflictException) {
             // 같은 외부 계정으로 동시에 처음 로그인했다: 만들기 트랜잭션이 끝난 뒤 먼저 만든 사용자를 찾아 로그인한다
             if (e.code != IdentityConflicts.IDENTITY_ALREADY_LINKED) throw e
-            userService.findByIdentity(identity)
+            userService.refreshIdentity(identity)
                 ?: throw AuthenticationFailedException(
                     "로그인하지 못했습니다. 다시 시도해 주세요",
                     "No owner after duplicate ${identity.provider} identity",

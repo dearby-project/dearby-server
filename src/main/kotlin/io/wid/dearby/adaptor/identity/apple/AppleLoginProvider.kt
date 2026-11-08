@@ -14,6 +14,7 @@ import io.wid.dearby.application.auth.required.ExternalIdentity
 import io.wid.dearby.application.auth.required.LoginProvider
 import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.application.auth.required.ProviderToken
+import io.wid.dearby.application.user.required.IdentityField
 import io.wid.dearby.application.user.required.IdentityProfile
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ServiceUnavailableException
@@ -285,4 +286,8 @@ data class AppleIdentity(
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.APPLE
     override val avatarUrl: String? get() = null
+
+    // 이름은 첫 인가 때만 오므로 비어 오면 보내지 않은 것으로 보고 다시 로그인해도 저장된 이름을 그대로 둔다
+    override val unsentFields: Set<IdentityField>
+        get() = if (displayName == null) setOf(IdentityField.DISPLAY_NAME) else emptySet()
 }

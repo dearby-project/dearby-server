@@ -27,10 +27,11 @@ class UserService(
     @Transactional(readOnly = true)
     fun findById(id: UserId): User? = userRepository.findById(id)
 
-    // 외부 계정에 연결된 사용자. 처음 보는 외부 계정이면 null
-    @Transactional(readOnly = true)
-    fun findByIdentity(profile: IdentityProfile): User? =
-        userIdentityRepository.findUserId(profile.provider, profile.subject)?.let(userRepository::findById)
+    // 다시 로그인한 외부 계정의 주인. 그 연결의 이름·이메일·사진을 이번에 받은 값으로 바꾸고, 받지 않은 항목(IdentityProfile.unsentFields)은
+    // 그대로 둔다. 처음 보는 외부 계정이면 null
+    @Transactional
+    fun refreshIdentity(profile: IdentityProfile): User? =
+        userIdentityRepository.updateProfile(profile)?.let(userRepository::findById)
 
     /**
      * 가입일과 연결된 로그인 수단.

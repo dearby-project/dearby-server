@@ -175,7 +175,13 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### GET /v1/me/identities
 
-`{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다. 이름·이메일·사진은 연결할 때(처음 로그인할 때) 받은 값이고 다시 로그인해도 바꾸지 않는다.
+`{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다.
+
+이름·이메일·사진은 그 외부 계정으로 로그인할 때마다 제공자가 준 최신 값으로 바뀐다(2026-11-09 결정). `linkedAt`은 그대로다. 제공자가 빈 값으로 준 항목은 비운다(인증되지 않은 구글 이메일, 없어진 구글 사진, 지운 디스코드 아바타).
+
+애플은 이름을 첫 인가 때만 준다. 그래서 다시 로그인할 때 이름이 비어 오면 저장된 이름을 그대로 둔다. 이메일은 애플이 다시 로그인할 때도 identity token에 넣으므로 받은 값으로 바꾼다.
+
+연결(`POST /v1/me/identities/…`)로는 바꾸지 않는다. 이미 이 계정에 연결된 외부 계정을 다시 연결하면 그대로 204다.
 
 ### 연결: POST /v1/me/identities/{google|apple|apple/web/exchange|discord}
 
