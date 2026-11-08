@@ -1,0 +1,25 @@
+# detekt 조정. 기본 규칙(build.gradle.kts의 buildUponDefaultConfig) 위에 여기 적은 값만 바꾼다
+# 서식은 ktlint(.editorconfig)가 맡으므로 겹치는 서식 규칙은 끈다
+
+style:
+  MaxLineLength:
+    active: false # ktlint max-line-length(.editorconfig max_line_length)
+  NewLineAtEndOfFile:
+    active: false # ktlint final-newline
+  ModifierOrder:
+    active: false # ktlint modifier-order
+  WildcardImport:
+    active: false # ktlint no-wildcard-imports
+  # 검사가 틀리면 바로 돌아가는 guard 절은 세지 않는다
+  ReturnCount:
+    excludeGuardClauses: true
+  # 도메인 예외가 곧 API 오류 응답이다(ApiExceptionHandler가 400·401·404·409·502·503으로 바꾼다). throw 수는 그 함수가 내는
+  # 실패 응답의 가짓수라, 외부 제공자 확인처럼 단계마다 다른 응답을 내는 함수를 나눠도 읽기 쉬워지지 않는다.
+  # 함수가 복잡한지는 CyclomaticComplexMethod·LongMethod가 본다
+  ThrowsCount:
+    active: false
+
+complexity:
+  # application/<도메인>의 서비스는 그 도메인의 쓰임새를 모은다. 쓰임새(공개 함수)만 세고 그 안을 나눈 private 함수는 세지 않는다
+  TooManyFunctions:
+    ignorePrivate: true
