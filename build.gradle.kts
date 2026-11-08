@@ -35,12 +35,15 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     // 서비스 access token(RS256 JWT) 서명·검증. 애플·구글 ID 토큰 검증에도 같은 Nimbus 라이브러리를 쓴다
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
+    // 외부 로그인 제공자 호출(공개키·토큰 교환·사용자 조회). 시간 제한은 spring.http.clients
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
-    runtimeOnly("org.postgresql:postgresql")
+    // 저장소 구현이 유일 키 충돌의 제약 이름(PSQLException)을 읽어 도메인 충돌로 바꾼다
+    implementation("org.postgresql:postgresql")
     flywayMigration("org.postgresql:postgresql")
     jooqCodegen("org.postgresql:postgresql")
 }
