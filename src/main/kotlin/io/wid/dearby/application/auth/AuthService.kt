@@ -7,7 +7,6 @@ import io.wid.dearby.application.auth.required.IdentityVerifier
 import io.wid.dearby.application.auth.required.NonceIssuer
 import io.wid.dearby.application.auth.required.TokenService
 import io.wid.dearby.application.user.IdentityConflicts
-import io.wid.dearby.application.user.LinkFlow
 import io.wid.dearby.application.user.UserService
 import io.wid.dearby.application.user.required.IdentityProfile
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -32,7 +31,6 @@ class AuthService(
     private val verifiers: Map<IdentityProvider, IdentityVerifier>,
     private val appleWeb: AppleWebFlow,
     private val users: UserService,
-    private val linkFlow: LinkFlow,
     private val appleTokens: AppleTokenRepository,
     private val appleTokenClient: AppleTokenClient,
     private val tokens: TokenService,
@@ -98,7 +96,7 @@ class AuthService(
     fun completeAppleWeb(callback: AppleWebCallback): URI = appleWeb.complete(callback)
 
     /**
-     * 로그인한 사용자에게 다른 제공자의 계정을 연결한다: 증표 확인(트랜잭션 밖) → 연결(LinkFlow, @Transactional).
+     * 로그인한 사용자에게 다른 제공자의 계정을 연결한다: 증표 확인(트랜잭션 밖) → 연결(UserService.link, @Transactional).
      * @throws ConflictException 다른 사용자에게 연결된 외부 계정일 때(IDENTITY_ALREADY_LINKED), 같은 제공자의 다른 계정이 이미 있을 때(PROVIDER_ALREADY_LINKED)
      * @throws AuthenticationFailedException 증표가 틀렸거나 nonce·인가 코드가 없거나 만료됐을 때, 계정이 지워졌을 때
      * @throws InvalidInputException 디스코드 redirectUri가 허용 목록에 없거나 scope가 모자랄 때
@@ -114,7 +112,7 @@ class AuthService(
     )
     fun link(userId: UserId, credential: ProviderCredential) {
         val identity = verify(credential)
-        linkFlow.link(userId, identity)
+        users.link(userId, identity)
         rememberAppleToken(identity)
     }
 
@@ -128,7 +126,7 @@ class AuthService(
     fun unlink(userId: UserId, provider: IdentityProvider) {
         val stored = users.identities(userId).firstOrNull { it.provider == provider }
             ?.let { it to storedProviderToken(it) }
-        linkFlow.unlink(userId, provider)
+        users.unlink(userId, provider)
         stored?.let { (profile, token) -> revokeProviderToken(userId, profile, token) }
     }
 
