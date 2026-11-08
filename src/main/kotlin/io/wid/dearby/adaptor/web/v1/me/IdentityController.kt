@@ -1,9 +1,9 @@
 package io.wid.dearby.adaptor.web.v1.me
 
+import io.wid.dearby.adaptor.identity.discord.DiscordCredential
+import io.wid.dearby.adaptor.identity.google.GoogleCredential
 import io.wid.dearby.adaptor.web.v1.auth.AppleSignInRequest
 import io.wid.dearby.adaptor.web.v1.auth.AppleWebExchangeRequest
-import io.wid.dearby.adaptor.web.v1.auth.DiscordSignInRequest
-import io.wid.dearby.adaptor.web.v1.auth.GoogleSignInRequest
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.application.user.UserService
@@ -39,8 +39,8 @@ class IdentityController(private val users: UserService, private val auth: AuthS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/google")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: GoogleSignInRequest) =
-        auth.link(jwt.userId(), request.toCredential())
+    fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: GoogleCredential) =
+        auth.link(jwt.userId(), credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/apple")
@@ -58,8 +58,8 @@ class IdentityController(private val users: UserService, private val auth: AuthS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/discord")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: DiscordSignInRequest) =
-        auth.link(jwt.userId(), request.toCredential())
+    fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: DiscordCredential) =
+        auth.link(jwt.userId(), credential)
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404
     @RolesAllowed(UserRole.Name.USER)

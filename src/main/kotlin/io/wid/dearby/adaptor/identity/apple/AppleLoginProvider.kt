@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.identity.apple
 
 import io.wid.dearby.adaptor.identity.claimValidator
+import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
 import io.wid.dearby.adaptor.identity.idTokenDecoder
 import io.wid.dearby.adaptor.identity.requireNonce
@@ -10,13 +11,12 @@ import io.wid.dearby.application.auth.AppleIdTokenCredential
 import io.wid.dearby.application.auth.AppleIdentity
 import io.wid.dearby.application.auth.AppleWebCallback
 import io.wid.dearby.application.auth.AppleWebCredential
-import io.wid.dearby.application.auth.ProviderCredential
 import io.wid.dearby.application.auth.SignInState
 import io.wid.dearby.application.auth.SignInStep
-import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
 import io.wid.dearby.application.auth.required.AppleWebFlow
 import io.wid.dearby.application.auth.required.LoginProvider
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ServiceUnavailableException

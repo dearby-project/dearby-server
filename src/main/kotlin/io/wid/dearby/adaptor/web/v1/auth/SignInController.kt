@@ -1,5 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.auth
 
+import io.wid.dearby.adaptor.identity.discord.DiscordCredential
+import io.wid.dearby.adaptor.identity.google.GoogleCredential
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.auth.TokenPair
 import io.wid.dearby.domain.user.IdentityProvider
@@ -24,7 +26,7 @@ class SignInController(private val auth: AuthService) {
 
     @PermitAll
     @PostMapping("/google")
-    fun google(@Valid @RequestBody request: GoogleSignInRequest): TokenPair = auth.signIn(request.toCredential())
+    fun google(@Valid @RequestBody credential: GoogleCredential): TokenPair = auth.signIn(credential)
 
     @PermitAll
     @PostMapping("/apple")
@@ -37,7 +39,7 @@ class SignInController(private val auth: AuthService) {
 
     @PermitAll
     @PostMapping("/discord")
-    fun discord(@Valid @RequestBody request: DiscordSignInRequest): TokenPair = auth.signIn(request.toCredential())
+    fun discord(@Valid @RequestBody credential: DiscordCredential): TokenPair = auth.signIn(credential)
 }
 
 data class NonceResponse(val nonce: String)

@@ -17,7 +17,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.web.client.RestTemplate
 import java.security.MessageDigest
 
-// 외부 ID 토큰(디스코드·구글·애플) 확인에 함께 쓰는 것. 디코더는 빈으로 두지 않고 각 확인 구현이 하나씩 가진다
+// 외부 ID 토큰(디스코드·구글·애플) 확인에 함께 쓰는 것. 디코더는 빈으로 두지 않고 각 제공자 구현이 하나씩 가진다
 // (리소스 서버가 서비스 access token 디코더로 잘못 집어 가지 않게, 2026-11-08 사용자 결정)
 
 // RS256 서명(제공자 공개키 JWKS) + 만료 검사 + 제공자별 검사(발급자·대상). JWKS는 처음 쓸 때 받아 캐시하고(기동 때 네트워크를 쓰지 않는다)
@@ -68,3 +68,8 @@ fun Jwt.requireNonce(nonce: String, providerName: String) {
 
 fun Jwt.requireSubject(providerName: String): String = subject?.takeIf { it.isNotBlank() }
     ?: throw AuthenticationFailedException("$providerName 로그인을 확인하지 못했습니다", "$providerName ID token without sub")
+
+// 제공자가 준 이름을 저장할 모양으로: 앞뒤 공백을 지우고 저장 칸 길이(200자)까지, 비면 null
+fun cleanDisplayName(value: String?): String? = value?.trim()?.take(MAX_DISPLAY_NAME)?.ifEmpty { null }
+
+private const val MAX_DISPLAY_NAME = 200 // user_identities.display_name

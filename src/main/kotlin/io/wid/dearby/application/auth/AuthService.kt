@@ -3,6 +3,8 @@ package io.wid.dearby.application.auth
 import io.wid.dearby.application.auth.required.AppleTokenClient
 import io.wid.dearby.application.auth.required.AppleTokenRepository
 import io.wid.dearby.application.auth.required.AppleWebFlow
+import io.wid.dearby.application.auth.required.ExternalIdentity
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.application.auth.required.TokenService
 import io.wid.dearby.application.user.IdentityConflicts
 import io.wid.dearby.application.user.UserService

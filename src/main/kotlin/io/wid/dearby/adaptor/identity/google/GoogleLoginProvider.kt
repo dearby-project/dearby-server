@@ -1,21 +1,21 @@
 package io.wid.dearby.adaptor.identity.google
 
 import io.wid.dearby.adaptor.identity.claimValidator
+import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
 import io.wid.dearby.adaptor.identity.idTokenDecoder
 import io.wid.dearby.adaptor.identity.requireNonce
 import io.wid.dearby.adaptor.identity.requireSubject
-import io.wid.dearby.application.auth.GoogleCredential
-import io.wid.dearby.application.auth.GoogleIdentity
-import io.wid.dearby.application.auth.ProviderCredential
 import io.wid.dearby.application.auth.SignInState
 import io.wid.dearby.application.auth.SignInStep
-import io.wid.dearby.application.auth.cleanDisplayName
 import io.wid.dearby.application.auth.newNonce
+import io.wid.dearby.application.auth.required.ExternalIdentity
 import io.wid.dearby.application.auth.required.LoginProvider
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.application.auth.required.SignInStateRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.user.IdentityProvider
+import jakarta.validation.constraints.NotBlank
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.core.convert.converter.Converter
 import org.springframework.http.client.ClientHttpRequestFactory
@@ -90,4 +90,21 @@ class GoogleLoginProvider(
 
         fun stateId(nonce: String): UUID = UUID.nameUUIDFromBytes("dearby/google/nonce/$nonce".toByteArray())
     }
+}
+
+// 앱의 구글 SDK가 받은 ID 토큰과 POST /v1/auth/google/nonce가 준 nonce(그 토큰의 nonce 클레임과 같아야 한다).
+// 로그인·연결의 요청 본문이고 핸들러는 @Valid로 형식만 본다
+data class GoogleCredential(@field:NotBlank val idToken: String, @field:NotBlank val nonce: String) :
+    ProviderCredential {
+    override val provider: IdentityProvider get() = IdentityProvider.GOOGLE
+}
+
+// 구글 계정: sub, 인증된 email, name, picture
+data class GoogleIdentity(
+    override val subject: String,
+    override val email: String?,
+    override val displayName: String?,
+    override val avatarUrl: String?,
+) : ExternalIdentity {
+    override val provider: IdentityProvider get() = IdentityProvider.GOOGLE
 }

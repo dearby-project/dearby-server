@@ -1,6 +1,8 @@
 package io.wid.dearby.application.auth
 
+import io.wid.dearby.application.auth.required.ExternalIdentity
 import io.wid.dearby.application.auth.required.LoginProvider
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.ServiceUnavailableException

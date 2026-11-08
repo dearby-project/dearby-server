@@ -1,18 +1,20 @@
 package io.wid.dearby.adaptor.identity.discord
 
 import io.wid.dearby.adaptor.identity.claimValidator
+import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
 import io.wid.dearby.adaptor.identity.idTokenDecoder
 import io.wid.dearby.adaptor.identity.requireSubject
-import io.wid.dearby.application.auth.DiscordCredential
-import io.wid.dearby.application.auth.DiscordIdentity
-import io.wid.dearby.application.auth.ProviderCredential
-import io.wid.dearby.application.auth.cleanDisplayName
+import io.wid.dearby.application.auth.required.ExternalIdentity
 import io.wid.dearby.application.auth.required.LoginProvider
+import io.wid.dearby.application.auth.required.ProviderCredential
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.user.IdentityProvider
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
@@ -158,4 +160,24 @@ class DiscordLoginProvider(
         const val USER_AGENT = "DiscordBot (https://dearby.wid.io.kr, 1)"
         val REQUIRED_SCOPES = setOf("openid", "identify")
     }
+}
+
+// 디스코드가 redirectUri로 돌려준 인가 코드, 인가 요청의 code_challenge(S256)를 만든 원래 값(RFC 7636 형식: 영문·숫자와 - . _ ~ 로 된 43~128자),
+// 인가 요청에 쓴 주소 그대로(DISCORD_REDIRECT_URIS 중 하나). 로그인·연결의 요청 본문이고 핸들러는 @Valid로 형식만 본다
+data class DiscordCredential(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
+    @field:NotBlank val redirectUri: String,
+) : ProviderCredential {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
+}
+
+// 디스코드 계정: id_token의 sub(사용자 id), /users/@me의 인증된 email, global_name 또는 username, 아바타 주소
+data class DiscordIdentity(
+    override val subject: String,
+    override val email: String?,
+    override val displayName: String?,
+    override val avatarUrl: String?,
+) : ExternalIdentity {
+    override val provider: IdentityProvider get() = IdentityProvider.DISCORD
 }
