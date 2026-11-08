@@ -1,0 +1,45 @@
+# 로컬 개발용 인프라(DB만). 서버는 ./gradlew bootRun으로 띄운다
+# postgres-test: jOOQ 코드 생성용(127.0.0.1:5435). 빌드마다 비우고 다시 만든다. 메모리에만 두어 재시작하면 비워진다
+#   docker compose up -d
+# postgres: 개발용(데이터 유지). dev 프로필이라 따로 켠다
+#   docker compose --env-file .env.local --profile dev up -d
+# compose는 켜지 않는 서비스의 변수도 해석하므로 개발용 DB 변수는 필수(:?)로 두지 않는다. 그래야 docker compose up -d가 .env.local 없이 된다
+# 기존 dearby-api 로컬 DB(5432·5433)와 함께 띄울 수 있게 프로젝트 이름과 포트를 따로 둔다
+name: dearby-server-dev
+
+services:
+  # 값은 build.gradle.kts의 기본값과 같아야 한다(이 DB 전용 계정이라 비밀 아님)
+  postgres-test:
+    # PostgreSQL 17 + pgvector: 기존 dearby-api와 같은 이미지
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: dearby_server_test
+      POSTGRES_USER: dearby_server_test
+      POSTGRES_PASSWORD: dearby_server_test
+    ports:
+      - "127.0.0.1:${TEST_DB_PORT:-5435}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dearby_server_test -d dearby_server_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # 값은 .env.local에서 받는다. 비밀번호가 비어 있으면 Postgres 이미지가 시작을 거부한다
+  postgres:
+    image: pgvector/pgvector:pg17
+    profiles: ["dev"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:-}
+      POSTGRES_USER: ${DB_USERNAME:-}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data  # data/는 .gitignore 대상
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10

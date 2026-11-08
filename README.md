@@ -1,0 +1,32 @@
+# dearby-server
+
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 뼈대만 있고 도메인 테이블과 기능 API는 없다.
+
+필요한 것: JDK 25, Docker
+
+## 빌드
+
+```sh
+docker compose up -d
+./gradlew build
+```
+
+`docker compose up -d`는 jOOQ 코드 생성용 DB `postgres-test`(127.0.0.1:5435)를 띄운다. 메모리에만 두어 재시작하면 비워진다.
+
+빌드는 컴파일 전에 이 DB를 비우고(flywayClean) `src/main/resources/db/migration`을 적용한 뒤(flywayMigrate) 그 스키마로 jOOQ 코드를 만든다(jooqCodegen). 그래서 컴파일(`build`·`bootRun`)마다 이 DB가 떠 있어야 한다. 생성 코드는 `build/generated-sources/jooq`에 생기고 커밋하지 않는다.
+
+접속 정보 기본값은 `postgres-test`다. 바꾸려면 Gradle 속성(`-PtestDbUrl`·`-PtestDbUser`·`-PtestDbPassword`)이나 환경 변수(`TEST_DB_URL`·`TEST_DB_USER`·`TEST_DB_PASSWORD`)를 쓴다. 빌드마다 비우는 DB라 이름이 `_test`로 끝나야 한다. 포트만 바꿀 때는 `TEST_DB_PORT`를 compose와 Gradle에 같은 값으로 준다.
+
+## 로컬 실행
+
+```sh
+cp .env.local.example .env.local   # DB_* 값을 채운다
+docker compose --env-file .env.local --profile dev up -d
+./gradlew bootRun
+```
+
+`--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 DB_* 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다.
+
+## 마이그레이션
+
+`src/main/resources/db/migration`에 `V{번호}__{설명}.sql`을 추가한다. 앱이 뜰 때 Flyway가 적용한다. DB 이름(테이블·컬럼)만 snake_case로 쓰고 JSON·쿼리·코드는 camelCase로 쓴다.
