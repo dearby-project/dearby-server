@@ -63,12 +63,10 @@ class AppleLoginProvider(
         },
     )
 
-    // 앱(iOS)·웹이 애플 인가 요청에 그대로 넣을 nonce. 상태 id는 nonce에서 정해지는 UUID(nonce는 256비트 난수라 추측할 수 없다)
+    // 앱(iOS)·웹이 애플 인가 요청에 그대로 넣을 nonce
     override fun issueNonce(): String {
         requireConfigured()
-        val nonce = newNonce()
-        signInStateRepository.issue(SignInStep.NONCE, SignInState(provider, nonce = nonce), stateId(nonce))
-        return nonce
+        return signInStateRepository.issueNonce(provider)
     }
 
     override fun verify(credential: ProviderCredential): AppleIdentity {
@@ -159,12 +157,9 @@ class AppleLoginProvider(
 
     // nonce는 한 번만 쓴다. 클라이언트는 받은 nonce를 해시하지 않고 그대로 인가 요청에 넣는다
     private fun verifyIdToken(credential: AppleIdTokenCredential): AppleIdentity {
-        val issued = signInStateRepository.consume(stateId(credential.nonce), SignInStep.NONCE, provider)
-            ?.takeIf { it.verifierHash == null }?.nonce
-            ?.takeIf { MessageDigest.isEqual(it.toByteArray(), credential.nonce.toByteArray()) }
-            ?: throw AuthenticationFailedException("nonce가 없거나 만료되었습니다")
+        signInStateRepository.consumeNonce(provider, credential.nonce)
         return withAppleToken(
-            decode(credential.idToken, issued).copy(displayName = cleanDisplayName(credential.displayName)),
+            decode(credential.idToken, credential.nonce).copy(displayName = cleanDisplayName(credential.displayName)),
             credential.code,
         )
     }
@@ -248,8 +243,6 @@ class AppleLoginProvider(
         const val NAME = "애플"
         const val ISSUER = "https://appleid.apple.com"
         const val AUTHORIZE_URL = "https://appleid.apple.com/auth/authorize"
-
-        fun stateId(nonce: String): UUID = UUID.nameUUIDFromBytes("dearby/apple/nonce/$nonce".toByteArray())
 
         fun sha256(value: String): String = Base64.getUrlEncoder().withoutPadding().encodeToString(
             MessageDigest.getInstance("SHA-256").digest(value.toByteArray()),

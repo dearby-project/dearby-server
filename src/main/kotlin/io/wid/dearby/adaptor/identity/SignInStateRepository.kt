@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.identity
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.SIGN_IN_STATES
+import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.user.IdentityProvider
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -59,6 +61,26 @@ class SignInStateRepository(private val dslContext: DSLContext) {
         return id
     }
 
+    // 증표에 그대로 넣을 nonce를 발급한다. 응답이 nonce뿐이라 상태 id는 nonce에서 정해지는 UUID로 둔다(nonce는 256비트 난수라 추측할 수 없다)
+    fun issueNonce(provider: IdentityProvider): String {
+        val nonce = newNonce()
+        issue(SignInStep.NONCE, SignInState(provider, nonce = nonce), nonceStateId(provider, nonce))
+        return nonce
+    }
+
+    /**
+     * issueNonce로 발급한 nonce를 소비한다. 한 번만 쓸 수 있고, 클라이언트는 받은 nonce를 해시하지 않고 그대로 보낸다.
+     * @throws AuthenticationFailedException nonce가 없거나 만료됐거나 이미 쓰였을 때
+     */
+    @Throws(AuthenticationFailedException::class)
+    fun consumeNonce(provider: IdentityProvider, nonce: String) {
+        val issued = consume(nonceStateId(provider, nonce), SignInStep.NONCE, provider)
+            ?.takeIf { it.verifierHash == null }?.nonce
+        if (issued == null || !MessageDigest.isEqual(issued.toByteArray(), nonce.toByteArray())) {
+            throw AuthenticationFailedException("nonce가 없거나 만료되었습니다")
+        }
+    }
+
     // 유효하면 지우고 돌려준다. 조건부 delete라 같은 id로 동시에 요청해도 한 번만 성공한다. 단계나 제공자가 다른 상태는 돌려주지 않는다
     fun consume(id: UUID, step: SignInStep, provider: IdentityProvider): SignInState? =
         dslContext.deleteFrom(SIGN_IN_STATES)
@@ -87,5 +109,8 @@ class SignInStateRepository(private val dslContext: DSLContext) {
 
     private companion object {
         val TTL: Duration = Duration.ofMinutes(10)
+
+        fun nonceStateId(provider: IdentityProvider, nonce: String): UUID =
+            UUID.nameUUIDFromBytes("dearby/${provider.apiName}/nonce/$nonce".toByteArray())
     }
 }
