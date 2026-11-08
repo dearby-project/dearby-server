@@ -1,0 +1,35 @@
+package io.wid.dearby.application.profile.required
+
+import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.Profile
+import io.wid.dearby.domain.profile.ProfileFields
+
+// 프로필(profiles)과 소셜 링크(profile_social_links) 저장소. 구현은 adaptor/persistence
+interface ProfileRepository {
+
+    fun find(userId: UserId): Profile?
+
+    // 지금 그 핸들을 쓰는 프로필. 핸들은 소문자로 바꾼 값을 넘긴다
+    fun findByHandle(handle: String): Profile?
+
+    // 트랜잭션 안에서 프로필 행을 잠그고(select for update) 지금 핸들을 돌려준다. 프로필이 없으면 null
+    fun lockHandle(userId: UserId): String?
+
+    /**
+     * 프로필과 소셜 링크를 만든다. 만든 시각·고친 시각은 지금.
+     * @throws ConflictException 이미 프로필이 있을 때(PROFILE_ALREADY_EXISTS), 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
+     */
+    @Throws(ConflictException::class)
+    fun create(profile: Profile)
+
+    // 핸들 밖의 항목을 통째로 바꾼다(소셜 링크는 지우고 다시 넣는다). 프로필이 없으면 false
+    fun updateFields(userId: UserId, fields: ProfileFields): Boolean
+
+    /**
+     * 핸들을 바꾼다.
+     * @throws ConflictException 다른 사람이 지금 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
+     */
+    @Throws(ConflictException::class)
+    fun updateHandle(userId: UserId, handle: String)
+}

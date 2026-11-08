@@ -1,0 +1,71 @@
+package io.wid.dearby.domain.profile
+
+import io.wid.dearby.domain.InvalidInputException
+import java.net.URI
+
+// 사용자가 고치는 프로필 항목(핸들 빼고, docs/api/profile.md "항목"). 만들 때와 고칠 때 같은 규칙으로 다듬고 확인한다(normalized).
+// 시안에 숫자가 없는 길이는 화면 배치(㉗-a)로 정했다: 이름·직업은 한 줄, 소개는 최대 3줄. DB 컬럼 길이와 같아야 한다
+data class ProfileFields(
+    val name: String,
+    val job: String?,
+    val bio: String?,
+    val bioLink: String?,
+    val socialLinks: List<SocialLink>,
+) {
+
+    /**
+     * 앞뒤 공백을 지우고 비운 선택 항목은 null로 바꾼 뒤 길이·줄·주소 규칙을 확인한다. 소셜 링크는 종류 순서로 둔다.
+     * @throws InvalidInputException 이름이 비었거나 규칙에 맞지 않는 항목이 있을 때, 같은 종류의 소셜 링크가 둘 이상일 때
+     */
+    @Throws(InvalidInputException::class)
+    fun normalized(): ProfileFields {
+        if (socialLinks.distinctBy { it.type }.size != socialLinks.size) {
+            throw InvalidInputException("소셜 링크는 종류마다 하나만 넣을 수 있습니다")
+        }
+        val bio = text(bio?.replace("\r\n", "\n"), "소개", BIO_MAX, multiline = true)
+        if (bio != null && bio.lines().size > BIO_MAX_LINES) {
+            throw InvalidInputException("소개는 ${BIO_MAX_LINES}줄까지 쓸 수 있습니다")
+        }
+        return ProfileFields(
+            name = text(name, "이름", NAME_MAX) ?: throw InvalidInputException("이름을 입력해 주세요"),
+            job = text(job, "직업", JOB_MAX),
+            bio = bio,
+            bioLink = link(bioLink, "소개 링크"),
+            socialLinks = socialLinks.map { SocialLink(it.type, socialLinkUrl(it)) }.sortedBy { it.type },
+        )
+    }
+
+    companion object {
+        const val NAME_MAX = 30
+        const val JOB_MAX = 40
+        const val BIO_MAX = 150
+        const val BIO_MAX_LINES = 3
+        const val LINK_MAX = 500
+    }
+}
+
+private val WEB_SCHEMES = setOf("http", "https")
+
+// 앞뒤 공백을 지우고 비면 null. 글자 수는 유니코드 문자(code point) 단위로 DB varchar와 같다.
+// 줄바꿈은 여러 줄 항목(소개)만 받고 다른 제어 문자는 받지 않는다
+private fun text(value: String?, label: String, max: Int, multiline: Boolean = false): String? {
+    val text = value?.trim()?.ifEmpty { null } ?: return null
+    if (text.codePointCount(0, text.length) > max) throw InvalidInputException("$label 길이는 ${max}자까지입니다")
+    if (text.any { it.isISOControl() && !(multiline && it == '\n') }) {
+        throw InvalidInputException("${label}에 쓸 수 없는 문자가 있습니다")
+    }
+    return text
+}
+
+// 스킴(http·https)과 호스트가 있는 절대 주소만 받는다. 스킴을 붙여 주지 않는다. 비면 null. label은 '링크'로 끝난다
+private fun link(value: String?, label: String): String? {
+    val link = text(value, label, ProfileFields.LINK_MAX) ?: return null
+    val uri = runCatching { URI(link) }.getOrNull()
+    if (uri == null || uri.scheme?.lowercase() !in WEB_SCHEMES || uri.host.isNullOrEmpty()) {
+        throw InvalidInputException("${label}는 http나 https로 시작하는 주소여야 합니다")
+    }
+    return link
+}
+
+private fun socialLinkUrl(socialLink: SocialLink): String = link(socialLink.url, "${socialLink.type.label} 링크")
+    ?: throw InvalidInputException("${socialLink.type.label} 링크를 입력해 주세요")
