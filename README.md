@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정 API([docs/api/auth.md](docs/api/auth.md))와 조직 API([docs/api/organization.md](docs/api/organization.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정 API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -44,7 +44,7 @@ docker compose --env-file .env.local --profile dev up -d
 
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
 
-- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다.
+- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile도 user를 직접 부르고(계정 확인·가입 시각) user는 profile을 참조하지 않는다.
 - `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 저장소·외부 계정 제공자·토큰 서명 포트는 adaptor가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
 
 ## 마이그레이션
