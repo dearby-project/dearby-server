@@ -1,0 +1,17 @@
+package io.wid.dearby.application.project
+
+import io.wid.dearby.domain.project.GitHubRepository
+import java.time.YearMonth
+
+// 만들기·고치기에서 보내는 값(POST /v1/me/projects, PUT /v1/me/projects/{projectId}). 형식(길이·개수·저장소 모양)은 요청 DTO가 먼저 확인한다.
+// 고치기도 폼 하나를 통째로 저장한다(빠진 관련 앱·저장소는 지운다)
+data class ProjectDraft(
+    val name: String,
+    val from: YearMonth,
+    val to: YearMonth?,
+    val relatedAppLinks: List<RelatedAppLink>,
+    val gitHubRepositories: List<GitHubRepository>,
+)
+
+// 사용자가 넣은 관련 앱 링크와 이름. 이름은 Google Play·웹에만 쓰고 App Store는 공개 조회한 이름을 쓴다
+data class RelatedAppLink(val url: String, val name: String?)

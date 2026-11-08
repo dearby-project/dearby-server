@@ -17,7 +17,7 @@ spring:
         jwt:
           authorities-claim-name: roles
           authority-prefix: ROLE_
-  # 외부 로그인 제공자(디스코드·구글·애플) 호출의 시간 제한: 공개키(JWKS)·토큰 교환·사용자 조회
+  # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, App Store 공개 조회(docs/api/project.md)
   http:
     clients:
       connect-timeout: 5s
