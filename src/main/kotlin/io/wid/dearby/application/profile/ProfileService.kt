@@ -6,6 +6,8 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.Contact
+import io.wid.dearby.domain.profile.ContactType
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.HandleRules
 import io.wid.dearby.domain.profile.Profile
@@ -19,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기(보낸 칸만, 핸들 포함), 소셜 링크 연결·끊기·공개 여부, 핸들 사용 가능 확인,
+// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기(보낸 칸만, 핸들 포함), 소셜 링크 연결·끊기·공개 여부, 연락처 공개 여부, 핸들 사용 가능 확인,
 // 핸들로 다른 사람 프로필 찾기. user와 따로 둔 도메인이고 user를 부르지 않는다(user도 이 클래스를 모른다).
 // 바꾸는 규칙은 Profile의 메서드에 있고 여기서는 불러오기·잠금, 저장소로 하는 확인(핸들 사용 중)과 시각 넘기기, 메서드 부르기,
 // 저장과 트랜잭션만 한다(#35). 고치기는 모두 프로필 행을 잠그고 불러와 같은 프로필의 고치기가 겹치지 않는다.
@@ -40,6 +42,7 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     /**
      * 프로필을 처음 만든다(Profile.create). 핸들을 다른 사람이 쓰는지는 여기서 저장소로 확인해 넘기고, 만든 시각이 가입 시각이 된다.
      * 동시에 같은 핸들로 만들면 저장할 때의 유일 키 충돌이 HANDLE_TAKEN이 된다.
+     * 디스코드 연락처는 저장소가 연결된 디스코드 계정에서 읽어 채우므로 저장한 뒤 다시 읽어 돌려준다(내 프로필 보기와 같은 모양).
      * @throws AuthenticationFailedException 계정이 지워졌을 때(사용자 FK 위반, 토큰은 1분 동안 남는다)
      * @throws ConflictException 이미 프로필이 있을 때(PROFILE_ALREADY_EXISTS), 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
      * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때
@@ -50,7 +53,7 @@ class ProfileService(private val profileRepository: ProfileRepository) {
         if (profileRepository.find(userId) != null) throw ProfileErrors.alreadyExists(userId)
         val profile = Profile.create(userId, handle, takenByOther(userId, handle), profileEdit, now())
         profileRepository.create(profile)
-        return profile
+        return checkNotNull(profileRepository.find(userId)) { "Created profile missing: $userId" }
     }
 
     /**
@@ -98,6 +101,17 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     fun changeSocialLinkVisibility(userId: UserId, type: SocialLinkType, isPublic: Boolean): SocialLink {
         val profile = update(userId) { it.changeVisibility(type, isPublic) }
         return checkNotNull(profile.socialLink(type)) { "Changed $type missing" }
+    }
+
+    /**
+     * 그 종류의 연락처를 교환 전 프로필에 보일지 바꾼다(Profile.changeContactVisibility, #33). 지금은 디스코드만 이 길로 바꾼다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 그 종류가 없을 때(디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못했을 때)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun changeContactVisibility(userId: UserId, type: ContactType, isPublic: Boolean): Contact {
+        val profile = update(userId) { it.changeContactVisibility(type, isPublic) }
+        return checkNotNull(profile.contact(type)) { "Changed $type missing" }
     }
 
     // 핸들을 쓸 수 있으면 null. 형식·예약어를 먼저 보고, 다른 사람의 지금 핸들이면 TAKEN. 내 지금 핸들은 쓸 수 있다.

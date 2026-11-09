@@ -2,6 +2,8 @@ package io.wid.dearby.adaptor.web.v1.profiles
 
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.profile.Contact
+import io.wid.dearby.domain.profile.ContactType
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileEdit
 import io.wid.dearby.domain.profile.ProfileLink
@@ -78,6 +80,7 @@ data class ProfileRequest(
     val bioPublic: Boolean? = null,
     val socialLinks: List<SocialLinkBody>? = null,
     val links: List<ProfileLinkBody>? = null,
+    val contacts: List<ContactBody>? = null,
 ) {
     // 나머지 규칙은 Profile.create가 확인한다. 핸들은 따로 넘긴다
     fun toEdit() = ProfileEdit(
@@ -88,11 +91,12 @@ data class ProfileRequest(
         bioPublic = bioPublic,
         socialLinks = socialLinks.orEmpty().map(SocialLinkBody::toSocialLink),
         links = links.orEmpty().map(ProfileLinkBody::toProfileLink),
+        contacts = contacts.orEmpty().map(ContactBody::toContact),
     )
 }
 
 // 고치기(PATCH) 본문: 보낸 칸만 바꾼다. 칸마다 안 보냄(null)·null을 보냄(Optional.empty, Jackson이 JSON null을 빈 Optional로 읽는다)·값으로 나뉜다.
-// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
+// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links·contacts는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
 // 공개 여부(jobPublic·bioPublic)는 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다
 data class ProfilePatchRequest(
     val handle: Optional<String>? = null,
@@ -103,6 +107,7 @@ data class ProfilePatchRequest(
     val bioPublic: Boolean? = null,
     val socialLinks: Optional<List<SocialLinkBody>>? = null,
     val links: Optional<List<ProfileLinkBody>>? = null,
+    val contacts: Optional<List<ContactBody>>? = null,
 ) {
     // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
     fun toEdit() = ProfileEdit(
@@ -113,6 +118,7 @@ data class ProfilePatchRequest(
         bioPublic = bioPublic,
         socialLinks = socialLinks?.orElse(emptyList())?.map(SocialLinkBody::toSocialLink),
         links = links?.orElse(emptyList())?.map(ProfileLinkBody::toProfileLink),
+        contacts = contacts?.orElse(emptyList())?.map(ContactBody::toContact),
     )
 }
 
@@ -147,8 +153,23 @@ data class ProfileLinkBody(val url: String, val title: String? = null, val publi
     fun toProfileLink() = ProfileLink.entered(url, title, public == true)
 }
 
+// 요청과 응답이 같은 모양이다. type은 소문자(email·phone·instagram·discord), value는 이메일 주소·전화번호·사용자 이름이다
+// (Instagram 주소는 클라이언트가 붙인다). public은 SocialLinkBody와 같다
+data class ContactBody(val type: String, val value: String? = null, val public: Boolean? = null) {
+    // 모르는 종류는 400. 연결 종류(discord)와 값의 형식은 Contact.entered가 본다
+    fun toContact(): Contact {
+        val contactType = ContactType.fromApiName(type) ?: throw InvalidInputException("모르는 연락처 종류입니다")
+        return Contact.entered(contactType, value, public == true)
+    }
+
+    companion object {
+        fun from(contact: Contact) = ContactBody(contact.type.apiName, contact.value, contact.isPublic)
+    }
+}
+
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest, notion),
-// links는 넣은 순서, joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
+// links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord),
+// joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -158,6 +179,7 @@ data class MyProfileResponse(
     val bioPublic: Boolean,
     val socialLinks: List<SocialLinkBody>,
     val links: List<ProfileLinkBody>,
+    val contacts: List<ContactBody>,
     val joinedAt: OffsetDateTime,
 ) {
     companion object {
@@ -170,13 +192,14 @@ data class MyProfileResponse(
             bioPublic = profile.bioPublic,
             socialLinks = profile.socialLinks.map(SocialLinkBody::from),
             links = profile.links.map { ProfileLinkBody(it.url, it.title, it.isPublic) },
+            contacts = profile.contacts.map(ContactBody::from),
             joinedAt = profile.createdAt,
         )
     }
 }
 
 // 공개용 프로필(#33, Profile.publicView): 핸들·이름은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null),
-// 소셜 링크·링크는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
+// 소셜 링크·링크·연락처는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
 data class PublicProfileResponse(
     val handle: String,
     val name: String,
@@ -184,6 +207,7 @@ data class PublicProfileResponse(
     val bio: String?,
     val socialLinks: List<PublicSocialLinkResponse>,
     val links: List<PublicProfileLinkResponse>,
+    val contacts: List<PublicContactResponse>,
 ) {
     companion object {
         fun from(publicProfile: PublicProfile) = PublicProfileResponse(
@@ -195,6 +219,7 @@ data class PublicProfileResponse(
                 PublicSocialLinkResponse(it.type.apiName, it.usernameOrNull(), it.urlOrNull())
             },
             links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
+            contacts = publicProfile.contacts.map { PublicContactResponse(it.type.apiName, it.value) },
         )
     }
 }
@@ -208,6 +233,9 @@ private fun SocialLink.usernameOrNull() = value.takeIf { type.kind != SocialLink
 private fun SocialLink.urlOrNull() = value.takeIf { type.kind == SocialLinkKind.PAGE_URL }
 
 data class PublicProfileLinkResponse(val url: String, val title: String?)
+
+// ContactBody에서 공개 여부를 뺀 모양이다
+data class PublicContactResponse(val type: String, val value: String)
 
 // available이 false면 reason은 HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN 중 하나다
 data class HandleAvailabilityResponse(val available: Boolean, val reason: String?)
