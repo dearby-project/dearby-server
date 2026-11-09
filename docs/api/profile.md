@@ -96,7 +96,7 @@ MyProfile:
 - `links`의 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
 - 시안에 길이 숫자가 없어 화면 배치로 정했다. 이름은 사진 옆 큰 글씨 한 줄이고 직업도 한 줄이라 짧게 두었다. 소개는 화면에 3줄까지 보이는 것을 기준으로 영문 3줄쯤인 150자로 두었다(한글로 3줄을 넘으면 화면에서 줄임표로 자른다).
 - `links`의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09). `links`는 소개 링크 하나(`bioLink`)를 대신한다: 2026-11-09 사용자 결정으로 `bioLink`를 없애고 링크 여러 개를 둔다. 요청에 `bioLink`를 보내면 모르는 칸이라 무시한다.
-- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`, `V8__profile_social_link_username.sql`). 바꿀 때는 `ProfileFields`·`SocialLinkType`과 마이그레이션을 함께 바꾼다.
+- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`, `V9__profile_social_link_username.sql`). 바꿀 때는 `ProfileFields`·`SocialLinkType`과 마이그레이션을 함께 바꾼다.
 
 ### 소셜 링크
 
@@ -150,7 +150,7 @@ MyProfile:
 - `socialLinks`·`links`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을 빼고 보낸다(넣으면 400).
 - GitHub는 고치기의 `socialLinks`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 GitHub 계정을 다시 연결하면 공개 여부는 그대로다.
 - 내 프로필(`GET /v1/profiles/me`)은 모든 항목과 공개 여부를 준다. 공개용 프로필의 모양은 아래 "다른 사람 프로필"에 있다.
-- `V9__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
+- `V10__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
 
 ## GitHub 연결
 
@@ -312,7 +312,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V8__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V9__profile_visibility.sql`은 공개 여부 칸을 더했다. 세 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. 세 테이블 모두 profile이 쓴다.
 
 | 테이블 | 내용 |
 | --- | --- |
