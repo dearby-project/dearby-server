@@ -3,6 +3,7 @@ package io.wid.dearby.application.project
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.application.project.required.ProjectRepository
 import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
@@ -49,16 +50,28 @@ class ProjectService(
     fun get(userId: UserId, projectId: ProjectId): Project = authorized(userId, projectId)
 
     /**
-     * 만들어 내 프로젝트 목록 맨 뒤에 둔다.
+     * 만들어 내 프로젝트 목록 맨 뒤에 둔다. 지우지 않은 프로젝트가 이미 Project.MAX_COUNT_PER_USER개면 만들지 않는다(#27).
      * @throws InvalidInputException 작업 기간의 끝이 시작보다 앞일 때, 관련 앱 주소가 틀렸을 때,
      * Google Play·웹 앱이나 App Store에서 찾지 못한 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때
+     * @throws ConflictException 프로젝트가 이미 상한만큼 있을 때(PROJECT_LIMIT_REACHED)
      * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
      * @throws AuthenticationFailedException 계정이 지워졌을 때
      */
-    @Throws(InvalidInputException::class, UpstreamFailedException::class, AuthenticationFailedException::class)
+    @Throws(
+        InvalidInputException::class,
+        ConflictException::class,
+        UpstreamFailedException::class,
+        AuthenticationFailedException::class,
+    )
     fun create(userId: UserId, projectDraft: ProjectDraft): Project {
         val project = project(UUID.randomUUID(), userId, projectDraft, emptyMap())
-        projectRepository.create(project)
+        if (!projectRepository.create(project, Project.MAX_COUNT_PER_USER)) {
+            throw ConflictException(
+                "프로젝트는 ${Project.MAX_COUNT_PER_USER}개까지 만들 수 있습니다",
+                "Project limit reached: $userId",
+                PROJECT_LIMIT_REACHED,
+            )
+        }
         return project
     }
 
@@ -185,5 +198,6 @@ class ProjectService(
 
     private companion object {
         const val INVALID_URL = "올바른 https 주소가 아닙니다: "
+        const val PROJECT_LIMIT_REACHED = "PROJECT_LIMIT_REACHED"
     }
 }
