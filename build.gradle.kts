@@ -155,6 +155,10 @@ listOf("runKtlintCheckOverMainSourceSet", "runKtlintFormatOverMainSourceSet").fo
     tasks.named<BaseKtLintCheckTask>(it) { setSource(file("src/main/kotlin")) }
 }
 
+// ktlint 작업은 위반이 있던 파일을 지운 뒤에도 그 지적을 기억하고 UP-TO-DATE로 넘겨 계속 실패한다(플러그인 14.2.0, #46).
+// 검사는 몇 초라 늘 새로 돌린다
+tasks.withType<BaseKtLintCheckTask>().configureEach { outputs.upToDateWhen { false } }
+
 // 린트 도구는 자기가 빌드된 Kotlin 컴파일러로 돌아야 한다. Spring 의존성 관리가 모든 설정의 Kotlin을 프로젝트 버전으로 맞추므로
 // 린트 도구 설정에서는 도구가 요청한 버전으로 되돌린다(ktlint-gradle FAQ, detekt 문서 "Gradle runtime dependencies")
 configurations.matching { it.name.startsWith("ktlint") || it.name.startsWith("detekt") }.configureEach {
