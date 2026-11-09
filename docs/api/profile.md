@@ -35,7 +35,7 @@ MyProfile:
 {"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -72,7 +72,7 @@ MyProfile:
 
 `jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
-`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
@@ -89,7 +89,7 @@ MyProfile:
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
-| `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
+| `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 | `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
@@ -114,12 +114,14 @@ MyProfile:
 | `threads` | Threads | 사용자 이름 입력 | `https://www.threads.com/@{username}` |
 | `tiktok` | TikTok | 사용자 이름 입력(연결은 나중에, #62) | `https://www.tiktok.com/@{username}` |
 | `facebook` | Facebook | 사용자 이름 입력(사용자 이름이 없으면 숫자 사용자 ID) | `https://www.facebook.com/{username}` |
+| `x` | X | 사용자 이름 입력 | `https://x.com/{username}` |
 | `notion` | Notion | 페이지 주소 입력(`url`) | 받은 주소 그대로(아래 "Notion 페이지 주소") |
 
 - 응답에는 이 순서로 온다. 모르는 종류(예전의 `instagram` 포함)는 400이다.
-- 순서는 넣는 법으로 묶었다: 연결하는 GitHub, 사용자 이름을 입력하는 종류, 페이지 주소를 입력하는 Notion. Threads(#57), TikTok(#61), Facebook(#63)은 사용자 이름 종류의 끝에 차례로 더해 이미 있던 종류의 순서를 바꾸지 않았다.
+- 순서는 넣는 법으로 묶었다: 연결하는 GitHub, 사용자 이름을 입력하는 종류, 페이지 주소를 입력하는 Notion. Threads(#57), TikTok(#61), Facebook(#63), X(#64)는 사용자 이름 종류의 끝에 차례로 더해 이미 있던 종류의 순서를 바꾸지 않았다.
 - Threads·TikTok 주소는 경로의 사용자 이름 앞에 `@`가 붙는다. 저장한 값에는 `@`가 없으니(입력의 앞 `@` 하나는 뗀다) 앱이 붙인다. `threads.com`이 지금 주소다: 옛 주소 `www.threads.net/@이름`과 `@`를 뺀 `www.threads.com/이름`은 `www.threads.com/@이름`으로 넘어간다(301, 2026-11-09 확인). TikTok은 `tiktok.com/@이름`이 `www.tiktok.com/@이름`으로 넘어가고(301) `@`를 뺀 `www.tiktok.com/이름`은 404 쪽으로 간다(302, 2026-11-09 확인). TikTok 도움말도 사용자 이름이 `@username` 꼴로 프로필 주소를 이룬다고 적는다(아래 "사용자 이름 형식").
 - Facebook은 사용자 이름을 정하지 않은 계정의 주소가 `facebook.com/profile.php?id=숫자`다. 이 숫자(사용자 ID)는 사용자 이름이 없어도 만들어지고 다른 사람이 ID로 프로필을 볼 수 있다고 Facebook이 적는다([사용자 이름과 사용자 ID](https://www.facebook.com/help/211813265517027)). 그래서 사용자 이름 칸에 그 숫자를 넣고, 앱은 같은 꼴(`www.facebook.com/{숫자}`)로 주소를 붙인다. 로그인한 브라우저에서 `facebook.com/4`와 `profile.php?id=4`가 모두 그 프로필(`facebook.com/zuck`)로 열렸다(2026-11-10). 사용자 이름이 없는 계정의 숫자 주소는 확인하지 못했다. `profile.php?id=…` 주소를 통째로 넣으면 다른 종류처럼 400이고 `@`는 붙이지 않는다.
+- X 주소는 `x.com/{username}`이다. 옛 주소 `twitter.com/이름`은 `x.com/이름`으로 넘어가고(301), `x.com/@이름`도 `/이름`으로 넘어간다(301, 2026-11-10 확인). 앱은 `@` 없이 붙인다.
 - 인스타그램은 소셜 링크에서 뺐다. 프로필 연락처로 옮겼다(아래 "연락처", #49). 소셜 링크의 `socialLinks`에 `instagram`을 보내면 400이다. Notion은 OAuth로 연결하지 않는다(#21은 보류).
 - 사용자 이름은 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
 - 주소를 통째로 붙여 넣으면 형식에 맞지 않아 400이다. 앱은 입력 칸 앞에 주소 앞부분(`linkedin.com/in/`)을 보여 주고 사용자 이름만 받는다.
@@ -138,12 +140,13 @@ MyProfile:
 | `threads` | 영문·숫자·마침표·밑줄 1~30자(연락처 `instagram`과 같다) | 공식 규칙을 확인하지 못했다. Threads API 문서는 `username`을 "Handle or unique username on Threads."라고만 적는다([Threads Profiles](https://developers.facebook.com/docs/threads/threads-profiles)). Instagram과 연결한 계정은 사용자 이름을 Instagram에서 바꾸고 Threads에 함께 적용된다는 도움말([Where to manage settings for Threads](https://help.instagram.com/1207185479989246))은 본문이 열리지 않아 검색 요약(표의 "Name and username" 줄: 바꾸는 곳 Instagram, 적용되는 곳 Threads and Instagram)으로만 봤다. 그래서 Instagram과 같은 규칙으로 보고 연락처 Instagram(아래 "연락처")의 문자와 길이를 쓴다. Instagram 없이 이메일·전화로 만든 Threads 프로필도 있다([Open Terms Archive 메모](https://opentermsarchive.org/en/memos/threads-expands-profile-creation-beyond-instagram-users/), 2025-05-14 개인정보처리방침 변경). 그 사용자 이름 규칙은 확인하지 못했다 |
 | `tiktok` | 영문·숫자·밑줄·마침표 2~24자, 끝은 마침표가 아니다 | 공식: "Your username must contain 2 to 24 characters.", "Usernames can only contain letters, numbers, underscores, and periods. However, periods can't be added to the end of a username."([Changing your username](https://support.tiktok.com/en/getting-started/setting-up-your-profile/changing-your-username), 본문은 스크립트로 그려져 브라우저로 읽었다. 한국어판은 "영문, 숫자, 밑줄, 마침표"). 사용자 이름은 30일에 한 번 바꿀 수 있다(같은 도움말) |
 | `facebook` | 영문·숫자·마침표 1~100자(저장 칸 길이). 숫자 사용자 ID도 이 형식에 맞는다 | 공식(2026-11-10, 한국어판을 브라우저로 읽었다): "사용자 이름에는 영숫자(A-Z, 0-9)와 마침표(.)만 포함할 수 있습니다", "사용자 이름은 5자 이상이어야 합니다", 마침표와 대문자로 사용자 이름을 구별하지 않는다(johnsmith55와 John.Smith55는 같다)([맞춤 사용자 이름 가이드라인](https://www.facebook.com/help/105399436216001)). 5자는 새로 정하는 이름의 규칙이고 실제 주소에는 더 짧은 예전 이름이 있어(`facebook.com/zuck`, 4자) 길이는 막지 않는다. 최대 길이도 공식 문구에 없다. Facebook은 앞으로 알파벳이 아닌 문자를 지원할 수 있다고 적는다([사용자 이름 찾기·바꾸기](https://www.facebook.com/help/162586890471598)). 그때 넓힌다 |
+| `x` | 영문·숫자·밑줄 1~15자 | 공식(2026-11-10, 브라우저로 읽었다): "Your username cannot be longer than 15 characters.", "A username can only contain alphanumeric characters (letters A-Z, numbers 0-9) with the exception of underscores"([Help with username registration](https://help.x.com/en/managing-your-account/x-username-rules)), "Your username must be more than 4 characters long and can be up to 15 characters or less."([How to change your X username](https://help.x.com/en/managing-your-account/change-x-handle)). 최소 길이는 새로 정하는 이름의 규칙이고 실제로는 더 짧은 예전 이름이 열려(`x.com/ev`, 2자) 막지 않는다 |
 | `github` | 확인하지 않는다 | GitHub가 준 `login`을 그대로 저장하고 계정은 바뀌지 않는 GitHub 사용자 id로 가린다(GitHub 문서에도 개인 계정 사용자 이름 규칙은 없다) |
 
-- 확인하지 않는 것: LinkedIn의 "LinkedIn" 단어 금지, Facebook의 도메인 확장자(.com 등)·일반 단어 금지, 서비스마다의 예약어와 중복, 실제로 있는 계정인지.
+- 확인하지 않는 것: LinkedIn의 "LinkedIn" 단어 금지, Facebook의 도메인 확장자(.com 등)·일반 단어 금지, X의 "X"·"Admin" 단어 금지, 서비스마다의 예약어와 중복, 실제로 있는 계정인지.
 - 확인하지 못한 것: LinkedIn 자동 주소에 한글이 들어가는지(들어와도 받는다), Behance의 실제 규칙, Pinterest가 대소문자를 가리는지, Threads의 공식 규칙과 Instagram 없이 만든 프로필의 규칙, Threads가 대소문자를 가리는지(대문자 주소 `www.threads.com/@ZUCK`도 200으로 열리기는 한다), TikTok이 대소문자를 가리는지(`www.tiktok.com/@TikTok`도 200).
 - 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
-- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다. TikTok은 이름을 바꾸면(30일에 한 번) 프로필 주소도 바뀐다고 적는다("Changing your username will also change your profile link.", 위 TikTok 근거와 같은 도움말). Facebook도 이름을 바꾸면 프로필 주소가 바뀌고 옛 이름은 다시 쓰지 못할 수 있다고 적는다([사용자 이름 찾기·바꾸기](https://www.facebook.com/help/162586890471598)). 숫자 사용자 ID를 넣었으면 이름이 바뀌어도 열린다(`facebook.com/4`가 지금 이름 주소로 넘어간다).
+- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다. TikTok은 이름을 바꾸면(30일에 한 번) 프로필 주소도 바뀐다고 적는다("Changing your username will also change your profile link.", 위 TikTok 근거와 같은 도움말). Facebook도 이름을 바꾸면 프로필 주소가 바뀌고 옛 이름은 다시 쓰지 못할 수 있다고 적는다([사용자 이름 찾기·바꾸기](https://www.facebook.com/help/162586890471598)). 숫자 사용자 ID를 넣었으면 이름이 바뀌어도 열린다(`facebook.com/4`가 지금 이름 주소로 넘어간다). X는 이름을 바꾸면 옛 이름을 다른 사람이 바로 가져갈 수 있다고 적는다(위 X 근거의 "How to change your X username").
 
 #### Notion 페이지 주소
 
@@ -399,12 +402,12 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)을 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`는 비우고 공개 여부는 끈다) |
-| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
+| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
 | `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
