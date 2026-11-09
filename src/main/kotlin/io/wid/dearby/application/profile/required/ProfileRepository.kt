@@ -1,5 +1,6 @@
 package io.wid.dearby.application.profile.required
 
+import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.Profile
@@ -17,10 +18,11 @@ interface ProfileRepository {
     fun lockHandle(userId: UserId): String?
 
     /**
-     * 프로필과 소셜 링크를 만든다. 만든 시각·고친 시각은 지금.
+     * 프로필과 소셜 링크·링크를 만든다. 만든 시각·고친 시각은 profile.createdAt.
      * @throws ConflictException 이미 프로필이 있을 때(PROFILE_ALREADY_EXISTS), 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
+     * @throws AuthenticationFailedException 계정이 지워졌을 때(사용자 FK 위반)
      */
-    @Throws(ConflictException::class)
+    @Throws(ConflictException::class, AuthenticationFailedException::class)
     fun create(profile: Profile)
 
     // 핸들 밖의 항목을 통째로 바꾼다(소셜 링크·링크는 지우고 다시 넣는다). 프로필이 없으면 false

@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_LINKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_SOCIAL_LINKS
 import io.wid.dearby.application.profile.ProfileErrors
 import io.wid.dearby.application.profile.required.ProfileRepository
+import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.Profile
@@ -15,6 +16,7 @@ import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import org.jooq.DSLContext
 import org.postgresql.util.PSQLException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
@@ -35,9 +37,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         .forUpdate()
         .fetchOne()?.value1()
 
-    // 유일 키 충돌은 제약 이름으로 가린다(PostgreSQL 기본 이름: 기본 키 profiles_pkey, handle의 unique는 아래 이름)
+    // 유일 키 충돌과 사용자 FK 위반은 제약 이름으로 가린다(아래 이름들). 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
     override fun create(profile: Profile) {
-        val now = now()
         try {
             dslContext.insertInto(PROFILES)
                 .set(PROFILES.USER_ID, profile.userId)
@@ -45,14 +46,19 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
                 .set(PROFILES.NAME, profile.fields.name)
                 .set(PROFILES.JOB, profile.fields.job)
                 .set(PROFILES.BIO, profile.fields.bio)
-                .set(PROFILES.CREATED_AT, now)
-                .set(PROFILES.UPDATED_AT, now)
+                .set(PROFILES.CREATED_AT, profile.createdAt)
+                .set(PROFILES.UPDATED_AT, profile.createdAt)
                 .execute()
-        } catch (e: DuplicateKeyException) {
-            throw if (constraintOf(e) == HANDLE_KEY) {
-                ProfileErrors.handle(HandleProblem.TAKEN, profile.handle)
-            } else {
-                ProfileErrors.alreadyExists(profile.userId)
+        } catch (e: DataIntegrityViolationException) {
+            throw when (constraintOf(e)) {
+                HANDLE_KEY -> ProfileErrors.handle(HandleProblem.TAKEN, profile.handle)
+
+                PRIMARY_KEY -> ProfileErrors.alreadyExists(profile.userId)
+
+                USER_FOREIGN_KEY ->
+                    AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: ${profile.userId}", e)
+
+                else -> e
             }
         }
         insertSocialLinks(profile.userId, profile.fields.socialLinks)
@@ -124,15 +130,18 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .orderBy(PROFILE_LINKS.POSITION)
             .fetch { ProfileLink(it.url!!, it.title) }
         val fields = ProfileFields(record.name!!, record.job, record.bio, socialLinks, links)
-        return Profile(userId, record.handle!!, fields)
+        return Profile(userId, record.handle!!, fields, record.createdAt!!)
     }
 
-    private fun constraintOf(e: DuplicateKeyException): String? = generateSequence<Throwable>(e) { it.cause }
+    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
         .filterIsInstance<PSQLException>().firstOrNull()?.serverErrorMessage?.constraint
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
+    // PostgreSQL 기본 제약 이름
     private companion object {
+        const val PRIMARY_KEY = "profiles_pkey"
         const val HANDLE_KEY = "profiles_handle_key"
+        const val USER_FOREIGN_KEY = "profiles_user_id_fkey"
     }
 }

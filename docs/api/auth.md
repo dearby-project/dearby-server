@@ -175,7 +175,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 `{id, roles}`. `id`는 토큰의 `sub`와 같은 사용자 id, `roles`는 지금 DB에 있는 역할이다(예: `["USER"]`). 토큰은 맞지만 계정이 지워졌으면 401이다.
 
-계정 자원은 따로 두지 않는다(2026-11-09 사용자 결정): 간편 로그인만 쓰므로 id·역할이면 충분하다. 연결된 로그인은 `GET /v1/identities/me`, 가입 시각은 내 프로필의 `joinedAt`에 있다.
+계정 자원은 따로 두지 않는다(2026-11-09 사용자 결정): 간편 로그인만 쓰므로 id·역할이면 충분하다. 연결된 로그인은 `GET /v1/identities/me`에 있다. 계정 가입 시각은 주지 않고, 화면의 가입 시각은 내 프로필의 `joinedAt`(프로필을 만든 시각)이다.
 
 ### GET /v1/identities/me
 

@@ -1,6 +1,5 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
-import io.wid.dearby.application.profile.MyProfile
 import io.wid.dearby.application.profile.ProfilePatch
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException
@@ -117,7 +116,7 @@ data class ProfileLinkBody(val url: String, val title: String? = null) {
     fun toProfileLink() = ProfileLink(url, title)
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), links는 넣은 순서, joinedAt은 가입 시각
+// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), links는 넣은 순서, joinedAt은 가입 시각(프로필을 만든 시각)
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -128,16 +127,16 @@ data class MyProfileResponse(
     val joinedAt: OffsetDateTime,
 ) {
     companion object {
-        fun from(myProfile: MyProfile): MyProfileResponse {
-            val fields = myProfile.profile.fields
+        fun from(profile: Profile): MyProfileResponse {
+            val fields = profile.fields
             return MyProfileResponse(
-                handle = myProfile.profile.handle,
+                handle = profile.handle,
                 name = fields.name,
                 job = fields.job,
                 bio = fields.bio,
                 socialLinks = fields.socialLinks.map { SocialLinkBody(it.type.apiName, it.url) },
                 links = fields.links.map { ProfileLinkBody(it.url, it.title) },
-                joinedAt = myProfile.joinedAt,
+                joinedAt = profile.createdAt,
             )
         }
     }

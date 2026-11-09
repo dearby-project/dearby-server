@@ -21,9 +21,6 @@ class JooqUserRepository(private val dslContext: DSLContext) : UserRepository {
         return User(id, roles)
     }
 
-    override fun findCreatedAt(id: UserId): OffsetDateTime? =
-        dslContext.select(USERS.CREATED_AT).from(USERS).where(USERS.ID.eq(id)).fetchOne()?.value1()
-
     override fun lockForUpdate(id: UserId): Boolean =
         dslContext.selectOne().from(USERS).where(USERS.ID.eq(id)).forUpdate().fetchOne() != null
 

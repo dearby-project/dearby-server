@@ -32,7 +32,7 @@ MyProfile:
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다. `links`도 늘 배열이고 넣은 순서로 온다.
-- `joinedAt`은 계정 가입 시각이다(`users.created_at`). 화면에는 "2026년 10월에 가입"처럼 보인다.
+- `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 
 ## 내 프로필
 
@@ -44,7 +44,9 @@ MyProfile:
 {"title": "Not Found", "status": 404, "detail": "프로필을 찾을 수 없습니다", "instance": "/v1/profiles/me", "code": "PROFILE_NOT_FOUND"}
 ```
 
-`PATCH /v1/profiles/me`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다. 토큰은 맞지만 계정이 지워졌으면 내 프로필 경로는 모두 401이다.
+`PATCH /v1/profiles/me`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다.
+
+토큰은 맞지만 계정이 지워졌으면(access token은 1분 동안 남는다) 만들기는 401이다. 보기·고치기는 계정과 함께 프로필도 지워져 위와 같은 404 `PROFILE_NOT_FOUND`다. 서버는 프로필 경로에서 계정을 따로 찾지 않는다(#25): 만들기는 저장할 때의 사용자 FK 위반으로 지워진 계정을 안다.
 
 ### 만들기: POST /v1/profiles
 
@@ -183,7 +185,7 @@ MyProfile:
 | 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
-| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정 |
+| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
