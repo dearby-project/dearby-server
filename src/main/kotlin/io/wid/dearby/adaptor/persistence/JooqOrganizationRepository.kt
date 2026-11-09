@@ -75,7 +75,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
         ORGANIZATIONS.NAME to organization.name,
-        ORGANIZATIONS.DESCRIPTION to organization.description,
         ORGANIZATIONS.PARENT_ID to organization.parentId,
         ORGANIZATIONS.LOGO_URL to organization.logoUrl,
         ORGANIZATIONS.BRAND_COLOR to organization.brandColor,
@@ -101,7 +100,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     private fun OrganizationsRecord.toOrganization() = Organization(
         id = id!!,
         name = name!!,
-        description = description,
         parentId = parentId,
         logoUrl = logoUrl,
         brandColor = brandColor,

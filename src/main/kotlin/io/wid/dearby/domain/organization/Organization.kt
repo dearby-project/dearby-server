@@ -5,7 +5,6 @@ package io.wid.dearby.domain.organization
 data class Organization(
     val id: OrganizationId,
     val name: String,
-    val description: String?,
     val parentId: OrganizationId?,
     val logoUrl: String?,
     val brandColor: String?,

@@ -10,11 +10,10 @@ import java.util.UUID
 // logoUrl은 https 주소, brandColor는 #RRGGBB(대소문자 무관, 대문자로 저장), initial은 한 글자(비우면 이름 첫 글자)
 data class OrganizationRequest(
     @field:NotBlank @field:Size(max = 100) val name: String,
-    @field:Size(max = 1000) val description: String? = null,
     val parentId: UUID? = null,
     @field:Size(max = 500) @field:Pattern(regexp = "^https://\\S+$") val logoUrl: String? = null,
     @field:Pattern(regexp = "^#[0-9A-Fa-f]{6}$") val brandColor: String? = null,
     @field:Pattern(regexp = "^\\S$") val initial: String? = null,
 ) {
-    fun toDraft() = OrganizationDraft(name, description, parentId, logoUrl, brandColor, initial)
+    fun toDraft() = OrganizationDraft(name, parentId, logoUrl, brandColor, initial)
 }

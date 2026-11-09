@@ -10,7 +10,6 @@ import java.util.UUID
 data class OrganizationResponse(
     val id: UUID,
     val name: String,
-    val description: String?,
     val logoUrl: String?,
     val brandColor: String?,
     val initial: String,
@@ -22,7 +21,6 @@ data class OrganizationResponse(
             OrganizationResponse(
                 id = id,
                 name = name,
-                description = description,
                 logoUrl = logoUrl,
                 brandColor = brandColor,
                 initial = initial,

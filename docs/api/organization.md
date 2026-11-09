@@ -10,7 +10,6 @@
 | --- | --- | --- |
 | `id` | 조직 id(UUID) | 서버가 정한다. 주소에 쓴다(아래 "주소") |
 | `name` | 이름 | 필수. 앞뒤 공백을 지우고 100자까지. 다른 조직과 같아도 된다 |
-| `description` | 소개 | 선택. 1000자까지, 공백뿐이면 비운다 |
 | `parentId` | 상위 조직 | 선택. 아래 "상위 조직" |
 | `logoUrl` | 로고 주소 | 선택. `https://`로 시작하는 500자까지. 파일 저장은 위치를 정한 뒤 붙인다 |
 | `brandColor` | 브랜드 색 | 선택. `#RRGGBB`이고 소문자로 보내도 대문자로 저장한다 |
@@ -56,7 +55,6 @@
 {
   "id": "6f1c…",
   "name": "삼성전자",
-  "description": null,
   "logoUrl": null,
   "brandColor": "#1528A4",
   "initial": "삼",
@@ -85,7 +83,7 @@
 ### POST /v1/organizations
 
 ```json
-{"name": "삼성전자", "description": null, "parentId": "0b7e…", "logoUrl": null, "brandColor": "#1528a4", "initial": null}
+{"name": "삼성전자", "parentId": "0b7e…", "logoUrl": null, "brandColor": "#1528a4", "initial": null}
 ```
 
 `name`만 필수다. 201과 만든 조직(위 예시라면 `brandColor`는 `#1528A4`, `initial`은 `삼`).
@@ -110,7 +108,7 @@
 
 ## 저장
 
-`organizations`(V3, V8): `id`, `name`, `description`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`. 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)는 V8에서 지웠다.
+`organizations`(V3, V8): `id`, `name`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`. 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)와 `description`은 V8에서 지웠다(description은 시안에 없는 칸).
 
 - `name`은 ICU 한국어 정렬(`ko-KR-x-icu`)로 둔다. 이미지 기본 정렬(`en_US.utf8`)로는 '삼성'이 '네이버' 앞에 와서 이름 순 목록이 가나다순이 아니었다. 운영 DB도 ICU를 쓸 수 있는 PostgreSQL이어야 한다(공식 이미지와 pgvector 이미지는 된다).
 - 상위 조직을 바꾸는 고치기는 트랜잭션 단위 잠금(`pg_advisory_xact_lock(hashtext('organizations.parent_id'))`)을 잡은 뒤 순환을 본다. 잠금이 없으면 동시에 서로를 상위로 고친 두 요청이 모두 저장되는 것을 확인했다.
