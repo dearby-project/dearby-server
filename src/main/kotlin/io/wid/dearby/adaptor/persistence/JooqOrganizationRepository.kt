@@ -20,7 +20,6 @@ import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
-import java.time.ZoneOffset
 
 // 조직(organizations). 외래 키(parent_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다(PostgreSQL 기본 이름)
 @Repository
@@ -28,6 +27,9 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
 
     override fun findById(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).fetchOne()?.toOrganization()
+
+    override fun findForUpdate(id: OrganizationId): Organization? =
+        dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).forUpdate().fetchOne()?.toOrganization()
 
     override fun findPage(offset: Long, limit: Int): List<Organization> = findPageWhere(noCondition(), offset, limit)
 
@@ -64,21 +66,23 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             .fetchMap(startId, logoUrl)
     }
 
-    override fun create(organization: Organization) {
+    override fun create(organization: Organization, createdAt: OffsetDateTime) {
         translated(organization) {
             dslContext.insertInto(ORGANIZATIONS)
                 .set(ORGANIZATIONS.ID, organization.id)
                 .set(values(organization))
-                .set(ORGANIZATIONS.CREATED_AT, OffsetDateTime.now(ZoneOffset.UTC))
+                .set(ORGANIZATIONS.CREATED_AT, createdAt)
                 .execute()
         }
     }
 
-    override fun update(organization: Organization): Boolean = translated(organization) {
-        dslContext.update(ORGANIZATIONS)
-            .set(values(organization))
-            .where(ORGANIZATIONS.ID.eq(organization.id))
-            .execute() == 1
+    override fun update(organization: Organization) {
+        translated(organization) {
+            dslContext.update(ORGANIZATIONS)
+                .set(values(organization))
+                .where(ORGANIZATIONS.ID.eq(organization.id))
+                .execute()
+        }
     }
 
     override fun delete(id: OrganizationId): Boolean = try {

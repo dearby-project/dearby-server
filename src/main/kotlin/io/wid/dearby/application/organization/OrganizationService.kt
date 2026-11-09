@@ -8,10 +8,13 @@ import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
-// 상위 조직은 여러 단계일 수 있고 순환은 여기서 막는다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
+// 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
+// 상위 조직은 여러 단계일 수 있다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
 // 조회 결과의 로고는 보여 줄 로고다: 로고가 없는 조직은 가장 가까운 상위 조직의 로고를 쓴다
 @Service
 class OrganizationService(private val organizationRepository: OrganizationRepository) {
@@ -50,37 +53,36 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     }
 
     /**
-     * 조직을 만든다. id는 서버가 정한다.
-     * @throws InvalidInputException 상위 조직이 없을 때
+     * 조직을 만든다. id와 만든 시각은 서버가 정한다.
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때
      */
     @Throws(InvalidInputException::class)
     @Transactional
     fun create(organizationDraft: OrganizationDraft): OrganizationDetail {
-        val organization = organizationDraft.toOrganization(UUID.randomUUID())
-        organizationRepository.create(organization)
+        val organization = with(organizationDraft) {
+            Organization.create(UUID.randomUUID(), name, parentId, logoUrl, brandColor, initial)
+        }
+        organizationRepository.create(organization, OffsetDateTime.now(ZoneOffset.UTC))
         return detail(organization)
     }
 
     /**
-     * 조직의 값을 모두 바꾼다. 상위 조직이 있으면 다른 계층 바꾸기를 기다리게 한 뒤 순환인지 본다.
+     * 조직의 값을 모두 바꾼다. 조직 행을 잠그고 읽는다. 상위 조직을 고르면 먼저 다른 계층 바꾸기를 기다리게 한 뒤
+     * 새 상위 조직의 위쪽 경로를 모아 넘기고, 순환인지는 Organization.moveUnder가 본다.
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다.
      * @throws NotFoundException 없는 조직일 때
-     * @throws InvalidInputException 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
      */
     @Throws(NotFoundException::class, InvalidInputException::class)
     @Transactional
     fun update(id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
-        val organization = organizationDraft.toOrganization(id)
-        if (organization.parentId != null) {
-            organizationRepository.lockHierarchy()
-            if (chainUpTo(organization.parentId).any { it.id == id }) {
-                throw InvalidInputException(
-                    "자기 자신이나 하위 조직은 상위 조직으로 고를 수 없습니다",
-                    "Organization cycle: $id under ${organization.parentId}",
-                )
-            }
+        if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
+        val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
+        val parentPath = organizationDraft.parentId?.let(::chainUpTo).orEmpty().map { it.id }
+        val organization = with(organizationDraft) {
+            current.edit(name, logoUrl, brandColor, initial).moveUnder(parentId, parentPath)
         }
-        if (!organizationRepository.update(organization)) throw notFound(id)
+        organizationRepository.update(organization)
         return detail(organization)
     }
 
