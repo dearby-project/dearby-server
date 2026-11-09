@@ -46,6 +46,8 @@ out/
 .env
 .env.*
 !.env.local.example
+!.env.production.example
+/secrets/
 *.pem
 *.key
 *.p8
