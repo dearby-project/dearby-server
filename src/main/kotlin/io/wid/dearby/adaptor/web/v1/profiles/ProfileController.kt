@@ -154,8 +154,14 @@ data class ProfileLinkBody(val url: String, val title: String? = null, val publi
 }
 
 // 요청과 응답이 같은 모양이다. type은 소문자(email·phone·instagram·discord), value는 이메일 주소·전화번호·사용자 이름이다
-// (Instagram 주소는 클라이언트가 붙인다). public은 SocialLinkBody와 같다
-data class ContactBody(val type: String, val value: String? = null, val public: Boolean? = null) {
+// (Instagram 주소는 클라이언트가 붙인다). externalId는 연결 종류의 그 계정 id(디스코드 사용자 id, 프로필 주소에 쓴다, #59)이고
+// 다른 종류는 null이다. 요청에서는 보지 않는다. public은 SocialLinkBody와 같다
+data class ContactBody(
+    val type: String,
+    val value: String? = null,
+    val externalId: String? = null,
+    val public: Boolean? = null,
+) {
     // 모르는 종류는 400. 연결 종류(discord)와 값의 형식은 Contact.entered가 본다
     fun toContact(): Contact {
         val contactType = ContactType.fromApiName(type) ?: throw InvalidInputException("모르는 연락처 종류입니다")
@@ -163,7 +169,8 @@ data class ContactBody(val type: String, val value: String? = null, val public: 
     }
 
     companion object {
-        fun from(contact: Contact) = ContactBody(contact.type.apiName, contact.value, contact.isPublic)
+        fun from(contact: Contact) =
+            ContactBody(contact.type.apiName, contact.value, contact.externalId, contact.isPublic)
     }
 }
 
@@ -219,7 +226,7 @@ data class PublicProfileResponse(
                 PublicSocialLinkResponse(it.type.apiName, it.usernameOrNull(), it.urlOrNull())
             },
             links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
-            contacts = publicProfile.contacts.map { PublicContactResponse(it.type.apiName, it.value) },
+            contacts = publicProfile.contacts.map { PublicContactResponse(it.type.apiName, it.value, it.externalId) },
         )
     }
 }
@@ -234,8 +241,8 @@ private fun SocialLink.urlOrNull() = value.takeIf { type.kind == SocialLinkKind.
 
 data class PublicProfileLinkResponse(val url: String, val title: String?)
 
-// ContactBody에서 공개 여부를 뺀 모양이다
-data class PublicContactResponse(val type: String, val value: String)
+// ContactBody에서 공개 여부를 뺀 모양이다. 공개로 켠 항목만 실리므로 디스코드 id도 공개로 켰을 때만 나간다
+data class PublicContactResponse(val type: String, val value: String, val externalId: String?)
 
 // available이 false면 reason은 HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN 중 하나다
 data class HandleAvailabilityResponse(val available: Boolean, val reason: String?)
