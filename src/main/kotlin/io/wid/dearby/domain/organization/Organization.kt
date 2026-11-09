@@ -37,6 +37,11 @@ data class Organization(
         return copy(parentId = parentId)
     }
 
+    // 보여 줄 로고: 이 조직의 로고, 없으면 가장 가까운 상위 조직의 로고, 어디에도 없으면 null(시안 ⑥·⑦의 로고 계승, #29).
+    // ancestors는 최상위부터 바로 위 상위 조직까지로 application이 모아 넘긴다. 단계 수는 세지 않는다
+    fun displayLogoUrl(ancestors: List<Organization>): String? =
+        logoUrl ?: ancestors.lastOrNull { it.logoUrl != null }?.logoUrl
+
     companion object {
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
         const val NAME_MAX_LENGTH = 100

@@ -24,8 +24,8 @@ interface OrganizationRepository {
 
     fun countChildren(parentId: OrganizationId): Int
 
-    // 조직마다 보여 줄 로고: 자기 로고, 없으면 바로 위 상위 조직부터 올라가며 처음 만난 로고. 어디에도 없는 조직은 빠진다
-    fun findLogoUrls(ids: Collection<OrganizationId>): Map<OrganizationId, String>
+    // ids 조직과 그 위쪽 조직(상위, 상위의 상위 …)을 모두 한 번에 읽는다. 순서는 없다
+    fun findWithAncestors(ids: Collection<OrganizationId>): List<Organization>
 
     /**
      * 조직을 저장한다. 만든 시각은 application이 정해 넘긴다.

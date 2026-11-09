@@ -15,7 +15,7 @@ import java.util.UUID
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
 // 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
 // 상위 조직은 여러 단계일 수 있다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
-// 조회 결과의 로고는 보여 줄 로고다: 로고가 없는 조직은 가장 가까운 상위 조직의 로고를 쓴다
+// 조회 결과의 로고는 보여 줄 로고다: 위쪽 조직들을 한 번에 읽어 넘기면 Organization.displayLogoUrl이 정한다
 @Service
 class OrganizationService(private val organizationRepository: OrganizationRepository) {
 
@@ -25,7 +25,10 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun get(id: OrganizationId): OrganizationDetail = detail(organizationRepository.findById(id) ?: throw notFound(id))
+    fun get(id: OrganizationId): OrganizationDetail {
+        val rows = withAncestors(listOf(id))
+        return detail(rows[id] ?: throw notFound(id), rows)
+    }
 
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
@@ -35,7 +38,7 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     @Transactional(readOnly = true)
     fun list(page: Int, size: Int): OrganizationPage {
         val organizations = organizationRepository.findPage(offsetOf(page, size), size)
-        return OrganizationPage(withLogos(organizations), organizationRepository.count())
+        return OrganizationPage(views(organizations), organizationRepository.count())
     }
 
     /**
@@ -49,7 +52,7 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         val offset = offsetOf(page, size)
         if (organizationRepository.findById(id) == null) throw notFound(id)
         val children = organizationRepository.findChildren(id, offset, size)
-        return OrganizationPage(withLogos(children), organizationRepository.countChildren(id))
+        return OrganizationPage(views(children), organizationRepository.countChildren(id))
     }
 
     /**
@@ -78,7 +81,9 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     fun update(id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
         if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
         val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
-        val parentPath = organizationDraft.parentId?.let(::chainUpTo).orEmpty().map { it.id }
+        val parentPath = organizationDraft.parentId?.let {
+            pathUpFrom(it, withAncestors(listOf(it)))
+        }.orEmpty().map { it.id }
         val organization = with(organizationDraft) {
             current.edit(name, logoUrl, brandColor, initial).moveUnder(parentId, parentPath)
         }
@@ -97,29 +102,43 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         if (!organizationRepository.delete(id)) throw notFound(id)
     }
 
-    // 상위 조직 사슬 뒤에 이 조직을 붙여 로고를 한 번에 찾는다
-    private fun detail(organization: Organization): OrganizationDetail {
-        val chain = withLogos(organization.parentId?.let(::chainUpTo).orEmpty() + organization)
-        return OrganizationDetail(chain.last(), chain.dropLast(1))
+    // 만들기·고치기 결과: 이 조직은 손에 있으니 그 위쪽만 읽는다
+    private fun detail(organization: Organization) =
+        detail(organization, withAncestors(listOfNotNull(organization.parentId)))
+
+    // 상위 조직 사슬(최상위부터)과 각자 보여 줄 로고. 사슬의 조직은 자기보다 앞(위)의 조직들로 로고를 정한다
+    private fun detail(organization: Organization, rows: Map<OrganizationId, Organization>): OrganizationDetail {
+        val ancestors = pathUpFrom(organization.parentId, rows)
+        return OrganizationDetail(
+            view(organization, ancestors),
+            ancestors.mapIndexed { index, ancestor -> view(ancestor, ancestors.take(index)) },
+        )
     }
 
-    // 로고가 없는 조직은 가장 가까운 상위 조직의 로고를 보여 준다(시안 ⑥·⑦의 로고 계승)
-    private fun withLogos(organizations: List<Organization>): List<OrganizationView> {
-        val logoUrls = organizationRepository.findLogoUrls(organizations.map { it.id })
-        return organizations.map { OrganizationView(it, logoUrls[it.id]) }
+    // 목록의 조직마다 위쪽 경로를 한 번에 읽어(재귀 CTE 한 번) 보여 줄 로고를 정한다
+    private fun views(organizations: List<Organization>): List<OrganizationView> {
+        val rows = withAncestors(organizations.mapNotNull { it.parentId })
+        return organizations.map { view(it, pathUpFrom(it.parentId, rows)) }
     }
 
-    // parentId 조직부터 최상위까지 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 parentId 조직).
+    private fun view(organization: Organization, ancestors: List<Organization>) =
+        OrganizationView(organization, organization.displayLogoUrl(ancestors))
+
+    // ids 조직과 그 위쪽 조직들을 한 번에 읽어 id로 찾게 둔다
+    private fun withAncestors(ids: Collection<OrganizationId>): Map<OrganizationId, Organization> =
+        organizationRepository.findWithAncestors(ids).associateBy { it.id }
+
+    // id 조직부터 최상위까지 rows에서 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 id 조직, id가 null이면 빈 목록).
     // 저장된 계층이 어긋나 같은 조직을 다시 만나도 멈춘다
-    private fun chainUpTo(parentId: OrganizationId): List<Organization> {
-        val chain = ArrayDeque<Organization>()
-        var nextId: OrganizationId? = parentId
-        while (nextId != null && chain.none { it.id == nextId }) {
-            val next = organizationRepository.findById(nextId) ?: break
-            chain.addFirst(next)
+    private fun pathUpFrom(id: OrganizationId?, rows: Map<OrganizationId, Organization>): List<Organization> {
+        val path = ArrayDeque<Organization>()
+        var nextId = id
+        while (nextId != null && path.none { it.id == nextId }) {
+            val next = rows[nextId] ?: break
+            path.addFirst(next)
             nextId = next.parentId
         }
-        return chain.toList()
+        return path.toList()
     }
 
     // 쪽 번호·크기를 확인하고 그 쪽 첫 조직의 위치를 돌려준다(목록·하위 조직 목록 공통)

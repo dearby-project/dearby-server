@@ -41,29 +41,26 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun countChildren(parentId: OrganizationId): Int =
         dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.PARENT_ID.eq(parentId))
 
-    // 재귀 CTE 한 번: 조직마다 자기부터 상위로 올라가다 로고가 있는 조직에서 멈추므로 로고를 찾은 행은 조직마다 하나다.
-    // union은 같은 행을 버리므로 저장된 계층이 어긋나 순환이 있어도 끝난다
-    override fun findLogoUrls(ids: Collection<OrganizationId>): Map<OrganizationId, String> {
-        val chain = name("chain")
-        val startId = field(name("chain", "start_id"), SQLDataType.UUID)
-        val parentId = field(name("chain", "parent_id"), SQLDataType.UUID)
-        val logoUrl = field(name("chain", "logo_url"), SQLDataType.VARCHAR)
-        val chainUp = chain.fields("start_id", "parent_id", "logo_url").`as`(
-            select(ORGANIZATIONS.ID, ORGANIZATIONS.PARENT_ID, ORGANIZATIONS.LOGO_URL)
+    // 재귀 CTE 한 번: ids에서 parent_id를 따라 위로 올라가며 id를 모은 뒤 그 행들을 읽는다.
+    // union은 같은 id를 버리므로 저장된 계층이 어긋나 순환이 있어도 끝난다
+    override fun findWithAncestors(ids: Collection<OrganizationId>): List<Organization> {
+        val upward = name("upward")
+        val upwardId = field(name("upward", "id"), SQLDataType.UUID)
+        val ancestry = upward.fields("id").`as`(
+            select(ORGANIZATIONS.ID)
                 .from(ORGANIZATIONS)
                 .where(ORGANIZATIONS.ID.`in`(ids))
                 .union(
-                    select(startId, ORGANIZATIONS.PARENT_ID, ORGANIZATIONS.LOGO_URL)
-                        .from(table(chain))
-                        .join(ORGANIZATIONS).on(ORGANIZATIONS.ID.eq(parentId))
-                        .where(logoUrl.isNull),
+                    select(ORGANIZATIONS.PARENT_ID)
+                        .from(ORGANIZATIONS)
+                        .join(table(upward)).on(ORGANIZATIONS.ID.eq(upwardId))
+                        .where(ORGANIZATIONS.PARENT_ID.isNotNull),
                 ),
         )
-        return dslContext.withRecursive(chainUp)
-            .select(startId, logoUrl)
-            .from(chainUp)
-            .where(logoUrl.isNotNull)
-            .fetchMap(startId, logoUrl)
+        return dslContext.withRecursive(ancestry)
+            .selectFrom(ORGANIZATIONS)
+            .where(ORGANIZATIONS.ID.`in`(select(upwardId).from(ancestry)))
+            .fetch { it.toOrganization() }
     }
 
     override fun create(organization: Organization, createdAt: OffsetDateTime) {
