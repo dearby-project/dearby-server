@@ -25,17 +25,17 @@
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
-| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, public}` |
+| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "public": false}, {"type": "phone", "value": "010-1234-5678", "public": false}, {"type": "instagram", "value": "doyun.dev", "public": true}, {"type": "discord", "value": "doyun", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다(아래 "연락처").
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -169,8 +169,9 @@ MyProfile:
 | `email` | 이메일 | 직접 입력 | 이메일 주소 |
 | `phone` | 전화 | 직접 입력 | 전화번호(받은 그대로) |
 | `instagram` | Instagram | 사용자 이름 입력 | 사용자 이름. 주소는 앱이 붙인다(`https://www.instagram.com/{value}`) |
-| `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름) |
+| `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름). 프로필 주소는 앱이 `externalId`로 붙인다(`https://discord.com/users/{externalId}`) |
 
+- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram)는 null이다. 요청의 `externalId`는 보지 않는다.
 - 응답에는 이 순서로 온다. 종류마다 하나라 넷까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정).
 - 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
 - 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
@@ -195,7 +196,9 @@ MyProfile:
 - 입력받지 않는다. 로그인·연결 때 저장한 디스코드 계정의 사용자 이름(`username`, [로그인 API](auth.md) "디스코드")을 읽어 보여 준다. 디스코드에서 이름을 바꾸면 다음 디스코드 로그인이나 다시 연결 때 바뀐다.
 - 디스코드가 연결돼 있지 않으면 `contacts`에 `discord`가 없다. 앱은 그때 연결 버튼을 보여 주고 연결(`POST /v1/identities/discord`)로 이어 간다. 연결이 끝나면 내 프로필을 다시 불러온다.
 - 사용자 이름을 아직 받지 못한 계정도 `discord`가 없다: 이 기능 전(`V11__identity_username.sql` 전)에 연결한 디스코드 계정이다. 앱의 연결 버튼으로 같은 계정을 다시 연결하면(204) 사용자 이름이 채워진다. 다음 디스코드 로그인 때도 채워진다.
-- 공개 여부는 `PATCH /v1/contacts/discord {"public": true}`로 바꾼다. 200과 `{"type": "discord", "value": "doyun", "public": true}`를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 디스코드가 없으면(위 두 경우) 404다.
+- `externalId`는 디스코드 사용자 id(로그인·연결 때 받은 ID 토큰의 `sub`, `user_identities.subject`)다. 디스코드 프로필 주소는 사용자 이름이 아니라 이 숫자 id를 쓴다(`https://discord.com/users/{externalId}`, 사용자 이름 주소는 `channels/@me`로 넘어간다고 2026-11-09 사용자가 확인했다). 디스코드 id는 Snowflake 문자열이다([Reference](https://docs.discord.com/developers/reference) "Snowflakes": 숫자지만 문자열로 온다).
+- 디스코드 사용자 id는 사용자가 바꿀 수 없는 고정 식별자다. 사용자 이름과 달리 계정마다 하나로 정해지고 계정을 만든 시각이 들어 있다(같은 문서 "Convert Snowflake to DateTime"). 그래서 디스코드를 공개로 켰을 때만 남에게 나간다: 공개용 프로필에는 디스코드 항목 통째로 공개로 켰을 때만 실리고, 끄면 항목과 함께 빠진다. 한 번 본 사람은 끈 뒤에도 그 id로 계정을 찾을 수 있다.
+- 공개 여부는 `PATCH /v1/contacts/discord {"public": true}`로 바꾼다. 200과 `{"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": true}`를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 디스코드가 없으면(위 두 경우) 404다.
 - 처음 보일 때는 비공개다. 같은 디스코드 계정을 다시 연결해도 공개 여부는 그대로다. 연결을 끊고 다른 디스코드 계정을 연결하면 새 항목이라 비공개로 돌아간다(공개 여부를 정한 계정 id를 함께 둔다).
 - 연결 해제(`DELETE /v1/identities/discord`)는 프로필을 건드리지 않는다. 디스코드가 없어지면 연락처에서도 빠진다. 공개 여부 행은 남아 있다가 끊긴 동안 프로필을 고치면 지워진다. 그래서 끊었다가 같은 계정을 다시 연결하면, 그 사이 프로필을 고치지 않았으면 끊기 전 공개 여부가 돌아오고 고쳤으면 비공개로 시작한다.
 
@@ -378,11 +381,11 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design"}]}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912"}]}
 ```
 
 - 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
-- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다.
+- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드").
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
