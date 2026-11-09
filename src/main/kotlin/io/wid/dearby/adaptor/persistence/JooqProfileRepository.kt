@@ -46,7 +46,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
                 .set(PROFILES.HANDLE, profile.handle)
                 .set(PROFILES.NAME, profile.fields.name)
                 .set(PROFILES.JOB, profile.fields.job)
+                .set(PROFILES.JOB_PUBLIC, profile.fields.jobPublic)
                 .set(PROFILES.BIO, profile.fields.bio)
+                .set(PROFILES.BIO_PUBLIC, profile.fields.bioPublic)
                 .set(PROFILES.CREATED_AT, profile.createdAt)
                 .set(PROFILES.UPDATED_AT, profile.createdAt)
                 .execute()
@@ -72,7 +74,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         val updated = dslContext.update(PROFILES)
             .set(PROFILES.NAME, fields.name)
             .set(PROFILES.JOB, fields.job)
+            .set(PROFILES.JOB_PUBLIC, fields.jobPublic)
             .set(PROFILES.BIO, fields.bio)
+            .set(PROFILES.BIO_PUBLIC, fields.bioPublic)
             .set(PROFILES.UPDATED_AT, now())
             .where(PROFILES.USER_ID.eq(userId))
             .execute() == 1
@@ -100,25 +104,34 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         }
     }
 
-    // 한 문장으로 넣거나, 같은 계정(external_id)이 있으면 사용자 이름만 바꾼다. 다른 계정이 있으면 바꾸지 않아 돌려받는 행이 없다.
-    // 프로필 FK 위반은 프로필이 없는 것이다(만들지 않았거나 계정과 함께 지워졌다)
+    // 한 문장으로 넣거나, 같은 계정(external_id)이 있으면 사용자 이름만 바꾼다(공개 여부는 그대로). 다른 계정이 있으면 바꾸지 않아
+    // 돌려받는 행이 없다. 프로필 FK 위반은 프로필이 없는 것이다(만들지 않았거나 계정과 함께 지워졌다)
     override fun connectSocialLink(userId: UserId, socialLink: SocialLink, externalId: String): SocialLink? = try {
         dslContext.insertInto(PROFILE_SOCIAL_LINKS)
             .set(PROFILE_SOCIAL_LINKS.USER_ID, userId)
             .set(PROFILE_SOCIAL_LINKS.TYPE, socialLink.type.name)
             .set(PROFILE_SOCIAL_LINKS.USERNAME, socialLink.username)
             .set(PROFILE_SOCIAL_LINKS.EXTERNAL_ID, externalId)
+            .set(PROFILE_SOCIAL_LINKS.IS_PUBLIC, socialLink.isPublic)
             .onConflict(PROFILE_SOCIAL_LINKS.USER_ID, PROFILE_SOCIAL_LINKS.TYPE)
             .doUpdate()
             .set(PROFILE_SOCIAL_LINKS.USERNAME, DSL.excluded(PROFILE_SOCIAL_LINKS.USERNAME))
             .where(PROFILE_SOCIAL_LINKS.EXTERNAL_ID.eq(DSL.excluded(PROFILE_SOCIAL_LINKS.EXTERNAL_ID)))
-            .returning(PROFILE_SOCIAL_LINKS.USERNAME)
+            .returning(PROFILE_SOCIAL_LINKS.USERNAME, PROFILE_SOCIAL_LINKS.IS_PUBLIC)
             .fetchOne()
-            ?.let { SocialLink(socialLink.type, it.username!!) }
+            ?.let { SocialLink(socialLink.type, it.username!!, it.isPublic!!) }
     } catch (e: DataIntegrityViolationException) {
         if (constraintOf(e) != SOCIAL_LINK_PROFILE_FOREIGN_KEY) throw e
         throw ProfileErrors.notFound("No profile for user $userId")
     }
+
+    override fun updateSocialLinkVisibility(userId: UserId, type: SocialLinkType, isPublic: Boolean): SocialLink? =
+        dslContext.update(PROFILE_SOCIAL_LINKS)
+            .set(PROFILE_SOCIAL_LINKS.IS_PUBLIC, isPublic)
+            .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId), PROFILE_SOCIAL_LINKS.TYPE.eq(type.name))
+            .returning(PROFILE_SOCIAL_LINKS.USERNAME, PROFILE_SOCIAL_LINKS.IS_PUBLIC)
+            .fetchOne()
+            ?.let { SocialLink(type, it.username!!, it.isPublic!!) }
 
     override fun deleteSocialLink(userId: UserId, type: SocialLinkType): Boolean =
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS)
@@ -132,6 +145,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
                 .set(PROFILE_SOCIAL_LINKS.USER_ID, userId)
                 .set(PROFILE_SOCIAL_LINKS.TYPE, it.type.name)
                 .set(PROFILE_SOCIAL_LINKS.USERNAME, it.username)
+                .set(PROFILE_SOCIAL_LINKS.IS_PUBLIC, it.isPublic)
                 .execute()
         }
     }
@@ -144,6 +158,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
                 .set(PROFILE_LINKS.POSITION, position)
                 .set(PROFILE_LINKS.URL, link.url)
                 .set(PROFILE_LINKS.TITLE, link.title)
+                .set(PROFILE_LINKS.IS_PUBLIC, link.isPublic)
                 .execute()
         }
     }
@@ -152,14 +167,22 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         val userId = record.userId!!
         val (connectedSocialLinks, socialLinks) = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
             .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId))
-            .fetch { SocialLink(SocialLinkType.valueOf(it.type!!), it.username!!) }
+            .fetch { SocialLink(SocialLinkType.valueOf(it.type!!), it.username!!, it.isPublic!!) }
             .sortedBy { it.type }
             .partition { it.type.connected }
         val links = dslContext.selectFrom(PROFILE_LINKS)
             .where(PROFILE_LINKS.USER_ID.eq(userId))
             .orderBy(PROFILE_LINKS.POSITION)
-            .fetch { ProfileLink(it.url!!, it.title) }
-        val fields = ProfileFields(record.name!!, record.job, record.bio, socialLinks, links)
+            .fetch { ProfileLink(it.url!!, it.title, it.isPublic!!) }
+        val fields = ProfileFields(
+            name = record.name!!,
+            job = record.job,
+            jobPublic = record.jobPublic!!,
+            bio = record.bio,
+            bioPublic = record.bioPublic!!,
+            socialLinks = socialLinks,
+            links = links,
+        )
         return Profile(userId, record.handle!!, fields, connectedSocialLinks, record.createdAt!!)
     }
 

@@ -18,11 +18,12 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, job?, bio?, socialLinks?, links?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, socialLinks?, links?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 `{handle, name, job, bio}` |
-| POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links}` |
+| POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
+| PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식).
@@ -30,11 +31,12 @@
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "socialLinks": [{"type": "github", "username": "doyun"}, {"type": "linkedin", "username": "doyun-kim"}], "links": [{"url": "https://doyun.dev", "title": "블로그"}, {"url": "https://notion.so/doyun", "title": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "public": true}, {"type": "linkedin", "username": "doyun-kim", "public": false}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest)로 온다. 사용자 이름만 오고 주소는 앱이 붙인다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다.
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
+- `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
 ## 내 프로필
 
@@ -67,6 +69,8 @@ MyProfile:
 | `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
 | 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
 
+`jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
+
 `socialLinks`로 바꾸고 지우는 것은 사용자 이름을 입력하는 종류(linkedin·behance·pinterest)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다.
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
@@ -82,8 +86,9 @@ MyProfile:
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `socialLinks` | | `[{type, username}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크") | ㉗-j3 SNS |
-| `links` | | `[{url, title?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
+| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼면 `false`. 값이 없는 직업·소개는 늘 `false` | |
+| `socialLinks` | | `[{type, username, public?}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크"), `public`은 빼면 `false` | ㉗-j3 SNS |
+| `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -127,6 +132,26 @@ MyProfile:
 - 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
 - 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다.
 
+### 공개용 프로필
+
+2026-11-09 사용자 결정(fixabley/dearby-server#33): 교환 전 프로필(`GET /v1/profiles/{handle}`, 비로그인 포함)에 보일 항목을 사용자가 항목마다 켜고 끈다. 새로 넣은 항목은 비공개로 시작한다.
+
+| 항목 | 공개 여부 | 켜고 끄는 곳 |
+| --- | --- | --- |
+| 핸들·이름 | 늘 공개 | 없음(주소와 알아보기에 필요하다) |
+| 직업·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
+| 사용자 이름을 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
+| 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
+| GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
+
+- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼면 `false`, 목록 항목에서 `public`을 빼면 `false`, 새로 연결한 GitHub도 `false`다.
+- 값이 없는 직업·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
+- 직업·소개의 글만 고치면(`jobPublic`을 빼면) 공개 여부는 그대로다.
+- `socialLinks`·`links`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을 빼고 보낸다(넣으면 400).
+- GitHub는 고치기의 `socialLinks`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 GitHub 계정을 다시 연결하면 공개 여부는 그대로다.
+- 내 프로필(`GET /v1/profiles/me`)은 모든 항목과 공개 여부를 준다. 공개용 프로필의 모양은 아래 "다른 사람 프로필"에 있다.
+- `V9__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
+
 ## GitHub 연결
 
 2026-11-09 사용자 결정(#20): GitHub는 사용자 이름을 입력받지 않고 GitHub 로그인(OAuth)으로 계정을 확인해 넣는다. 디스코드 로그인과 같은 PKCE 구조다([로그인 API](auth.md) "디스코드"). 근거 문서는 GitHub의 [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)이고 2026-11-09에 확인했다.
@@ -142,7 +167,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 
 3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다. `error=access_denied`면 사용자가 취소한 것이다.
 4. 로그인한 상태로 `POST /v1/social-links/github {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 인가 code는 10분 안에 한 번만 쓸 수 있다.
-5. 성공하면 200과 연결한 소셜 링크 `{"type": "github", "username": "octocat"}`를 준다. 내 프로필의 `socialLinks`에도 나온다.
+5. 성공하면 200과 연결한 소셜 링크 `{"type": "github", "username": "octocat", "public": false}`를 준다. 내 프로필의 `socialLinks`에도 나온다. 새로 연결한 GitHub는 비공개로 시작한다(위 "공개용 프로필").
 
 앱·웹은 GitHub Client ID(공개 값)를 빌드 설정으로 가진다.
 
@@ -156,8 +181,8 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 
 | 상황 | 응답 |
 | --- | --- |
-| 처음 연결 | 200, 저장 |
-| 같은 GitHub 계정(같은 id)을 다시 연결 | 200, 사용자 이름만 새로 받는다. GitHub에서 이름을 바꿨을 때 다시 연결한다 |
+| 처음 연결 | 200, 저장(비공개) |
+| 같은 GitHub 계정(같은 id)을 다시 연결 | 200, 사용자 이름만 새로 받고 공개 여부는 그대로다. GitHub에서 이름을 바꿨을 때 다시 연결한다 |
 | 다른 GitHub 계정이 이미 연결돼 있음 | 409 `SOCIAL_LINK_ALREADY_CONNECTED`. 먼저 끊고 다시 연결한다 |
 | 프로필이 없음 | 404 `PROFILE_NOT_FOUND` |
 | 인가 code가 틀림·만료·이미 씀, `redirect_uri`·`code_verifier`가 인가 요청과 다름 | 401. 처음부터 다시 한다 |
@@ -166,6 +191,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 
 - GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
 - 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
+- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 연결돼 있지 않으면 404다.
 - 끊기 `DELETE /v1/social-links/github`는 204이고 연결돼 있지 않으면 404다. 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
 - 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
 
@@ -271,24 +297,28 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 ## 다른 사람 프로필: GET /v1/profiles/{handle}
 
+공개용 프로필(위 "공개용 프로필", #33)을 준다.
+
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": "디자인 시스템을 만들어요."}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin"}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}]}
 ```
 
-- 이름·핸들·직업·소개만 준다(㉗-i 교환 전 기본 프로필). 소셜 링크·링크·가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
+- 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
+- `socialLinks`·`links`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다.
+- 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 바꾸기 전의 옛 핸들도 404다.
-- 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 기본 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
+- 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 공개용 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V8__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). 세 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V8__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V9__profile_visibility.sql`은 공개 여부 칸을 더했다. 세 테이블 모두 profile이 쓴다.
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `created_at`·`updated_at` |
-| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`, `username`(100자까지), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null). 고치기는 입력 종류 행만 지우고 다시 넣고, GITHUB 행은 연결·끊기만 쓴다 |
-| `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null). 고칠 때 지우고 다시 넣는다 |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at` |
+| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`, `username`(100자까지), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고치기는 입력 종류 행만 지우고 다시 넣고, GITHUB 행은 연결·공개 여부·끊기만 쓴다 |
+| `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
 
 - 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
@@ -303,7 +333,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료·이미 씀 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결 |
-| 404 | | 끊으려는 GitHub가 연결돼 있지 않음 |
+| 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들 |

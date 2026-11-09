@@ -25,7 +25,8 @@ class SocialLinkService(
 
     /**
      * GitHub 계정을 연결한다: 인가 code를 GitHub 계정으로 바꾸고(네트워크 호출) 사용자 이름(login)과 GitHub 사용자 id를 저장한다.
-     * 같은 GitHub 계정을 다시 연결하면 사용자 이름만 새로 받는다(GitHub에서 이름을 바꿨을 때 다시 연결한다).
+     * 새로 연결한 항목은 비공개로 시작한다(#33). 같은 GitHub 계정을 다시 연결하면 사용자 이름만 새로 받고 공개 여부는 그대로 둔다
+     * (GitHub에서 이름을 바꿨을 때 다시 연결한다).
      * @throws ConflictException 다른 GitHub 계정이 이미 연결돼 있을 때(SOCIAL_LINK_ALREADY_CONNECTED)
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
@@ -45,10 +46,20 @@ class SocialLinkService(
         val gitHubAccount = gitHubAccountVerifier.verify(gitHubAuthorization)
         return profileRepository.connectSocialLink(
             userId,
-            SocialLink(SocialLinkType.GITHUB, gitHubAccount.login),
+            SocialLink(SocialLinkType.GITHUB, gitHubAccount.login, isPublic = false),
             gitHubAccount.id,
         ) ?: throw ProfileErrors.socialLinkAlreadyConnected(SocialLinkType.GITHUB, userId)
     }
+
+    /**
+     * 연결 종류의 소셜 링크를 교환 전 프로필에 보일지 바꾼다(#33). 입력 종류는 프로필 고치기의 socialLinks로 바꾼다.
+     * @throws NotFoundException 연결돼 있지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun changeVisibility(userId: UserId, type: SocialLinkType, isPublic: Boolean): SocialLink =
+        profileRepository.updateSocialLinkVisibility(userId, type, isPublic)
+            ?: throw ProfileErrors.socialLinkNotConnected(type, userId)
 
     /**
      * 연결 종류의 소셜 링크를 끊는다(지운다). 그 서비스 쪽의 앱 승인은 그대로 둔다.

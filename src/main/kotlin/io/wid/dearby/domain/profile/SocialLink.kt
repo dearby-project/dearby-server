@@ -1,8 +1,8 @@
 package io.wid.dearby.domain.profile
 
 // 소셜 링크 하나(docs/api/profile.md "소셜 링크"). username은 그 서비스의 사용자 이름이고 주소(도메인)는 클라이언트가 붙인다
-// (2026-11-09 사용자 결정, #20). 사용자가 입력한 값은 ProfileFields.normalized가 다듬고 확인한다
-data class SocialLink(val type: SocialLinkType, val username: String)
+// (2026-11-09 사용자 결정, #20). 사용자가 입력한 값은 ProfileFields.normalized가 다듬고 확인한다. isPublic은 교환 전 프로필에 보일지다(#33)
+data class SocialLink(val type: SocialLinkType, val username: String, val isPublic: Boolean)
 
 // 소셜 링크 종류. DB(profile_social_links.type)에는 이름 그대로(GITHUB), API에는 소문자(github)로 쓴다. label은 오류 문장에 넣는 이름이다.
 // usernameFormat은 사용자가 입력하는 사용자 이름의 형식이다(근거는 docs/api/profile.md "소셜 링크"). 공식 규칙이 있으면 그대로 따르고,

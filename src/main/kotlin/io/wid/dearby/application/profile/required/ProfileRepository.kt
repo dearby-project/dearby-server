@@ -39,12 +39,16 @@ interface ProfileRepository {
     fun updateHandle(userId: UserId, handle: String)
 
     /**
-     * 연결 종류의 소셜 링크를 넣는다. 그 종류가 이미 있으면 같은 계정(externalId)일 때만 사용자 이름을 새로 받는다.
+     * 연결 종류의 소셜 링크를 넣는다(공개 여부는 socialLink.isPublic). 그 종류가 이미 있으면 같은 계정(externalId)일 때만
+     * 사용자 이름을 새로 받고 공개 여부는 그대로 둔다.
      * @return 저장한 소셜 링크. 다른 계정이 이미 연결돼 있으면 null(그대로 둔다)
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      */
     @Throws(NotFoundException::class)
     fun connectSocialLink(userId: UserId, socialLink: SocialLink, externalId: String): SocialLink?
+
+    // 그 종류의 소셜 링크를 교환 전 프로필에 보일지 바꾼다. 바꾼 소셜 링크, 없으면 null
+    fun updateSocialLinkVisibility(userId: UserId, type: SocialLinkType, isPublic: Boolean): SocialLink?
 
     // 그 종류의 소셜 링크를 지운다. 없었으면 false
     fun deleteSocialLink(userId: UserId, type: SocialLinkType): Boolean

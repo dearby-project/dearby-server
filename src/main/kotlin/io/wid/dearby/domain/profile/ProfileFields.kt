@@ -5,11 +5,14 @@ import java.net.URI
 
 // 사용자가 고치는 프로필 항목(핸들 빼고, docs/api/profile.md "항목"). 만들 때와 고칠 때 같은 규칙으로 다듬고 확인한다(normalized).
 // 시안에 숫자가 없는 길이는 화면 배치(㉗-a)로 정했다: 이름·직업은 한 줄, 소개는 최대 3줄. DB 컬럼 길이와 같아야 한다.
-// 링크(links)의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09)
+// 링크(links)의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09).
+// jobPublic·bioPublic은 교환 전 프로필에 직업·소개를 보일지다(#33, 소셜 링크·링크는 항목마다 isPublic)
 data class ProfileFields(
     val name: String,
     val job: String?,
+    val jobPublic: Boolean,
     val bio: String?,
+    val bioPublic: Boolean,
     val socialLinks: List<SocialLink>,
     val links: List<ProfileLink>,
 ) {
@@ -17,6 +20,7 @@ data class ProfileFields(
     /**
      * 앞뒤 공백을 지우고 비운 선택 항목은 null로 바꾼 뒤 길이·줄·주소 규칙을 확인한다. 소셜 링크는 종류 순서로, 링크는 넣은 순서로 둔다.
      * 소셜 링크는 사용자 이름을 입력하는 종류만 여기 둔다. 연결 종류(GitHub)는 연결 경로로 넣고 Profile.connectedSocialLinks에 따로 있다.
+     * 값이 없는 직업·소개는 공개 여부도 끈다: 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(#33).
      * @throws InvalidInputException 이름이 비었거나 규칙에 맞지 않는 항목이 있을 때, 같은 종류의 소셜 링크가 둘 이상일 때,
      *   연결 종류의 소셜 링크를 넣었을 때, 링크가 5개를 넘거나 같은 주소가 두 번 있을 때
      */
@@ -25,14 +29,17 @@ data class ProfileFields(
         if (socialLinks.distinctBy { it.type }.size != socialLinks.size) {
             throw InvalidInputException("소셜 링크는 종류마다 하나만 넣을 수 있습니다")
         }
+        val job = text(job, "직업", JOB_MAX)
         val bio = text(bio?.replace("\r\n", "\n"), "소개", BIO_MAX, multiline = true)
         if (bio != null && bio.lines().size > BIO_MAX_LINES) {
             throw InvalidInputException("소개는 ${BIO_MAX_LINES}줄까지 쓸 수 있습니다")
         }
         return ProfileFields(
             name = text(name, "이름", NAME_MAX) ?: throw InvalidInputException("이름을 입력해 주세요"),
-            job = text(job, "직업", JOB_MAX),
+            job = job,
+            jobPublic = jobPublic && job != null,
             bio = bio,
+            bioPublic = bioPublic && bio != null,
             socialLinks = socialLinks.map(::normalizedSocialLink).sortedBy { it.type },
             links = normalizedLinks(links),
         )
@@ -79,7 +86,7 @@ private fun normalizedSocialLink(socialLink: SocialLink): SocialLink {
     val username = socialLink.username.trim().removePrefix("@")
     if (username.isEmpty()) throw InvalidInputException("${type.label} 사용자 이름을 입력해 주세요")
     if (!type.matches(username)) throw InvalidInputException("${type.label} 사용자 이름이 올바르지 않습니다")
-    return SocialLink(type, username)
+    return SocialLink(type, username, socialLink.isPublic)
 }
 
 // 링크: 넣은 순서를 지키고 5개까지, 주소는 http·https 절대 주소, 이름은 선택이고 한 줄. 같은 주소는 한 번만 넣는다
@@ -91,6 +98,7 @@ private fun normalizedLinks(links: List<ProfileLink>): List<ProfileLink> {
         ProfileLink(
             url = link(it.url, "링크") ?: throw InvalidInputException("링크 주소를 입력해 주세요"),
             title = text(it.title, "링크 이름", ProfileFields.LINK_TITLE_MAX),
+            isPublic = it.isPublic,
         )
     }
     if (normalized.distinctBy { it.url }.size != normalized.size) throw InvalidInputException("같은 링크가 두 번 들어 있습니다")

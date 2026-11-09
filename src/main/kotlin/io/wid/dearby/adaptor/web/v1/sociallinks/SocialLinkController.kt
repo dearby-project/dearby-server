@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -26,13 +27,17 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/v1/social-links")
 class SocialLinkController(private val socialLinkService: SocialLinkService) {
 
-    // 성공하면 200과 연결한 소셜 링크. 다른 GitHub 계정이 이미 연결돼 있으면 409 SOCIAL_LINK_ALREADY_CONNECTED
+    // 성공하면 200과 연결한 소셜 링크(새로 연결하면 비공개). 다른 GitHub 계정이 이미 연결돼 있으면 409 SOCIAL_LINK_ALREADY_CONNECTED
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/github")
-    fun connectGitHub(@Valid @RequestBody request: GitHubConnectRequest, user: User): SocialLinkBody {
-        val socialLink = socialLinkService.connectGitHub(user.id, request.toAuthorization())
-        return SocialLinkBody(socialLink.type.apiName, socialLink.username)
-    }
+    fun connectGitHub(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
+        SocialLinkBody.from(socialLinkService.connectGitHub(user.id, request.toAuthorization()))
+
+    // 교환 전 프로필에 보일지 켜고 끈다(#33). 연결돼 있지 않으면 404
+    @RolesAllowed(UserRole.Name.USER)
+    @PatchMapping("/github")
+    fun changeGitHub(@RequestBody request: SocialLinkPatchRequest, user: User) =
+        SocialLinkBody.from(socialLinkService.changeVisibility(user.id, SocialLinkType.GITHUB, request.public))
 
     // 연결돼 있지 않으면 404
     @RolesAllowed(UserRole.Name.USER)
@@ -50,3 +55,6 @@ data class GitHubConnectRequest(
 ) {
     fun toAuthorization() = GitHubAuthorization(code, codeVerifier, redirectUri)
 }
+
+// 연결 종류의 소셜 링크 고치기 본문: 공개 여부만 바꾼다(빠지면 400)
+data class SocialLinkPatchRequest(val public: Boolean)
