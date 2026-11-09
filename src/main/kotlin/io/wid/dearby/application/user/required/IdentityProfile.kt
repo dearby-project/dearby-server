@@ -15,5 +15,5 @@ interface IdentityProfile {
     val unsentFields: Set<IdentityField> get() = emptySet()
 }
 
-// 외부 계정 정보 중 다시 로그인할 때 바꾸는 항목
-enum class IdentityField { EMAIL, DISPLAY_NAME, AVATAR_URL }
+// 제공자가 보내지 않을 수 있는 항목(unsentFields). 이메일은 보내지 않은 것으로 보는 제공자가 없어 늘 받은 값으로 바꾼다(없으면 비운다)
+enum class IdentityField { DISPLAY_NAME, AVATAR_URL }

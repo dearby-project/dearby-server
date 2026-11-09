@@ -46,7 +46,7 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
     }
 
     override fun updateProfile(profile: IdentityProfile): UserId? = dslContext.update(USER_IDENTITIES)
-        .set(USER_IDENTITIES.EMAIL, profile.sentOrStored(IdentityField.EMAIL, USER_IDENTITIES.EMAIL, profile.email))
+        .set(USER_IDENTITIES.EMAIL, profile.email)
         .set(
             USER_IDENTITIES.DISPLAY_NAME,
             profile.sentOrStored(IdentityField.DISPLAY_NAME, USER_IDENTITIES.DISPLAY_NAME, profile.displayName),
