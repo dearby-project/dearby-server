@@ -35,7 +35,7 @@ class ProjectService(
     fun list(userId: UserId): List<Project> = projectRepository.findAllByUser(userId)
 
     /**
-     * 프로젝트 하나. 지금은 주인만 볼 수 있다(authorized).
+     * 프로젝트 하나. 주인, 또는 주인이 허용한 경우만 볼 수 있다(authorized, 허용은 아직 없어 지금은 주인만).
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      */
@@ -166,8 +166,9 @@ class ProjectService(
         return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
     }
 
-    // 프로젝트 하나를 누가 다룰 수 있는지는 여기서만 정한다(docs/api/project.md "공통"). 지금은 주인만 보고 고치고 지운다.
-    // 명함을 교환한 사람에게 보기를 열 때 여기를 넓힌다. 없는 프로젝트는 404, 다른 사용자의 프로젝트는 403
+    // 프로젝트 하나를 누가 다룰 수 있는지는 여기서만 정한다(docs/api/project.md "공통", 2026-11-09 사용자 결정).
+    // 보기는 주인, 또는 주인이 허용한 경우(폼에 입력, 조건에 입력, 받은 명함에 포함됨)만 되고 고치기·지우기는 주인만 된다.
+    // 허용을 만드는 기능이 아직 없어 지금은 셋 다 주인만 된다. 허용을 붙일 때 보기만 여기서 넓힌다. 없는 프로젝트는 404, 아니면 403
     private fun authorized(userId: UserId, projectId: ProjectId): Project {
         val project = projectRepository.find(projectId) ?: throw notFound(projectId)
         if (project.userId != userId) {
