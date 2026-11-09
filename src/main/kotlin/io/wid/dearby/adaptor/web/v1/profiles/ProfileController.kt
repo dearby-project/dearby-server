@@ -1,11 +1,11 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
-import io.wid.dearby.application.profile.ProfilePatch
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.profile.Profile
-import io.wid.dearby.domain.profile.ProfileFields
+import io.wid.dearby.domain.profile.ProfileEdit
 import io.wid.dearby.domain.profile.ProfileLink
+import io.wid.dearby.domain.profile.PublicProfile
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
@@ -36,7 +36,7 @@ class ProfileController(private val profileService: ProfileService) {
     // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
     @PermitAll
     @GetMapping("/{handle}")
-    fun get(@PathVariable("handle") handle: String) = PublicProfileResponse.from(profileService.findByHandle(handle))
+    fun get(@PathVariable("handle") handle: String) = PublicProfileResponse.from(profileService.publicProfile(handle))
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
@@ -47,13 +47,15 @@ class ProfileController(private val profileService: ProfileService) {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@RequestBody request: ProfileRequest, user: User) =
-        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toFields()))
+        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toEdit()))
 
     // 보낸 칸만 바꾼다(핸들 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/me")
-    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User) =
-        MyProfileResponse.from(profileService.patch(user.id, request?.toPatch() ?: ProfilePatch()))
+    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User): MyProfileResponse {
+        val patch = request ?: ProfilePatchRequest()
+        return MyProfileResponse.from(profileService.patch(user.id, patch.handle?.orElse(""), patch.toEdit()))
+    }
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
     // 내 지금 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
@@ -76,13 +78,13 @@ data class ProfileRequest(
     val socialLinks: List<SocialLinkBody>? = null,
     val links: List<ProfileLinkBody>? = null,
 ) {
-    // 나머지 규칙은 ProfileService가 ProfileFields.normalized로 확인한다
-    fun toFields() = ProfileFields(
-        name = name.orEmpty(),
+    // 나머지 규칙은 Profile.create가 확인한다. 핸들은 따로 넘긴다
+    fun toEdit() = ProfileEdit(
+        name = name,
         job = job,
-        jobPublic = jobPublic == true,
+        jobPublic = jobPublic,
         bio = bio,
-        bioPublic = bioPublic == true,
+        bioPublic = bioPublic,
         socialLinks = socialLinks.orEmpty().map(SocialLinkBody::toSocialLink),
         links = links.orEmpty().map(ProfileLinkBody::toProfileLink),
     )
@@ -101,8 +103,8 @@ data class ProfilePatchRequest(
     val socialLinks: Optional<List<SocialLinkBody>>? = null,
     val links: Optional<List<ProfileLinkBody>>? = null,
 ) {
-    fun toPatch() = ProfilePatch(
-        handle = handle?.orElse(""),
+    // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
+    fun toEdit() = ProfileEdit(
         name = name?.orElse(""),
         job = job?.orElse(""),
         jobPublic = jobPublic,
@@ -116,8 +118,8 @@ data class ProfilePatchRequest(
 // 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest), username은 그 서비스의 사용자 이름(주소는 클라이언트가 붙인다),
 // public은 교환 전 프로필에 보일지(요청에서 빼거나 null이면 비공개, #33)
 data class SocialLinkBody(val type: String, val username: String, val public: Boolean? = null) {
-    // 모르는 종류만 여기서 400으로 막는다. 연결 종류(github)와 사용자 이름 형식은 ProfileFields.normalized가 본다
-    fun toSocialLink() = SocialLink(
+    // 모르는 종류는 400. 연결 종류(github)와 사용자 이름 형식은 SocialLink.entered가 본다
+    fun toSocialLink() = SocialLink.entered(
         SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"),
         username,
         public == true,
@@ -131,7 +133,7 @@ data class SocialLinkBody(val type: String, val username: String, val public: Bo
 
 // 요청과 응답이 같은 모양이다. title은 선택, public은 SocialLinkBody와 같다
 data class ProfileLinkBody(val url: String, val title: String? = null, val public: Boolean? = null) {
-    fun toProfileLink() = ProfileLink(url, title, public == true)
+    fun toProfileLink() = ProfileLink.entered(url, title, public == true)
 }
 
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest),
@@ -148,25 +150,22 @@ data class MyProfileResponse(
     val joinedAt: OffsetDateTime,
 ) {
     companion object {
-        fun from(profile: Profile): MyProfileResponse {
-            val fields = profile.fields
-            return MyProfileResponse(
-                handle = profile.handle,
-                name = fields.name,
-                job = fields.job,
-                jobPublic = fields.jobPublic,
-                bio = fields.bio,
-                bioPublic = fields.bioPublic,
-                socialLinks = profile.allSocialLinks.map(SocialLinkBody::from),
-                links = fields.links.map { ProfileLinkBody(it.url, it.title, it.isPublic) },
-                joinedAt = profile.createdAt,
-            )
-        }
+        fun from(profile: Profile) = MyProfileResponse(
+            handle = profile.handle,
+            name = profile.name,
+            job = profile.job,
+            jobPublic = profile.jobPublic,
+            bio = profile.bio,
+            bioPublic = profile.bioPublic,
+            socialLinks = profile.socialLinks.map(SocialLinkBody::from),
+            links = profile.links.map { ProfileLinkBody(it.url, it.title, it.isPublic) },
+            joinedAt = profile.createdAt,
+        )
     }
 }
 
-// 공개용 프로필(#33): 핸들·이름은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null), 소셜 링크·링크는 공개로 켠 것만 싣는다.
-// 항목에 공개 여부는 싣지 않는다
+// 공개용 프로필(#33, Profile.publicView): 핸들·이름은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null),
+// 소셜 링크·링크는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
 data class PublicProfileResponse(
     val handle: String,
     val name: String,
@@ -176,18 +175,14 @@ data class PublicProfileResponse(
     val links: List<PublicProfileLinkResponse>,
 ) {
     companion object {
-        fun from(profile: Profile): PublicProfileResponse {
-            val fields = profile.fields
-            return PublicProfileResponse(
-                handle = profile.handle,
-                name = fields.name,
-                job = fields.job.takeIf { fields.jobPublic },
-                bio = fields.bio.takeIf { fields.bioPublic },
-                socialLinks = profile.allSocialLinks.filter { it.isPublic }
-                    .map { PublicSocialLinkResponse(it.type.apiName, it.username) },
-                links = fields.links.filter { it.isPublic }.map { PublicProfileLinkResponse(it.url, it.title) },
-            )
-        }
+        fun from(publicProfile: PublicProfile) = PublicProfileResponse(
+            handle = publicProfile.handle,
+            name = publicProfile.name,
+            job = publicProfile.job,
+            bio = publicProfile.bio,
+            socialLinks = publicProfile.socialLinks.map { PublicSocialLinkResponse(it.type.apiName, it.username) },
+            links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
+        )
     }
 }
 

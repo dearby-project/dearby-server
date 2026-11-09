@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.sociallinks
 
 import io.wid.dearby.adaptor.web.v1.profiles.SocialLinkBody
+import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.profile.SocialLinkService
 import io.wid.dearby.application.profile.required.GitHubAuthorization
 import io.wid.dearby.domain.profile.SocialLinkType
@@ -22,10 +23,13 @@ import org.springframework.web.bind.annotation.RestController
 
 // 연결 종류의 소셜 링크(docs/api/profile.md "GitHub 연결"). 주소의 종류 이름(github)이 토큰 사용자의 그 소셜 링크를 가리킨다
 // (/v1/identities/{provider}와 같은 방식). 사용자 이름을 입력하는 종류는 PATCH /v1/profiles/me의 socialLinks로 고친다.
-// 로그인 필요(@RolesAllowed USER)
+// 연결은 GitHub 확인(네트워크)이 있어 SocialLinkService가, 공개 여부·끊기는 ProfileService가 맡는다. 로그인 필요(@RolesAllowed USER)
 @RestController
 @RequestMapping("/v1/social-links")
-class SocialLinkController(private val socialLinkService: SocialLinkService) {
+class SocialLinkController(
+    private val socialLinkService: SocialLinkService,
+    private val profileService: ProfileService,
+) {
 
     // 성공하면 200과 연결한 소셜 링크(새로 연결하면 비공개). 다른 GitHub 계정이 이미 연결돼 있으면 409 SOCIAL_LINK_ALREADY_CONNECTED
     @RolesAllowed(UserRole.Name.USER)
@@ -33,17 +37,18 @@ class SocialLinkController(private val socialLinkService: SocialLinkService) {
     fun connectGitHub(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
         SocialLinkBody.from(socialLinkService.connectGitHub(user.id, request.toAuthorization()))
 
-    // 교환 전 프로필에 보일지 켜고 끈다(#33). 연결돼 있지 않으면 404
+    // 교환 전 프로필에 보일지 켜고 끈다(#33). 프로필이 없으면 404 PROFILE_NOT_FOUND, 연결돼 있지 않으면 404
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/github")
-    fun changeGitHub(@RequestBody request: SocialLinkPatchRequest, user: User) =
-        SocialLinkBody.from(socialLinkService.changeVisibility(user.id, SocialLinkType.GITHUB, request.public))
+    fun changeGitHub(@RequestBody request: SocialLinkPatchRequest, user: User) = SocialLinkBody.from(
+        profileService.changeSocialLinkVisibility(user.id, SocialLinkType.GITHUB, request.public),
+    )
 
-    // 연결돼 있지 않으면 404
+    // 프로필이 없으면 404 PROFILE_NOT_FOUND, 연결돼 있지 않으면 404
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/github")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun disconnectGitHub(user: User) = socialLinkService.disconnect(user.id, SocialLinkType.GITHUB)
+    fun disconnectGitHub(user: User) = profileService.disconnectSocialLink(user.id, SocialLinkType.GITHUB)
 }
 
 // GitHub 인가로 받은 값. 핸들러는 @Valid로 형식만 본다. codeVerifier는 RFC 7636 형식(영문·숫자와 - . _ ~ 로 된 43~128자),

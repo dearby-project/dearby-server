@@ -1,14 +1,12 @@
-package io.wid.dearby.application.profile
+package io.wid.dearby.domain.profile
 
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
-import io.wid.dearby.domain.profile.HandleProblem
-import io.wid.dearby.domain.profile.HandleRules
-import io.wid.dearby.domain.profile.SocialLinkType
 
-// 프로필 오류와 응답의 code. 저장소 구현은 유일 키 충돌·프로필 FK 위반을 여기 예외로 바꾼다
+// 프로필 오류와 응답의 code. Profile의 메서드가 규칙을 어긴 바꾸기를 여기 예외로 거절하고(#35),
+// 저장소 구현은 유일 키 충돌·FK 위반을 여기 예외로 바꾼다
 object ProfileErrors {
     const val PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
     const val PROFILE_ALREADY_EXISTS = "PROFILE_ALREADY_EXISTS"
@@ -27,7 +25,7 @@ object ProfileErrors {
         SOCIAL_LINK_ALREADY_CONNECTED,
     )
 
-    // 끊으려는 연결 종류가 연결돼 있지 않다(404)
+    // 끊거나 공개 여부를 바꾸려는 종류가 연결돼 있지 않다(404)
     fun socialLinkNotConnected(type: SocialLinkType, userId: UserId) =
         NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type social link for user $userId")
 
