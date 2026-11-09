@@ -122,7 +122,7 @@ data class ProfilePatchRequest(
     )
 }
 
-// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest·threads·notion). username은 그 서비스의 사용자 이름이고
+// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest·threads·tiktok·notion). username은 그 서비스의 사용자 이름이고
 // 주소는 클라이언트가 붙인다. Notion만 username 대신 url(페이지 주소)이고 다른 쪽 칸은 null이다.
 // public은 교환 전 프로필에 보일지(요청에서 빼거나 null이면 비공개, #33)
 data class SocialLinkBody(
@@ -174,7 +174,7 @@ data class ContactBody(
     }
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, notion),
+// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, notion),
 // links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord),
 // joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
 data class MyProfileResponse(
