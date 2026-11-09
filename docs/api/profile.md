@@ -86,8 +86,8 @@ MyProfile:
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼면 `false`. 값이 없는 직업·소개는 늘 `false` | |
-| `socialLinks` | | `[{type, username, public?}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크"), `public`은 빼면 `false` | ㉗-j3 SNS |
+| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
+| `socialLinks` | | `[{type, username, public?}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크"), `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
@@ -144,7 +144,7 @@ MyProfile:
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
 
-- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼면 `false`, 목록 항목에서 `public`을 빼면 `false`, 새로 연결한 GitHub도 `false`다.
+- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub도 `false`다.
 - 값이 없는 직업·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
 - 직업·소개의 글만 고치면(`jobPublic`을 빼면) 공개 여부는 그대로다.
 - `socialLinks`·`links`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을 빼고 보낸다(넣으면 400).
@@ -166,7 +166,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 ```
 
 3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다. `error=access_denied`면 사용자가 취소한 것이다.
-4. 로그인한 상태로 `POST /v1/social-links/github {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 인가 code는 10분 안에 한 번만 쓸 수 있다.
+4. 로그인한 상태로 `POST /v1/social-links/github {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 인가 code는 10분 뒤 만료된다(GitHub 문서). OAuth 표준대로 한 번만 쓸 수 있다고 보지만, 다시 쓴 code를 GitHub가 어떤 error로 알리는지는 확인하지 못했다.
 5. 성공하면 200과 연결한 소셜 링크 `{"type": "github", "username": "octocat", "public": false}`를 준다. 내 프로필의 `socialLinks`에도 나온다. 새로 연결한 GitHub는 비공개로 시작한다(위 "공개용 프로필").
 
 앱·웹은 GitHub Client ID(공개 값)를 빌드 설정으로 가진다.
@@ -185,7 +185,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 | 같은 GitHub 계정(같은 id)을 다시 연결 | 200, 사용자 이름만 새로 받고 공개 여부는 그대로다. GitHub에서 이름을 바꿨을 때 다시 연결한다 |
 | 다른 GitHub 계정이 이미 연결돼 있음 | 409 `SOCIAL_LINK_ALREADY_CONNECTED`. 먼저 끊고 다시 연결한다 |
 | 프로필이 없음 | 404 `PROFILE_NOT_FOUND` |
-| 인가 code가 틀림·만료·이미 씀, `redirect_uri`·`code_verifier`가 인가 요청과 다름 | 401. 처음부터 다시 한다 |
+| 인가 code가 틀림·만료(`bad_verification_code`), `redirect_uri`가 인가 요청과 다름(`redirect_uri_mismatch`), `code_verifier`가 빠짐·다름(`invalid_grant`로 온다는 보고) | 401. 처음부터 다시 한다 |
 | 사용자의 GitHub 기본 이메일이 인증되지 않음(`unverified_user_email`) | 400 |
 | GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류, 예상하지 못한 응답 | 502 |
 
@@ -330,7 +330,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri` |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
-| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료·이미 씀 |
+| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결 |
 | 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음 |

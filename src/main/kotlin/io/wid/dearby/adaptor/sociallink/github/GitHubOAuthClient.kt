@@ -132,8 +132,8 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
         const val API_VERSION = "2026-03-10"
         val GITHUB_JSON = MediaType.parseMediaType("application/vnd.github+json")
 
-        // 인가 code 쪽 실패: code가 틀렸거나 만료·이미 쓰였고(bad_verification_code), redirect_uri가 인가 요청과 다르고,
-        // code_verifier가 빠졌거나 맞지 않는다(invalid_grant)
+        // 인가 code 쪽 실패: code가 틀렸거나 만료됐고(bad_verification_code, 다시 쓴 code도 이렇게 온다고 보지만 확인하지 못했다),
+        // redirect_uri가 인가 요청과 다르고, code_verifier가 빠졌거나 맞지 않는다(invalid_grant)
         val CODE_ERRORS = setOf("bad_verification_code", "redirect_uri_mismatch", "invalid_grant")
 
         // 사용자의 GitHub 기본 이메일이 인증되지 않아 토큰을 주지 않는다

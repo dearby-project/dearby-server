@@ -31,7 +31,7 @@ class SocialLinkService(
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws InvalidInputException 허용하지 않은 redirectUri일 때
-     * @throws AuthenticationFailedException 인가 code가 틀렸거나 만료·이미 쓰였을 때
+     * @throws AuthenticationFailedException 인가 code가 틀렸거나 만료됐을 때, codeVerifier·redirectUri가 인가 요청과 다를 때
      * @throws UpstreamFailedException GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
     @Throws(

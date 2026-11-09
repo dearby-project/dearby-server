@@ -65,14 +65,14 @@ class ProfileController(private val profileService: ProfileService) {
     }
 }
 
-// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼면 비공개다(#33)
+// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33)
 data class ProfileRequest(
     val handle: String? = null,
     val name: String? = null,
     val job: String? = null,
-    val jobPublic: Boolean = false,
+    val jobPublic: Boolean? = null,
     val bio: String? = null,
-    val bioPublic: Boolean = false,
+    val bioPublic: Boolean? = null,
     val socialLinks: List<SocialLinkBody>? = null,
     val links: List<ProfileLinkBody>? = null,
 ) {
@@ -80,9 +80,9 @@ data class ProfileRequest(
     fun toFields() = ProfileFields(
         name = name.orEmpty(),
         job = job,
-        jobPublic = jobPublic,
+        jobPublic = jobPublic == true,
         bio = bio,
-        bioPublic = bioPublic,
+        bioPublic = bioPublic == true,
         socialLinks = socialLinks.orEmpty().map(SocialLinkBody::toSocialLink),
         links = links.orEmpty().map(ProfileLinkBody::toProfileLink),
     )
@@ -114,13 +114,13 @@ data class ProfilePatchRequest(
 }
 
 // 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest), username은 그 서비스의 사용자 이름(주소는 클라이언트가 붙인다),
-// public은 교환 전 프로필에 보일지(요청에서 빼면 비공개, #33)
-data class SocialLinkBody(val type: String, val username: String, val public: Boolean = false) {
+// public은 교환 전 프로필에 보일지(요청에서 빼거나 null이면 비공개, #33)
+data class SocialLinkBody(val type: String, val username: String, val public: Boolean? = null) {
     // 모르는 종류만 여기서 400으로 막는다. 연결 종류(github)와 사용자 이름 형식은 ProfileFields.normalized가 본다
     fun toSocialLink() = SocialLink(
         SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"),
         username,
-        public,
+        public == true,
     )
 
     companion object {
@@ -130,8 +130,8 @@ data class SocialLinkBody(val type: String, val username: String, val public: Bo
 }
 
 // 요청과 응답이 같은 모양이다. title은 선택, public은 SocialLinkBody와 같다
-data class ProfileLinkBody(val url: String, val title: String? = null, val public: Boolean = false) {
-    fun toProfileLink() = ProfileLink(url, title, public)
+data class ProfileLinkBody(val url: String, val title: String? = null, val public: Boolean? = null) {
+    fun toProfileLink() = ProfileLink(url, title, public == true)
 }
 
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest),

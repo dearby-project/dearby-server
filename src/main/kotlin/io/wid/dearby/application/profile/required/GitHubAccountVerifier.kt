@@ -13,7 +13,7 @@ interface GitHubAccountVerifier {
      * 받은 GitHub 토큰은 사용자 조회에만 쓰고 저장하지 않는다. 꺼져 있으면 GitHub를 부르기 전에 끝낸다.
      * @throws ServiceUnavailableException 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws InvalidInputException 허용하지 않은 redirectUri일 때
-     * @throws AuthenticationFailedException code가 틀렸거나 만료·이미 쓰였을 때, codeVerifier·redirectUri가 인가 요청과 다를 때
+     * @throws AuthenticationFailedException code가 틀렸거나 만료됐을 때, codeVerifier·redirectUri가 인가 요청과 다를 때
      * @throws UpstreamFailedException GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
     @Throws(
