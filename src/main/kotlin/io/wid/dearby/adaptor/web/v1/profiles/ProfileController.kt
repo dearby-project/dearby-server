@@ -7,6 +7,7 @@ import io.wid.dearby.domain.profile.ProfileEdit
 import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.PublicProfile
 import io.wid.dearby.domain.profile.SocialLink
+import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -115,19 +116,29 @@ data class ProfilePatchRequest(
     )
 }
 
-// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest), username은 그 서비스의 사용자 이름(주소는 클라이언트가 붙인다),
+// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest·notion). username은 그 서비스의 사용자 이름이고
+// 주소는 클라이언트가 붙인다. Notion만 username 대신 url(페이지 주소)이고 다른 쪽 칸은 null이다.
 // public은 교환 전 프로필에 보일지(요청에서 빼거나 null이면 비공개, #33)
-data class SocialLinkBody(val type: String, val username: String, val public: Boolean? = null) {
-    // 모르는 종류는 400. 연결 종류(github)와 사용자 이름 형식은 SocialLink.entered가 본다
-    fun toSocialLink() = SocialLink.entered(
-        SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"),
-        username,
-        public == true,
-    )
+data class SocialLinkBody(
+    val type: String,
+    val username: String? = null,
+    val url: String? = null,
+    val public: Boolean? = null,
+) {
+    // 모르는 종류는 400. 연결 종류(github)와 값의 형식은 SocialLink.entered가 본다. 종류에 맞지 않는 쪽 칸은 보지 않는다
+    fun toSocialLink(): SocialLink {
+        val socialLinkType = SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다")
+        val value = if (socialLinkType.kind == SocialLinkKind.PAGE_URL) url else username
+        return SocialLink.entered(socialLinkType, value, public == true)
+    }
 
     companion object {
-        fun from(socialLink: SocialLink) =
-            SocialLinkBody(socialLink.type.apiName, socialLink.username, socialLink.isPublic)
+        fun from(socialLink: SocialLink) = SocialLinkBody(
+            type = socialLink.type.apiName,
+            username = socialLink.usernameOrNull(),
+            url = socialLink.urlOrNull(),
+            public = socialLink.isPublic,
+        )
     }
 }
 
@@ -136,7 +147,7 @@ data class ProfileLinkBody(val url: String, val title: String? = null, val publi
     fun toProfileLink() = ProfileLink.entered(url, title, public == true)
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest),
+// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest, notion),
 // links는 넣은 순서, joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
 data class MyProfileResponse(
     val handle: String,
@@ -180,13 +191,21 @@ data class PublicProfileResponse(
             name = publicProfile.name,
             job = publicProfile.job,
             bio = publicProfile.bio,
-            socialLinks = publicProfile.socialLinks.map { PublicSocialLinkResponse(it.type.apiName, it.username) },
+            socialLinks = publicProfile.socialLinks.map {
+                PublicSocialLinkResponse(it.type.apiName, it.usernameOrNull(), it.urlOrNull())
+            },
             links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
         )
     }
 }
 
-data class PublicSocialLinkResponse(val type: String, val username: String)
+// SocialLinkBody에서 공개 여부를 뺀 모양이다
+data class PublicSocialLinkResponse(val type: String, val username: String?, val url: String?)
+
+// 응답의 username·url 칸: Notion은 url, 다른 종류는 username에 값을 싣는다
+private fun SocialLink.usernameOrNull() = value.takeIf { type.kind != SocialLinkKind.PAGE_URL }
+
+private fun SocialLink.urlOrNull() = value.takeIf { type.kind == SocialLinkKind.PAGE_URL }
 
 data class PublicProfileLinkResponse(val url: String, val title: String?)
 

@@ -12,6 +12,7 @@ import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileErrors
 import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.SocialLink
+import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -88,13 +89,15 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         PROFILES.BIO_PUBLIC to profile.bioPublic,
     )
 
-    // 소셜 링크(연결 종류는 external_id와 함께)와 링크(넣은 순서가 position, 0부터)
+    // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께)와 링크(넣은 순서가 position, 0부터)
     private fun insertItems(profile: Profile) {
         profile.socialLinks.forEach {
+            val pageUrl = it.type.kind == SocialLinkKind.PAGE_URL
             dslContext.insertInto(PROFILE_SOCIAL_LINKS)
                 .set(PROFILE_SOCIAL_LINKS.USER_ID, profile.userId)
                 .set(PROFILE_SOCIAL_LINKS.TYPE, it.type.name)
-                .set(PROFILE_SOCIAL_LINKS.USERNAME, it.username)
+                .set(PROFILE_SOCIAL_LINKS.USERNAME, it.value.takeUnless { pageUrl })
+                .set(PROFILE_SOCIAL_LINKS.URL, it.value.takeIf { pageUrl })
                 .set(PROFILE_SOCIAL_LINKS.EXTERNAL_ID, it.externalId)
                 .set(PROFILE_SOCIAL_LINKS.IS_PUBLIC, it.isPublic)
                 .execute()
@@ -114,7 +117,14 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         val userId = record.userId!!
         val socialLinks = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
             .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId))
-            .fetch { SocialLink(SocialLinkType.valueOf(it.type!!), it.username!!, it.isPublic!!, it.externalId) }
+            .fetch {
+                SocialLink(
+                    type = SocialLinkType.valueOf(it.type!!),
+                    value = (it.url ?: it.username)!!,
+                    isPublic = it.isPublic!!,
+                    externalId = it.externalId,
+                )
+            }
             .sortedBy { it.type }
         val links = dslContext.selectFrom(PROFILE_LINKS)
             .where(PROFILE_LINKS.USER_ID.eq(userId))

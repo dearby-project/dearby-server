@@ -31,10 +31,10 @@
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "public": true}, {"type": "linkedin", "username": "doyun-kim", "public": false}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest)로 온다. 사용자 이름만 오고 주소는 앱이 붙인다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다.
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다.
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -88,7 +88,7 @@ MyProfile:
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
-| `socialLinks` | | `[{type, username, public?}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크"), `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
+| `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
@@ -101,7 +101,7 @@ MyProfile:
 
 ### 소셜 링크
 
-2026-11-09 사용자 결정(fixabley/dearby-server#20): 주소 대신 그 서비스의 사용자 이름을 저장하고 주소(도메인)는 앱이 붙인다.
+2026-11-09 사용자 결정(fixabley/dearby-server#20): 주소 대신 그 서비스의 사용자 이름을 저장하고 주소(도메인)는 앱이 붙인다. Notion만 사용자 이름 대신 페이지 주소를 받고 서버는 형식만 본다("노션은 링크 추가하면 링크 검증만 하자").
 
 | `type` | 이름 | 넣는 법 | 앱이 붙이는 주소 |
 | --- | --- | --- | --- |
@@ -109,12 +109,13 @@ MyProfile:
 | `linkedin` | LinkedIn | 사용자 이름 입력 | `https://www.linkedin.com/in/{username}` |
 | `behance` | Behance | 사용자 이름 입력 | `https://www.behance.net/{username}` |
 | `pinterest` | Pinterest | 사용자 이름 입력 | `https://www.pinterest.com/{username}` |
+| `notion` | Notion | 페이지 주소 입력(`url`) | 받은 주소 그대로(아래 "Notion 페이지 주소") |
 
 - 응답에는 이 순서로 온다. 모르는 종류(예전의 `instagram` 포함)는 400이다.
-- 인스타그램은 프로필에서 뺐다. 명함 연락처로 옮긴다(#32). Notion 페이지 연결은 따로 한다(#21).
-- 입력 종류는 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
+- 인스타그램은 프로필에서 뺐다. 명함 연락처로 옮긴다(#32). Notion은 OAuth로 연결하지 않는다(#21은 보류).
+- 사용자 이름은 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
 - 주소를 통째로 붙여 넣으면 형식에 맞지 않아 400이다. 앱은 입력 칸 앞에 주소 앞부분(`linkedin.com/in/`)을 보여 주고 사용자 이름만 받는다.
-- 입력 종류는 본인 계정인지 확인하지 않는다. 남의 사용자 이름도 넣을 수 있으니 화면에서 본인 확인된 링크처럼 보이지 않게 한다. 본인 확인이 되는 것은 GitHub뿐이다.
+- 입력 종류는 본인 계정·페이지인지 확인하지 않는다. 남의 사용자 이름이나 페이지도 넣을 수 있으니 화면에서 본인 확인된 링크처럼 보이지 않게 한다. 본인 확인이 되는 것은 GitHub뿐이다.
 - 종류를 늘릴 때는 `SocialLinkType`과 `profile_social_links`의 check를 마이그레이션으로 함께 바꾼다.
 
 #### 사용자 이름 형식
@@ -133,6 +134,25 @@ MyProfile:
 - 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
 - 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다.
 
+#### Notion 페이지 주소
+
+네트워크로 열어 보지 않고 형식만 본다(2026-11-09 사용자 결정). 받은 주소는 앞뒤 공백만 지워 그대로 저장한다.
+
+- `https`만 받는다.
+- 호스트(대소문자는 가리지 않는다)가 아래 가운데 하나여야 한다.
+
+| 호스트 | 무엇인가 | 근거(2026-11-09 확인) |
+| --- | --- | --- |
+| `notion.site`와 그 하위 도메인(`이름.notion.site`) | 웹에 게시한(Publish) 페이지. 하위 도메인은 사용자가 정한다 | [Manage your Notion Sites](https://www.notion.com/help/manage-your-notion-sites), 페이지 객체의 `public_url` 예시 [developers.notion.com/reference/page](https://developers.notion.com/reference/page) |
+| `app.notion.com` | 앱의 페이지 주소(`app.notion.com/p/…`). 2026년 6월부터 Notion이 notion.so 대신 쓴다 | [Notion API 변경 기록](https://developers.notion.com/page/changelog) "Notion app links in API responses use the new app domain", Manage your Notion Sites "Internally, you will still see the URL as app.notion.com/p/acme" |
+| `notion.so`·`www.notion.so` | 그 전의 앱 페이지 주소. 지금도 열린다 | 같은 변경 기록 "Existing notion.so links continue to open correctly", [2025-09-03 업그레이드 FAQ](https://developers.notion.com/guides/get-started/upgrade-faqs-2025-09-03)의 `https://notion.so/workspace/…` 예시 |
+
+- 사용자 정보(`@`)가 든 주소는 거절한다(`https://notion.so@다른.호스트`처럼 보이는 곳과 실제 호스트가 다를 수 있다).
+- 500자까지(`links`의 주소와 같다). 경로·쿼리·조각은 보지 않는다: 게시한 사이트는 경로에 페이지 id가 없을 수 있고(유료 요금제의 slug, 도메인 첫 화면) 앱 주소에는 `?v=`·`#블록` 같은 것이 붙는다.
+- 받지 않는 것: 사용자 지정 도메인(유료 요금제에서 Notion Sites를 자기 도메인으로 게시한 페이지)은 주소만으로 Notion 페이지인지 가릴 수 없어 받지 않는다. `notion.com`·`www.notion.com`은 안내·마케팅 사이트(`/help` 등)라 받지 않는다(개발자 문서 예시에 `https://notion.com/…` 페이지 주소가 있지만 지금은 열리지 않는다).
+- 앱 주소(notion.so·app.notion.com)는 워크스페이스 안 페이지라 "웹에서 링크가 있는 누구나"를 켜지 않았으면 다른 사람이 열 수 없다. Notion은 게시한 페이지의 notion.site 주소를 공유하라고 안내한다([Public pages and web publishing](https://www.notion.com/help/public-pages-and-web-publishing)). 서버는 공개 여부를 열어 보지 않는다.
+- Notion은 주소 모양이 다시 바뀔 수 있다고 밝혔다("their domain and path format may change again"). 호스트 목록은 `SocialLink.kt`의 한 곳에 있다.
+
 ### 공개용 프로필
 
 2026-11-09 사용자 결정(fixabley/dearby-server#33): 교환 전 프로필(`GET /v1/profiles/{handle}`, 비로그인 포함)에 보일 항목을 사용자가 항목마다 켜고 끈다. 새로 넣은 항목은 비공개로 시작한다.
@@ -141,7 +161,7 @@ MyProfile:
 | --- | --- | --- |
 | 핸들·이름 | 늘 공개 | 없음(주소와 알아보기에 필요하다) |
 | 직업·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
-| 사용자 이름을 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
+| 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
 
@@ -301,7 +321,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin"}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}]}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}]}
 ```
 
 - 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
@@ -318,7 +338,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at` |
-| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`, `username`(100자까지), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고치기는 입력 종류 행만 지우고 다시 넣고, GITHUB 행은 연결·공개 여부·끊기만 쓴다 |
+| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
 
 - 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
@@ -328,7 +348,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri` |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri` |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
