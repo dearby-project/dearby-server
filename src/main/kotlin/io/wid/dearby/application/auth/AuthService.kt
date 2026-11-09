@@ -77,7 +77,7 @@ class AuthService(
                 )
         }
         afterSignIn(identity)
-        return tokenService.issue(user)
+        return tokenService.issue(user, identity.provider)
     }
 
     /**

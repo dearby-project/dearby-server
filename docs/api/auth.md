@@ -29,11 +29,14 @@
 로그인·refresh 성공 응답(TokenPair):
 
 ```json
-{"accessToken": "<JWT>", "refreshToken": "<무작위 값>", "user": {"id": "<사용자 UUID>", "roles": ["USER"]}}
+{"accessToken": "<JWT>", "refreshToken": "<무작위 값>", "user": {"id": "<사용자 UUID>", "roles": ["USER"]}, "provider": "google"}
 ```
 
 - access token: 서버가 `JWT_KEY_PATH`의 RSA 키로 서명한 RS256 JWT. `sub` 사용자 id, `roles` 역할, `iss` 서버(`JWT_ISSUER`), `exp` 1분 뒤.
 - refresh token: JWT가 아닌 무작위 값. 90일. 서버에는 해시만 둔다. 한 번 쓰면 폐기하고 새 쌍을 준다(회전).
+- `provider`: 이 세션을 연 로그인 제공자(`apple`·`google`·`discord`, `/v1/identities/{provider}`와 같은 값, #56). 애플 웹 방식(Android)도 `apple`이다. 서버가 refresh token 행(`refresh_tokens.provider`, `V17__refresh_token_provider.sql`)에 함께 두고 refresh로 회전할 때 그대로 잇는다. 칸은 늘 싣는다.
+  - `null`: V17 전에 만든 세션과 그 회전. 그 세션은 어느 제공자로 열었는지 몰라 비워 둔다. 다시 로그인하면 값이 생긴다.
+  - 연결 추가·끊기는 이 값을 바꾸지 않는다. 그래서 세션을 연 제공자를 끊었으면 이미 끊긴 제공자를 계속 가리킬 수 있다.
 - 앱 동작: access token으로 401을 받으면 refresh를 한 번 한다. refresh도 401이면 저장한 토큰을 지우고 로그아웃 상태로 돌아간다. 네트워크 오류·5xx면 토큰을 남긴다. 동시에 여러 요청이 401을 받아도 refresh는 한 번만 한다(회전하므로 두 번째는 401이다).
 
 ## 엔드포인트
@@ -262,7 +265,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 - 로그인·refresh 응답의 `user.roles`에 `DELETED`가 있으면 복구 화면을 띄운다(다른 화면은 403이다).
 - 복구: `PATCH /v1/users/me {"deleted": false}` → `POST /v1/auth/refresh`. 409 `RESTORE_PERIOD_EXPIRED`·`NO_SIGN_IN_METHOD`면 안내하고 로그아웃한다(다시 로그인하면 새 계정이다).
-- 복구하지 않기: `DELETE /v1/identities/{방금 로그인한 제공자}` → `POST /v1/auth/logout` → 로그인 화면.
+- 복구하지 않기: `DELETE /v1/identities/{방금 로그인한 제공자}` → `POST /v1/auth/logout` → 로그인 화면. 방금 로그인한 제공자는 로그인·refresh 응답의 `provider`다(위 "토큰"). 탈퇴하면 refresh token을 모두 지우므로 탈퇴 계정의 세션은 탈퇴 뒤의 로그인에서 생긴다(탈퇴와 겹쳐 진행 중이던 refresh로 남은 세션은 예외일 수 있고, 그때도 `provider`는 그 세션을 연 제공자다). `provider`가 `null`(V17 전에 다시 로그인한 세션)이면 로그아웃만 한다.
 
 ### 저장
 
