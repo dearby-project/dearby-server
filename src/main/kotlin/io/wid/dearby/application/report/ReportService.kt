@@ -5,11 +5,13 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.report.Report
 import io.wid.dearby.domain.report.ReportDomain
 import io.wid.dearby.domain.report.ReportId
 import io.wid.dearby.domain.report.ReportStatus
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -25,6 +27,8 @@ class ReportService(
     private val reportRepository: ReportRepository,
     private val reportTargetResolvers: ReportTargetResolvers,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     /**
      * 신고한다. 대상은 그 도메인의 ReportTargetResolver가 본문의 식별자로 찾고, 신고에는 대상 id와 신고 시점의 표시 이름을 남긴다.
@@ -104,6 +108,12 @@ class ReportService(
             throw InvalidInputException("신고 내용에 쓸 수 없는 문자가 있습니다")
         }
         return text
+    }
+
+    // 하루 한 번 파기(#22): 만든 지 2년 지난 신고. 신고한 사람·대상이 탈퇴해도 그때까지 남는다
+    @Transactional
+    fun destroyExpired(at: OffsetDateTime) {
+        log.info("Retention reports: deleted {} reports", reportRepository.deleteCreatedBefore(at - Retention.RECORD))
     }
 
     private fun notFound(reportId: ReportId) = NotFoundException("신고를 찾을 수 없습니다", "Report not found: $reportId")

@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_CONTACTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_LINKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_SOCIAL_LINKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USER_IDENTITIES
 import io.wid.dearby.application.profile.required.ProfileRepository
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -20,8 +21,10 @@ import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.IdentityProvider
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.impl.DSL
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
@@ -30,19 +33,22 @@ import java.time.OffsetDateTime
 
 // 프로필 집합(profiles와 소셜 링크 profile_social_links·링크 profile_links·연락처 profile_contacts). 고칠 때 프로필 행을 바꾸고
 // 소셜 링크·링크·연락처는 지우고 다시 넣는다(몇 줄 안 된다). 고치기는 모두 findForUpdate로 프로필 행을 잠근 뒤라 같은 프로필의 저장이 섞이지 않는다.
-// 디스코드 연락처는 연결된 디스코드 계정(user_identities, 읽기만)의 사용자 이름이고 profile_contacts에는 공개 여부만 둔다(#49)
+// 디스코드 연락처는 연결된 디스코드 계정(user_identities, 읽기만)의 사용자 이름이고 profile_contacts에는 공개 여부만 둔다(#49).
+// 탈퇴한 계정의 프로필과 내용을 파기한 프로필은 찾지 않는다(LIVE, #22). 핸들 사용 중 확인만 그 행도 본다
 @Repository
 class JooqProfileRepository(private val dslContext: DSLContext) : ProfileRepository {
 
     override fun find(userId: UserId): Profile? =
-        dslContext.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId)).fetchOne()?.let(::toProfile)
+        dslContext.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId), LIVE).fetchOne()?.let(::toProfile)
 
-    override fun findForUpdate(userId: UserId): Profile? =
-        dslContext.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId)).forUpdate().fetchOne()?.let(::toProfile)
+    override fun findForUpdate(userId: UserId): Profile? = dslContext.selectFrom(
+        PROFILES,
+    ).where(PROFILES.USER_ID.eq(userId), LIVE).forUpdate().fetchOne()?.let(::toProfile)
 
     override fun findByHandle(handle: String): Profile? =
-        dslContext.selectFrom(PROFILES).where(PROFILES.HANDLE.eq(handle)).fetchOne()?.let(::toProfile)
+        dslContext.selectFrom(PROFILES).where(PROFILES.HANDLE.eq(handle), LIVE).fetchOne()?.let(::toProfile)
 
+    // 탈퇴한 계정의 프로필도 본다: 그 행이 핸들을 2년 쥔다(#22)
     override fun findUserIdByHandle(handle: String): UserId? =
         dslContext.select(PROFILES.USER_ID).from(PROFILES).where(PROFILES.HANDLE.eq(handle)).fetchOne()?.value1()
 
@@ -85,6 +91,27 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.eq(profile.userId)).execute()
         insertItems(profile)
+    }
+
+    // 파기할 프로필(before 전에 탈퇴했고 아직 파기하지 않은 것)의 소셜 링크·링크·연락처 행을 지우고 프로필 행의 내용을 비운다.
+    // 딸린 행을 먼저 지운다(프로필 행에 파기 시각을 찍으면 대상에서 빠진다). 한 트랜잭션은 ProfileService가 연다
+    override fun destroyWithdrawnBefore(before: OffsetDateTime, at: OffsetDateTime): Int {
+        val targets = DSL.select(PROFILES.USER_ID).from(PROFILES).where(
+            PROFILES.DELETED_AT.isNull,
+            PROFILES.USER_ID.`in`(DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before))),
+        )
+        dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.`in`(targets)).execute()
+        dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.`in`(targets)).execute()
+        dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.`in`(targets)).execute()
+        return dslContext.update(PROFILES)
+            .setNull(PROFILES.NAME)
+            .setNull(PROFILES.JOB)
+            .setNull(PROFILES.BIO)
+            .set(PROFILES.JOB_PUBLIC, false)
+            .set(PROFILES.BIO_PUBLIC, false)
+            .set(PROFILES.DELETED_AT, at)
+            .where(PROFILES.USER_ID.`in`(targets))
+            .execute()
     }
 
     // 만들기·고치기가 함께 쓰는 프로필 행 값(사용자 id·시각 밖의 모든 칸)
@@ -175,7 +202,11 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
     private fun discordContact(userId: UserId, stored: ProfileContactsRecord?): Contact? {
         val identity = dslContext.select(USER_IDENTITIES.SUBJECT, USER_IDENTITIES.USERNAME)
             .from(USER_IDENTITIES)
-            .where(USER_IDENTITIES.USER_ID.eq(userId), USER_IDENTITIES.PROVIDER.eq(IdentityProvider.DISCORD.name))
+            .where(
+                USER_IDENTITIES.USER_ID.eq(userId),
+                USER_IDENTITIES.PROVIDER.eq(IdentityProvider.DISCORD.name),
+                USER_IDENTITIES.DELETED_AT.isNull,
+            )
             .fetchOne() ?: return null
         val subject = identity.value1()!!
         val username = identity.value2() ?: return null
@@ -191,5 +222,10 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         const val PRIMARY_KEY = "profiles_pkey"
         const val HANDLE_KEY = "profiles_handle_key"
         const val USER_FOREIGN_KEY = "profiles_user_id_fkey"
+
+        // 보이는 프로필: 내용을 파기하지 않았고 주인이 탈퇴하지 않았다(#22). 탈퇴는 users에만 찍혀 users를 읽기만 한다
+        val LIVE: Condition = PROFILES.DELETED_AT.isNull.and(
+            DSL.notExists(DSL.selectOne().from(USERS).where(USERS.ID.eq(PROFILES.USER_ID), USERS.DELETED_AT.isNotNull)),
+        )
     }
 }

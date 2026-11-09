@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정 API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴와 30일 복구 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -56,7 +56,8 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
 
-- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53).
+- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53). 탈퇴는 `users.deleted_at`에만 찍히고(#22) profile·project·notification의 저장소가 그 칸을 읽기만 해서 탈퇴한 주인의 것을 뺀다.
+- `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·project·notification·report를 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
 - `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·토큰 서명·GitHub 계정 확인(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`)·알림 보내기(`PushSender`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
 - application에는 로그인 제공자 이름(애플·구글·디스코드)을 쓰지 않는다. 제공자마다 다른 일(nonce, 로그인 뒤 후처리, 보관한 토큰과 그 폐기)은 `LoginProvider`의 기본 구현을 그 제공자가 바꿔서 하고, `LoginProviders`가 제공자 구현 목록을 `IdentityProvider` 키로 묶어 고른다(겹치거나 빠진 제공자가 있으면 기동하지 않는다). 관련 앱 링크 종류도 같은 방식으로 `AppLinkResolvers`가, 신고 도메인의 대상 찾기는 `ReportTargetResolvers`가 고른다.
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
@@ -73,7 +74,8 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 - application은 순서만 잡는다: 불러오기 → 도메인 메서드 → 저장, 트랜잭션. 여러 객체·DB·외부가 필요한 확인(유일성, 위쪽 경로 모으기, App Store 조회 등)은 application이 모아 메서드에 넘긴다.
 - 시각과 id는 application이 만들어 넘긴다. 도메인은 저장소·시계·네트워크를 모른다.
 - 동시 수정은 같은 트랜잭션에서 행을 잠그고(select for update) 불러와 막는다. version 칸은 클라이언트가 옛 데이터로 덮는 것을 막아야 할 때만 둔다(지금은 없다).
-- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정).
+- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정). 복구와 보관 기간이 지난 것의 파기도 탈퇴 흐름이다(#22).
+- 사용자 리소스는 바로 지우지 않는다(soft delete, #22): 계정·연결·프로젝트는 `deleted_at`을 찍고 조회에서 빼며, 보관 기간이 지나면 하루 한 번 작업이 파기한다. 로그인 토큰(refresh·애플 토큰)은 바로 지운다.
 
 ## 이름
 

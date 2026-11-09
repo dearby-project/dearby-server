@@ -6,6 +6,7 @@ import io.wid.dearby.domain.report.Report
 import io.wid.dearby.domain.report.ReportDomain
 import io.wid.dearby.domain.report.ReportId
 import io.wid.dearby.domain.report.ReportStatus
+import java.time.OffsetDateTime
 
 // 신고 저장소(reports). 구현은 adaptor/persistence. 늘 신고 도메인과 함께 찾는다: 다른 도메인의 신고는 없는 것과 같다
 interface ReportRepository {
@@ -33,4 +34,7 @@ interface ReportRepository {
      */
     @Throws(AuthenticationFailedException::class)
     fun updateReview(report: Report): Report
+
+    // before 전에 만든 신고를 지우고 그 수를 돌려준다(#22)
+    fun deleteCreatedBefore(before: OffsetDateTime): Int
 }

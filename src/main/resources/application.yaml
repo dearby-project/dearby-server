@@ -58,3 +58,6 @@ dearby:
   fcm:
     service-account-path: ${FCM_SERVICE_ACCOUNT_PATH:} # Firebase 서비스 계정 키(JSON) 파일 경로. 보낼 프로젝트도 이 키가 정한다
     web-origin: ${FCM_WEB_ORIGIN:} # 브라우저 시스템 알림을 누르면 열 웹 주소(https만, 아니면 링크 없이 보낸다)
+  # 지운 것 파기(docs/api/auth.md "보관과 파기", #22). 하루 한 번 서울 시각 4시(초 분 시 일 월 요일). 로컬 확인 때는 RETENTION_CRON으로 자주 돌린다
+  retention:
+    cron: ${RETENTION_CRON:0 0 4 * * *}

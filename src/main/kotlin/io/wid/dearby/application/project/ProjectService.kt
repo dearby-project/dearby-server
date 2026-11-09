@@ -6,16 +6,20 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 import io.wid.dearby.domain.project.RelatedApp
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 // 프로젝트(docs/api/project.md): 내 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
@@ -28,6 +32,8 @@ class ProjectService(
     private val projectRepository: ProjectRepository,
     private val appLinkResolvers: AppLinkResolvers,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     // 내 프로젝트(목록 순서는 만든 순서)
     @Transactional(readOnly = true)
@@ -80,15 +86,22 @@ class ProjectService(
     }
 
     /**
-     * 지운다. 딸린 관련 앱·저장소도 함께 지워진다.
-     * @throws NotFoundException 없는 프로젝트일 때
+     * 지운다. 지운 프로젝트는 보이지 않고 30일 뒤 딸린 관련 앱·저장소와 함께 파기한다(#22).
+     * @throws NotFoundException 없거나 이미 지운 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      */
     @Throws(NotFoundException::class, ForbiddenException::class)
     @Transactional
     fun delete(userId: UserId, projectId: ProjectId) {
         authorized(userId, projectId)
-        if (!projectRepository.delete(userId, projectId)) throw notFound(projectId)
+        if (!projectRepository.delete(userId, projectId, now())) throw notFound(projectId)
+    }
+
+    // 하루 한 번 파기(#22): 지운 지 30일 지난 프로젝트와 복구 기간(30일)이 지난 탈퇴 계정의 프로젝트
+    @Transactional
+    fun destroyDeleted(at: OffsetDateTime) {
+        val destroyed = projectRepository.destroy(at - Retention.DELETED_ITEM, at - Retention.RESTORE)
+        log.info("Retention projects: destroyed {} projects", destroyed)
     }
 
     /**
@@ -162,6 +175,8 @@ class ProjectService(
         }
         return project
     }
+
+    private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     private fun notFound(projectId: ProjectId) = NotFoundException("프로젝트를 찾을 수 없습니다", "Project not found: $projectId")
 

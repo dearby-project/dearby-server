@@ -5,6 +5,7 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.Contact
 import io.wid.dearby.domain.profile.ContactType
@@ -16,6 +17,7 @@ import io.wid.dearby.domain.profile.ProfileErrors
 import io.wid.dearby.domain.profile.PublicProfile
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -25,15 +27,18 @@ import java.time.ZoneOffset
 // 핸들로 다른 사람 프로필 찾기. user와 따로 둔 도메인이고 user를 부르지 않는다(user도 이 클래스를 모른다).
 // 바꾸는 규칙은 Profile의 메서드에 있고 여기서는 불러오기·잠금, 저장소로 하는 확인(핸들 사용 중)과 시각 넘기기, 메서드 부르기,
 // 저장과 트랜잭션만 한다(#35). 고치기는 모두 프로필 행을 잠그고 불러와 같은 프로필의 고치기가 겹치지 않는다.
-// 계정이 지워졌는지는 따로 찾지 않는다: 만들 때는 저장소가 사용자 FK 위반을 401로 바꾸고, 지운 계정의 프로필은 함께 지워져 보기·고치기는 404다.
+// 계정이 지워졌는지는 따로 찾지 않는다: 만들 때는 저장소가 사용자 FK 위반을 401로 바꾸고, 탈퇴한 계정의 프로필은 저장소가 찾지 않아
+// 보기·고치기는 404다(#22, 그 행은 핸들을 2년 쥔다).
 // 처음에는 프로필이 없다. 가입할 때 만들지 않고 사용자가 핸들과 이름을 넣어 만든다(2026-11-09 사용자 결정).
 // 핸들을 바꾸면 옛 핸들은 바로 풀린다. 옛 핸들 기록은 두지 않는다(2026-11-09 사용자 결정)
 @Service
 class ProfileService(private val profileRepository: ProfileRepository) {
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * 내 프로필.
-     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 계정을 지웠으면 프로필도 함께 지워져 같은 404다
+     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
@@ -59,7 +64,7 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     /**
      * 보낸 칸만 바꾼다: 핸들 밖의 칸은 Profile.edit, 핸들을 보냈으면 Profile.changeHandle. 옛 핸들은 바로 풀려 다른 사람이 쓸 수 있다.
      * 형식 오류(400)를 모두 본 뒤 사용 중(409)을 보도록 칸을 먼저 합친다. 핸들과 다른 칸을 한 트랜잭션에서 바꾸고 바뀐 것이 없으면 쓰지 않는다.
-     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 계정을 지웠으면 프로필도 함께 지워져 같은 404다
+     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
      * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때
      * @throws ConflictException 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
      */
@@ -125,7 +130,7 @@ class ProfileService(private val profileRepository: ProfileRepository) {
 
     /**
      * 지금 그 핸들을 쓰는 프로필.
-     * @throws NotFoundException 그 핸들의 프로필이 없을 때(PROFILE_NOT_FOUND): 프로필을 만들지 않았거나 계정을 지웠거나
+     * @throws NotFoundException 그 핸들의 프로필이 없을 때(PROFILE_NOT_FOUND): 프로필을 만들지 않았거나 탈퇴했거나
      *   바꾸기 전의 옛 핸들
      */
     @Throws(NotFoundException::class)
@@ -139,6 +144,13 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
     fun publicProfile(handle: String): PublicProfile = profileByHandle(handle).publicView()
+
+    // 하루 한 번 파기(#22): 복구 기간(30일)이 지난 탈퇴 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다
+    @Transactional
+    fun destroyWithdrawn(at: OffsetDateTime) {
+        val destroyed = profileRepository.destroyWithdrawnBefore(at - Retention.RESTORE, at)
+        log.info("Retention profiles: destroyed {} profiles", destroyed)
+    }
 
     // 프로필 행을 잠그고 불러와 바꾸기를 적용하고, 바뀌었으면 저장한다(고친 시각은 지금)
     private fun update(userId: UserId, change: (Profile) -> Profile): Profile {

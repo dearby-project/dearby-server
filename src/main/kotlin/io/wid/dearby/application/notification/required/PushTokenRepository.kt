@@ -17,9 +17,12 @@ interface PushTokenRepository {
     @Throws(AuthenticationFailedException::class)
     fun save(pushToken: PushToken): PushToken
 
-    // 그 사용자의 기기 토큰(등록한 순서는 따지지 않는다)
+    // 그 사용자의 기기 토큰(등록한 순서는 따지지 않는다). 탈퇴한 계정이면 비어 있다(#22)
     fun findAllByUser(userId: UserId): List<PushToken>
 
     // 그 사용자의 것만 지운다. 없거나 다른 사용자의 것이면 false
     fun delete(userId: UserId, pushTokenId: PushTokenId): Boolean
+
+    // 탈퇴한 계정의 기기 토큰을 모두 지우고 그 수를 돌려준다(#22)
+    fun deleteOfWithdrawnUsers(): Int
 }

@@ -1,0 +1,35 @@
+package io.wid.dearby.application.retention
+
+import io.wid.dearby.application.auth.AuthService
+import io.wid.dearby.application.notification.NotificationService
+import io.wid.dearby.application.profile.ProfileService
+import io.wid.dearby.application.project.ProjectService
+import io.wid.dearby.application.report.ReportService
+import io.wid.dearby.application.user.UserService
+import org.springframework.stereotype.Service
+import java.time.OffsetDateTime
+
+// 지운 것 파기(2026-11-09 사용자 결정, #22, docs/api/auth.md "보관과 파기")의 순서만 잡는다. 하루 한 번 RetentionScheduler가 부른다.
+// 기간(Retention)과 대상은 도메인마다의 서비스가 정하고 각자 트랜잭션으로 지운다. 모두 다시 돌려도 이미 지운 것은 건드리지 않는다.
+// 각 도메인을 한 방향으로만 부르고 그쪽은 이 클래스를 모른다
+@Service
+class RetentionService(
+    private val authService: AuthService,
+    private val userService: UserService,
+    private val profileService: ProfileService,
+    private val projectService: ProjectService,
+    private val notificationService: NotificationService,
+    private val reportService: ReportService,
+) {
+
+    // 복구 기간이 지난 탈퇴 계정의 연결을 먼저 떼어 낸다(제공자 토큰 폐기는 살아 있는 연결로 찾는다). 계정 행 삭제(2년)는 FK로 딸린 행을 함께
+    // 지우므로 어느 순서여도 같다
+    fun run(at: OffsetDateTime) {
+        authService.detachExpired(at)
+        profileService.destroyWithdrawn(at)
+        projectService.destroyDeleted(at)
+        notificationService.removeWithdrawn()
+        userService.destroyExpired(at)
+        reportService.destroyExpired(at)
+    }
+}

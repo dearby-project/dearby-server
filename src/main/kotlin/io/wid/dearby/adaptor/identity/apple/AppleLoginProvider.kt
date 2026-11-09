@@ -87,10 +87,11 @@ class AppleLoginProvider(
 
     override fun storedToken(identity: IdentityProfile): StoredAppleToken? = appleTokenRepository.find(identity.subject)
 
-    // 토큰이 없거나 폐기가 실패해도 막지 않고 로그에 남긴다
+    // 토큰이 없거나 폐기가 실패해도 막지 않고 로그에 남긴다. 보관한 행은 폐기 결과와 관계없이 지운다(연결은 이미 끊었거나 떼어 냈다, #22)
     override fun revoke(userId: UserId, token: ProviderToken?) {
         val stored = token as StoredAppleToken?
         val revoked = stored != null && appleTokenClient.revoke(stored.refreshToken, stored.clientId)
+        stored?.let { appleTokenRepository.delete(it.identityId) }
         if (!revoked) {
             log.warn(
                 "Apple token not revoked for user {} (token {})",

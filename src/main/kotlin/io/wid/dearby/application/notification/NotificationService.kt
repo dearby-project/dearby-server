@@ -12,6 +12,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.notification.DevicePlatform
 import io.wid.dearby.domain.notification.PushToken
 import io.wid.dearby.domain.notification.PushTokenId
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -19,10 +20,12 @@ import java.util.UUID
 
 // 알림(docs/api/notification.md). 2026-11-09 사용자 결정(#53): 웹 알림은 브라우저 알림으로, 보내기는 FCM으로 한다.
 // 이번에는 알림 받을 준비(기기 토큰 등록·지우기)와 시험 알림까지다. 알림 종류(새 모집 등)는 그 기능이 생길 때 붙인다.
-// 알림은 user와 따로 둔 도메인이고 사용자 id만 참조한다(계정을 지우면 기기 토큰은 FK로 함께 지워진다).
+// 알림은 user와 따로 둔 도메인이고 사용자 id만 참조한다. 탈퇴한 계정의 기기 토큰은 보내기에서 빼고 하루 한 번 지운다(#22).
 // @Transactional을 붙이지 않는다: 등록·지우기는 문장 하나이고, 시험 알림은 보내기(네트워크)를 트랜잭션 밖에서 해야 한다
 @Service
 class NotificationService(private val pushTokenRepository: PushTokenRepository, private val pushSender: PushSender) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     /**
      * 이 기기의 토큰을 등록한다. 같은 토큰을 다시 올리면 등록 시각만 새로 하고(앱이 시작할 때마다 올려도 된다),
@@ -66,6 +69,12 @@ class NotificationService(private val pushTokenRepository: PushTokenRepository, 
             removed = counts[PushResult.INVALID_TOKEN] ?: 0,
             failed = counts[PushResult.FAILED] ?: 0,
         )
+    }
+
+    // 하루 한 번 정리(#22): 탈퇴한 계정의 기기 토큰을 지운다. 탈퇴한 사이 보내기에서는 이미 빠진다(findAllByUser).
+    // 복구하면 앱·웹이 시작할 때 다시 등록한다
+    fun removeWithdrawn() {
+        log.info("Retention push tokens: deleted {} tokens", pushTokenRepository.deleteOfWithdrawnUsers())
     }
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
