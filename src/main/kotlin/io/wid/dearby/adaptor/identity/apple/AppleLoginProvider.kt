@@ -17,6 +17,7 @@ import io.wid.dearby.application.auth.required.ProviderToken
 import io.wid.dearby.application.user.required.IdentityField
 import io.wid.dearby.application.user.required.IdentityProfile
 import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
@@ -157,11 +158,17 @@ class AppleLoginProvider(
     }
 
     // nonce는 한 번만 쓴다. 클라이언트는 받은 nonce를 해시하지 않고 그대로 인가 요청에 넣는다
+    // 허용하지 않은 redirectUri는 nonce를 쓰기 전에 400으로 막는다(애플을 부르지 않고, 같은 nonce로 다시 보낼 수 있다)
     private fun verifyIdToken(credential: AppleIdTokenCredential): AppleIdentity {
+        val redirectUri = credential.redirectUri
+        if (redirectUri != null && redirectUri !in appleProperties.allowedRedirectUris) {
+            throw InvalidInputException("허용하지 않은 redirectUri입니다", "Apple redirectUri not in APPLE_REDIRECT_URIS")
+        }
         signInStateRepository.consumeNonce(provider, credential.nonce)
         return withAppleToken(
             decode(credential.idToken, credential.nonce).copy(displayName = cleanDisplayName(credential.displayName)),
             credential.code,
+            redirectUri,
         )
     }
 
@@ -197,9 +204,13 @@ class AppleLoginProvider(
     }
 
     // authorization code를 애플 refresh token으로 바꿔 둔다. 키가 없거나 교환이 실패해도 로그인은 막지 않는다
-    private fun withAppleToken(identity: AppleIdentity, authorizationCode: String?): AppleIdentity {
+    private fun withAppleToken(
+        identity: AppleIdentity,
+        authorizationCode: String?,
+        redirectUri: String? = null,
+    ): AppleIdentity {
         val code = authorizationCode?.takeIf { it.isNotBlank() } ?: return identity
-        return identity.copy(refreshToken = appleTokenClient.refreshToken(code, identity.clientId))
+        return identity.copy(refreshToken = appleTokenClient.refreshToken(code, identity.clientId, redirectUri))
     }
 
     // 웹 방식 콜백에서 확인한 계정을 앱이 verifier로 바꿔 갈 때까지 둔다
@@ -258,12 +269,14 @@ sealed interface AppleCredential : ProviderCredential {
 }
 
 // idToken은 애플 identity token, nonce는 POST /v1/auth/apple/nonce가 준 값(인가 요청에 그대로 넣는다),
-// code는 authorization code(애플 토큰으로 바꿔 두었다가 연결 해제·계정 삭제 때 폐기), displayName은 첫 인가 때만 오는 이름
+// code는 authorization code(애플 토큰으로 바꿔 두었다가 연결 해제·계정 삭제 때 폐기), displayName은 첫 인가 때만 오는 이름,
+// redirectUri는 Apple JS(웹)가 인가 요청에 넣은 redirectURI 그대로(APPLE_REDIRECT_URIS 중 하나, code 교환에 쓴다. iOS는 보내지 않는다)
 data class AppleIdTokenCredential(
     @field:NotBlank val idToken: String,
     @field:NotBlank val nonce: String,
     @field:Size(max = 1000) val code: String? = null,
     @field:Size(max = 200) val displayName: String? = null,
+    @field:Size(max = 500) val redirectUri: String? = null,
 ) : AppleCredential
 
 // 웹 방식의 마지막 단계: 콜백이 앱 주소로 돌려준 1회용 code와 앱이 만든 verifier(apple-web/start에 보낸 해시의 원래 값)
