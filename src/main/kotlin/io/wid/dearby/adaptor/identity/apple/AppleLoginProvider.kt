@@ -279,6 +279,7 @@ data class AppleIdentity(
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.APPLE
     override val avatarUrl: String? get() = null
+    override val username: String? get() = null
 
     // 이름은 첫 인가 때만 오므로 비어 오면 보내지 않은 것으로 보고 다시 로그인해도 저장된 이름을 그대로 둔다
     override val unsentFields: Set<IdentityField>
