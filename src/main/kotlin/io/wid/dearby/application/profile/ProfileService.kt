@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기·핸들 바꾸기, 핸들 사용 가능 확인, 핸들로 다른 사람 프로필 찾기.
+// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기(보낸 칸만, 핸들 포함), 핸들 사용 가능 확인, 핸들로 다른 사람 프로필 찾기.
 // user와 따로 둔 도메인이다. user는 이 클래스를 모르고, 여기서는 계정이 있는지와 가입 시각만 UserService로 읽는다(한 방향).
 // 처음에는 프로필이 없다. 가입할 때 만들지 않고 사용자가 핸들과 이름을 넣어 만든다(2026-11-09 사용자 결정)
 @Service
@@ -59,27 +59,12 @@ class ProfileService(
     }
 
     /**
-     * 핸들 밖의 항목을 통째로 저장한다. 보내지 않은 선택 항목은 지운다.
+     * 보낸 칸만 바꾼다(ProfilePatch에서 null인 칸은 그대로). 항목 규칙은 지금 항목에 보낸 칸을 합친 결과에 적용한다.
+     * 핸들을 보냈고 지금 핸들과 다르면 바꾼다: 놓은 핸들은 30일 동안 기록에 남아 그 핸들로 찾으면 새 프로필을 주고 다른 사람은 쓰지 못한다.
+     * 프로필 행을 잠가 같은 사용자의 고치기가 겹치지 않게 하고, 핸들과 다른 칸을 한 트랜잭션에서 바꾼다. 바뀐 것이 없으면 쓰지 않는다.
      * @throws AuthenticationFailedException 계정이 지워졌을 때
      * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND)
-     * @throws InvalidInputException 항목이 규칙에 맞지 않을 때
-     */
-    @Throws(AuthenticationFailedException::class, NotFoundException::class, InvalidInputException::class)
-    @Transactional
-    fun update(userId: UserId, fields: ProfileFields): MyProfile {
-        val joinedAt = joinedAt(userId)
-        if (!profileRepository.updateFields(userId, fields.normalized())) {
-            throw ProfileErrors.notFound("No profile for user $userId")
-        }
-        return MyProfile(load(userId), joinedAt)
-    }
-
-    /**
-     * 핸들을 바꾼다. 지금 핸들과 같으면 그대로 둔다. 놓은 핸들은 30일 동안 기록에 남아 그 핸들로 찾으면 새 프로필을 주고
-     * 다른 사람은 쓰지 못한다. 프로필 행을 잠가 같은 사용자의 바꾸기가 겹치지 않게 한다.
-     * @throws AuthenticationFailedException 계정이 지워졌을 때
-     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND)
-     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED)
+     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 항목이 규칙에 맞지 않을 때
      * @throws ConflictException 그 핸들을 쓸 수 없을 때(HANDLE_TAKEN)
      */
     @Throws(
@@ -89,16 +74,19 @@ class ProfileService(
         ConflictException::class,
     )
     @Transactional
-    fun changeHandle(userId: UserId, handle: String): MyProfile {
+    fun patch(userId: UserId, profilePatch: ProfilePatch): MyProfile {
         val joinedAt = joinedAt(userId)
-        val newHandle = usableHandle(handle)
-        val current =
+        val newHandle = profilePatch.handle?.let(::usableHandle)
+        val currentHandle =
             profileRepository.lockHandle(userId) ?: throw ProfileErrors.notFound("No profile for user $userId")
-        if (newHandle != current) {
-            handleHistoryRepository.save(current, userId, now())
+        val currentFields = load(userId).fields
+        val fields = profilePatch.applyTo(currentFields).normalized()
+        if (newHandle != null && newHandle != currentHandle) {
+            handleHistoryRepository.save(currentHandle, userId, now())
             profileRepository.updateHandle(userId, newHandle)
             checkHistoryAfterWrite(userId, newHandle)
         }
+        if (fields != currentFields) profileRepository.updateFields(userId, fields)
         return MyProfile(load(userId), joinedAt)
     }
 

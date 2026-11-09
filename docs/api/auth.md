@@ -60,7 +60,7 @@
 | DELETE /v1/identities/{provider} | USER | 없음 | 204 |
 
 - 자기 자신의 자원은 `/{자원}/me`로 가리키고 서버가 토큰의 사용자로 찾는다(2026-11-09 사용자 결정, [README](../../README.md) "주소"). 애플 웹 방식 연결(`/v1/me/identities/apple/web/exchange`)만 로그인 주소를 정할 때까지 옛 주소에 둔다.
-- 로그인 응답은 새 계정이든 기존 계정이든 200이다. 처음 가입인지는 프로필이 있는지로 판단한다: `GET /v1/me/profile`이 404 `PROFILE_NOT_FOUND`면 만들기 화면을 띄운다([프로필 API](profile.md)).
+- 로그인 응답은 새 계정이든 기존 계정이든 200이다. 처음 가입인지는 프로필이 있는지로 판단한다: `GET /v1/profiles/me`가 404 `PROFILE_NOT_FOUND`면 만들기 화면을 띄운다([프로필 API](profile.md)).
 - 형식이 틀린 본문(빈 값, 틀린 모양)은 제공자 설정과 관계없이 400이다. 형식이 맞으면 꺼진 제공자는 503 `PROVIDER_DISABLED`다.
 
 ### 꺼진 제공자

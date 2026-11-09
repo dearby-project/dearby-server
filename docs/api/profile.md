@@ -6,16 +6,24 @@
 - 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정, ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j3 명함 고치기.
 - 사진과 버전 기록은 아직 없다.
 
+## 주소
+
+API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
+
+- 내 프로필은 `/v1/profiles/me`로 가리키고 서버가 토큰의 사용자로 찾는다.
+- 문자 그대로의 경로(`/me`, `/handle/{handle}`)가 `/{handle}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`·`handle`은 핸들 예약어다(아래 "예약어").
+
 ## 엔드포인트
 
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
-| GET /v1/me/profile | USER | 없음 | 200 MyProfile |
-| POST /v1/me/profile | USER | `{handle, name, job?, bio?, bioLink?, socialLinks?}` | 201 MyProfile |
-| PUT /v1/me/profile | USER | `{name, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
-| PUT /v1/me/profile/handle | USER | `{handle}` | 200 MyProfile |
-| GET /v1/handles/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/users/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
+| GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, bio?, bioLink?, socialLinks?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
+| GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
+| GET /v1/profiles/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
+
+고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405).
 
 MyProfile:
 
@@ -30,24 +38,36 @@ MyProfile:
 
 ### 아직 없을 때
 
-가입만 하고 프로필을 만들지 않은 사용자는 `GET /v1/me/profile`이 404 `PROFILE_NOT_FOUND`다. 앱은 이 응답을 받으면 만들기 화면을 띄운다. 로그인 응답은 새 계정이어도 200이므로 처음 가입인지도 이것으로 판단한다.
+가입만 하고 프로필을 만들지 않은 사용자는 `GET /v1/profiles/me`가 404 `PROFILE_NOT_FOUND`다. 앱은 이 응답을 받으면 만들기 화면을 띄운다. 로그인 응답은 새 계정이어도 200이므로 처음 가입인지도 이것으로 판단한다.
 
 ```json
-{"title": "Not Found", "status": 404, "detail": "프로필을 찾을 수 없습니다", "instance": "/v1/me/profile", "code": "PROFILE_NOT_FOUND"}
+{"title": "Not Found", "status": 404, "detail": "프로필을 찾을 수 없습니다", "instance": "/v1/profiles/me", "code": "PROFILE_NOT_FOUND"}
 ```
 
-`PUT /v1/me/profile`과 `PUT /v1/me/profile/handle`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다. 토큰은 맞지만 계정이 지워졌으면 내 프로필 경로는 모두 401이다.
+`PATCH /v1/profiles/me`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다. 토큰은 맞지만 계정이 지워졌으면 내 프로필 경로는 모두 401이다.
 
-### 만들기: POST /v1/me/profile
+### 만들기: POST /v1/profiles
 
 - 핸들과 이름은 꼭 넣고 나머지는 빼도 된다. 201과 MyProfile을 준다.
 - 이미 프로필이 있으면 409 `PROFILE_ALREADY_EXISTS`다.
 - 핸들에는 아래 "핸들" 규칙을 바꾸기와 똑같이 적용한다.
 - 이름 미리 채우기는 서버가 하지 않는다. 앱은 연결된 로그인 목록(`GET /v1/identities/me`)의 `displayName`으로 이름 칸을 채워 둘 수 있다. 30자를 넘으면 잘라 채운다. `displayName`은 null일 수 있다(애플은 첫 인가 때만 이름을 준다).
 
-### 고치기: PUT /v1/me/profile
+### 고치기: PATCH /v1/profiles/me
 
-프로필 수정 화면의 완료(㉗-b)로 핸들 밖의 항목을 통째로 저장한다. 보내지 않거나 null인 선택 항목은 지운다. `socialLinks`를 빼거나 null 또는 빈 배열로 보내면 소셜 링크를 모두 지운다. 본문에 `handle`이 있어도 무시한다(핸들은 따로 바꾼다). 200과 MyProfile을 준다.
+프로필 수정 화면의 완료(㉗-b)와 핸들 바꾸기 시트(㉗-c2)가 함께 쓴다(2026-11-09 사용자 결정). 보낸 칸만 바꾸고 200과 MyProfile을 준다.
+
+| 보낸 값 | `handle`·`name` | `job`·`bio`·`bioLink` | `socialLinks` |
+| --- | --- | --- | --- |
+| 칸을 빼면 | 그대로 | 그대로 | 그대로 |
+| `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
+| 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(빈 배열이면 모두 지운다) |
+
+- 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
+- 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
+- `handle`을 보내면 아래 "핸들" 규칙과 "핸들 바꾸기" 동작(30일 막기·되찾기)을 그대로 적용한다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다.
+- 핸들과 다른 칸을 같이 보내면 한 트랜잭션에서 바꾼다. 하나라도 틀리면(예: 새 핸들과 빈 이름) 아무것도 바뀌지 않는다.
+- 같은 사용자의 고치기가 겹치면 프로필 행을 잠가 차례로 처리한다.
 
 ### 항목
 
@@ -78,7 +98,7 @@ MyProfile:
 
 ## 핸들
 
-핸들은 프로필 주소에 쓰인다: API `/v1/users/{핸들}`, 웹 `/users/{핸들}`(조직 웹 주소 `/organizations/{slug}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
+핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{slug}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
 
 - 형식: 영문 소문자 `a`~`z`, 숫자, 마침표 `.`, 밑줄 `_`로 3~20자. 마침표는 처음과 끝에 두거나 이어 쓸 수 없다. 예: `doyun`, `jihoo.p`, `harin_j`.
 - 대소문자를 가리지 않는다. 서버가 소문자로 바꿔 확인하고 저장한다(`Doyun`을 보내면 `doyun`).
@@ -89,7 +109,7 @@ MyProfile:
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | `HANDLE_INVALID` | 형식이 틀림(빈 값 포함) |
+| 400 | `HANDLE_INVALID` | 형식이 틀림(빈 값·null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 409 | `HANDLE_TAKEN` | 사용 중 |
 
@@ -101,16 +121,16 @@ MyProfile:
 | --- | --- |
 | 운영자·공식 계정으로 보일 이름 | `dearby` `wid` `official` `staff` `admin` `administrator` `root` `system` `operator` `moderator` `support` `help` |
 | 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름 | `null` `undefined` |
-| 나중에 `/users` 아래 올 수 있는 이름 | `me` |
+| API에서 핸들 자리에 오는 다른 경로 조각 | `me` `handle` |
 
 - 앞의 두 묶음은 조직 slug 예약어([조직 API](organization.md) "slug")와 같다.
-- `me`는 3자보다 짧아 지금은 형식 검사에서 먼저 걸린다(`HANDLE_INVALID`). 최소 길이를 줄여도 `/users/me`와 겹치지 않게 목록에 둔다.
+- `me`·`handle`: 문자 그대로의 경로(`/v1/profiles/me`, `/v1/profiles/handle/{handle}`)가 먼저 맞아 겹치지는 않지만 실제 핸들과 헷갈리지 않게 막는다. `me`는 3자보다 짧아 형식 검사에서 먼저 걸린다(`HANDLE_INVALID`).
 - 웹 주소가 `/users/{핸들}`로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름(`settings` `login` `api` `home` `favicon.ico` 등)은 2026-11-09에 목록에서 뺐다(fixabley/dearby-server#17). 그 이름들은 이제 핸들로 쓸 수 있다.
 - 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.
 
-### 사용 가능 확인: GET /v1/handles/{handle}
+### 사용 가능 확인: GET /v1/profiles/handle/{handle}
 
-만들기 화면과 핸들 바꾸기 시트(㉗-c2)가 입력하는 동안 부른다. 입력한 핸들을 경로 조각으로 인코딩해 넣는다(`/v1/handles/jihoo.p`).
+만들기 화면과 핸들 바꾸기 시트(㉗-c2)가 입력하는 동안 부른다. 입력한 핸들을 경로 조각으로 인코딩해 넣는다(`/v1/profiles/handle/jihoo.p`).
 
 ```json
 {"available": true, "reason": null}
@@ -123,20 +143,20 @@ MyProfile:
 - `reason`은 `HANDLE_INVALID`·`HANDLE_RESERVED`·`HANDLE_TAKEN` 중 하나로, 저장할 때 오류 응답의 `code`와 같은 값이다. 앱은 쓸 수 있으면 초록 체크, 아니면 `reason`에 맞는 빨강 안내를 보인다.
 - 내 지금 핸들과 내가 30일 안에 놓은 옛 핸들은 `available: true`다(되찾을 수 있다).
 - 프로필이 없어도 부를 수 있다.
-- 빈 입력은 주소가 `/v1/handles/`가 되어 404다. `/`·`%`·`;`가 든 입력도 이 경로에 닿지 않아 `{available, reason}` 대신 400·404가 온다. 앱은 형식(위 규칙)을 먼저 확인해 틀리면 부르지 않고 형식 오류로 보인다. `@`·공백·한글이 든 입력은 인코딩해 보내면 `HANDLE_INVALID`로 온다.
+- 빈 입력은 이 경로에 닿지 않아 404다. `/`·`%`·`;`가 든 입력도 `{available, reason}` 대신 400·404가 온다. 앱은 형식(위 규칙)을 먼저 확인해 틀리면 부르지 않고 형식 오류로 보인다. `@`·공백·한글이 든 입력은 인코딩해 보내면 `HANDLE_INVALID`로 온다.
 - 확인한 뒤 저장하기 전에 다른 사람이 가져가면 저장이 409 `HANDLE_TAKEN`이다.
 
-### 바꾸기: PUT /v1/me/profile/handle
+### 핸들 바꾸기: PATCH /v1/profiles/me의 handle
 
-- 200과 MyProfile을 준다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 아무것도 바꾸지 않고 200이다.
+- 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다.
 - 놓은 옛 핸들은 30일 동안 이렇게 된다.
-    - `GET /v1/users/{옛 핸들}`이 주인의 지금 프로필을 준다(옛 주소가 새 프로필로 이어진다).
+    - `GET /v1/profiles/{옛 핸들}`이 주인의 지금 프로필을 준다(옛 주소가 새 프로필로 이어진다).
     - 다른 사람은 그 핸들로 만들거나 바꿀 수 없다(409 `HANDLE_TAKEN`, 사칭 방지).
     - 주인은 그 핸들로 다시 바꿀 수 있다.
 - 30일이 지나면 누구나 쓸 수 있고 옛 핸들로는 찾을 수 없다(404).
 - 바꾸는 횟수에는 제한이 없다. 바꿀 때마다 놓은 핸들이 30일씩 막힌다.
 
-## 다른 사람 프로필: GET /v1/users/{handle}
+## 다른 사람 프로필: GET /v1/profiles/{handle}
 
 ```json
 {"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": "디자인 시스템을 만들어요."}
@@ -144,7 +164,7 @@ MyProfile:
 
 - 이름·핸들·직업·소개만 준다(㉗-i 교환 전 기본 프로필). 소개 링크·소셜 링크·가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
-- 30일 안에 놓인 옛 핸들로 찾으면 주인의 지금 프로필을 주므로 응답의 `handle`이 요청과 다르다. 웹은 응답의 핸들 주소로 보내고 앱은 응답의 핸들을 쓴다. 웹은 임시 이동(302·307)으로 보낸다: 30일 뒤에는 그 핸들을 다른 사람이 가질 수 있는데 영구 이동(301·308)은 브라우저에 남아 계속 옛 주인에게 보낸다.
+- 30일 안에 놓인 옛 핸들로 찾으면 주인의 지금 프로필을 주므로 응답의 `handle`이 요청과 다르다. 웹은 응답의 핸들 주소(`/users/{핸들}`)로 보내고 앱은 응답의 핸들을 쓴다. 웹은 임시 이동(302·307)으로 보낸다: 30일 뒤에는 그 핸들을 다른 사람이 가질 수 있는데 영구 이동(301·308)은 브라우저에 남아 계속 옛 주인에게 보낸다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 놓은 지 30일이 지난 옛 핸들도 404다.
 - 로그인한 사용자만 부를 수 있다(USER).
 
@@ -158,18 +178,19 @@ MyProfile:
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`INSTAGRAM`, `url` |
 | `handle_history` | 놓은 핸들(`handle` 기본 키)과 주인(`user_id`), 놓은 시각(`released_at`). 핸들마다 마지막 기록 하나만 두고 30일이 지난 행은 조회에서 거른다. 주인이 되찾으면 지운다 |
 
-- 계정을 지우면(`DELETE /v1/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 옛 핸들 기록도 지워지므로 그 사람의 지금 핸들과 옛 핸들은 바로 다른 사람이 쓸 수 있다.
+- 계정을 지우면(`DELETE /v1/accounts/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 옛 핸들 기록도 지워지므로 그 사람의 지금 핸들과 옛 핸들은 바로 다른 사람이 쓸 수 있다.
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다. 옛 주인이 핸들을 놓는 순간에 다른 사람이 가져가려 해도, 서버는 핸들을 쓴 뒤 기록을 다시 보고 막힌 핸들이면 되돌린다.
 
 ## 오류
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
-| 400 | `HANDLE_INVALID` | 핸들 형식이 틀림 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
+| 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료, 지워진 계정 |
 | 403 | | 역할(USER)이 없는 토큰 |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음 |
+| 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들이거나 다른 사람이 30일 안에 놓은 옛 핸들 |

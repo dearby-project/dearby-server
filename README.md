@@ -56,7 +56,7 @@ docker compose --env-file .env.local --profile dev up -d
 
 ## 주소
 
-2026-11-09 사용자 결정: API 주소는 RESTful하게 쓰고 깊이 4 이상은 피한다. 깊이는 버전 접두어 `/v1`을 빼고 센다(#17의 해석: `/v1/me/projects/{projectId}`는 3). 자원은 그 키(id·핸들)로 가리키고(`/v1/users/{handle}`, `/v1/organizations/{id}`), 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`). 애플 웹 방식 로그인 주소 셋(`/v1/auth/apple/web/start`·`/v1/auth/apple/web/exchange`·`/v1/me/identities/apple/web/exchange`)은 아직 깊이 4다.
+2026-11-09 사용자 결정: API 주소는 RESTful하게 쓰고 깊이 4 이상은 피한다. 깊이는 버전 접두어 `/v1`을 빼고 센다(#17의 해석: `/v1/me/projects/{projectId}`는 3). 자원은 그 키(id·핸들)로 가리키고(`/v1/profiles/{handle}`, `/v1/organizations/{id}`), 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`). 애플 웹 방식 로그인 주소 셋(`/v1/auth/apple/web/start`·`/v1/auth/apple/web/exchange`·`/v1/me/identities/apple/web/exchange`)은 아직 깊이 4다.
 
 ## 마이그레이션
 

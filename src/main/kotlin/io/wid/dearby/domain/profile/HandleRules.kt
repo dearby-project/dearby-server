@@ -2,7 +2,7 @@ package io.wid.dearby.domain.profile
 
 import java.time.Duration
 
-// 핸들 규칙(docs/api/profile.md "핸들"). 핸들은 프로필 주소(API /v1/users/{핸들}, 웹 /users/{핸들})에 쓰인다.
+// 핸들 규칙(docs/api/profile.md "핸들"). 핸들은 프로필 주소(API /v1/profiles/{핸들}, 웹 페이지 /users/{핸들})에 쓰인다.
 // 만들 때와 바꿀 때 같은 규칙을 쓴다. 다른 사람이 쓰고 있는지는 저장소를 봐야 해서 ProfileService가 본다
 object HandleRules {
     const val MIN_LENGTH = 3
@@ -34,8 +34,10 @@ object HandleRules {
         // 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름
         "null",
         "undefined",
-        // 나중에 /users 아래 올 수 있는 이름(/users/me). 지금은 3자보다 짧아 형식 검사에서 먼저 막힌다
+        // API에서 핸들 자리에 오는 다른 경로 조각: /v1/profiles/me, /v1/profiles/handle/{handle}.
+        // 문자 그대로의 경로가 먼저 맞아 겹치지는 않지만 실제 핸들과 헷갈리지 않게 막는다. me는 3자보다 짧아 형식 검사에서 먼저 막힌다
         "me",
+        "handle",
     )
 
     // 대소문자를 가리지 않으므로 소문자로 바꿔 확인하고 저장한다. 핸들 값에는 @를 넣지 않는다(화면에서 인용·태그할 때만
