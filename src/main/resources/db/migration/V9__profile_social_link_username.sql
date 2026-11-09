@@ -3,7 +3,8 @@
 -- 종류: GitHub는 GitHub 연결(OAuth)로만 넣고 GitHub 사용자 id(external_id)를 함께 둔다. LinkedIn·Behance·Pinterest는 사용자 이름을 입력받는다.
 -- Notion은 사용자 이름 대신 페이지 주소(url)를 받고 서버는 형식만 본다("노션은 링크 추가하면 링크 검증만 하자").
 -- 인스타그램은 프로필에서 빼고 명함 연락처로 옮긴다(#32).
--- 지금 있는 행은 새 모양으로 옮길 수 없어 표를 다시 만든다: GITHUB 행은 사용자가 입력한 주소라 연결로 확인한 계정이 아니고, INSTAGRAM은 종류에서 빠진다
+-- 지금 있는 행은 새 모양으로 옮길 수 없어 표를 다시 만든다: GITHUB 행은 사용자가 입력한 주소라 연결로 확인한 계정이 아니고, INSTAGRAM은 종류에서 빠진다.
+-- 새 서버를 운영으로 돌린 날(2026-11-09)에 만든 마이그레이션이다. 배포 전에 운영 DB의 profile_social_links 행 수를 확인한다(지워지는 행)
 drop table profile_social_links;
 
 -- username 길이는 사용자 이름을 받는 서비스 가운데 가장 긴 LinkedIn(100자)에, url은 링크(profile_links)와 같은 500자에 맞췄다.
