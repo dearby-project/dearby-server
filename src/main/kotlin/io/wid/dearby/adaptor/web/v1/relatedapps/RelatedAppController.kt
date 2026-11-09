@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/v1/related-apps")
 class RelatedAppController(private val projectService: ProjectService) {
 
-    // App Store는 이름·아이콘·개발자를 채우고, 다른 종류는 종류·주소만 준다. 빈 url·틀린 주소·너무 긴 주소는 ProjectService가 400으로 거절한다.
+    // App Store에서 찾으면 이름·아이콘·개발자를 채우고, 찾지 못했거나 다른 종류면 종류·주소만 준다(200).
+    // 빈 url·틀린 주소·너무 긴 주소는 ProjectService가 400으로 거절한다.
     // url을 빼면 빈 값으로 받는다: 빠진 쿼리는 Spring 기본 오류 본문이 되어 ProblemDetail로 나가지 않는다
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/preview")
@@ -27,8 +28,8 @@ class RelatedAppController(private val projectService: ProjectService) {
         RelatedAppResponse.from(projectService.previewRelatedApp(url))
 }
 
-// 저장한 관련 앱(프로젝트 응답의 relatedApps)과 미리 보기가 같은 모양이다. 미리 보기에서 Google Play·웹은 name·iconUrl·developer·released가 null이다.
-// released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
+// 저장한 관련 앱(프로젝트 응답의 relatedApps)과 미리 보기가 같은 모양이다. 미리 보기에서 Google Play·웹과 App Store에서 찾지 못한 앱은
+// name·iconUrl·developer·released가 null이다. released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
 data class RelatedAppResponse(
     val appLinkType: AppLinkType,
     val appPlatform: AppPlatform,

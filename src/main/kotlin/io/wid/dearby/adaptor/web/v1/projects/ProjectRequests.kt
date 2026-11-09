@@ -32,7 +32,8 @@ data class ProjectRequest(
     )
 }
 
-// url: App Store·Google Play·웹 서비스 주소. name: Google Play·웹은 필수, App Store는 공개 조회한 이름을 쓰므로 보지 않는다
+// url: App Store·Google Play·웹 서비스 주소. name: Google Play·웹과 App Store에서 찾지 못한 앱은 필수,
+// App Store에서 찾은 앱은 공개 조회한 이름을 쓰므로 보지 않는다
 data class RelatedAppRequest(
     @field:NotBlank @field:Size(max = RelatedApp.MAX_URL_LENGTH) val url: String,
     @field:Size(max = RelatedApp.MAX_NAME_LENGTH) val name: String? = null,

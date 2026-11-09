@@ -9,7 +9,6 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.AppLinkType
-import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 import io.wid.dearby.domain.project.RelatedApp
@@ -45,8 +44,8 @@ class ProjectService(
 
     /**
      * 만들어 내 프로젝트 목록 맨 뒤에 둔다.
-     * @throws InvalidInputException 작업 기간의 끝이 시작보다 앞일 때, 관련 앱 주소가 틀렸거나 App Store에서 찾을 수 없을 때,
-     * Google Play·웹 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때
+     * @throws InvalidInputException 작업 기간의 끝이 시작보다 앞일 때, 관련 앱 주소가 틀렸을 때,
+     * Google Play·웹 앱이나 App Store에서 찾지 못한 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때
      * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
      * @throws AuthenticationFailedException 계정이 지워졌을 때
      */
@@ -58,7 +57,8 @@ class ProjectService(
     }
 
     /**
-     * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않고 저장한 정보를 쓴다.
+     * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않는다:
+     * 공개 조회로 채운 앱은 저장한 정보를 쓰고, 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
@@ -93,12 +93,11 @@ class ProjectService(
 
     /**
      * 저장 전에 관련 앱 링크를 읽어 본다: 종류·저장할 주소와 App Store의 공개 정보(이름·아이콘·개발자, 조회되면 출시).
-     * Google Play·웹은 공개 정보 없이 종류와 주소만 준다.
+     * Google Play·웹과 App Store에서 찾지 못한 앱은 공개 정보 없이 종류와 주소만 준다(이름을 넣으면 저장할 수 있다).
      * @throws InvalidInputException 주소가 틀렸을 때
-     * @throws NotFoundException App Store에서 앱을 찾지 못했을 때
      * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
      */
-    @Throws(InvalidInputException::class, NotFoundException::class, UpstreamFailedException::class)
+    @Throws(InvalidInputException::class, UpstreamFailedException::class)
     fun previewRelatedApp(url: String): RelatedAppPreview {
         val appLink = appLink(url)
         return RelatedAppPreview(appLink.appLinkType, appLink.url, appLink.appLinkResolver.lookup(appLink.url))
@@ -120,32 +119,19 @@ class ProjectService(
         gitHubRepositories = projectDraft.gitHubRepositories,
     )
 
-    // 공개 정보를 읽는 종류(App Store)는 그 이름·아이콘·개발자를 쓰고, 아니면 사용자가 넣은 이름을 쓴다.
-    // 이미 저장한 주소의 공개 정보(released가 있다)는 다시 조회하지 않는다. 그 뒤 스토어에서 바뀌거나 내려가도 저장한 값 그대로다
+    // 공개 정보를 찾으면(App Store) 그 정보로, 아니면(Google Play·웹, App Store에서 찾지 못한 앱) 사용자가 넣은 이름으로 만든다(RelatedApp).
+    // 이미 저장한 주소는 다시 조회하지 않는다. 공개 정보로 채운 앱(released가 있다)은 그 뒤 스토어에서 바뀌거나 내려가도 저장한 값 그대로이고,
+    // 찾지 못해 이름만 넣은 앱은 그 뒤 출시돼도 공개 정보 없이 보낸 이름만 쓴다(저장한 정보 새로고침은 2단계, #26)
     private fun relatedApp(relatedAppLink: RelatedAppLink, savedApps: Map<String, RelatedApp>): RelatedApp {
         val appLink = appLink(relatedAppLink.url)
-        savedApps[appLink.url]?.takeIf { it.released != null }?.let { return it }
-        val appListing = lookupForSave(appLink)
-        val name = appListing?.name
-            ?: relatedAppLink.name
-            ?: throw InvalidInputException("앱 이름을 넣어 주세요: ${appLink.url}")
-        return RelatedApp(
-            appLinkType = appLink.appLinkType,
-            appPlatform = appLink.appLinkType.appPlatform,
-            url = appLink.url,
-            name = name,
-            iconUrl = appListing?.iconUrl,
-            developer = appListing?.developer,
-            released = appListing?.released,
-            appSource = AppSource.LINK,
-        )
-    }
-
-    // 저장할 때 스토어에서 찾을 수 없는 앱은 넣을 수 없다(400). 미리 보기에서는 같은 경우가 404다
-    private fun lookupForSave(appLink: AppLink): AppListing? = try {
-        appLink.appLinkResolver.lookup(appLink.url)
-    } catch (e: NotFoundException) {
-        throw InvalidInputException("${e.detail}: ${appLink.url}", e.message ?: e.detail, cause = e)
+        val savedApp = savedApps[appLink.url]
+        savedApp?.takeIf { it.released != null }?.let { return it }
+        val appListing = if (savedApp == null) appLink.appLinkResolver.lookup(appLink.url) else null
+        return if (appListing != null) {
+            RelatedApp.fromListing(appLink.appLinkType, appLink.url, appListing)
+        } else {
+            RelatedApp.fromName(appLink.appLinkType, appLink.url, relatedAppLink.name)
+        }
     }
 
     // 사용자가 넣은 주소 → 종류(호스트)·저장할 주소·처리 구현. https만 받고 앞에 https://가 없으면 붙여 읽는다(moa.app → https://moa.app).

@@ -1,10 +1,9 @@
 package io.wid.dearby.application.project.required
 
-import io.wid.dearby.application.project.AppListing
 import io.wid.dearby.domain.InvalidInputException
-import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppListing
 import java.net.URI
 
 // 관련 앱 링크 한 종류(App Store·Google Play·웹)의 처리. 구현은 종류마다 하나씩 adaptor/applink에 있고
@@ -21,10 +20,10 @@ interface AppLinkResolver {
     fun normalize(uri: URI): String
 
     /**
-     * 저장할 모양의 주소(normalize 결과)로 공개 정보(이름·아이콘·개발자)를 조회한다. 공개 정보를 읽지 않는 종류는 null이다(사용자가 이름을 넣는다).
-     * @throws NotFoundException 스토어에서 앱을 찾지 못했을 때
+     * 저장할 모양의 주소(normalize 결과)로 공개 정보(이름·아이콘·개발자)를 조회한다.
+     * 공개 정보를 읽지 않는 종류이거나 스토어에서 앱을 찾지 못하면 null이다(사용자가 이름을 넣는다).
      * @throws UpstreamFailedException 조회가 시간 초과·실패했을 때
      */
-    @Throws(NotFoundException::class, UpstreamFailedException::class)
+    @Throws(UpstreamFailedException::class)
     fun lookup(url: String): AppListing?
 }

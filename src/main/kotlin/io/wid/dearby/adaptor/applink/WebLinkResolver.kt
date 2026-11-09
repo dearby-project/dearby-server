@@ -1,8 +1,8 @@
 package io.wid.dearby.adaptor.applink
 
-import io.wid.dearby.application.project.AppListing
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppListing
 import org.springframework.stereotype.Component
 import java.net.URI
 

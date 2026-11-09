@@ -3,7 +3,7 @@
 2026-11-09 결정: 프로젝트는 user·profile과 별개 도메인이다. 주인 사용자(user)만 참조하고 profile과는 서로 참조하지 않는다. 1단계(fixabley/dearby-server#10)는 내 프로젝트만 다룬다. 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
-* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채운다. 콘솔(App Store Connect·Play Console)로 확인하는 일은 2단계다.
+* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. 콘솔(App Store Connect·Play Console)로 확인하는 일은 2단계다.
 * GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. 확인 표시(GitHub 연결)는 2단계다.
 
 ## 공통
@@ -42,7 +42,7 @@
   "from": "2025-03",
   "to": null,
   "relatedApps": [
-    {"appLinkType": "APP_STORE", "appPlatform": "IOS", "url": "https://apps.apple.com/kr/app/id362057947", "name": "카카오톡 KakaoTalk", "iconUrl": "https://is1-ssl.mzstatic.com/…/100x100bb.jpg", "developer": "Kakao Corp.", "released": true, "appSource": "LINK"},
+    {"appLinkType": "APP_STORE", "appPlatform": "IOS", "url": "https://apps.apple.com/kr/app/id362057947", "name": "카카오톡 KakaoTalk", "iconUrl": "https://is1-ssl.mzstatic.com/…/512x512bb.jpg", "developer": "Kakao Corp.", "released": true, "appSource": "LINK"},
     {"appLinkType": "GOOGLE_PLAY", "appPlatform": "ANDROID", "url": "https://play.google.com/store/apps/details?id=com.example.moa", "name": "모아 가계부", "iconUrl": null, "developer": null, "released": null, "appSource": "LINK"},
     {"appLinkType": "WEB", "appPlatform": "WEB", "url": "https://moa.app", "name": "moa.app", "iconUrl": null, "developer": null, "released": null, "appSource": "LINK"}
   ],
@@ -61,7 +61,7 @@
 | `relatedApps[].appPlatform` | 플랫폼: `IOS`·`ANDROID`·`WEB`. 링크 종류가 정한다 |
 | `relatedApps[].url` | 저장하는 모양으로 바꾼 주소 |
 | `relatedApps[].iconUrl` | App Store가 준 아이콘의 원격 주소. 그 밖은 null(화면은 첫 글자) |
-| `relatedApps[].released` | App Store에서 조회되면 true(출시). Google Play·웹은 알 수 없어 null |
+| `relatedApps[].released` | App Store에서 조회되면 true(출시). Google Play·웹과 App Store에서 찾지 못한 앱은 알 수 없어 null |
 | `relatedApps[].appSource` | 어떻게 넣었는지. 1단계는 모두 `LINK`이고 화면에 직접 입력으로 표시한다. 2단계에서 콘솔로 불러온 앱의 값이 더해진다 |
 | `gitHubRepositories` | GitHub 저장소(넣은 순서). `repositoryRole`은 `OWNER`(소유자)·`CONTRIBUTOR`(기여자) |
 
@@ -83,7 +83,9 @@
 
 * `name`: 필수, 100자까지. 앞뒤 공백은 지운다.
 * `from`: 필수. `to`: 없거나 null이면 진행 중이고, 있으면 `from`과 같거나 뒤여야 한다(같은 달은 된다).
-* `relatedApps`: 10개까지. `url`은 1000자까지이고, `name`은 Google Play·웹에서 필수(200자까지)다. App Store는 공개 조회한 이름을 쓰므로 `name`을 보지 않는다.
+* `relatedApps`: 10개까지. `url`은 1000자까지이고, `name`은 200자까지다.
+    * `name`은 Google Play·웹과 App Store에서 찾지 못한 앱에 필수다. App Store에서 찾은 앱은 공개 조회한 이름을 쓰므로 `name`을 보지 않는다.
+    * App Store 앱에도 이름을 함께 보내 두면 찾지 못했을 때 그 이름으로 저장한다.
 * `gitHubRepositories`: 10개까지. 아래 "GitHub 저장소".
 * `relatedApps`·`gitHubRepositories`를 빼면 빈 목록이다. 가장 작은 본문은 `{"name": "…", "from": "2025-03"}`이다.
 * 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released` 등)은 무시한다.
@@ -96,7 +98,7 @@
 
 | 종류 | 받는 주소 | 플랫폼 | 저장하는 주소 | 이름·아이콘·개발자 | `released` |
 | --- | --- | --- | --- | --- | --- |
-| `APP_STORE` | `apps.apple.com`·`itunes.apple.com`의 `/{나라}/app/{이름}/id{번호}`(나라·이름은 없어도 된다) | `IOS` | `https://apps.apple.com/{나라}/app/id{번호}`(나라가 없으면 `/app/id{번호}`) | 공개 조회로 채운다 | true |
+| `APP_STORE` | `apps.apple.com`·`itunes.apple.com`의 `/{나라}/app/{이름}/id{번호}`(나라·이름은 없어도 된다) | `IOS` | `https://apps.apple.com/{나라}/app/id{번호}`(나라가 없으면 `/app/id{번호}`) | 공개 조회로 채운다. 찾지 못하면 사용자가 넣은 이름만 | 찾으면 true, 못 찾으면 null |
 | `GOOGLE_PLAY` | `play.google.com/store/apps/details?id={패키지}` | `ANDROID` | `https://play.google.com/store/apps/details?id={패키지}`(다른 쿼리는 버린다) | 사용자가 넣은 이름만 | null |
 | `WEB` | 위 두 호스트가 아닌 주소 | `WEB` | 받은 주소 그대로 | 사용자가 넣은 이름만 | null |
 
@@ -109,19 +111,23 @@
 
 * Apple의 공개 조회 `https://itunes.apple.com/lookup?id={번호}&country={나라}`를 인증 없이 부른다.
 * 나라는 주소의 스토어프런트(`/kr/`)이고 없으면 `kr`이다. 나라를 넘기지 않으면 미국 스토어 기준이라 한국에만 낸 앱을 찾지 못한다.
-* `trackName`을 이름으로, `artworkUrl100`을 아이콘으로, `artistName`을 개발자로 쓴다. 아이콘은 지금은 원격 주소를 그대로 둔다(서버에 복사해 두는 일은 파일 저장 위치를 정한 뒤 2단계에서 한다).
+* `trackName`을 이름으로, `artworkUrl512`(512px, 없으면 `artworkUrl100`)을 아이콘으로, `artistName`을 개발자로 쓴다. 아이콘은 지금은 원격 주소를 그대로 둔다(서버에 복사해 두는 일은 파일 저장 위치를 정한 뒤 2단계에서 한다).
+    * 아이콘 크기는 2026-11-09 사용자 결정(#26)으로 100px에서 512px로 바꿨다. 저장한 앱은 다시 조회하지 않으므로 그 전에 저장한 앱의 아이콘은 100px 그대로다.
 * 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다. iOS 앱(`kind`가 `software`)만 찾고 Mac 앱(`mac-software`)은 찾지 못한 것으로 본다.
-* 찾지 못하면 미리 보기는 404, 만들기·고치기는 400이다.
-* Apple이 2xx가 아닌 응답(속도 제한 등)을 주거나 응답하지 않으면 502다. 연결 5초·읽기 10초에서 끊는다(`spring.http.clients`).
-* 고치기에서 이미 저장한 주소의 App Store 앱은 다시 조회하지 않고 저장한 이름·아이콘·개발자를 그대로 쓴다. 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다. 대신 저장한 뒤 스토어에서 바뀐 이름·아이콘은 반영되지 않는다. 새로 넣은 주소만 조회한다.
+* 찾지 못한 앱(출시 전·다른 나라 전용)도 사용자가 이름을 넣으면 저장한다(2026-11-09 사용자 결정, #26). 이름은 사용자가 넣은 값이고 `iconUrl`·`developer`·`released`는 null이다. 이름이 없으면 400이다. 미리 보기는 200이고 Google Play·웹처럼 종류와 주소만 준다.
+* Apple이 2xx가 아닌 응답(속도 제한 등)을 주거나 응답하지 않으면 502다. 연결 5초·읽기 10초에서 끊는다(`spring.http.clients`). 이때는 찾지 못한 것으로 보지 않아 저장하지 않는다.
+* 고치기에서 이미 저장한 주소의 App Store 앱은 다시 조회하지 않는다. 새로 넣은 주소만 조회한다. 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
+    * 공개 조회로 채운 앱은 저장한 이름·아이콘·개발자를 그대로 쓴다. 대신 저장한 뒤 스토어에서 바뀐 이름·아이콘은 반영되지 않는다.
+    * 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓰고(이름이 없으면 400), 그 뒤 출시돼도 공개 정보가 채워지지 않는다. 채우려면 그 앱을 빼고 저장한 뒤 다시 넣는다.
 
 ### 미리 보기: GET /v1/related-apps/preview?url=
 
 폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 `/v1/projects` 밖의 `/v1/related-apps`에 둔다. 응답은 프로젝트의 관련 앱과 같은 모양이다.
 
 * 링크는 쿼리 값으로 인코딩해 `url`에 넣는다(예: `?url=https%3A%2F%2Fmoa.app`, 자바스크립트라면 `encodeURIComponent`). 인코딩하지 않으면 Google Play 주소의 `&hl=ko` 같은 뒷부분이 다른 쿼리로 읽혀 `url`이 잘린다.
-* App Store: 공개 조회한 이름·아이콘·개발자와 `released: true`. 찾지 못하면 404, 조회가 실패하면 502다.
-* Google Play·웹: 종류·플랫폼·저장하는 주소만 주고 `name`·`iconUrl`·`developer`·`released`는 null이다. 앱은 이름을 받아 저장 본문에 넣는다.
+* App Store: 찾으면 공개 조회한 이름·아이콘·개발자와 `released: true`를 준다. 찾지 못하면 200이고 Google Play·웹처럼 `name`·`iconUrl`·`developer`·`released`가 null이다. `appLinkType`이 `APP_STORE`인데 `name`이 null이면 찾지 못한 것이다. 조회가 실패하면 502다.
+* Google Play·웹: 종류·플랫폼·저장하는 주소만 주고 `name`·`iconUrl`·`developer`·`released`는 null이다.
+* `name`이 null이면 앱은 이름을 받아 저장 본문에 넣는다.
 * 주소가 틀리면 400이다(만들기와 같은 규칙). `url`이 없거나 비었거나 1000자를 넘어도 400이다.
 
 ## GitHub 저장소
@@ -134,10 +140,10 @@
 
 | 상태 | 언제 |
 | --- | --- |
-| 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱, 만들기·고치기에서 App Store에서 찾을 수 없는 앱, 같은 앱·저장소를 두 번 넣음, UUID가 아닌 `projectId` |
+| 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱과 App Store에서 찾지 못한 앱, 같은 앱·저장소를 두 번 넣음, UUID가 아닌 `projectId` |
 | 401 | access token 없음·잘못됨·만료, 지워진 계정으로 만들기 |
 | 403 | 역할(USER)이 없는 토큰, 다른 사용자의 프로젝트 보기·고치기·지우기 |
-| 404 | 없는 프로젝트, 미리 보기에서 App Store에서 찾을 수 없는 앱 |
+| 404 | 없는 프로젝트 |
 | 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음 |
 
 ## 저장
@@ -152,6 +158,7 @@
 ## 2단계로 미룬 것
 
 * App Store Connect·Play Console로 관련 앱 불러오기와 출시·미출시 확인
+* 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
 * 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)
 * Google Play 공개 정보 읽기
 * GitHub 연결로 저장소 확인 표시
