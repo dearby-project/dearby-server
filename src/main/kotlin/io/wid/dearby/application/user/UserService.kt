@@ -69,7 +69,8 @@ class UserService(
     }
 
     /**
-     * 로그인한 사용자에게 외부 계정을 연결한다. 이미 그 사용자에게 연결된 외부 계정이면 그대로 끝낸다.
+     * 로그인한 사용자에게 외부 계정을 연결한다. 이미 그 사용자에게 연결된 외부 계정이면 로그인 때처럼 그 연결의 이름·이메일·사진만
+     * 이번에 받은 값으로 바꾸고(받지 않은 항목은 그대로) 끝낸다. 연결 시각은 그대로다.
      * 동시에 연결해 저장하다 충돌해도 저장소가 같은 ConflictException을 던진다.
      * @throws ConflictException 다른 사용자에게 연결된 외부 계정일 때(IDENTITY_ALREADY_LINKED), 그 사용자에게 같은 제공자의 다른 계정이 있을 때(PROVIDER_ALREADY_LINKED)
      * @throws AuthenticationFailedException 사용자가 없을 때(토큰은 맞지만 계정이 지워졌다)
@@ -78,7 +79,10 @@ class UserService(
     @Transactional
     fun link(userId: UserId, profile: IdentityProfile) {
         val owner = userIdentityRepository.findUserId(profile.provider, profile.subject)
-        if (owner == userId) return
+        if (owner == userId) {
+            userIdentityRepository.updateProfile(profile)
+            return
+        }
         if (owner != null) throw IdentityConflicts.identityAlreadyLinked(profile.provider)
         userRepository.findById(userId) ?: throw userNotFound(userId)
         if (userIdentityRepository.findAllByUser(userId).any { it.provider == profile.provider }) {

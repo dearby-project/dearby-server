@@ -11,9 +11,9 @@ interface IdentityProfile {
     val displayName: String?
     val avatarUrl: String?
 
-    // 이 정보에 실려 오지 않은 항목. 다시 로그인해 정보를 바꿀 때 저장된 값을 그대로 둔다(실려 온 빈 값은 지운다). 기본: 모두 실려 왔다
+    // 이 정보에 실려 오지 않은 항목. 다시 로그인하거나 다시 연결해 정보를 바꿀 때 저장된 값을 그대로 둔다(실려 온 빈 값은 지운다). 기본: 모두 실려 왔다
     val unsentFields: Set<IdentityField> get() = emptySet()
 }
 
-// 외부 계정 정보 중 다시 로그인할 때 바꾸는 항목
-enum class IdentityField { EMAIL, DISPLAY_NAME, AVATAR_URL }
+// 제공자가 보내지 않을 수 있는 항목(unsentFields). 이메일은 보내지 않은 것으로 보는 제공자가 없어 늘 받은 값으로 바꾼다(없으면 비운다)
+enum class IdentityField { DISPLAY_NAME, AVATAR_URL }
