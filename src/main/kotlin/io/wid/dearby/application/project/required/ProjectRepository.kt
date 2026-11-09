@@ -18,10 +18,12 @@ interface ProjectRepository {
 
     /**
      * 그 사용자의 프로젝트 목록 맨 뒤에 만든다. 프로젝트와 딸린 행을 한 트랜잭션에 쓴다.
+     * 그 사용자의 지우지 않은 프로젝트가 이미 maxCount개 이상이면 만들지 않고 false다.
+     * 같은 사용자의 만들기는 차례로 세고 쓰므로 동시에 만들어도 넘지 않는다.
      * @throws AuthenticationFailedException 사용자가 없을 때(토큰은 맞지만 계정이 지워졌다)
      */
     @Throws(AuthenticationFailedException::class)
-    fun create(project: Project)
+    fun create(project: Project, maxCount: Int): Boolean
 
     // 그 사용자의 프로젝트를 통째로 바꾼다(딸린 행은 지우고 다시 넣는다). 한 트랜잭션에 쓰고 동시에 고치면 차례로 쓴다.
     // 없거나 다른 사용자의 것이면 false

@@ -29,5 +29,8 @@ data class Project(
         const val MAX_NAME_LENGTH = 100 // projects.name
         const val MAX_RELATED_APP_COUNT = 10
         const val MAX_GITHUB_REPOSITORY_COUNT = 10
+
+        // 사용자마다 지우지 않은 프로젝트 수의 상한(2026-11-10 사용자 결정, #27). 지운 프로젝트는 세지 않는다
+        const val MAX_COUNT_PER_USER = 20
     }
 }
