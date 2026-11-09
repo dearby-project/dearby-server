@@ -37,6 +37,7 @@ dearby:
     client-ids: ${APPLE_CLIENT_IDS:} # identity token aud로 받을 값(쉼표 구분): iOS 번들 ID, Services ID
     services-id: ${APPLE_SERVICES_ID:} # 웹 방식(Android) 인가 요청의 client_id. APPLE_CALLBACK_URL과 함께 있어야 웹 방식을 쓴다
     callback-url: ${APPLE_CALLBACK_URL:} # Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple-web/callback, https만)
+    redirect-uris: ${APPLE_REDIRECT_URIS:} # Apple JS(웹)가 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교). Services ID의 Return URL에도 등록한다
     # 연결 해제·계정 삭제 때 애플 토큰 폐기(.p8 키). 하나라도 없거나 키 파일을 읽지 못하면 토큰을 받지도 폐기하지도 않는다(로그인은 된다)
     team-id: ${APPLE_TEAM_ID:}
     key-id: ${APPLE_KEY_ID:}

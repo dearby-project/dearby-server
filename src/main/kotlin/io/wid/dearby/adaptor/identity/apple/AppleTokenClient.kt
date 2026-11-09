@@ -34,13 +34,15 @@ class AppleTokenClient(private val appleProperties: AppleProperties, restClientB
     // 키 파일은 처음 쓸 때 한 번 읽는다. 설정이 없거나 읽지 못하면 null이고 토큰을 받지도 폐기하지도 않는다(기동·로그인은 막지 않는다)
     private val key: ECPrivateKey? by lazy { loadKey() }
 
-    // authorization code를 애플 refresh token으로 바꾼다. 키가 없거나 실패하면 null(로그인은 막지 않는다)
-    fun refreshToken(authorizationCode: String, clientId: String): String? {
+    // authorization code를 애플 refresh token으로 바꾼다. 키가 없거나 실패하면 null(로그인은 막지 않는다).
+    // redirect_uri는 인가 요청에 넣은 값 그대로이고 넣지 않았으면 보내지 않는다(애플 "Generate and validate tokens").
+    // Apple JS(웹)는 그 값을 redirectUri로 보낸다(#44). 없으면 Services ID의 code는 웹 방식(Android)의 서버 콜백 주소, iOS는 보내지 않는다
+    fun refreshToken(authorizationCode: String, clientId: String, redirectUri: String? = null): String? {
         val secret = clientSecret(clientId)
             ?: return null.also { log.warn("Apple key not configured; Apple refresh token not stored") }
         val form = form(clientId, secret, "code" to authorizationCode, "grant_type" to "authorization_code")
-        // 웹 방식(Services ID)으로 받은 code는 인가 요청의 redirect_uri와 같아야 한다
-        if (clientId == appleProperties.servicesId) appleProperties.callbackUrl?.let { form.add("redirect_uri", it) }
+        (redirectUri ?: appleProperties.callbackUrl.takeIf { clientId == appleProperties.servicesId })
+            ?.let { form.add("redirect_uri", it) }
         return try {
             http.post().uri("/auth/token").contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form)
                 .retrieve().body(JsonNode::class.java)?.path("refresh_token")?.asString(null)

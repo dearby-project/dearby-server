@@ -44,7 +44,7 @@
 | --- | --- | --- | --- |
 | POST /v1/auth/{provider}/nonce | 없음 | 없음 | 200 `{nonce}` (구글·애플, 10분, 한 번만) |
 | POST /v1/auth/google | 없음 | `{idToken, nonce}` | 200 TokenPair |
-| POST /v1/auth/apple | 없음 | `{idToken, nonce, code?, displayName?}` | 200 TokenPair |
+| POST /v1/auth/apple | 없음 | `{idToken, nonce, code?, displayName?, redirectUri?}` | 200 TokenPair |
 | POST /v1/auth/apple-web/start | 없음 | `{verifierHash}` | 200 `{authorizeUrl}` |
 | POST /v1/auth/apple-web/callback | 없음 | 애플 form_post | 303 `dearby://auth/apple?code=…` 또는 `?error=cancelled\|failed` |
 | POST /v1/auth/apple-web | 없음 | `{code, verifier}` | 200 TokenPair |
@@ -92,9 +92,13 @@
 
 1. `POST /v1/auth/apple/nonce`로 nonce를 받는다.
 2. 인가 요청에 그 nonce를 해시하지 않고 그대로 넣는다(iOS `ASAuthorizationAppleIDRequest.nonce`, scope `fullName`·`email`).
-3. `POST /v1/auth/apple {idToken, nonce, code, displayName}`: `idToken`은 identity token, `code`는 authorization code, `displayName`은 첫 인가 때만 오는 이름. 연결은 같은 본문을 `POST /v1/identities/apple`로 보낸다.
+3. `POST /v1/auth/apple {idToken, nonce, code, displayName, redirectUri}`: `idToken`은 identity token, `code`는 authorization code, `displayName`은 첫 인가 때만 오는 이름, `redirectUri`는 웹만 보내는 인가 요청의 redirectURI(아래). 연결은 같은 본문을 `POST /v1/identities/apple`로 보낸다.
 
 Apple JS(웹)는 Services ID로 같은 흐름을 쓴다. 그 Services ID도 `APPLE_CLIENT_IDS`에 넣는다.
+
+- 웹은 `AppleID.auth.init`에 넣은 `redirectURI`를 글자 하나 다르지 않게 `redirectUri`로 보낸다(운영 `https://dearby.wid.io.kr/`, 끝 `/` 포함). 서버는 그 값이 `APPLE_REDIRECT_URIS`에 글자 그대로 있는지 보고(없으면 nonce를 쓰지 않고 400), code를 애플 토큰으로 바꿀 때 `redirect_uri`로 쓴다. 애플은 이 값이 인가 요청의 것과 같아야 code를 바꿔 준다(애플 "Generate and validate tokens": "The destination URI provided in the authorization request … Authorization code requests require this parameter", 다르면 `invalid_grant`). 같은 값을 Services ID의 Return URL에도 둔다(#44).
+- `redirectUri`를 보내지 않으면 전과 같다: `aud`가 Services ID인 code는 웹 방식(Android)의 서버 콜백 주소(`APPLE_CALLBACK_URL`)로, iOS(번들 ID)는 `redirect_uri` 없이 바꾼다. 그래서 `redirectUri`를 보내지 않는 웹은 code를 바꾸지 못해 애플 토큰이 저장되지 않는다(로그인은 된다).
+- 빈 문자열도 허용 목록에 없으니 400이다. 보내지 않을 때는 칸을 빼거나 null로 둔다.
 
 ### 웹 방식(Android)
 
@@ -273,7 +277,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용하지 않은 디스코드 redirectUri, 디스코드 scope 부족 |
+| 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용하지 않은 디스코드 redirectUri, 디스코드 scope 부족, 허용하지 않은 애플 redirectUri(`APPLE_REDIRECT_URIS`에 없음) |
 | 401 | | access token 없음·잘못됨·만료(로그인 사용자용 경로, Bearer가 붙은 모든 경로), 제공자 증표 확인 실패, nonce·인가 코드·웹 방식 결과가 없음·만료·이미 씀, refresh token 무효, 지워진 계정, 복구 기간이 지난 탈퇴 계정의 refresh |
 | 400 | | 복구 본문의 `deleted`가 빠지거나 `true` |
 | 403 | | 역할(USER)이 없는 토큰(탈퇴한 계정의 DELETED 토큰 포함), USER 토큰으로 복구 |
@@ -297,6 +301,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 | `APPLE_CLIENT_IDS` | identity token `aud`로 받을 값(쉼표 구분): iOS 번들 ID, Services ID |
 | `APPLE_SERVICES_ID` | 웹 방식 인가 요청의 client_id |
 | `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple-web/callback`, https) |
+| `APPLE_REDIRECT_URIS` | Apple JS(웹)가 보낼 수 있는 `redirectUri`(쉼표 구분, 글자 그대로 비교). 운영 `https://dearby.wid.io.kr/`. Services ID의 Return URL에도 같은 값을 둔다. 비어 있으면 `redirectUri`를 보낸 요청은 400 |
 | `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY_PATH` | 애플 토큰 받기·폐기용 `.p8` 키(이 기기의 파일 경로) |
 | `GOOGLE_CLIENT_IDS` | ID 토큰 `aud`로 허용할 OAuth 클라이언트 id(쉼표 구분) |
 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` | 디스코드 개발자 포털 앱의 Client ID·Client Secret("디스코드 연결"과 같은 앱) |
