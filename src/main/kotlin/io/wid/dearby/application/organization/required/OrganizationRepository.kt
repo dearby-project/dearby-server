@@ -10,8 +10,6 @@ interface OrganizationRepository {
 
     fun findById(id: OrganizationId): Organization?
 
-    fun findBySlug(slug: String): Organization?
-
     // 바로 아래 하위 조직(이름 순)
     fun findChildren(parentId: OrganizationId): List<Organization>
 
@@ -22,18 +20,16 @@ interface OrganizationRepository {
 
     /**
      * 조직을 저장한다. 만든 시각은 지금이다.
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
      * @throws InvalidInputException 상위 조직이 없을 때
      */
-    @Throws(ConflictException::class, InvalidInputException::class)
+    @Throws(InvalidInputException::class)
     fun create(organization: Organization)
 
     /**
      * 조직의 값을 모두 바꾼다. 없는 조직이면 false.
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
      * @throws InvalidInputException 상위 조직이 없을 때
      */
-    @Throws(ConflictException::class, InvalidInputException::class)
+    @Throws(InvalidInputException::class)
     fun update(organization: Organization): Boolean
 
     /**

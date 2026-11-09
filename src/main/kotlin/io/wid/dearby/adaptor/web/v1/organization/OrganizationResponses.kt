@@ -9,7 +9,6 @@ import java.util.UUID
 // 이 조직을 붙이면 되고, 마지막이 바로 위 상위 조직이다. children은 바로 아래 하위 조직(이름 순)
 data class OrganizationResponse(
     val id: UUID,
-    val slug: String,
     val name: String,
     val description: String?,
     val logoUrl: String?,
@@ -22,7 +21,6 @@ data class OrganizationResponse(
         fun from(organizationDetail: OrganizationDetail) = with(organizationDetail.organization) {
             OrganizationResponse(
                 id = id,
-                slug = slug,
                 name = name,
                 description = description,
                 logoUrl = logoUrl,
@@ -35,10 +33,9 @@ data class OrganizationResponse(
     }
 }
 
-// 목록·상위·하위 조직 요약: 썸네일(로고, 없으면 색 바탕 첫 글자)과 이름·주소
+// 목록·상위·하위 조직 요약: 썸네일(로고, 없으면 색 바탕 첫 글자)과 이름. 그 조직 화면은 id로 연다
 data class OrganizationSummaryResponse(
     val id: UUID,
-    val slug: String,
     val name: String,
     val logoUrl: String?,
     val brandColor: String?,
@@ -47,7 +44,6 @@ data class OrganizationSummaryResponse(
     companion object {
         fun from(organization: Organization) = OrganizationSummaryResponse(
             organization.id,
-            organization.slug,
             organization.name,
             organization.logoUrl,
             organization.brandColor,

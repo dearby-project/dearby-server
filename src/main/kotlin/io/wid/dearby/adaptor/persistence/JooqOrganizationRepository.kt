@@ -11,20 +11,16 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
-import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-// 조직(organizations). 유일 키(slug)·외래 키(parent_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다(PostgreSQL 기본 이름)
+// 조직(organizations). 외래 키(parent_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다(PostgreSQL 기본 이름)
 @Repository
 class JooqOrganizationRepository(private val dslContext: DSLContext) : OrganizationRepository {
 
     override fun findById(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).fetchOne()?.toOrganization()
-
-    override fun findBySlug(slug: String): Organization? =
-        dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.SLUG.eq(slug)).fetchOne()?.toOrganization()
 
     // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
     override fun findChildren(parentId: OrganizationId): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
@@ -78,7 +74,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
 
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
-        ORGANIZATIONS.SLUG to organization.slug,
         ORGANIZATIONS.NAME to organization.name,
         ORGANIZATIONS.DESCRIPTION to organization.description,
         ORGANIZATIONS.PARENT_ID to organization.parentId,
@@ -87,19 +82,8 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.INITIAL to organization.initial,
     )
 
-    // 유일 키 위반은 DuplicateKeyException(DataIntegrityViolationException의 하위 타입)이라 먼저 잡는다
     private fun <T> translated(organization: Organization, write: () -> T): T = try {
         write()
-    } catch (e: DuplicateKeyException) {
-        throw when (constraintOf(e)) {
-            SLUG_KEY -> ConflictException(
-                "이미 다른 조직이 쓰는 주소입니다",
-                "Organization slug already taken: ${organization.slug}",
-                "SLUG_ALREADY_TAKEN",
-            )
-
-            else -> e
-        }
     } catch (e: DataIntegrityViolationException) {
         throw when (constraintOf(e)) {
             PARENT_KEY -> InvalidInputException(
@@ -116,7 +100,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
 
     private fun OrganizationsRecord.toOrganization() = Organization(
         id = id!!,
-        slug = slug!!,
         name = name!!,
         description = description,
         parentId = parentId,
@@ -126,7 +109,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     )
 
     private companion object {
-        const val SLUG_KEY = "organizations_slug_key"
         const val PARENT_KEY = "organizations_parent_id_fkey"
         const val HIERARCHY_LOCK = "organizations.parent_id"
     }

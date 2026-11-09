@@ -99,7 +99,7 @@ MyProfile:
 
 ## 핸들
 
-핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{slug}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
+핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{id}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
 
 - 형식: 영문 소문자 `a`~`z`, 숫자, 마침표 `.`, 밑줄 `_`로 3~20자. 마침표는 처음과 끝에 두거나 이어 쓸 수 없다. 예: `doyun`, `jihoo.p`, `harin_j`.
 - 대소문자를 가리지 않는다. 서버가 소문자로 바꿔 확인하고 저장한다(`Doyun`을 보내면 `doyun`).
@@ -124,7 +124,6 @@ MyProfile:
 | 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름 | `null` `undefined` |
 | API에서 핸들 자리에 오는 다른 경로 조각 | `me` `handle` |
 
-- 앞의 두 묶음은 조직 slug 예약어([조직 API](organization.md) "slug")와 같다.
 - `me`·`handle`: 문자 그대로의 경로(`/v1/profiles/me`, `/v1/profiles/handle/{handle}`)가 먼저 맞아 겹치지는 않지만 실제 핸들과 헷갈리지 않게 막는다. `me`는 3자보다 짧아 형식 검사에서 먼저 걸린다(`HANDLE_INVALID`).
 - 웹 주소가 `/users/{핸들}`로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름(`settings` `login` `api` `home` `favicon.ico` 등)은 2026-11-09에 목록에서 뺐다(fixabley/dearby-server#17). 그 이름들은 이제 핸들로 쓸 수 있다.
 - 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.

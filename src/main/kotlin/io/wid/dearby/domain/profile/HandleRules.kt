@@ -10,8 +10,7 @@ object HandleRules {
     private val FORMAT = Regex("[a-z0-9_]+(\\.[a-z0-9_]+)*")
 
     // 예약어(완전 일치). 목록은 여기 하나만 두고 docs/api/profile.md "예약어"에 같은 목록을 적는다.
-    // 웹 주소가 /users/{핸들}로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름은 뺐다(#17).
-    // 운영자·공식 계정과 빈 값 표기 묶음은 조직 slug 예약어(OrganizationSlug)와 같은 목록이다
+    // 웹 주소가 /users/{핸들}로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름은 뺐다(#17)
     val RESERVED: Set<String> = setOf(
         // 운영자·공식 계정으로 보일 이름
         "dearby",

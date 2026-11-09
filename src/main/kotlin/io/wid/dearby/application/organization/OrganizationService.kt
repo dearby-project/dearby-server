@@ -6,7 +6,6 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
-import io.wid.dearby.domain.organization.OrganizationSlug
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -25,15 +24,6 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     fun get(id: OrganizationId): OrganizationDetail = detail(organizationRepository.findById(id) ?: throw notFound(id))
 
     /**
-     * slug로 찾은 조직과 상위 조직 사슬·바로 아래 하위 조직.
-     * @throws NotFoundException 없는 조직일 때
-     */
-    @Throws(NotFoundException::class)
-    @Transactional(readOnly = true)
-    fun getBySlug(slug: String): OrganizationDetail =
-        detail(organizationRepository.findBySlug(slug) ?: throw notFound(slug))
-
-    /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
      */
@@ -48,13 +38,11 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
 
     /**
      * 조직을 만든다. id는 서버가 정한다.
-     * @throws InvalidInputException slug가 예약어일 때, 상위 조직이 없을 때
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
+     * @throws InvalidInputException 상위 조직이 없을 때
      */
-    @Throws(InvalidInputException::class, ConflictException::class)
+    @Throws(InvalidInputException::class)
     @Transactional
     fun create(organizationDraft: OrganizationDraft): OrganizationDetail {
-        checkSlug(organizationDraft.slug)
         val organization = organizationDraft.toOrganization(UUID.randomUUID())
         organizationRepository.create(organization)
         return detail(organization)
@@ -64,13 +52,11 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
      * 조직의 값을 모두 바꾼다. 상위 조직이 있으면 다른 계층 바꾸기를 기다리게 한 뒤 순환인지 본다.
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다.
      * @throws NotFoundException 없는 조직일 때
-     * @throws InvalidInputException slug가 예약어일 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
+     * @throws InvalidInputException 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
      */
-    @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
+    @Throws(NotFoundException::class, InvalidInputException::class)
     @Transactional
     fun update(id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
-        checkSlug(organizationDraft.slug)
         val organization = organizationDraft.toOrganization(id)
         if (organization.parentId != null) {
             organizationRepository.lockHierarchy()
@@ -115,12 +101,7 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         return chain.toList()
     }
 
-    // 형식(문자·길이)은 요청 DTO가 이미 확인했다
-    private fun checkSlug(slug: String) {
-        if (OrganizationSlug.isReserved(slug)) throw InvalidInputException("쓸 수 없는 주소입니다: $slug")
-    }
-
-    private fun notFound(key: Any) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $key")
+    private fun notFound(id: OrganizationId) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $id")
 
     private companion object {
         const val MAX_PAGE_SIZE = 100

@@ -37,12 +37,7 @@ class OrganizationController(private val organizationService: OrganizationServic
     @GetMapping("/{id}")
     fun get(@PathVariable("id") id: UUID) = OrganizationResponse.from(organizationService.get(id))
 
-    // 웹 주소(slug)로 찾는다. 없으면 404
-    @PermitAll
-    @GetMapping("/slug/{slug}")
-    fun getBySlug(@PathVariable("slug") slug: String) = OrganizationResponse.from(organizationService.getBySlug(slug))
-
-    // 201과 만든 조직. 예약어 slug·없는 상위 조직 400, 쓰고 있는 slug 409 SLUG_ALREADY_TAKEN
+    // 201과 만든 조직. 없는 상위 조직 400
     @RolesAllowed(UserRole.Name.ADMIN)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
