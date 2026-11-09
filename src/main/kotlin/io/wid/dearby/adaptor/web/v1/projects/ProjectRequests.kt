@@ -1,4 +1,4 @@
-package io.wid.dearby.adaptor.web.v1.me
+package io.wid.dearby.adaptor.web.v1.projects
 
 import io.wid.dearby.application.project.ProjectDraft
 import io.wid.dearby.application.project.RelatedAppLink

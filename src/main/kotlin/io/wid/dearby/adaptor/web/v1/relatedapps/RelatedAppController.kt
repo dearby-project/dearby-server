@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 // 관련 앱 링크 미리 보기(docs/api/project.md "미리 보기"): 프로젝트 폼의 앱 추가에서 저장 전에 링크를 읽어 본다. 로그인 필요(@RolesAllowed USER).
-// 저장하지 않는 조회라 GET이고, 내 데이터를 읽거나 쓰지 않아 /v1/me 밖에 둔다
+// 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 /v1/projects 밖에 둔다
 @RestController
 @RequestMapping("/v1/related-apps")
 class RelatedAppController(private val projectService: ProjectService) {

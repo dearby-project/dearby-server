@@ -18,13 +18,14 @@
 
 | 메서드·경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
-| GET /v1/me/projects | 없음 | 200 `{items: [프로젝트]}` |
-| POST /v1/me/projects | 프로젝트 본문 | 201 프로젝트 |
-| GET /v1/me/projects/{projectId} | 없음 | 200 프로젝트 |
-| PUT /v1/me/projects/{projectId} | 프로젝트 본문 | 200 프로젝트 |
-| DELETE /v1/me/projects/{projectId} | 없음 | 204 |
+| GET /v1/projects/me | 없음 | 200 `{items: [프로젝트]}` |
+| POST /v1/projects | 프로젝트 본문 | 201 프로젝트 |
+| GET /v1/projects/{projectId} | 없음 | 200 프로젝트 |
+| PUT /v1/projects/{projectId} | 프로젝트 본문 | 200 프로젝트 |
+| DELETE /v1/projects/{projectId} | 없음 | 204 |
 | GET /v1/related-apps/preview?url= | 없음 | 200 관련 앱 |
 
+* 내 목록은 `/v1/projects/me`이고 서버가 토큰의 사용자로 찾는다. 만들기의 주인도 토큰의 사용자다. 문자 그대로의 `/me`가 `/{projectId}`보다 먼저 맞는다(`PUT`·`DELETE /v1/projects/me`는 `me`를 프로젝트 id로 읽어 400이다).
 * 목록은 만든 순서다. 새 프로젝트는 맨 뒤에 붙는다. 순서를 바꾸는 경로는 아직 없다.
 * 고치기는 폼 하나를 통째로 저장한다. 본문에서 빠진 관련 앱·저장소는 지워진다.
 * 지우면 딸린 관련 앱·저장소도 함께 지워진다. 이미 지운 프로젝트를 다시 지우면 404다.
@@ -114,7 +115,7 @@
 
 ### 미리 보기: GET /v1/related-apps/preview?url=
 
-폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 내 프로젝트를 읽거나 쓰지 않아 `/v1/me` 밖에 둔다. 응답은 프로젝트의 관련 앱과 같은 모양이다.
+폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 `/v1/projects` 밖의 `/v1/related-apps`에 둔다. 응답은 프로젝트의 관련 앱과 같은 모양이다.
 
 * 링크는 쿼리 값으로 인코딩해 `url`에 넣는다(예: `?url=https%3A%2F%2Fmoa.app`, 자바스크립트라면 `encodeURIComponent`). 인코딩하지 않으면 Google Play 주소의 `&hl=ko` 같은 뒷부분이 다른 쿼리로 읽혀 `url`이 잘린다.
 * App Store: 공개 조회한 이름·아이콘·개발자와 `released: true`. 찾지 못하면 404, 조회가 실패하면 502다.

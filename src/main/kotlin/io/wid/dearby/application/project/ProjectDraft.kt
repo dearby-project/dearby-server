@@ -3,7 +3,7 @@ package io.wid.dearby.application.project
 import io.wid.dearby.domain.project.GitHubRepository
 import java.time.YearMonth
 
-// 만들기·고치기에서 보내는 값(POST /v1/me/projects, PUT /v1/me/projects/{projectId}). 형식(길이·개수·저장소 모양)은 요청 DTO가 먼저 확인한다.
+// 만들기·고치기에서 보내는 값(POST /v1/projects, PUT /v1/projects/{projectId}). 형식(길이·개수·저장소 모양)은 요청 DTO가 먼저 확인한다.
 // 고치기도 폼 하나를 통째로 저장한다(빠진 관련 앱·저장소는 지운다)
 data class ProjectDraft(
     val name: String,
