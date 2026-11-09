@@ -51,6 +51,16 @@ docker compose --env-file .env.local --profile dev up -d
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
 - `adaptor/web`: 컨트롤러는 로그인한 사용자를 `User` 파라미터로 받는다(2026-11-09 사용자 요청, #23). `UserArgumentResolver`가 access token만으로 `User(id, roles)`를 만들고 DB는 보지 않는다. 비로그인으로도 부르는 `@PermitAll` 핸들러는 `User?`로 받는다. `User`는 다른 인자 뒤에 둔다: 인자는 순서대로 읽으므로 형식이 틀린 요청은 토큰이 없어도 400이 먼저 나온다(지금까지의 동작).
 
+## 규칙
+
+2026-11-09 사용자 결정(#35): 도메인을 바꾸는 일은 application이 도메인 객체의 메서드를 불러서 한다. 새로 쓰거나 고치는 코드부터 적용하고, 나머지는 soft delete(#22) 전에 도메인별로 옮긴다.
+
+- 상태를 바꾸는 일과 그 규칙은 도메인 객체의 메서드에 둔다. 도메인 객체는 불변이고 메서드는 새 객체를 돌려준다. 생성 규칙은 생성자(init)에서 검사해 copy로도 우회되지 않게 한다.
+- application은 순서만 잡는다: 불러오기 → 도메인 메서드 → 저장, 트랜잭션. 여러 객체·DB·외부가 필요한 확인(유일성, 위쪽 경로 모으기, App Store 조회 등)은 application이 모아 메서드에 넘긴다.
+- 시각과 id는 application이 만들어 넘긴다. 도메인은 저장소·시계·네트워크를 모른다.
+- 동시 수정은 같은 트랜잭션에서 행을 잠그고(select for update) 불러와 막는다. version 칸은 클라이언트가 옛 데이터로 덮는 것을 막아야 할 때만 둔다(지금은 없다).
+- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정).
+
 ## 이름
 
 주입받는 필드와 인자(생성자, `@Bean` 메서드)는 타입 이름을 소문자로 시작해 그대로 쓴다: `userService`·`tokenService`·`userRepository`·`userIdentityRepository`·`refreshTokenRepository`·`dslContext`. 서비스와 저장소가 같은 복수형(`users`·`identities`)으로 불려 헷갈리지 않게 하려는 것이다(2026-11-09 결정). 복수형은 `Map`·`List`처럼 여러 개를 담은 것에만 쓴다(`loginProviders`).
