@@ -42,6 +42,10 @@ class JooqRefreshTokenRepository(private val dslContext: DSLContext) : RefreshTo
             .fetchOne(REFRESH_TOKENS.USER_ID)
     }
 
+    override fun deleteAll(userId: UserId) {
+        dslContext.deleteFrom(REFRESH_TOKENS).where(REFRESH_TOKENS.USER_ID.eq(userId)).execute()
+    }
+
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     private fun hash(token: String): String =

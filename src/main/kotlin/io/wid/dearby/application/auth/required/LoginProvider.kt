@@ -40,10 +40,11 @@ interface LoginProvider {
     // 로그인·연결이 끝난 뒤의 후처리(가입·연결 트랜잭션 밖). 실패해도 로그인·연결은 그대로 간다(AuthService가 로그만 남긴다). 기본: 할 일 없음
     fun afterSignIn(identity: ExternalIdentity) {}
 
-    // 연결 해제·계정 삭제 때 폐기할 제공자 토큰. 보관한 토큰은 연결이 지워질 때 함께 지워지므로 지우기 전에 꺼낸다. 기본: 보관하는 토큰이 없다
+    // 연결 해제·탈퇴·떼어 낼 때 폐기할 제공자 토큰. 살아 있는 연결로 찾으므로 끊거나 떼어 내기 전에 꺼낸다. 기본: 보관하는 토큰이 없다
     fun storedToken(identity: IdentityProfile): ProviderToken? = null
 
-    // storedToken으로 꺼내 둔 토큰을 폐기한다(트랜잭션 밖, 꺼낸 토큰이 없으면 null). 실패해도 해제·삭제는 막지 않는다. 기본: 할 일 없음
+    // storedToken으로 꺼내 둔 토큰을 폐기하고 보관한 것을 지운다(트랜잭션 밖, 꺼낸 토큰이 없으면 null). 실패해도 해제·탈퇴는 막지 않는다.
+    // 기본: 할 일 없음
     fun revoke(userId: UserId, token: ProviderToken?) {}
 
     companion object {

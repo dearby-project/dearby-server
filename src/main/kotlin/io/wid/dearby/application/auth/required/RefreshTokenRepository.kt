@@ -11,4 +11,7 @@ interface RefreshTokenRepository {
 
     // 유효한 토큰이면 폐기하고 주인을 돌려준다. 같은 토큰으로 동시에 요청해도 한 번만 성공
     fun consume(token: String): UserId?
+
+    // 그 사용자의 토큰 행을 모두 지운다
+    fun deleteAll(userId: UserId)
 }
