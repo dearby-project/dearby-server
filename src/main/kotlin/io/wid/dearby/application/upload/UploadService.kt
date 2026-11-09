@@ -62,7 +62,7 @@ class UploadService(private val objectStorage: ObjectStorage) {
             throw e
         }
         objectStorage.delete(temporaryKey)
-        return AttachedFile(publicKey, objectStorage.publicUrl(publicKey), storedObject.size)
+        return AttachedFile(publicKey, objectStorage.publicUrl(publicKey))
     }
 
     private companion object {

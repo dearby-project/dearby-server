@@ -51,9 +51,9 @@ enum class UploadPurpose(val pathName: String, val fileTypes: Set<FileType>, val
     }
 
     companion object {
-        // 저장소 설정과 짝이다(README "파일 저장소"): tmp/는 수명 규칙으로 지우고 public/은 누구나 읽는다
-        const val TEMPORARY_PREFIX = "tmp/"
-        const val PUBLIC_PREFIX = "public/"
+        // 버킷 설정과 짝이다(docs/api/uploads.md "버킷 준비", compose의 minio-setup): tmp/는 수명 규칙으로 지우고 public/은 누구나 읽는다
+        private const val TEMPORARY_PREFIX = "tmp/"
+        private const val PUBLIC_PREFIX = "public/"
 
         fun mismatch(logMessage: String) = InvalidInputException(
             "올린 파일이 신청한 종류·크기와 맞지 않습니다. 다시 올려 주세요",

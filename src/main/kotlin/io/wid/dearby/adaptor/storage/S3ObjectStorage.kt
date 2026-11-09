@@ -7,7 +7,6 @@ import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
@@ -33,25 +32,35 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
     AutoCloseable {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val credentials = StaticCredentialsProvider.create(
-        AwsBasicCredentials.create(storageProperties.accessKey.orEmpty(), storageProperties.secretKey.orEmpty()),
-    )
-    private val endpoint = storageProperties.endpoint?.takeIf(String::isNotBlank)?.let(::URI)
+    private val s3Client: S3Client?
+    private val s3Presigner: S3Presigner?
 
-    // 체크섬은 S3 API가 요구할 때만 보낸다. SDK 기본값(늘 계산)은 S3 호환 저장소가 모르는 헤더를 보낼 수 있다
-    private val s3Client: S3Client? = storageProperties.takeIf { it.isConfigured() }?.let {
-        S3Client.builder().region(Region.of(it.region)).credentialsProvider(credentials)
-            .apply { endpoint?.let(::endpointOverride) }
-            .forcePathStyle(it.pathStyle)
-            .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
-            .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
-            .build()
-    }
-    private val s3Presigner: S3Presigner? = storageProperties.takeIf { it.isConfigured() }?.let {
-        S3Presigner.builder().region(Region.of(it.region)).credentialsProvider(credentials)
-            .apply { endpoint?.let(::endpointOverride) }
-            .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(it.pathStyle).build())
-            .build()
+    // 설정이 있을 때만 만든다(키가 비면 SDK가 자격 증명을 만들지 못한다). 서명기에도 지역·키·주소·path-style을 똑같이 준다
+    // (S3Presigner.builder().s3Client()는 지역을 물려받지 않는다). 체크섬은 S3 API가 요구할 때만 보낸다:
+    // SDK 기본값(늘 계산)은 S3 호환 저장소가 모르는 헤더를 보낼 수 있다
+    init {
+        if (storageProperties.isConfigured()) {
+            val region = Region.of(storageProperties.region)
+            val credentials = StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(storageProperties.accessKey, storageProperties.secretKey),
+            )
+            val endpoint = storageProperties.endpoint?.takeIf(String::isNotBlank)?.let(::URI)
+            s3Client = S3Client.builder().region(region).credentialsProvider(credentials)
+                .apply { endpoint?.let(::endpointOverride) }
+                .forcePathStyle(storageProperties.pathStyle)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .build()
+            s3Presigner = S3Presigner.builder().region(region).credentialsProvider(credentials)
+                .apply { endpoint?.let(::endpointOverride) }
+                .serviceConfiguration(
+                    S3Configuration.builder().pathStyleAccessEnabled(storageProperties.pathStyle).build(),
+                )
+                .build()
+        } else {
+            s3Client = null
+            s3Presigner = null
+        }
     }
 
     override fun presignPut(key: String, contentType: String, size: Long): PresignedPut {
@@ -60,8 +69,7 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
                 .putObjectRequest { it.bucket(bucket()).key(key).contentType(contentType).contentLength(size) }
         }
         val headers = presigned.signedHeaders()
-            .filterKeys { !it.equals(HttpHeaders.HOST, ignoreCase = true) }
-            .filterKeys { !it.equals(HttpHeaders.CONTENT_LENGTH, ignoreCase = true) }
+            .filterKeys { it.lowercase() !in CLIENT_SET_HEADERS }
             .mapValues { it.value.joinToString(",") }
         return PresignedPut(presigned.url().toString(), headers, presigned.expiration().atOffset(ZoneOffset.UTC))
     }
@@ -130,4 +138,8 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
         "dearby.storage bucket·access-key·secret-key·public-base-url(STORAGE_*) missing",
         "STORAGE_DISABLED",
     )
+
+    private companion object {
+        val CLIENT_SET_HEADERS = setOf("host", "content-length") // HTTP 클라이언트가 채우는 서명 헤더
+    }
 }
