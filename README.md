@@ -74,7 +74,7 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
    ```
 
    서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. 2단계에서 바뀐 공개 파일을 지우게 되면 `public/*`에 DeleteObject를 더한다.
-7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`는 비우고 `STORAGE_PATH_STYLE`은 `false`다(S3 호환 저장소를 쓸 때만 바꾼다).
+7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`·`STORAGE_PATH_STYLE`은 두지 않는다(S3 호환 저장소를 쓸 때만 넣는다).
 
 나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 코드는 그대로다.
 
