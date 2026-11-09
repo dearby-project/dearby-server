@@ -24,7 +24,7 @@ MyProfile:
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다.
-- `joinedAt`은 계정 가입 시각이다(`GET /v1/me`의 `createdAt`과 같은 값). 화면에는 "2026년 10월에 가입"처럼 보인다.
+- `joinedAt`은 계정 가입 시각이다(`GET /v1/accounts/me`의 `createdAt`과 같은 값). 화면에는 "2026년 10월에 가입"처럼 보인다.
 
 ## 내 프로필
 
@@ -43,7 +43,7 @@ MyProfile:
 - 핸들과 이름은 꼭 넣고 나머지는 빼도 된다. 201과 MyProfile을 준다.
 - 이미 프로필이 있으면 409 `PROFILE_ALREADY_EXISTS`다.
 - 핸들에는 아래 "핸들" 규칙을 바꾸기와 똑같이 적용한다.
-- 이름 미리 채우기는 서버가 하지 않는다. 앱은 연결된 로그인 목록(`GET /v1/me/identities`)의 `displayName`으로 이름 칸을 채워 둘 수 있다. 30자를 넘으면 잘라 채운다. `displayName`은 null일 수 있다(애플은 첫 인가 때만 이름을 준다).
+- 이름 미리 채우기는 서버가 하지 않는다. 앱은 연결된 로그인 목록(`GET /v1/identities/me`)의 `displayName`으로 이름 칸을 채워 둘 수 있다. 30자를 넘으면 잘라 채운다. `displayName`은 null일 수 있다(애플은 첫 인가 때만 이름을 준다).
 
 ### 고치기: PUT /v1/me/profile
 

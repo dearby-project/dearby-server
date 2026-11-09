@@ -13,7 +13,7 @@
 - 오류 본문은 RFC 9457 ProblemDetail이다. `detail`은 사용자에게 보여도 되는 문장이고, 앱이 경우를 나눠야 할 때만 `code`가 붙는다. 앱은 상태 코드와 `code`로 분기하고 `detail`은 안내 문구로만 쓴다.
 
 ```json
-{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "마지막 로그인 수단은 해제할 수 없습니다", "instance": "/v1/me/identities/google", "code": "LAST_SIGN_IN_METHOD"}
+{"type": "about:blank", "title": "Conflict", "status": 409, "detail": "마지막 로그인 수단은 해제할 수 없습니다", "instance": "/v1/identities/google", "code": "LAST_SIGN_IN_METHOD"}
 ```
 
 ### 인증과 인가
@@ -50,15 +50,16 @@
 | POST /v1/auth/discord | 없음 | `{code, codeVerifier, redirectUri}` | 200 TokenPair |
 | POST /v1/auth/refresh | 없음 | `{refreshToken}` | 200 TokenPair |
 | POST /v1/auth/logout | 없음 | `{refreshToken}` | 204 (이미 무효여도 204) |
-| GET /v1/me | USER | 없음 | 200 `{id, createdAt, signInMethods: {apple, google, discord}}` |
-| DELETE /v1/me | USER | 없음 | 204 (이미 지운 계정이어도 204) |
-| GET /v1/me/identities | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
-| POST /v1/me/identities/google | USER | 로그인과 같다 | 204 |
-| POST /v1/me/identities/apple | USER | 로그인과 같다 | 204 |
+| GET /v1/accounts/me | USER | 없음 | 200 `{id, createdAt, signInMethods: {apple, google, discord}}` |
+| DELETE /v1/accounts/me | USER | 없음 | 204 (이미 지운 계정이어도 204) |
+| GET /v1/identities/me | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
+| POST /v1/identities/google | USER | 로그인과 같다 | 204 |
+| POST /v1/identities/apple | USER | 로그인과 같다 | 204 |
 | POST /v1/me/identities/apple/web/exchange | USER | `{code, verifier}` | 204 |
-| POST /v1/me/identities/discord | USER | 로그인과 같다 | 204 |
-| DELETE /v1/me/identities/{provider} | USER | 없음 | 204 |
+| POST /v1/identities/discord | USER | 로그인과 같다 | 204 |
+| DELETE /v1/identities/{provider} | USER | 없음 | 204 |
 
+- 자기 자신의 자원은 `/{자원}/me`로 가리키고 서버가 토큰의 사용자로 찾는다(2026-11-09 사용자 결정, [README](../../README.md) "주소"). 애플 웹 방식 연결(`/v1/me/identities/apple/web/exchange`)만 로그인 주소를 정할 때까지 옛 주소에 둔다.
 - 로그인 응답은 새 계정이든 기존 계정이든 200이다. 처음 가입인지는 프로필이 있는지로 판단한다: `GET /v1/me/profile`이 404 `PROFILE_NOT_FOUND`면 만들기 화면을 띄운다([프로필 API](profile.md)).
 - 형식이 틀린 본문(빈 값, 틀린 모양)은 제공자 설정과 관계없이 400이다. 형식이 맞으면 꺼진 제공자는 503 `PROVIDER_DISABLED`다.
 
@@ -76,7 +77,7 @@
 
 1. `POST /v1/auth/google/nonce`로 nonce를 받는다.
 2. 앱의 구글 SDK 요청에 그 nonce를 그대로 넣는다(iOS `GIDSignIn`의 nonce, Android `GetGoogleIdOption`의 nonce).
-3. SDK가 준 ID 토큰을 `POST /v1/auth/google {idToken, nonce}`로 보낸다. 연결은 같은 본문을 `POST /v1/me/identities/google`로 보낸다.
+3. SDK가 준 ID 토큰을 `POST /v1/auth/google {idToken, nonce}`로 보낸다. 연결은 같은 본문을 `POST /v1/identities/google`로 보낸다.
 
 서버가 확인하는 것: 구글 공개키(`https://www.googleapis.com/oauth2/v3/certs`) 서명, `iss`가 `https://accounts.google.com` 또는 `accounts.google.com`, `aud`가 `GOOGLE_CLIENT_IDS` 중 하나, 만료, `nonce` 클레임이 서버가 발급한 값과 같고 아직 쓰지 않았는지. 계정 식별자는 `sub`다. 이메일은 `email_verified`가 true일 때만 저장하고 이름(`name`)·사진(`picture`)을 함께 둔다. 구글 토큰은 받지 않으므로 해제·삭제 때 폐기할 것도 없다.
 
@@ -88,7 +89,7 @@
 
 1. `POST /v1/auth/apple/nonce`로 nonce를 받는다.
 2. 인가 요청에 그 nonce를 해시하지 않고 그대로 넣는다(iOS `ASAuthorizationAppleIDRequest.nonce`, scope `fullName`·`email`).
-3. `POST /v1/auth/apple {idToken, nonce, code, displayName}`: `idToken`은 identity token, `code`는 authorization code, `displayName`은 첫 인가 때만 오는 이름. 연결은 같은 본문을 `POST /v1/me/identities/apple`로 보낸다.
+3. `POST /v1/auth/apple {idToken, nonce, code, displayName}`: `idToken`은 identity token, `code`는 authorization code, `displayName`은 첫 인가 때만 오는 이름. 연결은 같은 본문을 `POST /v1/identities/apple`로 보낸다.
 
 Apple JS(웹)는 Services ID로 같은 흐름을 쓴다. 그 Services ID도 `APPLE_CLIENT_IDS`에 넣는다.
 
@@ -125,7 +126,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
    - 웹: 브라우저를 그 주소로 보내고 돌아오는 페이지(예: `/auth/discord/callback`)에서 `code`·`state`를 읽는다
 
 3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다(`iss`가 있으면 `https://discord.com`인지도). `error=access_denied`면 사용자가 취소한 것이다.
-4. `POST /v1/auth/discord {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 연결은 같은 본문을 `POST /v1/me/identities/discord`로 보낸다.
+4. `POST /v1/auth/discord {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 연결은 같은 본문을 `POST /v1/identities/discord`로 보낸다.
 
 앱·웹은 디스코드 Client ID(공개 값)를 빌드 설정으로 가진다. 서버가 꺼져 있으면 4번에서 503 `PROVIDER_DISABLED`다.
 
@@ -169,11 +170,11 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ## 내 계정
 
-### GET /v1/me
+### GET /v1/accounts/me
 
 `{id, createdAt, signInMethods: {apple, google, discord}}`. `createdAt`은 가입 시각, `signInMethods`는 제공자별 연결 여부다. 토큰은 맞지만 계정이 지워졌으면 401이다.
 
-### GET /v1/me/identities
+### GET /v1/identities/me
 
 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다.
 
@@ -181,9 +182,9 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 애플은 이름을 첫 인가 때만 준다. 그래서 다시 로그인할 때 이름이 비어 오면 저장된 이름을 그대로 둔다. 이메일은 애플이 다시 로그인할 때도 identity token에 넣으므로 받은 값으로 바꾼다.
 
-연결(`POST /v1/me/identities/…`)로는 바꾸지 않는다. 이미 이 계정에 연결된 외부 계정을 다시 연결하면 그대로 204다.
+연결(`POST /v1/identities/…`)로는 바꾸지 않는다. 이미 이 계정에 연결된 외부 계정을 다시 연결하면 그대로 204다.
 
-### 연결: POST /v1/me/identities/{google|apple|apple/web/exchange|discord}
+### 연결: POST /v1/identities/{google|apple|discord}, POST /v1/me/identities/apple/web/exchange
 
 로그인한 상태에서 다른 제공자의 증표를 로그인과 같은 본문으로 보낸다. 같은 확인을 거쳐 204.
 
@@ -191,11 +192,11 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 - 다른 계정에 연결된 외부 계정이면 409 `IDENTITY_ALREADY_LINKED`
 - 이 계정에 같은 제공자의 다른 계정이 이미 있으면 409 `PROVIDER_ALREADY_LINKED`(먼저 해제한다)
 
-### 해제: DELETE /v1/me/identities/{provider}
+### 해제: DELETE /v1/identities/{provider}
 
 204. 연결된 외부 계정이 하나뿐이면 409 `LAST_SIGN_IN_METHOD`, 그 제공자가 연결돼 있지 않으면 404다. 애플이면 보관한 애플 토큰을 폐기한다(실패해도 해제는 된다). 두 수단을 동시에 해제해도 하나는 남는다(사용자 행을 잠근다).
 
-### 계정 삭제: DELETE /v1/me
+### 계정 삭제: DELETE /v1/accounts/me
 
 204. 되돌릴 수 없다. 보관한 애플 토큰 폐기를 먼저 시도하고(실패해도 진행) 계정과 역할·외부 계정 연결·refresh token·애플 토큰·프로필(소셜 링크·옛 핸들 기록 포함)을 지운다. 이미 발급한 access token은 1분 안에 끝난다. 앱은 성공하면 저장한 토큰을 지운다.
 

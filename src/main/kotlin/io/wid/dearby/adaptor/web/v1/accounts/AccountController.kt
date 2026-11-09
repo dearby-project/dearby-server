@@ -1,4 +1,4 @@
-package io.wid.dearby.adaptor.web.v1.me
+package io.wid.dearby.adaptor.web.v1.accounts
 
 import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.auth.AuthService
@@ -17,14 +17,15 @@ import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
 import java.util.UUID
 
-// 로그인한 사용자 자신의 계정(docs/api/auth.md "내 계정"). 로그인 필요(@RolesAllowed USER)
+// 로그인한 사용자 자신의 계정(docs/api/auth.md "내 계정"). 로그인 필요(@RolesAllowed USER).
+// 자기 계정은 /accounts/me로 가리키고 토큰의 사용자로 찾는다
 @RestController
-@RequestMapping("/v1/me")
+@RequestMapping("/v1/accounts")
 class AccountController(private val userService: UserService, private val authService: AuthService) {
 
     // 가입일과 연결된 로그인 수단. 토큰은 맞지만 계정이 지워졌으면 401
     @RolesAllowed(UserRole.Name.USER)
-    @GetMapping
+    @GetMapping("/me")
     fun me(@AuthenticationPrincipal jwt: Jwt): MeResponse {
         val userId = jwt.userId()
         val summary = userService.summary(userId)
@@ -41,7 +42,7 @@ class AccountController(private val userService: UserService, private val authSe
 
     // 되돌릴 수 없다. 앱은 확인을 받은 뒤 부르고, 성공하면 저장한 토큰을 지운다. 이미 지운 계정이어도 204
     @RolesAllowed(UserRole.Name.USER)
-    @DeleteMapping
+    @DeleteMapping("/me")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(@AuthenticationPrincipal jwt: Jwt) = authService.deleteAccount(jwt.userId())
 }
