@@ -30,8 +30,8 @@ import java.util.UUID
 @RequestMapping("/v1/reports")
 class ReportController(private val reportService: ReportService) {
 
-    // 201과 신고 id·접수 시각. 대상 식별자가 없거나 자기 자신이면 400, 없는 대상 404(프로필은 PROFILE_NOT_FOUND),
-    // 같은 대상에 대한 내 신고가 처리 전이면 409 REPORT_ALREADY_PENDING
+    // 201과 신고 id·접수 시각. 대상 식별자가 없거나, 기타 사유인데 내용이 없거나, 자기 자신이면 400,
+    // 없는 대상 404(프로필은 PROFILE_NOT_FOUND), 같은 대상에 대한 내 신고가 처리 전이면 409 REPORT_ALREADY_PENDING
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/{domain}")
     @ResponseStatus(HttpStatus.CREATED)

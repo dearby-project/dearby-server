@@ -28,7 +28,8 @@ class ReportService(
 
     /**
      * 신고한다. 대상은 그 도메인의 ReportTargetResolver가 본문의 식별자로 찾고, 신고에는 대상 id와 신고 시점의 표시 이름을 남긴다.
-     * @throws InvalidInputException 대상 식별자가 없거나 신고 내용이 규칙에 맞지 않을 때, 자기 자신(의 것)을 신고할 때
+     * @throws InvalidInputException 대상 식별자가 없거나 신고 내용이 규칙에 맞지 않을 때(기타 사유인데 내용이 없을 때 포함, 이것은 Report가 본다),
+     * 자기 자신(의 것)을 신고할 때
      * @throws NotFoundException 대상이 없을 때(프로필은 PROFILE_NOT_FOUND)
      * @throws ConflictException 같은 대상에 대한 내 신고가 아직 처리 전일 때(REPORT_ALREADY_PENDING)
      * @throws AuthenticationFailedException 계정이 지워졌을 때
