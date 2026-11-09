@@ -10,6 +10,7 @@ import io.wid.dearby.adaptor.identity.requireSubject
 import io.wid.dearby.application.auth.required.ExternalIdentity
 import io.wid.dearby.application.auth.required.LoginProvider
 import io.wid.dearby.application.auth.required.ProviderCredential
+import io.wid.dearby.application.user.required.IdentityField
 import io.wid.dearby.domain.user.IdentityProvider
 import jakarta.validation.constraints.NotBlank
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -62,7 +63,18 @@ class GoogleLoginProvider(
         val email = jwt.getClaimAsString("email")
             ?.takeIf { it.isNotBlank() && jwt.getClaimAsBoolean("email_verified") == true }
         val picture = jwt.getClaimAsString("picture")?.takeIf { it.isNotBlank() && it.length <= MAX_AVATAR_URL }
-        return GoogleIdentity(jwt.requireSubject(NAME), email, cleanDisplayName(jwt.getClaimAsString("name")), picture)
+        // 구글은 name·picture를 늘 넣는다고 보장하지 않는다. 빠진 클레임은 보내지 않은 것으로 보고 저장된 값을 그대로 둔다(빈 값으로 온 것은 비운다)
+        val unsent = buildSet {
+            if (!jwt.hasClaim("name")) add(IdentityField.DISPLAY_NAME)
+            if (!jwt.hasClaim("picture")) add(IdentityField.AVATAR_URL)
+        }
+        return GoogleIdentity(
+            jwt.requireSubject(NAME),
+            email,
+            cleanDisplayName(jwt.getClaimAsString("name")),
+            picture,
+            unsent,
+        )
     }
 
     private fun requireConfigured() {
@@ -87,12 +99,13 @@ data class GoogleCredential(@field:NotBlank val idToken: String, @field:NotBlank
     override val provider: IdentityProvider get() = IdentityProvider.GOOGLE
 }
 
-// 구글 계정: sub, 인증된 email, name, picture
+// 구글 계정: sub, 인증된 email, name, picture. unsentFields는 ID 토큰에 빠져 있던 name·picture
 data class GoogleIdentity(
     override val subject: String,
     override val email: String?,
     override val displayName: String?,
     override val avatarUrl: String?,
+    override val unsentFields: Set<IdentityField>,
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.GOOGLE
 }

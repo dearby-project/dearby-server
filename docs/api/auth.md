@@ -80,7 +80,7 @@
 2. 앱의 구글 SDK 요청에 그 nonce를 그대로 넣는다(iOS `GIDSignIn`의 nonce, Android `GetGoogleIdOption`의 nonce).
 3. SDK가 준 ID 토큰을 `POST /v1/auth/google {idToken, nonce}`로 보낸다. 연결은 같은 본문을 `POST /v1/identities/google`로 보낸다.
 
-서버가 확인하는 것: 구글 공개키(`https://www.googleapis.com/oauth2/v3/certs`) 서명, `iss`가 `https://accounts.google.com` 또는 `accounts.google.com`, `aud`가 `GOOGLE_CLIENT_IDS` 중 하나, 만료, `nonce` 클레임이 서버가 발급한 값과 같고 아직 쓰지 않았는지. 계정 식별자는 `sub`다. 이메일은 `email_verified`가 true일 때만 저장하고 이름(`name`)·사진(`picture`)을 함께 둔다. 구글 토큰은 받지 않으므로 해제·삭제 때 폐기할 것도 없다.
+서버가 확인하는 것: 구글 공개키(`https://www.googleapis.com/oauth2/v3/certs`) 서명, `iss`가 `https://accounts.google.com` 또는 `accounts.google.com`, `aud`가 `GOOGLE_CLIENT_IDS` 중 하나, 만료, `nonce` 클레임이 서버가 발급한 값과 같고 아직 쓰지 않았는지. 계정 식별자는 `sub`다. 이메일은 `email_verified`가 true일 때만 저장하고 이름(`name`)·사진(`picture`)을 함께 둔다. 이름·사진 클레임은 구글이 늘 넣는다고 보장하지 않으므로 빠져 있으면 저장된 값을 그대로 둔다. 구글 토큰은 받지 않으므로 해제·삭제 때 폐기할 것도 없다.
 
 `GOOGLE_CLIENT_IDS`에는 Android가 `serverClientId`로 쓰는 웹 클라이언트 id와 iOS 클라이언트 id를 쉼표로 함께 넣는다(두 SDK가 `aud`를 다르게 보낸다).
 
@@ -181,9 +181,11 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다.
 
-이름·이메일·사진은 그 외부 계정으로 로그인할 때마다 제공자가 준 최신 값으로 바뀐다(2026-11-09 결정). `linkedAt`은 그대로다. 제공자가 빈 값으로 준 항목은 비운다(인증되지 않은 구글 이메일, 없어진 구글 사진, 지운 디스코드 아바타).
+이름·이메일·사진은 그 외부 계정으로 로그인할 때마다 제공자가 준 최신 값으로 바뀐다(2026-11-09 결정). `linkedAt`은 그대로다. 제공자가 빈 값으로 준 항목은 비운다(인증되지 않은 구글 이메일, 빈 값으로 온 구글 이름·사진, 지운 디스코드 아바타).
 
 애플은 이름을 첫 인가 때만 준다. 그래서 다시 로그인할 때 이름이 비어 오면 저장된 이름을 그대로 둔다. 이메일은 애플이 다시 로그인할 때도 identity token에 넣으므로 받은 값으로 바꾼다.
+
+구글은 이름(`name`)·사진(`picture`) 클레임을 ID 토큰에 늘 넣는다고 보장하지 않는다(구글 문서). 그래서 클레임이 빠져 오면 저장된 값을 그대로 두고, 빈 값으로 실려 오면 비운다(2026-11-09 사용자 결정).
 
 연결(`POST /v1/identities/…`)로는 바꾸지 않는다. 이미 이 계정에 연결된 외부 계정을 다시 연결하면 그대로 204다.
 
