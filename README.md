@@ -59,7 +59,7 @@ docker compose --env-file .env.local --profile dev up -d
 
 2026-11-09 사용자 결정: API 주소는 RESTful하게 쓰고 깊이 4 이상은 피한다. 깊이는 버전 접두어 `/v1`을 빼고 센다(#17의 해석: `/v1/profiles/handle/{handle}`은 3).
 
-- 자기 자신의 자원은 `/{리소스}/me`로 가리키고 토큰의 사용자(sub)로 찾는다: `/v1/accounts/me`, `/v1/profiles/me`, `/v1/projects/me`, `/v1/identities/me`.
+- 자기 자신의 자원은 `/{리소스}/me`로 가리키고 토큰의 사용자(sub)로 찾는다: `/v1/users/me`, `/v1/profiles/me`, `/v1/projects/me`, `/v1/identities/me`.
 - 특정 자원은 `/{리소스}/{id}`(핸들로 가리키는 자원은 그 키)로 가리키고 토큰을 해석해 인가를 판단한다: `/v1/projects/{projectId}`(주인이 아니면 403), `/v1/profiles/{handle}`, `/v1/organizations/{id}`.
 - 문자 그대로의 `/me`가 `/{id}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`는 핸들 예약어다.
 - 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`).

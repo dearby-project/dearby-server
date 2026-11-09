@@ -50,8 +50,8 @@
 | POST /v1/auth/discord | 없음 | `{code, codeVerifier, redirectUri}` | 200 TokenPair |
 | POST /v1/auth/refresh | 없음 | `{refreshToken}` | 200 TokenPair |
 | POST /v1/auth/logout | 없음 | `{refreshToken}` | 204 (이미 무효여도 204) |
-| GET /v1/accounts/me | USER | 없음 | 200 `{id, createdAt, signInMethods: {apple, google, discord}}` |
-| DELETE /v1/accounts/me | USER | 없음 | 204 (이미 지운 계정이어도 204) |
+| GET /v1/users/me | USER | 없음 | 200 `{id, roles}` |
+| DELETE /v1/users/me | USER | 없음 | 204 (탈퇴, 이미 지운 계정이어도 204) |
 | GET /v1/identities/me | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
 | POST /v1/identities/google | USER | 로그인과 같다 | 204 |
 | POST /v1/identities/apple | USER | 로그인과 같다 | 204 |
@@ -170,9 +170,11 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ## 내 계정
 
-### GET /v1/accounts/me
+### GET /v1/users/me
 
-`{id, createdAt, signInMethods: {apple, google, discord}}`. `createdAt`은 가입 시각, `signInMethods`는 제공자별 연결 여부다. 토큰은 맞지만 계정이 지워졌으면 401이다.
+`{id, roles}`. `id`는 토큰의 `sub`와 같은 사용자 id, `roles`는 지금 DB에 있는 역할이다(예: `["USER"]`). 토큰은 맞지만 계정이 지워졌으면 401이다.
+
+계정 자원은 따로 두지 않는다(2026-11-09 사용자 결정): 간편 로그인만 쓰므로 id·역할이면 충분하다. 연결된 로그인은 `GET /v1/identities/me`, 가입 시각은 내 프로필의 `joinedAt`에 있다.
 
 ### GET /v1/identities/me
 
@@ -196,7 +198,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 204. 연결된 외부 계정이 하나뿐이면 409 `LAST_SIGN_IN_METHOD`, 그 제공자가 연결돼 있지 않으면 404다. 애플이면 보관한 애플 토큰을 폐기한다(실패해도 해제는 된다). 두 수단을 동시에 해제해도 하나는 남는다(사용자 행을 잠근다).
 
-### 계정 삭제: DELETE /v1/accounts/me
+### 탈퇴: DELETE /v1/users/me
 
 204. 되돌릴 수 없다. 보관한 애플 토큰 폐기를 먼저 시도하고(실패해도 진행) 계정과 역할·외부 계정 연결·refresh token·애플 토큰·프로필(소셜 링크·옛 핸들 기록 포함)을 지운다. 이미 발급한 access token은 1분 안에 끝난다. 앱은 성공하면 저장한 토큰을 지운다.
 

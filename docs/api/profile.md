@@ -32,7 +32,7 @@ MyProfile:
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다.
-- `joinedAt`은 계정 가입 시각이다(`GET /v1/accounts/me`의 `createdAt`과 같은 값). 화면에는 "2026년 10월에 가입"처럼 보인다.
+- `joinedAt`은 계정 가입 시각이다(`users.created_at`). 화면에는 "2026년 10월에 가입"처럼 보인다.
 
 ## 내 프로필
 
@@ -178,7 +178,7 @@ MyProfile:
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`INSTAGRAM`, `url` |
 | `handle_history` | 놓은 핸들(`handle` 기본 키)과 주인(`user_id`), 놓은 시각(`released_at`). 핸들마다 마지막 기록 하나만 두고 30일이 지난 행은 조회에서 거른다. 주인이 되찾으면 지운다 |
 
-- 계정을 지우면(`DELETE /v1/accounts/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 옛 핸들 기록도 지워지므로 그 사람의 지금 핸들과 옛 핸들은 바로 다른 사람이 쓸 수 있다.
+- 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 옛 핸들 기록도 지워지므로 그 사람의 지금 핸들과 옛 핸들은 바로 다른 사람이 쓸 수 있다.
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다. 옛 주인이 핸들을 놓는 순간에 다른 사람이 가져가려 해도, 서버는 핸들을 쓴 뒤 기록을 다시 보고 막힌 핸들이면 되돌린다.
 
 ## 오류

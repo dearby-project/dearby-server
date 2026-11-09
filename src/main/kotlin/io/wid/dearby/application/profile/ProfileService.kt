@@ -116,7 +116,7 @@ class ProfileService(
     }
 
     // 가입 시각은 user가 공개한 기능으로 읽는다. 계정이 지워졌으면 AuthenticationFailedException(401)
-    private fun joinedAt(userId: UserId): OffsetDateTime = userService.summary(userId).createdAt
+    private fun joinedAt(userId: UserId): OffsetDateTime = userService.createdAt(userId)
 
     // 형식·예약어를 확인한 소문자 핸들
     private fun usableHandle(raw: String): String {

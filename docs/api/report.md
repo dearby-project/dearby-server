@@ -106,7 +106,7 @@
 | 신고한 사람 | 행은 남고 사용자 행이 실제로 지워지면 `reporterId`만 null이 된다(on delete set null) | 처리할 대상과 신고 기록은 남아야 한다. 신고 내용(`detail`)도 그대로 남는다 |
 | 처리한 관리자 | 행은 남고 `reviewerId`만 null이 된다(on delete set null) | 어떤 신고를 언제 처리했는지는 남아야 한다 |
 
-* 지금은 계정을 지우면(`DELETE /v1/me`) 사용자 행이 바로 지워져 `reporterId`·`reviewerId`가 바로 null이 된다. #22의 soft delete 뒤에는 탈퇴해도 사용자 행이 보관 기간 동안 남고, 실제로 지워질 때 null이 된다.
+* 지금은 계정을 지우면(`DELETE /v1/users/me`) 사용자 행이 바로 지워져 `reporterId`·`reviewerId`가 바로 null이 된다. #22의 soft delete 뒤에는 탈퇴해도 사용자 행이 보관 기간 동안 남고, 실제로 지워질 때 null이 된다.
 * 신고한 사람의 행이 지워져 `reporterId`가 null이 된 처리 전 신고는 같은 대상에 여럿 있어도 된다(유일 인덱스는 null을 서로 다른 값으로 본다).
 * 대상이 탈퇴한 신고도 관리자가 처리할 수 있다. 탈퇴한 대상의 핸들로 새로 신고하면 프로필이 없어 404다.
 * 탈퇴한 뒤에도 access token은 1분 동안 남는다. 그 토큰으로 신고하거나 처리 표시하면 401이다.
