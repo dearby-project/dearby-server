@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 
 // App Store 링크(docs/api/project.md "관련 앱"). 주소의 앱 번호와 나라(스토어프런트)로 Apple의 공개 조회(iTunes lookup, 인증 없음)를 불러
-// 이름(trackName)·아이콘 주소(artworkUrl100)·개발자(artistName)를 채운다. 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다.
+// 이름(trackName)·아이콘 주소(artworkUrl512, 없으면 artworkUrl100)·개발자(artistName)를 채운다. 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다.
 // 찾지 못한 앱(출시 전·다른 나라 전용)은 null이고 사용자가 넣은 이름으로 저장한다(2026-11-09 사용자 결정, #26).
 // 나라를 넘기지 않으면 미국 스토어 기준이라 한국에만 낸 앱을 찾지 못한다. 주소에 나라가 없으면 kr로 찾는다.
 // 응답은 JSON이지만 Content-Type이 text/javascript라 문자열로 받아 읽는다. 시간 제한은 spring.http.clients.
@@ -48,7 +48,8 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
         val name = app.text("trackName") ?: throw unavailable("App Store lookup result without trackName")
         return AppListing(
             name = name.take(RelatedApp.MAX_NAME_LENGTH),
-            iconUrl = app.text("artworkUrl100")?.takeIf { it.length <= RelatedApp.MAX_URL_LENGTH },
+            iconUrl = (app.text("artworkUrl512") ?: app.text("artworkUrl100"))
+                ?.takeIf { it.length <= RelatedApp.MAX_URL_LENGTH },
             developer = app.text("artistName")?.take(RelatedApp.MAX_NAME_LENGTH),
             released = true,
         )
