@@ -104,11 +104,13 @@ data class ProfilePatchRequest(
     )
 }
 
-// 요청과 응답이 같은 모양이다. type은 소문자(github·instagram)
-data class SocialLinkBody(val type: String, val url: String) {
-    // 모르는 종류만 여기서 400으로 막는다. 주소 규칙은 ProfileFields.normalized가 본다
-    fun toSocialLink() =
-        SocialLink(SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"), url)
+// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest), username은 그 서비스의 사용자 이름(주소는 클라이언트가 붙인다)
+data class SocialLinkBody(val type: String, val username: String) {
+    // 모르는 종류만 여기서 400으로 막는다. 연결 종류(github)와 사용자 이름 형식은 ProfileFields.normalized가 본다
+    fun toSocialLink() = SocialLink(
+        SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"),
+        username,
+    )
 }
 
 // 요청과 응답이 같은 모양이다. title은 선택
@@ -116,7 +118,8 @@ data class ProfileLinkBody(val url: String, val title: String? = null) {
     fun toProfileLink() = ProfileLink(url, title)
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), links는 넣은 순서, joinedAt은 가입 시각(프로필을 만든 시각)
+// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐 종류 순서(github, linkedin, behance, pinterest),
+// links는 넣은 순서, joinedAt은 가입 시각(프로필을 만든 시각)
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -134,7 +137,7 @@ data class MyProfileResponse(
                 name = fields.name,
                 job = fields.job,
                 bio = fields.bio,
-                socialLinks = fields.socialLinks.map { SocialLinkBody(it.type.apiName, it.url) },
+                socialLinks = profile.allSocialLinks.map { SocialLinkBody(it.type.apiName, it.username) },
                 links = fields.links.map { ProfileLinkBody(it.url, it.title) },
                 joinedAt = profile.createdAt,
             )

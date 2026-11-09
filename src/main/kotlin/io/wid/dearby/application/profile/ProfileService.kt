@@ -42,7 +42,13 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     @Transactional
     fun create(userId: UserId, handle: String, fields: ProfileFields): Profile {
         if (profileRepository.find(userId) != null) throw ProfileErrors.alreadyExists(userId)
-        val profile = Profile(userId, usableHandle(handle), fields.normalized(), OffsetDateTime.now(ZoneOffset.UTC))
+        val profile = Profile(
+            userId = userId,
+            handle = usableHandle(handle),
+            fields = fields.normalized(),
+            connectedSocialLinks = emptyList(),
+            createdAt = OffsetDateTime.now(ZoneOffset.UTC),
+        )
         profileRepository.create(profile)
         return profile
     }

@@ -16,8 +16,9 @@ data class ProfileFields(
 
     /**
      * 앞뒤 공백을 지우고 비운 선택 항목은 null로 바꾼 뒤 길이·줄·주소 규칙을 확인한다. 소셜 링크는 종류 순서로, 링크는 넣은 순서로 둔다.
+     * 소셜 링크는 사용자 이름을 입력하는 종류만 여기 둔다. 연결 종류(GitHub)는 연결 경로로 넣고 Profile.connectedSocialLinks에 따로 있다.
      * @throws InvalidInputException 이름이 비었거나 규칙에 맞지 않는 항목이 있을 때, 같은 종류의 소셜 링크가 둘 이상일 때,
-     *   링크가 5개를 넘거나 같은 주소가 두 번 있을 때
+     *   연결 종류의 소셜 링크를 넣었을 때, 링크가 5개를 넘거나 같은 주소가 두 번 있을 때
      */
     @Throws(InvalidInputException::class)
     fun normalized(): ProfileFields {
@@ -32,7 +33,7 @@ data class ProfileFields(
             name = text(name, "이름", NAME_MAX) ?: throw InvalidInputException("이름을 입력해 주세요"),
             job = text(job, "직업", JOB_MAX),
             bio = bio,
-            socialLinks = socialLinks.map { SocialLink(it.type, socialLinkUrl(it)) }.sortedBy { it.type },
+            socialLinks = socialLinks.map(::normalizedSocialLink).sortedBy { it.type },
             links = normalizedLinks(links),
         )
     }
@@ -71,10 +72,17 @@ private fun link(value: String?, label: String): String? {
     return link
 }
 
-private fun socialLinkUrl(socialLink: SocialLink): String = link(socialLink.url, "${socialLink.type.label} 링크")
-    ?: throw InvalidInputException("${socialLink.type.label} 링크를 입력해 주세요")
+// 사용자 이름을 입력하는 종류만 받는다. 앞뒤 공백과 앞의 @를 떼고 그 서비스의 사용자 이름 형식을 확인한다(SocialLinkType)
+private fun normalizedSocialLink(socialLink: SocialLink): SocialLink {
+    val type = socialLink.type
+    if (type.connected) throw InvalidInputException("${type.label} 계정은 연결해서 넣습니다")
+    val username = socialLink.username.trim().removePrefix("@")
+    if (username.isEmpty()) throw InvalidInputException("${type.label} 사용자 이름을 입력해 주세요")
+    if (!type.matches(username)) throw InvalidInputException("${type.label} 사용자 이름이 올바르지 않습니다")
+    return SocialLink(type, username)
+}
 
-// 링크: 넣은 순서를 지키고 5개까지, 주소는 소셜 링크와 같은 규칙, 이름은 선택이고 한 줄. 같은 주소는 한 번만 넣는다
+// 링크: 넣은 순서를 지키고 5개까지, 주소는 http·https 절대 주소, 이름은 선택이고 한 줄. 같은 주소는 한 번만 넣는다
 private fun normalizedLinks(links: List<ProfileLink>): List<ProfileLink> {
     if (links.size > ProfileFields.LINKS_MAX) {
         throw InvalidInputException("링크는 ${ProfileFields.LINKS_MAX}개까지 넣을 수 있습니다")

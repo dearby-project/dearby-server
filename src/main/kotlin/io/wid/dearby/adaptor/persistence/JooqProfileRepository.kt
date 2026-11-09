@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-// 프로필(profiles)과 소셜 링크(profile_social_links)·링크(profile_links). 둘 다 고칠 때 지우고 다시 넣는다(몇 줄 안 된다)
+// 프로필(profiles)과 소셜 링크(profile_social_links)·링크(profile_links). 고칠 때 링크와 입력 종류의 소셜 링크는 지우고 다시 넣는다(몇 줄 안 된다)
 @Repository
 class JooqProfileRepository(private val dslContext: DSLContext) : ProfileRepository {
 
@@ -65,7 +65,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         insertLinks(profile.userId, profile.fields.links)
     }
 
-    // 프로필 행을 먼저 고쳐(행 잠금) 같은 사용자의 저장이 겹쳐도 소셜 링크·링크가 섞이지 않는다
+    // 프로필 행을 먼저 고쳐(행 잠금) 같은 사용자의 저장이 겹쳐도 소셜 링크·링크가 섞이지 않는다.
+    // 소셜 링크는 입력 종류만 지우고 다시 넣는다. 연결 종류(GitHub) 행은 연결·끊기만 쓴다
     override fun updateFields(userId: UserId, fields: ProfileFields): Boolean {
         val updated = dslContext.update(PROFILES)
             .set(PROFILES.NAME, fields.name)
@@ -75,7 +76,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .where(PROFILES.USER_ID.eq(userId))
             .execute() == 1
         if (updated) {
-            dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId)).execute()
+            dslContext.deleteFrom(PROFILE_SOCIAL_LINKS)
+                .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId), PROFILE_SOCIAL_LINKS.TYPE.`in`(INPUT_TYPES))
+                .execute()
             insertSocialLinks(userId, fields.socialLinks)
             dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.eq(userId)).execute()
             insertLinks(userId, fields.links)
@@ -96,12 +99,13 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         }
     }
 
+    // 입력 종류의 소셜 링크(external_id 없음)
     private fun insertSocialLinks(userId: UserId, socialLinks: List<SocialLink>) {
         socialLinks.forEach {
             dslContext.insertInto(PROFILE_SOCIAL_LINKS)
                 .set(PROFILE_SOCIAL_LINKS.USER_ID, userId)
                 .set(PROFILE_SOCIAL_LINKS.TYPE, it.type.name)
-                .set(PROFILE_SOCIAL_LINKS.URL, it.url)
+                .set(PROFILE_SOCIAL_LINKS.USERNAME, it.username)
                 .execute()
         }
     }
@@ -120,17 +124,17 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
 
     private fun toProfile(record: ProfilesRecord): Profile {
         val userId = record.userId!!
-        val socialLinks = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
+        val (connectedSocialLinks, socialLinks) = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
             .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId))
-            .fetch()
-            .map { SocialLink(SocialLinkType.valueOf(it.type!!), it.url!!) }
+            .fetch { SocialLink(SocialLinkType.valueOf(it.type!!), it.username!!) }
             .sortedBy { it.type }
+            .partition { it.type.connected }
         val links = dslContext.selectFrom(PROFILE_LINKS)
             .where(PROFILE_LINKS.USER_ID.eq(userId))
             .orderBy(PROFILE_LINKS.POSITION)
             .fetch { ProfileLink(it.url!!, it.title) }
         val fields = ProfileFields(record.name!!, record.job, record.bio, socialLinks, links)
-        return Profile(userId, record.handle!!, fields, record.createdAt!!)
+        return Profile(userId, record.handle!!, fields, connectedSocialLinks, record.createdAt!!)
     }
 
     private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
@@ -138,10 +142,13 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
-    // PostgreSQL 기본 제약 이름
     private companion object {
+        // PostgreSQL 기본 제약 이름
         const val PRIMARY_KEY = "profiles_pkey"
         const val HANDLE_KEY = "profiles_handle_key"
         const val USER_FOREIGN_KEY = "profiles_user_id_fkey"
+
+        // 고치기가 지우고 다시 넣는 소셜 링크 종류(사용자 이름을 입력하는 종류)
+        val INPUT_TYPES = SocialLinkType.entries.filterNot { it.connected }.map { it.name }
     }
 }

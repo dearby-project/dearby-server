@@ -25,7 +25,7 @@ interface ProfileRepository {
     @Throws(ConflictException::class, AuthenticationFailedException::class)
     fun create(profile: Profile)
 
-    // 핸들 밖의 항목을 통째로 바꾼다(소셜 링크·링크는 지우고 다시 넣는다). 프로필이 없으면 false
+    // 핸들 밖의 항목을 통째로 바꾼다(입력 종류의 소셜 링크와 링크는 지우고 다시 넣는다, 연결 종류는 그대로). 프로필이 없으면 false
     fun updateFields(userId: UserId, fields: ProfileFields): Boolean
 
     /**

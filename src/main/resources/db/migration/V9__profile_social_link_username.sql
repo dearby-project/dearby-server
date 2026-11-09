@@ -1,0 +1,18 @@
+-- 소셜 링크 개편(2026-11-09 사용자 결정, fixabley/dearby-server#20). 항목·규칙은 docs/api/profile.md "소셜 링크"
+-- 주소 대신 그 서비스의 사용자 이름을 저장하고 주소(도메인)는 클라이언트가 붙인다(예: linkedin.com/in/{사용자 이름}).
+-- 종류: GitHub는 GitHub 연결(OAuth)로만 넣고 GitHub 사용자 id(external_id)를 함께 둔다. LinkedIn·Behance·Pinterest는 사용자 이름을 입력받는다.
+-- 인스타그램은 프로필에서 빼고 명함 연락처로 옮긴다(#32).
+-- 지금 있는 행은 새 모양으로 옮길 수 없어 표를 다시 만든다: GITHUB 행은 사용자가 입력한 주소라 연결로 확인한 계정이 아니고, INSTAGRAM은 종류에서 빠진다
+drop table profile_social_links;
+
+-- username 길이는 네 서비스 가운데 가장 긴 LinkedIn(100자)에 맞췄다. 서비스마다의 형식은 서버(SocialLinkType)가 확인한다.
+-- external_id는 연결 종류의 그 서비스 계정 id다(GitHub 사용자 id, 숫자지만 문자열로 둔다). 입력 종류는 비워 둔다
+create table profile_social_links
+(
+    user_id     uuid         not null references profiles (user_id) on delete cascade,
+    type        varchar(20)  not null check (type in ('GITHUB', 'LINKEDIN', 'BEHANCE', 'PINTEREST')),
+    username    varchar(100) not null,
+    external_id varchar(100),
+    primary key (user_id, type),
+    check ((type = 'GITHUB') = (external_id is not null))
+);

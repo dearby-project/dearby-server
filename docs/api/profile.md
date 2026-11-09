@@ -28,10 +28,10 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "socialLinks": [{"type": "github", "url": "https://github.com/doyun"}, {"type": "instagram", "url": "https://instagram.com/doyun"}], "links": [{"url": "https://doyun.dev", "title": "블로그"}, {"url": "https://notion.so/doyun", "title": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "socialLinks": [{"type": "github", "username": "doyun"}, {"type": "linkedin", "username": "doyun-kim"}], "links": [{"url": "https://doyun.dev", "title": "블로그"}, {"url": "https://notion.so/doyun", "title": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다. `links`도 늘 배열이고 넣은 순서로 온다.
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest)로 온다. 사용자 이름만 오고 주소는 앱이 붙인다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다.
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 
 ## 내 프로필
@@ -65,6 +65,8 @@ MyProfile:
 | `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
 | 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
 
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름을 입력하는 종류(linkedin·behance·pinterest)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다.
+
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
 - `handle`을 보내면 아래 "핸들" 규칙(형식·예약어·사용 중)을 적용한다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다. 바꾸면 옛 핸들은 바로 풀린다(아래 "핸들 바꾸기").
@@ -78,26 +80,50 @@ MyProfile:
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `socialLinks` | | `[{type, url}]`, 종류마다 하나, `url`은 http·https 주소 500자까지 | ㉗-j3 GitHub·인스타그램 |
+| `socialLinks` | | `[{type, username}]`, 사용자 이름을 입력하는 종류만, 종류마다 하나, `username`은 그 서비스의 사용자 이름(아래 "소셜 링크") | ㉗-j3 SNS |
 | `links` | | `[{url, title?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
 - 줄바꿈(`\n`)은 소개만 받는다. `\r\n`은 `\n`으로 바꾼다. 이름·직업의 줄바꿈과 그 밖의 제어 문자(탭 등)는 400이다.
-- 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
-- 소셜 링크 주소가 그 서비스의 주소인지(GitHub 링크가 github.com인지)는 보지 않는다.
+- `links`의 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
 - 시안에 길이 숫자가 없어 화면 배치로 정했다. 이름은 사진 옆 큰 글씨 한 줄이고 직업도 한 줄이라 짧게 두었다. 소개는 화면에 3줄까지 보이는 것을 기준으로 영문 3줄쯤인 150자로 두었다(한글로 3줄을 넘으면 화면에서 줄임표로 자른다).
 - `links`의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09). `links`는 소개 링크 하나(`bioLink`)를 대신한다: 2026-11-09 사용자 결정으로 `bioLink`를 없애고 링크 여러 개를 둔다. 요청에 `bioLink`를 보내면 모르는 칸이라 무시한다.
-- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`). 바꿀 때는 `ProfileFields`와 마이그레이션을 함께 바꾼다.
+- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`, `V8__profile_social_link_username.sql`). 바꿀 때는 `ProfileFields`·`SocialLinkType`과 마이그레이션을 함께 바꾼다.
 
-### 소셜 링크 종류
+### 소셜 링크
 
-| `type` | 이름 |
-| --- | --- |
-| `github` | GitHub |
-| `instagram` | 인스타그램 |
+2026-11-09 사용자 결정(fixabley/dearby-server#20): 주소 대신 그 서비스의 사용자 이름을 저장하고 주소(도메인)는 앱이 붙인다.
 
-시안(㉗-j3)에 보이는 두 가지만 둔다. 모르는 종류는 400이다. 늘릴 때는 `SocialLinkType`과 `profile_social_links`의 check를 마이그레이션으로 함께 바꾼다.
+| `type` | 이름 | 넣는 법 | 앱이 붙이는 주소 |
+| --- | --- | --- | --- |
+| `github` | GitHub | GitHub 계정 연결(OAuth)로만 넣는다 | `https://github.com/{username}` |
+| `linkedin` | LinkedIn | 사용자 이름 입력 | `https://www.linkedin.com/in/{username}` |
+| `behance` | Behance | 사용자 이름 입력 | `https://www.behance.net/{username}` |
+| `pinterest` | Pinterest | 사용자 이름 입력 | `https://www.pinterest.com/{username}` |
+
+- 응답에는 이 순서로 온다. 모르는 종류(예전의 `instagram` 포함)는 400이다.
+- 인스타그램은 프로필에서 뺐다. 명함 연락처로 옮긴다(#32). Notion 페이지 연결은 따로 한다(#21).
+- 입력 종류는 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
+- 주소를 통째로 붙여 넣으면 형식에 맞지 않아 400이다. 앱은 입력 칸 앞에 주소 앞부분(`linkedin.com/in/`)을 보여 주고 사용자 이름만 받는다.
+- 입력 종류는 본인 계정인지 확인하지 않는다. 남의 사용자 이름도 넣을 수 있으니 화면에서 본인 확인된 링크처럼 보이지 않게 한다. 본인 확인이 되는 것은 GitHub뿐이다.
+- 종류를 늘릴 때는 `SocialLinkType`과 `profile_social_links`의 check를 마이그레이션으로 함께 바꾼다.
+
+#### 사용자 이름 형식
+
+공식 규칙이 있으면 그대로 따르고, 공식 규칙이 없거나 실제 주소가 공식 규칙보다 넓으면 주소에 안전한 문자만 본다. 맞는 이름을 막지 않으려는 것이다. 모두 2026-11-09에 확인했다.
+
+| `type` | 서버가 확인하는 형식 | 근거 |
+| --- | --- | --- |
+| `linkedin` | 글자(라틴 외 글자 포함)·숫자·하이픈 3~100자 | 공식: 직접 정하는 주소는 3~100자이고 공백·기호·특수문자와 "LinkedIn"이라는 단어를 쓸 수 없으며 대소문자를 가리지 않는다([도움말 a542685](https://www.linkedin.com/help/linkedin/answer/a542685)). 하이픈은 공식 문구에 없지만 프로필을 만들 때 자동으로 정해지는 주소에 하이픈·숫자가 섞이고 악센트 글자 같은 라틴 외 글자도 들어간다는 보고가 있어 받는다 |
+| `behance` | 영문·숫자·밑줄·하이픈 1~100자(저장 칸 길이) | 공식 도움말에 형식 규칙이 없다([주소 바꾸기 안내](https://help.behance.net/hc/en-us/articles/204484884)는 바꾸는 곳만 적는다). 비공식 안내가 말하는 문자(영문·숫자·밑줄·하이픈, 3~40자)만 보고 길이는 막지 않는다 |
+| `pinterest` | 영문·숫자·밑줄 3~30자, 숫자만은 안 된다 | 공식: 글자만 또는 글자·숫자·밑줄, 3~30자, 공백·문장부호 없음, 숫자만으로는 안 된다([Edit your profile](https://help.pinterest.com/en/article/edit-your-profile) "Edit your username") |
+| `github` | 확인하지 않는다 | GitHub가 준 `login`을 그대로 저장하고 계정은 바뀌지 않는 GitHub 사용자 id로 가린다(GitHub 문서에도 개인 계정 사용자 이름 규칙은 없다) |
+
+- 확인하지 않는 것: LinkedIn의 "LinkedIn" 단어 금지, 서비스마다의 예약어와 중복, 실제로 있는 계정인지.
+- 확인하지 못한 것: LinkedIn 자동 주소에 한글이 들어가는지(들어와도 받는다), Behance의 실제 규칙, Pinterest가 대소문자를 가리는지.
+- 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
+- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다.
 
 ## 핸들
 
@@ -167,12 +193,12 @@ MyProfile:
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. 세 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V8__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). 세 테이블 모두 profile이 쓴다.
 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `created_at`·`updated_at` |
-| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`INSTAGRAM`, `url` |
+| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`, `username`(100자까지), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null). 고치기는 입력 종류 행만 지우고 다시 넣고, GITHUB 행은 연결·끊기만 쓴다 |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null). 고칠 때 지우고 다시 넣는다 |
 
 - 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
@@ -182,7 +208,7 @@ MyProfile:
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기 |
