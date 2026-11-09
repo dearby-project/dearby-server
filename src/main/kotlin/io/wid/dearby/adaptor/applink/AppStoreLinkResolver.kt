@@ -1,11 +1,10 @@
 package io.wid.dearby.adaptor.applink
 
-import io.wid.dearby.application.project.AppListing
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.domain.InvalidInputException
-import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppListing
 import io.wid.dearby.domain.project.RelatedApp
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -20,6 +19,7 @@ import java.net.URI
 
 // App Store 링크(docs/api/project.md "관련 앱"). 주소의 앱 번호와 나라(스토어프런트)로 Apple의 공개 조회(iTunes lookup, 인증 없음)를 불러
 // 이름(trackName)·아이콘 주소(artworkUrl100)·개발자(artistName)를 채운다. 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다.
+// 찾지 못한 앱(출시 전·다른 나라 전용)은 null이고 사용자가 넣은 이름으로 저장한다(2026-11-09 사용자 결정, #26).
 // 나라를 넘기지 않으면 미국 스토어 기준이라 한국에만 낸 앱을 찾지 못한다. 주소에 나라가 없으면 kr로 찾는다.
 // 응답은 JSON이지만 Content-Type이 text/javascript라 문자열로 받아 읽는다. 시간 제한은 spring.http.clients.
 // 응답 본문은 로그에 남기지 않는다(상태 코드와 예외 종류만)
@@ -41,11 +41,10 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
     }
 
     // iOS 앱(kind software)만 찾는다. Mac 앱(mac-software)은 찾지 못한 것으로 본다
-    override fun lookup(url: String): AppListing {
+    override fun lookup(url: String): AppListing? {
         val appPath = appPath(URI(url))
         val country = appPath.country ?: DEFAULT_COUNTRY
-        val app = results(fetch(appPath.appId, country)).firstOrNull { it.text("kind") == IOS_APP_KIND }
-            ?: throw NotFoundException("App Store에서 앱을 찾지 못했습니다", "App Store app ${appPath.appId} not in $country")
+        val app = results(fetch(appPath.appId, country)).firstOrNull { it.text("kind") == IOS_APP_KIND } ?: return null
         val name = app.text("trackName") ?: throw unavailable("App Store lookup result without trackName")
         return AppListing(
             name = name.take(RelatedApp.MAX_NAME_LENGTH),
