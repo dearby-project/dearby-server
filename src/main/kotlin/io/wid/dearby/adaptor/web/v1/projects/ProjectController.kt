@@ -25,7 +25,7 @@ import java.util.UUID
 
 // 프로젝트(docs/api/project.md). 로그인 필요(@RolesAllowed USER). 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 // 내 목록은 /projects/me(토큰의 사용자), 하나는 /projects/{projectId}다. 문자 그대로의 /me가 /{projectId}보다 먼저 맞는다.
-// 다른 사용자의 프로젝트는 없는 것과 같아 404다. 모르는 projectId 모양은 400(ApiExceptionHandler)
+// 없는 프로젝트는 404, 다른 사용자의 프로젝트는 403이다(ProjectService가 정한다). 모르는 projectId 모양은 400(ApiExceptionHandler)
 @RestController
 @RequestMapping("/v1/projects")
 class ProjectController(private val projectService: ProjectService) {
