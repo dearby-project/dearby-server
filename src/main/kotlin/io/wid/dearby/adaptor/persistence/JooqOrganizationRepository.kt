@@ -10,7 +10,12 @@ import io.wid.dearby.domain.organization.OrganizationId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.name
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.table
+import org.jooq.impl.SQLDataType
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
@@ -33,6 +38,31 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
 
     override fun countChildren(parentId: OrganizationId): Int =
         dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.PARENT_ID.eq(parentId))
+
+    // 재귀 CTE 한 번: 조직마다 자기부터 상위로 올라가다 로고가 있는 조직에서 멈추므로 로고를 찾은 행은 조직마다 하나다.
+    // union은 같은 행을 버리므로 저장된 계층이 어긋나 순환이 있어도 끝난다
+    override fun findLogoUrls(ids: Collection<OrganizationId>): Map<OrganizationId, String> {
+        val chain = name("chain")
+        val startId = field(name("chain", "start_id"), SQLDataType.UUID)
+        val parentId = field(name("chain", "parent_id"), SQLDataType.UUID)
+        val logoUrl = field(name("chain", "logo_url"), SQLDataType.VARCHAR)
+        val chainUp = chain.fields("start_id", "parent_id", "logo_url").`as`(
+            select(ORGANIZATIONS.ID, ORGANIZATIONS.PARENT_ID, ORGANIZATIONS.LOGO_URL)
+                .from(ORGANIZATIONS)
+                .where(ORGANIZATIONS.ID.`in`(ids))
+                .union(
+                    select(startId, ORGANIZATIONS.PARENT_ID, ORGANIZATIONS.LOGO_URL)
+                        .from(table(chain))
+                        .join(ORGANIZATIONS).on(ORGANIZATIONS.ID.eq(parentId))
+                        .where(logoUrl.isNull),
+                ),
+        )
+        return dslContext.withRecursive(chainUp)
+            .select(startId, logoUrl)
+            .from(chainUp)
+            .where(logoUrl.isNotNull)
+            .fetchMap(startId, logoUrl)
+    }
 
     override fun create(organization: Organization) {
         translated(organization) {

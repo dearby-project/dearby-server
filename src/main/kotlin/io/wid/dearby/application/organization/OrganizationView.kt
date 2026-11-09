@@ -1,0 +1,9 @@
+package io.wid.dearby.application.organization
+
+import io.wid.dearby.domain.organization.Organization
+
+// 응답에 보여 줄 조직. logoUrl은 이 조직의 로고이고, 없으면 가장 가까운 상위 조직의 로고다(시안 ⑥·⑦의 로고 계승, #29)
+data class OrganizationView(val organization: Organization, val logoUrl: String?) {
+    // 이 조직에 저장한 로고가 없어 상위 조직의 로고를 보여 준다
+    val logoInherited: Boolean get() = organization.logoUrl == null && logoUrl != null
+}

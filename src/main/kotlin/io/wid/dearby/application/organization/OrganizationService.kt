@@ -11,7 +11,8 @@ import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
-// 상위 조직은 여러 단계일 수 있고 순환은 여기서 막는다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다)
+// 상위 조직은 여러 단계일 수 있고 순환은 여기서 막는다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
+// 조회 결과의 로고는 보여 줄 로고다: 로고가 없는 조직은 가장 가까운 상위 조직의 로고를 쓴다
 @Service
 class OrganizationService(private val organizationRepository: OrganizationRepository) {
 
@@ -31,7 +32,7 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     @Transactional(readOnly = true)
     fun list(page: Int, size: Int): OrganizationPage {
         val organizations = organizationRepository.findPage(offsetOf(page, size), size)
-        return OrganizationPage(organizations, organizationRepository.count())
+        return OrganizationPage(withLogos(organizations), organizationRepository.count())
     }
 
     /**
@@ -45,7 +46,7 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         val offset = offsetOf(page, size)
         if (organizationRepository.findById(id) == null) throw notFound(id)
         val children = organizationRepository.findChildren(id, offset, size)
-        return OrganizationPage(children, organizationRepository.countChildren(id))
+        return OrganizationPage(withLogos(children), organizationRepository.countChildren(id))
     }
 
     /**
@@ -94,8 +95,17 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         if (!organizationRepository.delete(id)) throw notFound(id)
     }
 
-    private fun detail(organization: Organization) =
-        OrganizationDetail(organization, organization.parentId?.let(::chainUpTo).orEmpty())
+    // 상위 조직 사슬 뒤에 이 조직을 붙여 로고를 한 번에 찾는다
+    private fun detail(organization: Organization): OrganizationDetail {
+        val chain = withLogos(organization.parentId?.let(::chainUpTo).orEmpty() + organization)
+        return OrganizationDetail(chain.last(), chain.dropLast(1))
+    }
+
+    // 로고가 없는 조직은 가장 가까운 상위 조직의 로고를 보여 준다(시안 ⑥·⑦의 로고 계승)
+    private fun withLogos(organizations: List<Organization>): List<OrganizationView> {
+        val logoUrls = organizationRepository.findLogoUrls(organizations.map { it.id })
+        return organizations.map { OrganizationView(it, logoUrls[it.id]) }
+    }
 
     // parentId 조직부터 최상위까지 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 parentId 조직).
     // 저장된 계층이 어긋나 같은 조직을 다시 만나도 멈춘다
