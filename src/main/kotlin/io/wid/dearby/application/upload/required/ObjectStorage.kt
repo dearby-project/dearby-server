@@ -1,0 +1,55 @@
+package io.wid.dearby.application.upload.required
+
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.UpstreamFailedException
+
+// 파일 저장소(S3 호환 버킷 하나). 구현은 adaptor/storage. 설정이 없으면 모든 메서드가 ServiceUnavailableException(STORAGE_DISABLED)을 던진다
+interface ObjectStorage {
+
+    /**
+     * key에 올릴 PUT 주소를 서명한다. 종류(Content-Type)와 크기(Content-Length)를 서명에 넣어 다른 값으로 보내면 저장소가 거절한다.
+     * 주소 수명은 설정값(dearby.storage.upload-url-ttl)이다.
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(ServiceUnavailableException::class)
+    fun presignPut(key: String, contentType: String, size: Long): PresignedPut
+
+    /**
+     * key에 있는 파일의 크기·종류·판(eTag). 없으면 null.
+     * @throws UpstreamFailedException 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun find(key: String): StoredObject?
+
+    /**
+     * 파일 앞 length 바이트(파일이 더 짧으면 전부).
+     * @throws UpstreamFailedException 저장소 호출이 실패했거나 파일이 없을 때
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun readHead(key: String, length: Int): ByteArray
+
+    /**
+     * 원본이 그 판(eTag)일 때만 복사한다. 그사이 바뀌었으면 false.
+     * @throws UpstreamFailedException 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun copy(sourceKey: String, targetKey: String, eTag: String): Boolean
+
+    /**
+     * 지운다. 없어도 실패하지 않는다.
+     * @throws UpstreamFailedException 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun delete(key: String)
+
+    /**
+     * 공개 접두어에 있는 key를 누구나 읽는 주소(dearby.storage.public-base-url 뒤에 key).
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(ServiceUnavailableException::class)
+    fun publicUrl(key: String): String
+}

@@ -1,0 +1,71 @@
+package io.wid.dearby.application.upload
+
+import io.wid.dearby.application.upload.required.ObjectStorage
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.upload.FileType
+import io.wid.dearby.domain.upload.UploadId
+import io.wid.dearby.domain.upload.UploadPurpose
+import org.springframework.stereotype.Service
+import java.util.UUID
+
+// 파일 업로드(docs/api/uploads.md). 2026-11-09 사용자 결정: 클라이언트가 미리 서명한 주소로 저장소에 바로 올리고 서버는 파일 내용을 중계하지 않는다.
+// 업로드는 다른 도메인과 따로 두고, 파일을 받는 도메인(조직 로고 등, #37 2단계)이 저장하기 전에 attach를 불러 쓴다(한 방향). upload는 그 도메인들을 모른다.
+// 업로드 기록은 DB에 두지 않는다: 임시 키에 용도·사용자·업로드 id를 넣어 붙일 때 그 셋으로 키를 다시 만들고, 붙지 않은 파일은 저장소의 수명 규칙이 지운다
+@Service
+class UploadService(private val objectStorage: ObjectStorage) {
+
+    /**
+     * 올릴 주소를 서명해 준다. 키는 서버가 정하고(용도·사용자·새 업로드 id) 종류와 크기는 서명에 넣는다.
+     * @throws InvalidInputException 종류가 그 용도에 허용되지 않을 때(UPLOAD_TYPE_NOT_ALLOWED), 크기가 0 이하이거나 최대보다 클 때(UPLOAD_TOO_LARGE)
+     * @throws ServiceUnavailableException 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
+     */
+    @Throws(InvalidInputException::class, ServiceUnavailableException::class)
+    fun issue(userId: UserId, purpose: UploadPurpose, contentType: String, size: Long): UploadTicket {
+        val fileType = purpose.requireAllowed(contentType, size)
+        val uploadId = UUID.randomUUID()
+        val presignedPut = objectStorage.presignPut(purpose.temporaryKey(userId, uploadId), fileType.mimeType, size)
+        return UploadTicket(uploadId, presignedPut)
+    }
+
+    /**
+     * 그 사용자가 그 용도로 올린 파일을 자원에 붙인다. 파일을 받는 도메인이 자원을 저장하기 전에 부르고 돌려받은 키·주소를 저장한다.
+     * 저장소의 실제 종류·크기·앞부분(시그니처)을 확인해 공개 접두어로 복사하고 임시 파일을 지운다. 맞지 않으면 임시 파일을 지운다.
+     * 붙인 업로드는 임시 파일이 없어 다시 붙일 수 없다.
+     * @throws InvalidInputException 올린 파일이 없을 때(UPLOAD_NOT_FOUND: 올리지 않았거나, 다른 사람·다른 용도의 id거나, 이미 붙였거나,
+     * 수명 규칙으로 지워졌을 때), 확인에 실패했을 때(UPLOAD_MISMATCH)
+     * @throws UpstreamFailedException 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
+     */
+    @Throws(InvalidInputException::class, UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun attach(userId: UserId, uploadId: UploadId, purpose: UploadPurpose): AttachedFile {
+        val temporaryKey = purpose.temporaryKey(userId, uploadId)
+        val storedObject = objectStorage.find(temporaryKey)
+            ?: throw InvalidInputException(
+                "올린 파일을 찾을 수 없습니다. 다시 올려 주세요",
+                "Upload not found: $temporaryKey",
+                UPLOAD_NOT_FOUND,
+            )
+        val publicKey = try {
+            val head = objectStorage.readHead(temporaryKey, FileType.SIGNATURE_LENGTH)
+            val fileType = purpose.verify(storedObject.contentType, storedObject.size, head)
+            // 확인한 판(eTag)일 때만 복사한다: 확인하는 사이에 같은 주소로 다른 파일을 올려 바꿔치기하지 못하게
+            purpose.publicKey(uploadId, fileType).also {
+                if (!objectStorage.copy(temporaryKey, it, storedObject.eTag)) {
+                    throw UploadPurpose.mismatch("Upload changed while attaching: $temporaryKey")
+                }
+            }
+        } catch (e: InvalidInputException) {
+            objectStorage.delete(temporaryKey)
+            throw e
+        }
+        objectStorage.delete(temporaryKey)
+        return AttachedFile(publicKey, objectStorage.publicUrl(publicKey), storedObject.size)
+    }
+
+    private companion object {
+        const val UPLOAD_NOT_FOUND = "UPLOAD_NOT_FOUND"
+    }
+}
