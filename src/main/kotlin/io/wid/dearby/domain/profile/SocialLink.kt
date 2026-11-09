@@ -67,6 +67,17 @@ enum class SocialLinkType(val label: String, val kind: SocialLinkKind, private v
     // 연락처 Instagram과 같은 문자(영문·숫자·마침표·밑줄)와 30자만 본다. 주소는 앞에 @를 붙인다(threads.com/@이름)
     THREADS("Threads", SocialLinkKind.USERNAME, Regex("[A-Za-z0-9._]{1,30}")),
 
+    // 공식: 2~24자, 영문·숫자·밑줄·마침표, 끝에는 마침표를 쓸 수 없다. 주소는 앞에 @를 붙인다(tiktok.com/@이름).
+    // 연결(Login Kit, #62)이 생기기 전까지 직접 입력한다
+    TIKTOK("TikTok", SocialLinkKind.USERNAME, Regex("[A-Za-z0-9._]{1,23}[A-Za-z0-9_]")),
+
+    // 공식: 영숫자·마침표, 5자 이상. 예전 이름에는 더 짧은 것이 있어(facebook.com/zuck) 문자만 보고 길이는 저장 칸(100자)까지 받는다.
+    // 사용자 이름이 없는 계정은 숫자 사용자 ID를 넣는다(같은 형식에 맞고 facebook.com/{ID}로 프로필이 열린다)
+    FACEBOOK("Facebook", SocialLinkKind.USERNAME, Regex("[A-Za-z0-9.]{1,100}")),
+
+    // 공식: 영문·숫자·밑줄, 15자까지(새 이름은 4자보다 길어야 한다). 예전 이름에는 더 짧은 것이 있어(x.com/ev) 최소 길이는 막지 않는다
+    X("X", SocialLinkKind.USERNAME, Regex("[A-Za-z0-9_]{1,15}")),
+
     // 사용자 이름 대신 페이지 주소를 받고 형식만 본다(2026-11-09 사용자 결정 "노션은 링크 추가하면 링크 검증만 하자", #20)
     NOTION("Notion", SocialLinkKind.PAGE_URL),
     ;
