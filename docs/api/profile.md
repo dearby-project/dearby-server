@@ -14,7 +14,7 @@
 | POST /v1/me/profile | USER | `{handle, name, job?, bio?, bioLink?, socialLinks?}` | 201 MyProfile |
 | PUT /v1/me/profile | USER | `{name, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
 | PUT /v1/me/profile/handle | USER | `{handle}` | 200 MyProfile |
-| GET /v1/me/profile/handle/availability?handle= | USER | 없음 | 200 `{available, reason}` |
+| GET /v1/handles/{handle} | USER | 없음 | 200 `{available, reason}` |
 | GET /v1/users/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
 
 MyProfile:
@@ -104,9 +104,9 @@ MyProfile:
 
 웹의 실제 경로와는 아직 맞춰 보지 않았다. 웹 최상위 경로가 늘면 이 목록도 늘린다. 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.
 
-### 사용 가능 확인: GET /v1/me/profile/handle/availability?handle=
+### 사용 가능 확인: GET /v1/handles/{handle}
 
-만들기 화면과 핸들 바꾸기 시트(㉗-c2)가 입력하는 동안 부른다.
+만들기 화면과 핸들 바꾸기 시트(㉗-c2)가 입력하는 동안 부른다. 입력한 핸들을 경로 조각으로 인코딩해 넣는다(`/v1/handles/jihoo.p`).
 
 ```json
 {"available": true, "reason": null}
@@ -118,7 +118,8 @@ MyProfile:
 
 - `reason`은 `HANDLE_INVALID`·`HANDLE_RESERVED`·`HANDLE_TAKEN` 중 하나로, 저장할 때 오류 응답의 `code`와 같은 값이다. 앱은 쓸 수 있으면 초록 체크, 아니면 `reason`에 맞는 빨강 안내를 보인다.
 - 내 지금 핸들과 내가 30일 안에 놓은 옛 핸들은 `available: true`다(되찾을 수 있다).
-- 프로필이 없어도 부를 수 있다. `handle`을 빼면 `HANDLE_INVALID`다.
+- 프로필이 없어도 부를 수 있다.
+- 빈 입력은 주소가 `/v1/handles/`가 되어 404다. `/`·`%`·`;`가 든 입력도 이 경로에 닿지 않아 `{available, reason}` 대신 400·404가 온다. 앱은 형식(위 규칙)을 먼저 확인해 틀리면 부르지 않고 형식 오류로 보인다. `@`·공백·한글이 든 입력은 인코딩해 보내면 `HANDLE_INVALID`로 온다.
 - 확인한 뒤 저장하기 전에 다른 사람이 가져가면 저장이 409 `HANDLE_TAKEN`이다.
 
 ### 바꾸기: PUT /v1/me/profile/handle

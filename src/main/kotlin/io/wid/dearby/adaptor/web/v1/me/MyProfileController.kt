@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
@@ -49,17 +48,6 @@ class MyProfileController(private val profileService: ProfileService) {
     @PutMapping("/handle")
     fun changeHandle(@AuthenticationPrincipal jwt: Jwt, @RequestBody request: HandleRequest) =
         MyProfileResponse.from(profileService.changeHandle(jwt.userId(), request.handle.orEmpty()))
-
-    // 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다. handle을 빼면 형식 틀림
-    @RolesAllowed(UserRole.Name.USER)
-    @GetMapping("/handle/availability")
-    fun handleAvailability(
-        @AuthenticationPrincipal jwt: Jwt,
-        @RequestParam("handle", defaultValue = "") handle: String,
-    ): HandleAvailabilityResponse {
-        val problem = profileService.checkHandle(jwt.userId(), handle)
-        return HandleAvailabilityResponse(available = problem == null, reason = problem?.code)
-    }
 }
 
 // 만들기(POST)와 고치기(PUT) 본문. handle은 만들 때만 쓴다. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다
@@ -114,6 +102,3 @@ data class MyProfileResponse(
         }
     }
 }
-
-// available이 false면 reason은 HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN 중 하나다
-data class HandleAvailabilityResponse(val available: Boolean, val reason: String?)
