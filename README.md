@@ -54,6 +54,10 @@ docker compose --env-file .env.local --profile dev up -d
 
 주입받는 필드와 인자(생성자, `@Bean` 메서드)는 타입 이름을 소문자로 시작해 그대로 쓴다: `userService`·`tokenService`·`userRepository`·`userIdentityRepository`·`refreshTokenRepository`·`dslContext`. 서비스와 저장소가 같은 복수형(`users`·`identities`)으로 불려 헷갈리지 않게 하려는 것이다(2026-11-09 결정). 복수형은 `Map`·`List`처럼 여러 개를 담은 것에만 쓴다(`loginProviders`).
 
+## 주소
+
+2026-11-09 사용자 결정: API 주소는 RESTful하게 쓰고 깊이 4 이상은 피한다. 깊이는 버전 접두어 `/v1`을 빼고 센다(#17의 해석: `/v1/me/projects/{projectId}`는 3). 자원은 그 키(id·핸들)로 가리키고(`/v1/users/{handle}`, `/v1/organizations/{id}`), 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`). 애플 웹 방식 로그인 주소 셋(`/v1/auth/apple/web/start`·`/v1/auth/apple/web/exchange`·`/v1/me/identities/apple/web/exchange`)은 아직 깊이 4다.
+
 ## 마이그레이션
 
 `src/main/resources/db/migration`에 `V{번호}__{설명}.sql`을 추가한다. 앱이 뜰 때 Flyway가 적용한다. DB 이름(테이블·컬럼)만 snake_case로 쓰고 JSON·쿼리·코드는 camelCase로 쓴다.
