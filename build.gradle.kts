@@ -63,6 +63,11 @@ tasks.bootRun {
     environment("SPRING_PROFILES_ACTIVE", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
 }
 
+// 운영 이미지(Dockerfile)가 담는 실행 jar. 이름을 고정해 Dockerfile이 버전과 무관하게 집는다
+tasks.bootJar {
+    archiveFileName.set("app.jar")
+}
+
 // jOOQ 코드 생성용 DB 접속 정보: -P 속성 > 환경 변수 > 로컬 compose의 postgres-test(이 DB 전용 계정이라 비밀이 아니다).
 // 앱이 쓰는 DB_* 변수는 읽지 않는다. 빌드마다 이 DB를 비우므로 이름이 _test로 끝나는 DB만 받는다
 fun testDbSetting(property: String, env: String, default: String): String =

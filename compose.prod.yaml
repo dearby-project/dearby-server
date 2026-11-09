@@ -1,0 +1,39 @@
+# 운영 실행(README "운영 배포"): 배포 폴더에서 `docker compose -f compose.prod.yaml --env-file .env.production up -d --build`
+# 개발용 compose.yaml(dearby-server-dev)과 이름·데이터·포트가 겹치지 않는다. 포트는 이 Mac 안에서만 열고 바깥은 nginx가 넘긴다
+name: dearby-server-prod
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?DB_NAME}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD}
+    volumes:
+      - ./data/prod-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: dearby-server:prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env.production
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      SERVER_PORT: "8080"
+      # 키 파일은 배포 폴더의 secrets/에 둔다(Git 제외). JWT 키는 처음 뜰 때 없으면 만들어 secrets/jwt/에 남는다.
+      # 애플 .p8은 secrets/apple/key.p8에 두고 .env.production의 APPLE_PRIVATE_KEY_PATH를 /secrets/apple/key.p8로 채운다
+      JWT_KEY_PATH: /secrets/jwt/private.pem
+    volumes:
+      - ./secrets:/secrets
+    ports:
+      - "127.0.0.1:${APP_PORT:-58866}:8080"

@@ -40,6 +40,18 @@ docker compose --env-file .env.local --profile dev up -d
 
 `--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다. access token 서명 키는 `JWT_KEY_PATH`(예: `data/jwt/private.pem`)에 없으면 처음 뜰 때 만든다.
 
+## 운영 배포
+
+운영은 이 저장소의 별도 배포 폴더(이 Mac의 git worktree)에서 `compose.prod.yaml`로 돌린다. 앱은 `127.0.0.1:${APP_PORT}`(기본 58866)에서만 열리고 바깥은 nginx가 `api.dearby.wid.io.kr`을 넘긴다. DB와 키는 배포 폴더의 `data/prod-postgres`·`secrets/`에 남는다(Git 제외).
+
+```sh
+cp .env.production.example .env.production   # DB 비밀번호·제공자 값을 채운다
+TEST_DB_PORT=… ./gradlew bootJar               # jOOQ 코드 생성 DB가 필요하다(빌드 절)
+docker compose -f compose.prod.yaml --env-file .env.production up -d --build
+```
+
+새 버전은 배포 폴더를 그 커밋으로 옮긴 뒤 `bootJar`와 위 `up -d --build`를 다시 한다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
+
 ## 구조
 
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
