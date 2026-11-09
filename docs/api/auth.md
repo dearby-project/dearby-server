@@ -44,9 +44,9 @@
 | POST /v1/auth/{provider}/nonce | 없음 | 없음 | 200 `{nonce}` (구글·애플, 10분, 한 번만) |
 | POST /v1/auth/google | 없음 | `{idToken, nonce}` | 200 TokenPair |
 | POST /v1/auth/apple | 없음 | `{idToken, nonce, code?, displayName?}` | 200 TokenPair |
-| POST /v1/auth/apple/web/start | 없음 | `{verifierHash}` | 200 `{authorizeUrl}` |
-| POST /v1/auth/apple/callback | 없음 | 애플 form_post | 303 `dearby://auth/apple?code=…` 또는 `?error=cancelled\|failed` |
-| POST /v1/auth/apple/web/exchange | 없음 | `{code, verifier}` | 200 TokenPair |
+| POST /v1/auth/apple-web/start | 없음 | `{verifierHash}` | 200 `{authorizeUrl}` |
+| POST /v1/auth/apple-web/callback | 없음 | 애플 form_post | 303 `dearby://auth/apple?code=…` 또는 `?error=cancelled\|failed` |
+| POST /v1/auth/apple-web | 없음 | `{code, verifier}` | 200 TokenPair |
 | POST /v1/auth/discord | 없음 | `{code, codeVerifier, redirectUri}` | 200 TokenPair |
 | POST /v1/auth/refresh | 없음 | `{refreshToken}` | 200 TokenPair |
 | POST /v1/auth/logout | 없음 | `{refreshToken}` | 204 (이미 무효여도 204) |
@@ -55,11 +55,12 @@
 | GET /v1/identities/me | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
 | POST /v1/identities/google | USER | 로그인과 같다 | 204 |
 | POST /v1/identities/apple | USER | 로그인과 같다 | 204 |
-| POST /v1/me/identities/apple/web/exchange | USER | `{code, verifier}` | 204 |
+| POST /v1/identities/apple-web | USER | `{code, verifier}` | 204 |
 | POST /v1/identities/discord | USER | 로그인과 같다 | 204 |
 | DELETE /v1/identities/{provider} | USER | 없음 | 204 |
 
-- 자기 자신의 자원은 `/{자원}/me`로 가리키고 서버가 토큰의 사용자로 찾는다(2026-11-09 사용자 결정, [README](../../README.md) "주소"). 애플 웹 방식 연결(`/v1/me/identities/apple/web/exchange`)만 로그인 주소를 정할 때까지 옛 주소에 둔다.
+- 자기 자신의 자원은 `/{자원}/me`로 가리키고 서버가 토큰의 사용자로 찾는다(2026-11-09 사용자 결정, [README](../../README.md) "주소").
+- 애플 웹 방식(Android)의 주소는 `apple-web` 한 칸으로 묶는다(2026-11-09 사용자 결정): 시작 `/v1/auth/apple-web/start`, 콜백 `/v1/auth/apple-web/callback`, 로그인 `POST /v1/auth/apple-web`, 연결 `POST /v1/identities/apple-web`.
 - 로그인 응답은 새 계정이든 기존 계정이든 200이다. 처음 가입인지는 프로필이 있는지로 판단한다: `GET /v1/profiles/me`가 404 `PROFILE_NOT_FOUND`면 만들기 화면을 띄운다([프로필 API](profile.md)).
 - 형식이 틀린 본문(빈 값, 틀린 모양)은 제공자 설정과 관계없이 400이다. 형식이 맞으면 꺼진 제공자는 503 `PROVIDER_DISABLED`다.
 
@@ -70,7 +71,7 @@
 | 제공자 | 켜지는 조건 |
 | --- | --- |
 | 구글 | `GOOGLE_CLIENT_IDS`가 하나 이상 |
-| 애플 | `APPLE_CLIENT_IDS`가 하나 이상. 웹 방식은 `APPLE_SERVICES_ID`·`APPLE_CALLBACK_URL`도 있어야 하고 없으면 `/web/start`만 503 |
+| 애플 | `APPLE_CLIENT_IDS`가 하나 이상. 웹 방식은 `APPLE_SERVICES_ID`·`APPLE_CALLBACK_URL`도 있어야 하고 없으면 `/v1/auth/apple-web/start`만 503 |
 | 디스코드 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET`·`DISCORD_REDIRECT_URIS` 모두 |
 
 ## 구글
@@ -95,10 +96,10 @@ Apple JS(웹)는 Services ID로 같은 흐름을 쓴다. 그 Services ID도 `APP
 
 ### 웹 방식(Android)
 
-1. 앱이 무작위 verifier(43자 이상)를 만들고 `verifierHash = BASE64URL(SHA256(verifier))`(패딩 없음, 43자)를 `POST /v1/auth/apple/web/start`로 보낸다.
+1. 앱이 무작위 verifier(43자 이상)를 만들고 `verifierHash = BASE64URL(SHA256(verifier))`(패딩 없음, 43자)를 `POST /v1/auth/apple-web/start`로 보낸다.
 2. 받은 `authorizeUrl`을 Custom Tab으로 연다.
-3. 애플이 Services ID의 Return URL(`APPLE_CALLBACK_URL`, 이 서버의 `/v1/auth/apple/callback`)로 form_post한다. 서버는 identity token을 확인하고 authorization code를 애플 토큰으로 바꾼 뒤 `dearby://auth/apple?code=<1회용>`으로 돌려보낸다. 취소면 `?error=cancelled`, 그 밖의 실패는 `?error=failed`다. 주소에 토큰은 싣지 않는다.
-4. 앱은 그 code와 verifier로 `POST /v1/auth/apple/web/exchange`(로그인) 또는 `POST /v1/me/identities/apple/web/exchange`(연결)를 부른다. 결과 code는 10분, 한 번만 쓰고, verifier가 없는 다른 앱은 바꿔 갈 수 없다. 401이면 처음부터 다시 한다.
+3. 애플이 Services ID의 Return URL(`APPLE_CALLBACK_URL`, 이 서버의 `/v1/auth/apple-web/callback`)로 form_post한다. 서버는 identity token을 확인하고 authorization code를 애플 토큰으로 바꾼 뒤 `dearby://auth/apple?code=<1회용>`으로 돌려보낸다. 취소면 `?error=cancelled`, 그 밖의 실패는 `?error=failed`다. 주소에 토큰은 싣지 않는다.
+4. 앱은 그 code와 verifier로 `POST /v1/auth/apple-web`(로그인) 또는 `POST /v1/identities/apple-web`(연결)을 부른다. 결과 code는 10분, 한 번만 쓰고, verifier가 없는 다른 앱은 바꿔 갈 수 없다. 401이면 처음부터 다시 한다.
 
 애플은 https Return URL만 받고 localhost를 받지 않는다. 그래서 로컬 서버로는 웹 방식을 끝까지 확인할 수 없다(https 터널이 필요하다).
 
@@ -186,7 +187,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 연결(`POST /v1/identities/…`)로는 바꾸지 않는다. 이미 이 계정에 연결된 외부 계정을 다시 연결하면 그대로 204다.
 
-### 연결: POST /v1/identities/{google|apple|discord}, POST /v1/me/identities/apple/web/exchange
+### 연결: POST /v1/identities/{google|apple|apple-web|discord}
 
 로그인한 상태에서 다른 제공자의 증표를 로그인과 같은 본문으로 보낸다. 같은 확인을 거쳐 204.
 
@@ -226,7 +227,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 | `JWT_ISSUER` | access token의 `iss`(필수) |
 | `APPLE_CLIENT_IDS` | identity token `aud`로 받을 값(쉼표 구분): iOS 번들 ID, Services ID |
 | `APPLE_SERVICES_ID` | 웹 방식 인가 요청의 client_id |
-| `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple/callback`, https) |
+| `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple-web/callback`, https) |
 | `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY_PATH` | 애플 토큰 받기·폐기용 `.p8` 키(이 기기의 파일 경로) |
 | `GOOGLE_CLIENT_IDS` | ID 토큰 `aud`로 허용할 OAuth 클라이언트 id(쉼표 구분) |
 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` | 디스코드 개발자 포털 앱의 Client ID·Client Secret("디스코드 연결"과 같은 앱) |

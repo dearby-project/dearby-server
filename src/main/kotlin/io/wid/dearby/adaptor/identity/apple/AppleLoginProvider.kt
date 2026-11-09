@@ -265,7 +265,7 @@ data class AppleIdTokenCredential(
     @field:Size(max = 200) val displayName: String? = null,
 ) : AppleCredential
 
-// 웹 방식의 마지막 단계: 콜백이 앱 주소로 돌려준 1회용 code와 앱이 만든 verifier(web/start에 보낸 해시의 원래 값)
+// 웹 방식의 마지막 단계: 콜백이 앱 주소로 돌려준 1회용 code와 앱이 만든 verifier(apple-web/start에 보낸 해시의 원래 값)
 data class AppleWebCredential(val code: UUID, @field:NotBlank val verifier: String) : AppleCredential
 
 // 애플 계정: email은 받은 그대로(가린 이메일일 수 있다), 이름은 첫 인가 때만 온다. clientId는 토큰을 받은 앱(번들 ID 또는 Services ID),

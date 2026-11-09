@@ -26,41 +26,40 @@ import java.time.OffsetDateTime
 // 설정 화면 "연결된 로그인"(docs/api/auth.md "내 계정"): 연결된 외부 계정 목록·연결·해제. 로그인 필요(@RolesAllowed USER).
 // 연결 본문은 그 제공자의 로그인 본문과 같고 같은 확인을 거친다(제공자별 엔드포인트, 모두 같은 AuthService.link). 성공 204,
 // 다른 Dearby 계정에 연결된 외부 계정 409 IDENTITY_ALREADY_LINKED, 이 계정에 같은 제공자의 다른 계정이 이미 있으면 409 PROVIDER_ALREADY_LINKED.
-// 주소는 /v1/identities 아래다(내 목록은 /me). 애플 웹 방식 연결만 로그인 주소를 정할 때까지 옛 주소(/v1/me/identities/…)에 두어
-// 클래스 경로를 /v1로 두고 메서드마다 전체 경로를 적는다
+// 내 목록은 /identities/me다(토큰의 사용자)
 @RestController
-@RequestMapping("/v1")
+@RequestMapping("/v1/identities")
 class IdentityController(private val userService: UserService, private val authService: AuthService) {
 
     @RolesAllowed(UserRole.Name.USER)
-    @GetMapping("/identities/me")
+    @GetMapping("/me")
     fun list(user: User) = IdentityListResponse(userService.identities(user.id).map(IdentityResponse::from))
 
     @RolesAllowed(UserRole.Name.USER)
-    @PostMapping("/identities/google")
+    @PostMapping("/google")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun google(@Valid @RequestBody credential: GoogleCredential, user: User) = authService.link(user.id, credential)
 
     @RolesAllowed(UserRole.Name.USER)
-    @PostMapping("/identities/apple")
+    @PostMapping("/apple")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun apple(@Valid @RequestBody credential: AppleIdTokenCredential, user: User) =
         authService.link(user.id, credential)
 
-    // 애플 웹 방식(Android): /v1/auth/apple/web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier. 로그인 주소 결정 대기라 옛 주소 그대로
+    // 애플 웹 방식(Android): /v1/auth/apple-web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier
     @RolesAllowed(UserRole.Name.USER)
-    @PostMapping("/me/identities/apple/web/exchange")
+    @PostMapping("/apple-web")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun appleWeb(@Valid @RequestBody credential: AppleWebCredential, user: User) = authService.link(user.id, credential)
 
     @RolesAllowed(UserRole.Name.USER)
-    @PostMapping("/identities/discord")
+    @PostMapping("/discord")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun discord(@Valid @RequestBody credential: DiscordCredential, user: User) = authService.link(user.id, credential)
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404
     @RolesAllowed(UserRole.Name.USER)
-    @DeleteMapping("/identities/{provider}")
+    @DeleteMapping("/{provider}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun unlink(@PathVariable("provider") provider: IdentityProvider, user: User) = authService.unlink(user.id, provider)
 }

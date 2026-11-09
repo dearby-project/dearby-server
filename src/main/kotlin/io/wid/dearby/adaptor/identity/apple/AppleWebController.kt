@@ -13,14 +13,15 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 // 애플 웹 방식(Android, docs/api/auth.md "애플"): 인가 주소 받기 → 애플 form_post 콜백 → 앱 주소(dearby://auth/apple)로 1회용 code.
-// 마지막 단계는 SignInController의 /apple/web/exchange(로그인) 또는 IdentityController의 /apple/web/exchange(연결). 토큰 없이 받는다(@PermitAll)
+// 마지막 단계는 SignInController의 POST /v1/auth/apple-web(로그인) 또는 IdentityController의 POST /v1/identities/apple-web(연결).
+// 애플 웹 방식 주소는 apple-web 한 칸으로 묶는다(2026-11-09 사용자 결정). 토큰 없이 받는다(@PermitAll)
 @RestController
-@RequestMapping("/v1/auth/apple")
+@RequestMapping("/v1/auth/apple-web")
 class AppleWebController(private val appleLoginProvider: AppleLoginProvider) {
 
     // 앱이 Custom Tab으로 열 애플 인가 주소. Services ID·콜백 주소가 없으면 503
     @PermitAll
-    @PostMapping("/web/start")
+    @PostMapping("/start")
     fun start(@Valid @RequestBody request: AppleWebStartRequest) =
         AppleWebStartResponse(appleLoginProvider.startWeb(request.verifierHash))
 
