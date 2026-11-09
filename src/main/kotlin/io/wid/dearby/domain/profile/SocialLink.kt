@@ -63,6 +63,10 @@ enum class SocialLinkType(val label: String, val kind: SocialLinkKind, private v
     // 공식: 3~30자, 글자 또는 글자·숫자·밑줄, 공백·문장부호 없음, 숫자만으로는 안 된다
     PINTEREST("Pinterest", SocialLinkKind.USERNAME, Regex("(?!\\d+$)[A-Za-z0-9_]{3,30}")),
 
+    // 공식 규칙을 확인하지 못했다. Instagram과 연결한 계정은 사용자 이름이 Instagram과 같다고 알려져 있어
+    // 연락처 Instagram과 같은 문자(영문·숫자·마침표·밑줄)와 30자만 본다. 주소는 앞에 @를 붙인다(threads.com/@이름)
+    THREADS("Threads", SocialLinkKind.USERNAME, Regex("[A-Za-z0-9._]{1,30}")),
+
     // 사용자 이름 대신 페이지 주소를 받고 형식만 본다(2026-11-09 사용자 결정 "노션은 링크 추가하면 링크 검증만 하자", #20)
     NOTION("Notion", SocialLinkKind.PAGE_URL),
     ;
