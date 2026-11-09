@@ -144,13 +144,14 @@ MyProfile:
 | 호스트 | 무엇인가 | 근거(2026-11-09 확인) |
 | --- | --- | --- |
 | `notion.site`와 그 하위 도메인(`이름.notion.site`) | 웹에 게시한(Publish) 페이지. 하위 도메인은 사용자가 정한다 | [Manage your Notion Sites](https://www.notion.com/help/manage-your-notion-sites), 페이지 객체의 `public_url` 예시 [developers.notion.com/reference/page](https://developers.notion.com/reference/page) |
-| `app.notion.com` | 앱의 페이지 주소(`app.notion.com/p/…`). 2026년 6월부터 Notion이 notion.so 대신 쓴다 | [Notion API 변경 기록](https://developers.notion.com/page/changelog) "Notion app links in API responses use the new app domain", Manage your Notion Sites "Internally, you will still see the URL as app.notion.com/p/acme" |
-| `notion.so`·`www.notion.so` | 그 전의 앱 페이지 주소. 지금도 열린다 | 같은 변경 기록 "Existing notion.so links continue to open correctly", [2025-09-03 업그레이드 FAQ](https://developers.notion.com/guides/get-started/upgrade-faqs-2025-09-03)의 `https://notion.so/workspace/…` 예시 |
+| `notion.so`·`www.notion.so` | 앱의 페이지 주소(2026년 6월 전). 지금도 열린다 | [Notion API 변경 기록](https://developers.notion.com/page/changelog) "Existing notion.so links continue to open correctly", [2025-09-03 업그레이드 FAQ](https://developers.notion.com/guides/get-started/upgrade-faqs-2025-09-03)의 `https://notion.so/workspace/…` 예시 |
+
+- 결정을 기다리는 것: `app.notion.com`. 2026년 6월부터 Notion 앱이 페이지 주소로 `app.notion.com/p/…`를 쓰고(같은 변경 기록 "Notion app links in API responses use the new app domain", [Manage your Notion Sites](https://www.notion.com/help/manage-your-notion-sites) "Internally, you will still see the URL as app.notion.com/p/acme", [Notion 소유 도메인 목록](https://www.notion.com/help/allowlist-ip)), 지금 앱에서 복사하는 워크스페이스 페이지 주소가 이 모양이다. 지시받은 호스트 목록에는 없어 지금은 거절한다(더하면 이 호스트 하나만, `SocialLink.kt`의 한 줄).
 
 - 사용자 정보(`@`)가 든 주소는 거절한다(`https://notion.so@다른.호스트`처럼 보이는 곳과 실제 호스트가 다를 수 있다).
 - 500자까지(`links`의 주소와 같다). 경로·쿼리·조각은 보지 않는다: 게시한 사이트는 경로에 페이지 id가 없을 수 있고(유료 요금제의 slug, 도메인 첫 화면) 앱 주소에는 `?v=`·`#블록` 같은 것이 붙는다.
 - 받지 않는 것: 사용자 지정 도메인(유료 요금제에서 Notion Sites를 자기 도메인으로 게시한 페이지)은 주소만으로 Notion 페이지인지 가릴 수 없어 받지 않는다. `notion.com`·`www.notion.com`은 안내·마케팅 사이트(`/help` 등)라 받지 않는다(개발자 문서 예시에 `https://notion.com/…` 페이지 주소가 있지만 지금은 열리지 않는다).
-- 앱 주소(notion.so·app.notion.com)는 워크스페이스 안 페이지라 "웹에서 링크가 있는 누구나"를 켜지 않았으면 다른 사람이 열 수 없다. Notion은 게시한 페이지의 notion.site 주소를 공유하라고 안내한다([Public pages and web publishing](https://www.notion.com/help/public-pages-and-web-publishing)). 서버는 공개 여부를 열어 보지 않는다.
+- 앱 주소(notion.so)는 워크스페이스 안 페이지라 "웹에서 링크가 있는 누구나"를 켜지 않았으면 다른 사람이 열 수 없다. Notion은 게시한 페이지의 notion.site 주소를 공유하라고 안내한다([Public pages and web publishing](https://www.notion.com/help/public-pages-and-web-publishing)). 서버는 공개 여부를 열어 보지 않는다.
 - Notion은 주소 모양이 다시 바뀔 수 있다고 밝혔다("their domain and path format may change again"). 호스트 목록은 `SocialLink.kt`의 한 곳에 있다.
 
 ### 공개용 프로필

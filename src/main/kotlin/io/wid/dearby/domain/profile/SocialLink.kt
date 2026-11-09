@@ -81,9 +81,10 @@ enum class SocialLinkType(val label: String, val kind: SocialLinkKind, private v
 // 소셜 링크를 넣는 법: 사용자 이름 입력, 페이지 주소 입력, 그 서비스 계정 연결
 enum class SocialLinkKind { USERNAME, PAGE_URL, CONNECTED }
 
-// Notion 페이지 주소의 호스트(docs/api/profile.md "Notion", 2026-11-09 Notion 공식 안내로 확인): 웹에 게시한 페이지(이름.notion.site)와
-// 앱의 페이지 주소(app.notion.com, 그 전의 notion.so·www.notion.so). 사용자 지정 도메인은 형식으로 가릴 수 없어 받지 않는다
-private val NOTION_HOSTS = setOf("notion.so", "www.notion.so", "app.notion.com", "notion.site")
+// Notion 페이지 주소의 호스트(지시받은 목록, 근거는 docs/api/profile.md "Notion 페이지 주소"): 웹에 게시한 페이지(이름.notion.site)와
+// 앱의 페이지 주소(notion.so·www.notion.so). 2026년 6월부터 앱이 쓰는 app.notion.com을 더할지는 결정을 기다린다.
+// 사용자 지정 도메인은 형식으로 가릴 수 없어 받지 않는다
+private val NOTION_HOSTS = setOf("notion.so", "www.notion.so", "notion.site")
 private const val NOTION_SITE_SUFFIX = ".notion.site"
 private const val NOTION_URL_MAX = 500
 
@@ -97,6 +98,6 @@ private fun requireNotionPageUrl(url: String) {
     val valid = uri != null && host != null && uri.scheme?.lowercase() == "https" && uri.rawUserInfo == null &&
         (host in NOTION_HOSTS || host.endsWith(NOTION_SITE_SUFFIX))
     if (!valid) {
-        throw InvalidInputException("Notion 페이지 주소는 https로 시작하는 notion.site·notion.so·app.notion.com 주소여야 합니다")
+        throw InvalidInputException("Notion 페이지 주소는 https로 시작하는 notion.site·notion.so 주소여야 합니다")
     }
 }
