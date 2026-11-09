@@ -16,6 +16,7 @@ import org.jooq.DSLContext
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
+import java.time.OffsetDateTime
 
 // 신고(reports). 유일 키(처리 전 신고)·외래 키(신고한 사람·처리한 관리자) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 사용자 외래 키 위반은 그 계정이 막 지워진 것이다(access token은 1분 동안 남는다). 대상(target_id)에는 외래 키가 없다
@@ -90,6 +91,9 @@ class JooqReportRepository(private val dslContext: DSLContext) : ReportRepositor
         val condition = REPORTS.REPORT_DOMAIN.eq(reportDomain.name)
         return if (status == null) condition else condition.and(REPORTS.STATUS.eq(status.name))
     }
+
+    override fun deleteCreatedBefore(before: OffsetDateTime): Int =
+        dslContext.deleteFrom(REPORTS).where(REPORTS.CREATED_AT.lt(before)).execute()
 
     private fun accountNotFound(userId: UserId?, e: DataIntegrityViolationException) =
         AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: $userId", e)

@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.PushTokensRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PUSH_TOKENS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.notification.required.PushTokenRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
@@ -9,6 +10,7 @@ import io.wid.dearby.domain.notification.DevicePlatform
 import io.wid.dearby.domain.notification.PushToken
 import io.wid.dearby.domain.notification.PushTokenId
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
@@ -39,12 +41,19 @@ class JooqPushTokenRepository(private val dslContext: DSLContext) : PushTokenRep
         throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: ${pushToken.userId}", e)
     }
 
-    override fun findAllByUser(userId: UserId): List<PushToken> =
-        dslContext.selectFrom(PUSH_TOKENS).where(PUSH_TOKENS.USER_ID.eq(userId)).fetch(::pushToken)
+    override fun findAllByUser(userId: UserId): List<PushToken> = dslContext.selectFrom(PUSH_TOKENS)
+        .where(PUSH_TOKENS.USER_ID.eq(userId), PUSH_TOKENS.USER_ID.notIn(withdrawnUsers()))
+        .fetch(::pushToken)
 
     override fun delete(userId: UserId, pushTokenId: PushTokenId): Boolean = dslContext.deleteFrom(PUSH_TOKENS)
         .where(PUSH_TOKENS.ID.eq(pushTokenId), PUSH_TOKENS.USER_ID.eq(userId))
         .execute() == 1
+
+    override fun deleteOfWithdrawnUsers(): Int =
+        dslContext.deleteFrom(PUSH_TOKENS).where(PUSH_TOKENS.USER_ID.`in`(withdrawnUsers())).execute()
+
+    // 탈퇴한 계정(users를 읽기만 한다)
+    private fun withdrawnUsers() = DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.isNotNull)
 
     private fun pushToken(record: PushTokensRecord) = PushToken(
         id = record.id!!,
