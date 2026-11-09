@@ -45,6 +45,7 @@
 | --- | --- | --- | --- |
 | GET /v1/organizations?page=&size= | 없음 | 없음 | 200 `{items: [요약], totalCount}` |
 | GET /v1/organizations/{id} | 없음 | 없음 | 200 조직 |
+| GET /v1/organizations/{id}/children?page=&size= | 없음 | 없음 | 200 `{items: [요약], totalCount}` |
 | POST /v1/organizations | ADMIN | 조직 본문 | 201 조직 |
 | PUT /v1/organizations/{id} | ADMIN | 조직 본문 | 200 조직 |
 | DELETE /v1/organizations/{id} | ADMIN | 없음 | 204 |
@@ -60,14 +61,13 @@
   "initial": "삼",
   "ancestors": [
     {"id": "0b7e…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1528A4", "initial": "삼"}
-  ],
-  "children": []
+  ]
 }
 ```
 
 - `ancestors`는 상위 조직 사슬이다. 최상위가 맨 앞이고 마지막이 바로 위 상위 조직이며, 최상위 조직이면 빈 목록이다. ⑦의 경로 줄(삼성 › 삼성전자)은 `ancestors` 뒤에 이 조직을 붙인 순서이고, ⑥의 드롭다운(이 조직부터 위로)은 그 반대 순서다.
-- `children`은 바로 아래 하위 조직이다(이름 순). 그 아래는 그 조직을 다시 조회한다.
-- 요약(목록의 `items`, `ancestors`, `children`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`만 싣는다.
+- 하위 조직은 싣지 않는다. ⑦의 하위 조직 칸은 `GET /v1/organizations/{id}/children`으로 쪽을 나눠 받는다(2026-11-09 사용자 결정, #29).
+- 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`만 싣는다.
 - `logoUrl`은 그 조직에 저장한 값 그대로다. 상위 조직의 로고를 물려받아 채우지 않는다.
 
 ### GET /v1/organizations
@@ -79,6 +79,12 @@
 ### GET /v1/organizations/{id}
 
 없으면 404다. `{id}` 자리는 UUID만 받으므로 UUID 모양이 아니면 400이다.
+
+### GET /v1/organizations/{id}/children
+
+- 바로 아래 하위 조직만 준다. 그 아래는 그 하위 조직으로 다시 부른다.
+- 정렬과 `page`·`size` 규칙(400 포함)은 목록과 같다. `totalCount`는 그 조직의 바로 아래 하위 조직 수다.
+- 없는 조직이면 404, 하위 조직이 없으면 빈 `items`와 `totalCount` 0이다. `{id}`가 UUID 모양이 아니면 400이다.
 
 ### POST /v1/organizations
 

@@ -37,6 +37,15 @@ class OrganizationController(private val organizationService: OrganizationServic
     @GetMapping("/{id}")
     fun get(@PathVariable("id") id: UUID) = OrganizationResponse.from(organizationService.get(id))
 
+    // 바로 아래 하위 조직의 이름 순 목록. page·size는 목록과 같다. 없는 조직 404, id가 UUID 모양이 아니면 400
+    @PermitAll
+    @GetMapping("/{id}/children")
+    fun children(
+        @PathVariable("id") id: UUID,
+        @RequestParam("page", defaultValue = "0") page: Int,
+        @RequestParam("size", defaultValue = "20") size: Int,
+    ) = OrganizationListResponse.from(organizationService.children(id, page, size))
+
     // 201과 만든 조직. 없는 상위 조직 400
     @RolesAllowed(UserRole.Name.ADMIN)
     @PostMapping

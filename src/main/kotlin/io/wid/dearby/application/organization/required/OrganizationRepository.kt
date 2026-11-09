@@ -10,13 +10,15 @@ interface OrganizationRepository {
 
     fun findById(id: OrganizationId): Organization?
 
-    // 바로 아래 하위 조직(이름 순)
-    fun findChildren(parentId: OrganizationId): List<Organization>
-
     // 이름 순 목록에서 offset번째부터 limit개
     fun findPage(offset: Long, limit: Int): List<Organization>
 
     fun count(): Int
+
+    // 바로 아래 하위 조직의 이름 순 목록에서 offset번째부터 limit개
+    fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization>
+
+    fun countChildren(parentId: OrganizationId): Int
 
     /**
      * 조직을 저장한다. 만든 시각은 지금이다.

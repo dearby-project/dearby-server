@@ -16,7 +16,7 @@ import java.util.UUID
 class OrganizationService(private val organizationRepository: OrganizationRepository) {
 
     /**
-     * id로 찾은 조직과 상위 조직 사슬·바로 아래 하위 조직.
+     * id로 찾은 조직과 상위 조직 사슬.
      * @throws NotFoundException 없는 조직일 때
      */
     @Throws(NotFoundException::class)
@@ -30,10 +30,22 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true)
     fun list(page: Int, size: Int): OrganizationPage {
-        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
-        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
-        val organizations = organizationRepository.findPage(page.toLong() * size, size)
+        val organizations = organizationRepository.findPage(offsetOf(page, size), size)
         return OrganizationPage(organizations, organizationRepository.count())
+    }
+
+    /**
+     * 바로 아래 하위 조직의 이름 순 목록 한 쪽(page는 0부터)과 전체 하위 조직 수.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * @throws NotFoundException 없는 조직일 때
+     */
+    @Throws(InvalidInputException::class, NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun children(id: OrganizationId, page: Int, size: Int): OrganizationPage {
+        val offset = offsetOf(page, size)
+        if (organizationRepository.findById(id) == null) throw notFound(id)
+        val children = organizationRepository.findChildren(id, offset, size)
+        return OrganizationPage(children, organizationRepository.countChildren(id))
     }
 
     /**
@@ -82,11 +94,8 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         if (!organizationRepository.delete(id)) throw notFound(id)
     }
 
-    private fun detail(organization: Organization) = OrganizationDetail(
-        organization,
-        organization.parentId?.let(::chainUpTo).orEmpty(),
-        organizationRepository.findChildren(organization.id),
-    )
+    private fun detail(organization: Organization) =
+        OrganizationDetail(organization, organization.parentId?.let(::chainUpTo).orEmpty())
 
     // parentId 조직부터 최상위까지 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 parentId 조직).
     // 저장된 계층이 어긋나 같은 조직을 다시 만나도 멈춘다
@@ -99,6 +108,13 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
             nextId = next.parentId
         }
         return chain.toList()
+    }
+
+    // 쪽 번호·크기를 확인하고 그 쪽 첫 조직의 위치를 돌려준다(목록·하위 조직 목록 공통)
+    private fun offsetOf(page: Int, size: Int): Long {
+        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
+        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
+        return page.toLong() * size
     }
 
     private fun notFound(id: OrganizationId) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $id")

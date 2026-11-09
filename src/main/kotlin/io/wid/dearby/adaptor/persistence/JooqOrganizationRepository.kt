@@ -7,8 +7,10 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.impl.DSL.noCondition
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
@@ -22,19 +24,15 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun findById(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).fetchOne()?.toOrganization()
 
-    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
-    override fun findChildren(parentId: OrganizationId): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
-        .where(ORGANIZATIONS.PARENT_ID.eq(parentId))
-        .orderBy(ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
-        .fetch { it.toOrganization() }
-
-    override fun findPage(offset: Long, limit: Int): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
-        .orderBy(ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
-        .limit(limit)
-        .offset(offset)
-        .fetch { it.toOrganization() }
+    override fun findPage(offset: Long, limit: Int): List<Organization> = findPageWhere(noCondition(), offset, limit)
 
     override fun count(): Int = dslContext.fetchCount(ORGANIZATIONS)
+
+    override fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization> =
+        findPageWhere(ORGANIZATIONS.PARENT_ID.eq(parentId), offset, limit)
+
+    override fun countChildren(parentId: OrganizationId): Int =
+        dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.PARENT_ID.eq(parentId))
 
     override fun create(organization: Organization) {
         translated(organization) {
@@ -71,6 +69,15 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun lockHierarchy() {
         dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", HIERARCHY_LOCK)
     }
+
+    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
+    private fun findPageWhere(condition: Condition, offset: Long, limit: Int): List<Organization> =
+        dslContext.selectFrom(ORGANIZATIONS)
+            .where(condition)
+            .orderBy(ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
+            .limit(limit)
+            .offset(offset)
+            .fetch { it.toOrganization() }
 
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
