@@ -1,6 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.reports
 
-import io.wid.dearby.adaptor.web.v1.me.userId
+import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.report.ReportDraft
 import io.wid.dearby.application.report.ReportPage
 import io.wid.dearby.application.report.ReportService

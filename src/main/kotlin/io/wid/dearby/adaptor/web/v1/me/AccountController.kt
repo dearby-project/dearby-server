@@ -1,8 +1,8 @@
 package io.wid.dearby.adaptor.web.v1.me
 
+import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.UserService
-import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.user.IdentityProvider
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
@@ -49,6 +49,3 @@ class AccountController(private val userService: UserService, private val authSe
 data class MeResponse(val id: UUID, val createdAt: OffsetDateTime, val signInMethods: SignInMethodsResponse)
 
 data class SignInMethodsResponse(val apple: Boolean, val google: Boolean, val discord: Boolean)
-
-// access token의 sub = 사용자 id(JwtTokenService)
-internal fun Jwt.userId(): UserId = UUID.fromString(subject)

@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.me
 
+import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.profile.MyProfile
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException

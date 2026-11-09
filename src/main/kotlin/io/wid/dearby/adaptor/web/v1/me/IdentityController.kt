@@ -4,6 +4,7 @@ import io.wid.dearby.adaptor.identity.apple.AppleIdTokenCredential
 import io.wid.dearby.adaptor.identity.apple.AppleWebCredential
 import io.wid.dearby.adaptor.identity.discord.DiscordCredential
 import io.wid.dearby.adaptor.identity.google.GoogleCredential
+import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.application.user.UserService

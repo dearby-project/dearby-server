@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.me
 
+import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.project.RelatedAppPreview
 import io.wid.dearby.domain.project.AppLinkType
