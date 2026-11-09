@@ -1,13 +1,15 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
-import io.wid.dearby.application.profile.MyProfile
-import io.wid.dearby.application.profile.ProfilePatch
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.profile.Contact
+import io.wid.dearby.domain.profile.ContactType
 import io.wid.dearby.domain.profile.Profile
-import io.wid.dearby.domain.profile.ProfileFields
+import io.wid.dearby.domain.profile.ProfileEdit
 import io.wid.dearby.domain.profile.ProfileLink
+import io.wid.dearby.domain.profile.PublicProfile
 import io.wid.dearby.domain.profile.SocialLink
+import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -33,11 +35,11 @@ import java.util.Optional
 @RequestMapping("/v1/profiles")
 class ProfileController(private val profileService: ProfileService) {
 
-    // 다른 사람의 기본 프로필(시안 ㉗-i 교환 전): 이름·핸들·직업·소개만. 비로그인도 이것을 본다(2026-11-09 사용자 결정, #18).
+    // 다른 사람의 공개용 프로필(시안 ㉗-i 교환 전): 핸들·이름과 주인이 공개로 켠 항목만(#33). 비로그인도 이것을 본다(#18).
     // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
     @PermitAll
     @GetMapping("/{handle}")
-    fun get(@PathVariable("handle") handle: String) = BasicProfileResponse.from(profileService.findByHandle(handle))
+    fun get(@PathVariable("handle") handle: String) = PublicProfileResponse.from(profileService.publicProfile(handle))
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
@@ -48,13 +50,15 @@ class ProfileController(private val profileService: ProfileService) {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@RequestBody request: ProfileRequest, user: User) =
-        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toFields()))
+        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toEdit()))
 
     // 보낸 칸만 바꾼다(핸들 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/me")
-    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User) =
-        MyProfileResponse.from(profileService.patch(user.id, request?.toPatch() ?: ProfilePatch()))
+    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User): MyProfileResponse {
+        val patch = request ?: ProfilePatchRequest()
+        return MyProfileResponse.from(profileService.patch(user.id, patch.handle?.orElse(""), patch.toEdit()))
+    }
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
     // 내 지금 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
@@ -66,89 +70,181 @@ class ProfileController(private val profileService: ProfileService) {
     }
 }
 
-// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다
+// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33)
 data class ProfileRequest(
     val handle: String? = null,
     val name: String? = null,
     val job: String? = null,
+    val jobPublic: Boolean? = null,
     val bio: String? = null,
+    val bioPublic: Boolean? = null,
     val socialLinks: List<SocialLinkBody>? = null,
     val links: List<ProfileLinkBody>? = null,
+    val contacts: List<ContactBody>? = null,
 ) {
-    // 나머지 규칙은 ProfileService가 ProfileFields.normalized로 확인한다
-    fun toFields() = ProfileFields(
-        name = name.orEmpty(),
+    // 나머지 규칙은 Profile.create가 확인한다. 핸들은 따로 넘긴다
+    fun toEdit() = ProfileEdit(
+        name = name,
         job = job,
+        jobPublic = jobPublic,
         bio = bio,
+        bioPublic = bioPublic,
         socialLinks = socialLinks.orEmpty().map(SocialLinkBody::toSocialLink),
         links = links.orEmpty().map(ProfileLinkBody::toProfileLink),
+        contacts = contacts.orEmpty().map(ContactBody::toContact),
     )
 }
 
 // 고치기(PATCH) 본문: 보낸 칸만 바꾼다. 칸마다 안 보냄(null)·null을 보냄(Optional.empty, Jackson이 JSON null을 빈 Optional로 읽는다)·값으로 나뉜다.
-// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다
+// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links·contacts는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
+// 공개 여부(jobPublic·bioPublic)는 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다
 data class ProfilePatchRequest(
     val handle: Optional<String>? = null,
     val name: Optional<String>? = null,
     val job: Optional<String>? = null,
+    val jobPublic: Boolean? = null,
     val bio: Optional<String>? = null,
+    val bioPublic: Boolean? = null,
     val socialLinks: Optional<List<SocialLinkBody>>? = null,
     val links: Optional<List<ProfileLinkBody>>? = null,
+    val contacts: Optional<List<ContactBody>>? = null,
 ) {
-    fun toPatch() = ProfilePatch(
-        handle = handle?.orElse(""),
+    // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
+    fun toEdit() = ProfileEdit(
         name = name?.orElse(""),
         job = job?.orElse(""),
+        jobPublic = jobPublic,
         bio = bio?.orElse(""),
+        bioPublic = bioPublic,
         socialLinks = socialLinks?.orElse(emptyList())?.map(SocialLinkBody::toSocialLink),
         links = links?.orElse(emptyList())?.map(ProfileLinkBody::toProfileLink),
+        contacts = contacts?.orElse(emptyList())?.map(ContactBody::toContact),
     )
 }
 
-// 요청과 응답이 같은 모양이다. type은 소문자(github·instagram)
-data class SocialLinkBody(val type: String, val url: String) {
-    // 모르는 종류만 여기서 400으로 막는다. 주소 규칙은 ProfileFields.normalized가 본다
-    fun toSocialLink() =
-        SocialLink(SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"), url)
+// 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest·threads·tiktok·facebook·x·notion).
+// username은 그 서비스의 사용자 이름이고
+// 주소는 클라이언트가 붙인다. Notion만 username 대신 url(페이지 주소)이고 다른 쪽 칸은 null이다.
+// public은 교환 전 프로필에 보일지(요청에서 빼거나 null이면 비공개, #33)
+data class SocialLinkBody(
+    val type: String,
+    val username: String? = null,
+    val url: String? = null,
+    val public: Boolean? = null,
+) {
+    // 모르는 종류는 400. 연결 종류(github)와 값의 형식은 SocialLink.entered가 본다. 종류에 맞지 않는 쪽 칸은 보지 않는다
+    fun toSocialLink(): SocialLink {
+        val socialLinkType = SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다")
+        val value = if (socialLinkType.kind == SocialLinkKind.PAGE_URL) url else username
+        return SocialLink.entered(socialLinkType, value, public == true)
+    }
+
+    companion object {
+        fun from(socialLink: SocialLink) = SocialLinkBody(
+            type = socialLink.type.apiName,
+            username = socialLink.usernameOrNull(),
+            url = socialLink.urlOrNull(),
+            public = socialLink.isPublic,
+        )
+    }
 }
 
-// 요청과 응답이 같은 모양이다. title은 선택
-data class ProfileLinkBody(val url: String, val title: String? = null) {
-    fun toProfileLink() = ProfileLink(url, title)
+// 요청과 응답이 같은 모양이다. title은 선택, public은 SocialLinkBody와 같다
+data class ProfileLinkBody(val url: String, val title: String? = null, val public: Boolean? = null) {
+    fun toProfileLink() = ProfileLink.entered(url, title, public == true)
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), links는 넣은 순서, joinedAt은 가입 시각
+// 요청과 응답이 같은 모양이다. type은 소문자(email·phone·instagram·discord), value는 이메일 주소·전화번호·사용자 이름이다
+// (Instagram 주소는 클라이언트가 붙인다). externalId는 연결 종류의 그 계정 id(디스코드 사용자 id, 프로필 주소에 쓴다, #59)이고
+// 다른 종류는 null이다. 요청에서는 보지 않는다. public은 SocialLinkBody와 같다
+data class ContactBody(
+    val type: String,
+    val value: String? = null,
+    val externalId: String? = null,
+    val public: Boolean? = null,
+) {
+    // 모르는 종류는 400. 연결 종류(discord)와 값의 형식은 Contact.entered가 본다
+    fun toContact(): Contact {
+        val contactType = ContactType.fromApiName(type) ?: throw InvalidInputException("모르는 연락처 종류입니다")
+        return Contact.entered(contactType, value, public == true)
+    }
+
+    companion object {
+        fun from(contact: Contact) =
+            ContactBody(contact.type.apiName, contact.value, contact.externalId, contact.isPublic)
+    }
+}
+
+// 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐
+// 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion),
+// links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord),
+// joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
 data class MyProfileResponse(
     val handle: String,
     val name: String,
     val job: String?,
+    val jobPublic: Boolean,
     val bio: String?,
+    val bioPublic: Boolean,
     val socialLinks: List<SocialLinkBody>,
     val links: List<ProfileLinkBody>,
+    val contacts: List<ContactBody>,
     val joinedAt: OffsetDateTime,
 ) {
     companion object {
-        fun from(myProfile: MyProfile): MyProfileResponse {
-            val fields = myProfile.profile.fields
-            return MyProfileResponse(
-                handle = myProfile.profile.handle,
-                name = fields.name,
-                job = fields.job,
-                bio = fields.bio,
-                socialLinks = fields.socialLinks.map { SocialLinkBody(it.type.apiName, it.url) },
-                links = fields.links.map { ProfileLinkBody(it.url, it.title) },
-                joinedAt = myProfile.joinedAt,
-            )
-        }
+        fun from(profile: Profile) = MyProfileResponse(
+            handle = profile.handle,
+            name = profile.name,
+            job = profile.job,
+            jobPublic = profile.jobPublic,
+            bio = profile.bio,
+            bioPublic = profile.bioPublic,
+            socialLinks = profile.socialLinks.map(SocialLinkBody::from),
+            links = profile.links.map { ProfileLinkBody(it.url, it.title, it.isPublic) },
+            contacts = profile.contacts.map(ContactBody::from),
+            joinedAt = profile.createdAt,
+        )
     }
 }
 
-data class BasicProfileResponse(val handle: String, val name: String, val job: String?, val bio: String?) {
+// 공개용 프로필(#33, Profile.publicView): 핸들·이름은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null),
+// 소셜 링크·링크·연락처는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
+data class PublicProfileResponse(
+    val handle: String,
+    val name: String,
+    val job: String?,
+    val bio: String?,
+    val socialLinks: List<PublicSocialLinkResponse>,
+    val links: List<PublicProfileLinkResponse>,
+    val contacts: List<PublicContactResponse>,
+) {
     companion object {
-        fun from(profile: Profile) =
-            BasicProfileResponse(profile.handle, profile.fields.name, profile.fields.job, profile.fields.bio)
+        fun from(publicProfile: PublicProfile) = PublicProfileResponse(
+            handle = publicProfile.handle,
+            name = publicProfile.name,
+            job = publicProfile.job,
+            bio = publicProfile.bio,
+            socialLinks = publicProfile.socialLinks.map {
+                PublicSocialLinkResponse(it.type.apiName, it.usernameOrNull(), it.urlOrNull())
+            },
+            links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
+            contacts = publicProfile.contacts.map { PublicContactResponse(it.type.apiName, it.value, it.externalId) },
+        )
     }
 }
+
+// SocialLinkBody에서 공개 여부를 뺀 모양이다
+data class PublicSocialLinkResponse(val type: String, val username: String?, val url: String?)
+
+// 응답의 username·url 칸: Notion은 url, 다른 종류는 username에 값을 싣는다
+private fun SocialLink.usernameOrNull() = value.takeIf { type.kind != SocialLinkKind.PAGE_URL }
+
+private fun SocialLink.urlOrNull() = value.takeIf { type.kind == SocialLinkKind.PAGE_URL }
+
+data class PublicProfileLinkResponse(val url: String, val title: String?)
+
+// ContactBody에서 공개 여부를 뺀 모양이다. 공개로 켠 항목만 실리므로 디스코드 id도 공개로 켰을 때만 나간다
+data class PublicContactResponse(val type: String, val value: String, val externalId: String?)
 
 // available이 false면 reason은 HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN 중 하나다
 data class HandleAvailabilityResponse(val available: Boolean, val reason: String?)

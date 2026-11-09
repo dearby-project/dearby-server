@@ -1,82 +1,122 @@
 package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.profile.required.ProfileRepository
-import io.wid.dearby.application.user.UserService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.Contact
+import io.wid.dearby.domain.profile.ContactType
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.HandleRules
 import io.wid.dearby.domain.profile.Profile
-import io.wid.dearby.domain.profile.ProfileFields
+import io.wid.dearby.domain.profile.ProfileEdit
+import io.wid.dearby.domain.profile.ProfileErrors
+import io.wid.dearby.domain.profile.PublicProfile
+import io.wid.dearby.domain.profile.SocialLink
+import io.wid.dearby.domain.profile.SocialLinkType
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
-// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기(보낸 칸만, 핸들 포함), 핸들 사용 가능 확인, 핸들로 다른 사람 프로필 찾기.
-// user와 따로 둔 도메인이다. user는 이 클래스를 모르고, 여기서는 계정이 있는지와 가입 시각만 UserService로 읽는다(한 방향).
+// 프로필(docs/api/profile.md): 내 프로필 만들기·고치기(보낸 칸만, 핸들 포함), 소셜 링크 연결·끊기·공개 여부, 연락처 공개 여부, 핸들 사용 가능 확인,
+// 핸들로 다른 사람 프로필 찾기. user와 따로 둔 도메인이고 user를 부르지 않는다(user도 이 클래스를 모른다).
+// 바꾸는 규칙은 Profile의 메서드에 있고 여기서는 불러오기·잠금, 저장소로 하는 확인(핸들 사용 중)과 시각 넘기기, 메서드 부르기,
+// 저장과 트랜잭션만 한다(#35). 고치기는 모두 프로필 행을 잠그고 불러와 같은 프로필의 고치기가 겹치지 않는다.
+// 계정이 지워졌는지는 따로 찾지 않는다: 만들 때는 저장소가 사용자 FK 위반을 401로 바꾸고, 탈퇴한 계정의 프로필은 저장소가 찾지 않아
+// 보기·고치기는 404다(#22, 그 행은 핸들을 2년 쥔다).
 // 처음에는 프로필이 없다. 가입할 때 만들지 않고 사용자가 핸들과 이름을 넣어 만든다(2026-11-09 사용자 결정).
 // 핸들을 바꾸면 옛 핸들은 바로 풀린다. 옛 핸들 기록은 두지 않는다(2026-11-09 사용자 결정)
 @Service
-class ProfileService(private val profileRepository: ProfileRepository, private val userService: UserService) {
+class ProfileService(private val profileRepository: ProfileRepository) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * 내 프로필과 가입 시각.
-     * @throws AuthenticationFailedException 토큰은 맞지만 계정이 지워졌을 때
-     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND)
+     * 내 프로필.
+     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
      */
-    @Throws(AuthenticationFailedException::class, NotFoundException::class)
+    @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun myProfile(userId: UserId): MyProfile {
-        val joinedAt = joinedAt(userId)
-        val profile = profileRepository.find(userId) ?: throw ProfileErrors.notFound("No profile for user $userId")
-        return MyProfile(profile, joinedAt)
-    }
+    fun myProfile(userId: UserId): Profile = profileRepository.find(userId) ?: throw notFound(userId)
 
     /**
-     * 프로필을 처음 만든다. 핸들 규칙은 바꾸기와 같다.
-     * @throws AuthenticationFailedException 계정이 지워졌을 때
+     * 프로필을 처음 만든다(Profile.create). 핸들을 다른 사람이 쓰는지는 여기서 저장소로 확인해 넘기고, 만든 시각이 가입 시각이 된다.
+     * 동시에 같은 핸들로 만들면 저장할 때의 유일 키 충돌이 HANDLE_TAKEN이 된다.
+     * 디스코드 연락처는 저장소가 연결된 디스코드 계정에서 읽어 채우므로 저장한 뒤 다시 읽어 돌려준다(내 프로필 보기와 같은 모양).
+     * @throws AuthenticationFailedException 계정이 지워졌을 때(사용자 FK 위반, 토큰은 1분 동안 남는다)
      * @throws ConflictException 이미 프로필이 있을 때(PROFILE_ALREADY_EXISTS), 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
-     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 항목이 규칙에 맞지 않을 때
+     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때
      */
     @Throws(AuthenticationFailedException::class, ConflictException::class, InvalidInputException::class)
     @Transactional
-    fun create(userId: UserId, handle: String, fields: ProfileFields): MyProfile {
-        val joinedAt = joinedAt(userId)
+    fun create(userId: UserId, handle: String, profileEdit: ProfileEdit): Profile {
         if (profileRepository.find(userId) != null) throw ProfileErrors.alreadyExists(userId)
-        val profile = Profile(userId, usableHandle(handle), fields.normalized())
+        val profile = Profile.create(userId, handle, takenByOther(userId, handle), profileEdit, now())
         profileRepository.create(profile)
-        return MyProfile(profile, joinedAt)
+        return checkNotNull(profileRepository.find(userId)) { "Created profile missing: $userId" }
     }
 
     /**
-     * 보낸 칸만 바꾼다(ProfilePatch에서 null인 칸은 그대로). 항목 규칙은 지금 항목에 보낸 칸을 합친 결과에 적용한다.
-     * 핸들을 보냈고 지금 핸들과 다르면 바꾼다. 옛 핸들은 바로 풀려 다른 사람이 쓸 수 있다.
-     * 프로필 행을 잠가 같은 사용자의 고치기가 겹치지 않게 하고, 핸들과 다른 칸을 한 트랜잭션에서 바꾼다. 바뀐 것이 없으면 쓰지 않는다.
-     * @throws AuthenticationFailedException 계정이 지워졌을 때
-     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND)
-     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 항목이 규칙에 맞지 않을 때
+     * 보낸 칸만 바꾼다: 핸들 밖의 칸은 Profile.edit, 핸들을 보냈으면 Profile.changeHandle. 옛 핸들은 바로 풀려 다른 사람이 쓸 수 있다.
+     * 형식 오류(400)를 모두 본 뒤 사용 중(409)을 보도록 칸을 먼저 합친다. 핸들과 다른 칸을 한 트랜잭션에서 바꾸고 바뀐 것이 없으면 쓰지 않는다.
+     * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
+     * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때
      * @throws ConflictException 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
      */
-    @Throws(
-        AuthenticationFailedException::class,
-        NotFoundException::class,
-        InvalidInputException::class,
-        ConflictException::class,
-    )
+    @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun patch(userId: UserId, profilePatch: ProfilePatch): MyProfile {
-        val joinedAt = joinedAt(userId)
-        val newHandle = profilePatch.handle?.let(::usableHandle)
-        val currentHandle =
-            profileRepository.lockHandle(userId) ?: throw ProfileErrors.notFound("No profile for user $userId")
-        val currentFields = load(userId).fields
-        val fields = profilePatch.applyTo(currentFields).normalized()
-        if (newHandle != null && newHandle != currentHandle) profileRepository.updateHandle(userId, newHandle)
-        if (fields != currentFields) profileRepository.updateFields(userId, fields)
-        return MyProfile(load(userId), joinedAt)
+    fun patch(userId: UserId, handle: String?, profileEdit: ProfileEdit): Profile = update(userId) { current ->
+        val edited = current.edit(profileEdit)
+        handle?.let { edited.changeHandle(it, takenByOther(userId, it)) } ?: edited
+    }
+
+    /**
+     * 연결 종류의 소셜 링크를 넣는다(Profile.connect). 그 서비스 계정 확인은 부르는 쪽(SocialLinkService)이 트랜잭션 밖에서 끝낸다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
+     * @throws ConflictException 그 종류에 다른 계정이 이미 연결돼 있을 때(SOCIAL_LINK_ALREADY_CONNECTED)
+     */
+    @Throws(NotFoundException::class, ConflictException::class)
+    @Transactional
+    fun connectSocialLink(userId: UserId, type: SocialLinkType, username: String, externalId: String): SocialLink {
+        val profile = update(userId) { it.connect(type, username, externalId) }
+        return checkNotNull(profile.socialLink(type)) { "Connected $type missing" }
+    }
+
+    /**
+     * 그 종류의 소셜 링크를 끊는다(Profile.disconnect).
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 그 종류가 연결돼 있지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun disconnectSocialLink(userId: UserId, type: SocialLinkType) {
+        update(userId) { it.disconnect(type) }
+    }
+
+    /**
+     * 그 종류의 소셜 링크를 교환 전 프로필에 보일지 바꾼다(Profile.changeVisibility, #33).
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 그 종류가 연결돼 있지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun changeSocialLinkVisibility(userId: UserId, type: SocialLinkType, isPublic: Boolean): SocialLink {
+        val profile = update(userId) { it.changeVisibility(type, isPublic) }
+        return checkNotNull(profile.socialLink(type)) { "Changed $type missing" }
+    }
+
+    /**
+     * 그 종류의 연락처를 교환 전 프로필에 보일지 바꾼다(Profile.changeContactVisibility, #33). 지금은 디스코드만 이 길로 바꾼다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 그 종류가 없을 때(디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못했을 때)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun changeContactVisibility(userId: UserId, type: ContactType, isPublic: Boolean): Contact {
+        val profile = update(userId) { it.changeContactVisibility(type, isPublic) }
+        return checkNotNull(profile.contact(type)) { "Changed $type missing" }
     }
 
     // 핸들을 쓸 수 있으면 null. 형식·예약어를 먼저 보고, 다른 사람의 지금 핸들이면 TAKEN. 내 지금 핸들은 쓸 수 있다.
@@ -85,33 +125,54 @@ class ProfileService(private val profileRepository: ProfileRepository, private v
     fun checkHandle(userId: UserId, handle: String): HandleProblem? {
         val normalized = HandleRules.normalize(handle)
         HandleRules.problemOf(normalized)?.let { return it }
-        val owner = profileRepository.findByHandle(normalized)?.userId
-        return HandleProblem.TAKEN.takeIf { owner != null && owner != userId }
+        return HandleProblem.TAKEN.takeIf { takenByOther(userId, normalized) }
     }
 
     /**
      * 지금 그 핸들을 쓰는 프로필.
-     * @throws NotFoundException 그 핸들의 프로필이 없을 때(PROFILE_NOT_FOUND): 프로필을 만들지 않았거나 계정을 지웠거나
+     * @throws NotFoundException 그 핸들의 프로필이 없을 때(PROFILE_NOT_FOUND): 프로필을 만들지 않았거나 탈퇴했거나
      *   바꾸기 전의 옛 핸들
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun findByHandle(handle: String): Profile {
+    fun findByHandle(handle: String): Profile = profileByHandle(handle)
+
+    /**
+     * 그 핸들의 교환 전 프로필(Profile.publicView, #33): 핸들·이름과 주인이 공개로 켠 항목만.
+     * @throws NotFoundException findByHandle과 같다
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun publicProfile(handle: String): PublicProfile = profileByHandle(handle).publicView()
+
+    // 하루 한 번 파기(#22): 복구 기간(30일)이 지난 탈퇴 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다
+    @Transactional
+    fun destroyWithdrawn(at: OffsetDateTime) {
+        val destroyed = profileRepository.destroyWithdrawnBefore(at - Retention.RESTORE, at)
+        log.info("Retention profiles: destroyed {} profiles", destroyed)
+    }
+
+    // 프로필 행을 잠그고 불러와 바꾸기를 적용하고, 바뀌었으면 저장한다(고친 시각은 지금)
+    private fun update(userId: UserId, change: (Profile) -> Profile): Profile {
+        val current = profileRepository.findForUpdate(userId) ?: throw notFound(userId)
+        val profile = change(current)
+        if (profile != current) profileRepository.update(profile, now())
+        return profile
+    }
+
+    private fun profileByHandle(handle: String): Profile {
         val normalized = HandleRules.normalize(handle)
         return profileRepository.findByHandle(normalized)
             ?: throw ProfileErrors.notFound("No profile for handle $normalized")
     }
 
-    // 가입 시각은 user가 공개한 기능으로 읽는다. 계정이 지워졌으면 AuthenticationFailedException(401)
-    private fun joinedAt(userId: UserId): OffsetDateTime = userService.createdAt(userId)
-
-    // 형식·예약어를 확인한 소문자 핸들
-    private fun usableHandle(raw: String): String {
-        val handle = HandleRules.normalize(raw)
-        HandleRules.problemOf(handle)?.let { throw ProfileErrors.handle(it, handle) }
-        return handle
+    // 그 핸들(받은 그대로, 소문자로 바꿔 찾는다)을 다른 사람이 지금 쓰는지
+    private fun takenByOther(userId: UserId, handle: String): Boolean {
+        val owner = profileRepository.findUserIdByHandle(HandleRules.normalize(handle))
+        return owner != null && owner != userId
     }
 
-    // 같은 트랜잭션에서 방금 쓰고 잠근 행이라 없을 수 없다
-    private fun load(userId: UserId): Profile = checkNotNull(profileRepository.find(userId)) { "No profile: $userId" }
+    private fun notFound(userId: UserId) = ProfileErrors.notFound("No profile for user $userId")
+
+    private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 }

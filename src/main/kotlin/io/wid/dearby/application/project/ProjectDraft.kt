@@ -13,5 +13,5 @@ data class ProjectDraft(
     val gitHubRepositories: List<GitHubRepository>,
 )
 
-// 사용자가 넣은 관련 앱 링크와 이름. 이름은 Google Play·웹에만 쓰고 App Store는 공개 조회한 이름을 쓴다
+// 사용자가 넣은 관련 앱 링크와 이름. 이름은 Google Play·웹과 App Store에서 찾지 못한 앱에 쓰고, App Store에서 찾은 앱은 공개 조회한 이름을 쓴다
 data class RelatedAppLink(val url: String, val name: String?)

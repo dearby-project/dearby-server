@@ -25,17 +25,19 @@ class JwtTokenService(
     override fun issue(user: User) = TokenPair(
         accessToken = accessToken(user),
         refreshToken = refreshTokenRepository.issue(user.id, jwtProperties.refreshTokenTtl),
-        user = AuthenticatedUser(user.id, user.roles),
+        user = AuthenticatedUser(user.id, user.grantedRoles),
     )
 
     override fun consumeRefreshToken(refreshToken: String): UserId? = refreshTokenRepository.consume(refreshToken)
+
+    override fun revokeAll(userId: UserId) = refreshTokenRepository.deleteAll(userId)
 
     private fun accessToken(user: User): String {
         val now = Instant.now()
         val claims = JwtClaimsSet.builder()
             .issuer(jwtProperties.issuer)
             .subject(user.id.toString())
-            .claim(TokenClaims.ROLES, user.roles.map { it.name })
+            .claim(TokenClaims.ROLES, user.grantedRoles.map { it.name })
             .issuedAt(now)
             .expiresAt(now + jwtProperties.accessTokenTtl)
             .build()

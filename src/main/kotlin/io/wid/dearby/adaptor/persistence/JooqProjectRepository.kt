@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProjectsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECT_GITHUB_REPOSITORIES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROJECT_RELATED_APPS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.project.required.ProjectRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
@@ -17,6 +18,7 @@ import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 import io.wid.dearby.domain.project.RelatedApp
 import io.wid.dearby.domain.project.RepositoryRole
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Result
 import org.jooq.impl.DSL
@@ -30,19 +32,21 @@ import java.time.ZoneOffset
 
 // 프로젝트와 딸린 관련 앱·GitHub 저장소(projects·project_related_apps·project_github_repositories). 연·월은 그달 1일의 date로 둔다.
 // create·replace는 여러 테이블에 쓰므로 여기서 한 트랜잭션으로 묶는다. 넘겨 주기만 하는 application 컴포넌트를 따로 두지 않으려는 것이고,
-// App Store 조회(네트워크)는 ProjectService가 트랜잭션 밖에서 끝낸 뒤 부른다
+// App Store 조회(네트워크)는 ProjectService가 트랜잭션 밖에서 끝낸 뒤 부른다.
+// 지운 프로젝트(deleted_at)는 찾기·고치기에서 빼고 30일 뒤 행을 지운다(#22). 프로젝트는 주인만 보므로 탈퇴한 주인은 따로 거르지 않는다
+// (탈퇴한 계정의 토큰은 USER 역할이 없어 부르지 못한다)
 @Repository
 class JooqProjectRepository(private val dslContext: DSLContext) : ProjectRepository {
 
     override fun findAllByUser(userId: UserId): List<Project> = projects(
         dslContext.selectFrom(PROJECTS)
-            .where(PROJECTS.USER_ID.eq(userId))
+            .where(PROJECTS.USER_ID.eq(userId), LIVE)
             .orderBy(PROJECTS.POSITION, PROJECTS.CREATED_AT)
             .fetch(),
     )
 
     override fun find(projectId: ProjectId): Project? =
-        projects(dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId)).fetch()).singleOrNull()
+        projects(dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), LIVE).fetch()).singleOrNull()
 
     // 목록 맨 뒤(그 사용자의 가장 큰 순서 + 1)에 둔다. 동시에 만들어 순서가 같아지면 만든 시각으로 가른다.
     // 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
@@ -77,7 +81,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
     override fun replace(project: Project): Boolean {
         val locked = dslContext.selectOne()
             .from(PROJECTS)
-            .where(PROJECTS.ID.eq(project.id), PROJECTS.USER_ID.eq(project.userId))
+            .where(PROJECTS.ID.eq(project.id), PROJECTS.USER_ID.eq(project.userId), LIVE)
             .forUpdate()
             .fetchOne() != null
         if (!locked) return false
@@ -96,8 +100,22 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
         return true
     }
 
-    override fun delete(userId: UserId, projectId: ProjectId): Boolean =
-        dslContext.deleteFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId)).execute() == 1
+    override fun delete(userId: UserId, projectId: ProjectId, at: OffsetDateTime): Boolean = dslContext.update(PROJECTS)
+        .set(PROJECTS.DELETED_AT, at)
+        .where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId), LIVE)
+        .execute() == 1
+
+    override fun destroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): Int =
+        dslContext.deleteFrom(PROJECTS)
+            .where(
+                PROJECTS.DELETED_AT.lt(deletedBefore)
+                    .or(
+                        PROJECTS.USER_ID.`in`(
+                            DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(withdrawnBefore)),
+                        ),
+                    ),
+            )
+            .execute()
 
     // 관련 앱·저장소는 넣은 순서가 position(0부터)이다
     private fun insertItems(project: Project) {
@@ -177,5 +195,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
 
     private companion object {
         const val USER_FOREIGN_KEY = "projects_user_id_fkey" // PostgreSQL 기본 이름
+
+        val LIVE: Condition = PROJECTS.DELETED_AT.isNull // 지우지 않은 프로젝트
     }
 }

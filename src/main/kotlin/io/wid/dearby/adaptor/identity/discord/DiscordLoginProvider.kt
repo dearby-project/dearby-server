@@ -31,7 +31,7 @@ import tools.jackson.databind.JsonNode
 
 // 디스코드 로그인 확인(docs/api/auth.md "디스코드", 2026-11-08 사용자 결정: 구글·애플과 같은 ID 토큰 구조).
 // 앱·웹이 PKCE(S256)로 받은 인가 코드를 client secret과 code_verifier로 바꾸고 → id_token 확인(디스코드 공개키 서명, iss https://discord.com,
-// aud = DISCORD_CLIENT_ID, 만료) → sub로 계정 → /users/@me(같은 사용자인지, 이름·아바타·인증된 이메일).
+// aud = DISCORD_CLIENT_ID, 만료) → sub로 계정 → /users/@me(같은 사용자인지, 이름·아바타·인증된 이메일·사용자 이름).
 // state는 클라이언트가 확인하고 서버 상태는 없다. 디스코드 토큰은 저장하지 않는다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 디스코드 오류 이름만)
 @Component
 @EnableConfigurationProperties(DiscordProperties::class)
@@ -94,6 +94,7 @@ class DiscordLoginProvider(
             email,
             cleanDisplayName(user.text("global_name") ?: user.text("username")),
             avatarUrl,
+            user.text("username"),
         )
     }
 
@@ -172,12 +173,14 @@ data class DiscordCredential(
     override val provider: IdentityProvider get() = IdentityProvider.DISCORD
 }
 
-// 디스코드 계정: id_token의 sub(사용자 id), /users/@me의 인증된 email, global_name 또는 username, 아바타 주소
+// 디스코드 계정: id_token의 sub(사용자 id), /users/@me의 인증된 email, global_name 또는 username, 아바타 주소,
+// 친구 추가에 쓰는 username(프로필 연락처의 디스코드, #49). username은 디스코드가 준 그대로이고 형식을 보지 않는다
 data class DiscordIdentity(
     override val subject: String,
     override val email: String?,
     override val displayName: String?,
     override val avatarUrl: String?,
+    override val username: String?,
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.DISCORD
 }

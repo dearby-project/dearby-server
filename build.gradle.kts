@@ -41,6 +41,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     // 외부 로그인 제공자 호출(공개키·토큰 교환·사용자 조회). 시간 제한은 spring.http.clients
     implementation("org.springframework.boot:spring-boot-starter-restclient")
+    // FCM 보내기(adaptor/push/fcm)의 OAuth access token. 서비스 계정 키로 받고 만료 전까지 다시 쓴다(Google 공식 라이브러리)
+    implementation("com.google.auth:google-auth-library-oauth2-http:1.57.0")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.flywaydb:flyway-database-postgresql")
@@ -64,6 +66,11 @@ kotlin {
 // 로컬 실행은 local 프로필(application-local.yaml이 .env.local을 읽는다). SPRING_PROFILES_ACTIVE로 바꿀 수 있다
 tasks.bootRun {
     environment("SPRING_PROFILES_ACTIVE", System.getenv("SPRING_PROFILES_ACTIVE") ?: "local")
+}
+
+// 운영 이미지(Dockerfile)가 담는 실행 jar. 이름을 고정해 Dockerfile이 버전과 무관하게 집는다
+tasks.bootJar {
+    archiveFileName.set("app.jar")
 }
 
 // jOOQ 코드 생성용 DB 접속 정보: -P 속성 > 환경 변수 > 로컬 compose의 postgres-test(이 DB 전용 계정이라 비밀이 아니다).
@@ -152,6 +159,10 @@ detekt {
 listOf("runKtlintCheckOverMainSourceSet", "runKtlintFormatOverMainSourceSet").forEach {
     tasks.named<BaseKtLintCheckTask>(it) { setSource(file("src/main/kotlin")) }
 }
+
+// ktlint 작업은 위반이 있던 파일을 지운 뒤에도 그 지적을 기억하고 UP-TO-DATE로 넘겨 계속 실패한다(플러그인 14.2.0, #46).
+// 검사는 몇 초라 늘 새로 돌린다
+tasks.withType<BaseKtLintCheckTask>().configureEach { outputs.upToDateWhen { false } }
 
 // 린트 도구는 자기가 빌드된 Kotlin 컴파일러로 돌아야 한다. Spring 의존성 관리가 모든 설정의 Kotlin을 프로젝트 버전으로 맞추므로
 // 린트 도구 설정에서는 도구가 요청한 버전으로 되돌린다(ktlint-gradle FAQ, detekt 문서 "Gradle runtime dependencies")

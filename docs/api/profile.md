@@ -3,12 +3,12 @@
 2026-11-09 결정: 프로필은 user와 따로 둔 도메인이다(profile이 user를 참조하고 user는 profile을 모른다). 처음에는 프로필이 없고, 사용자가 핸들과 이름을 넣어 직접 만든다. 가입할 때 만들지 않고 핸들도 자동으로 정하지 않는다.
 
 - 공통 규칙(경로 `/v1`, JSON camelCase, 시각 ISO 8601, 오류 본문 ProblemDetail과 `code`, Bearer 인증과 핸들러 인가 애너테이션)은 [로그인 API](auth.md) "공통"과 같다.
-- 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정, ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j3 명함 고치기.
+- 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정(연락처 묶음 포함), ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j·㉗-j3 명함 고치기(연락처·링크).
 - 사진과 버전 기록은 아직 없다.
 
 ## 주소
 
-API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
+프로필 API 주소는 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 연결해서 넣는 소셜 링크(GitHub)만 `/v1/social-links/{종류}`, 연결해서 들어오는 연락처(디스코드)의 공개 여부만 `/v1/contacts/{종류}`다. 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
 
 - 내 프로필은 `/v1/profiles/me`로 가리키고 서버가 토큰의 사용자로 찾는다.
 - 문자 그대로의 경로(`/me`, `/handle/{handle}`)가 `/{handle}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`·`handle`은 핸들 예약어다(아래 "예약어").
@@ -18,21 +18,26 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, job?, bio?, socialLinks?, links?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, socialLinks?, links?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 `{handle, name, job, bio}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts}` |
+| POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
+| PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
+| DELETE /v1/social-links/github | USER | 없음 | 204 |
+| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
-고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405).
+고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "socialLinks": [{"type": "github", "url": "https://github.com/doyun"}, {"type": "instagram", "url": "https://instagram.com/doyun"}], "links": [{"url": "https://doyun.dev", "title": "블로그"}, {"url": "https://notion.so/doyun", "title": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다. `links`도 늘 배열이고 넣은 순서로 온다.
-- `joinedAt`은 계정 가입 시각이다(`users.created_at`). 화면에는 "2026년 10월에 가입"처럼 보인다.
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
+- `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
+- `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
 ## 내 프로필
 
@@ -44,7 +49,9 @@ MyProfile:
 {"title": "Not Found", "status": 404, "detail": "프로필을 찾을 수 없습니다", "instance": "/v1/profiles/me", "code": "PROFILE_NOT_FOUND"}
 ```
 
-`PATCH /v1/profiles/me`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다. 토큰은 맞지만 계정이 지워졌으면 내 프로필 경로는 모두 401이다.
+`PATCH /v1/profiles/me`도 프로필이 없으면 같은 404다. 핸들 사용 가능 확인은 프로필이 없어도 부를 수 있다.
+
+토큰은 맞지만 계정이 지워졌으면(access token은 1분 동안 남는다) 만들기는 401이다. 보기·고치기는 계정과 함께 프로필도 지워져 위와 같은 404 `PROFILE_NOT_FOUND`다. 서버는 프로필 경로에서 계정을 따로 찾지 않는다(#25): 만들기는 저장할 때의 사용자 FK 위반으로 지워진 계정을 안다.
 
 ### 만들기: POST /v1/profiles
 
@@ -57,17 +64,22 @@ MyProfile:
 
 프로필 수정 화면의 완료(㉗-b)와 핸들 바꾸기 시트(㉗-c2)가 함께 쓴다(2026-11-09 사용자 결정). 보낸 칸만 바꾸고 200과 MyProfile을 준다.
 
-| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links` |
+| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links`·`contacts` |
 | --- | --- | --- | --- |
 | 칸을 빼면 | 그대로 | 그대로 | 그대로 |
 | `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
 | 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
 
+`jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
+
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
+
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
 - `handle`을 보내면 아래 "핸들" 규칙(형식·예약어·사용 중)을 적용한다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다. 바꾸면 옛 핸들은 바로 풀린다(아래 "핸들 바꾸기").
 - 핸들과 다른 칸을 같이 보내면 한 트랜잭션에서 바꾼다. 하나라도 틀리면(예: 새 핸들과 빈 이름) 아무것도 바뀌지 않는다.
-- 같은 사용자의 고치기가 겹치면 프로필 행을 잠가 차례로 처리한다.
+- 형식 오류(400)를 모두 본 뒤 핸들 사용 중(409)을 본다. 사용 중인 핸들과 규칙에 맞지 않는 칸을 함께 보내면 400이다.
+- 같은 프로필의 고치기·GitHub 연결·공개 여부(GitHub·디스코드)·끊기가 겹치면 프로필 행을 잠그고 불러와 차례로 처리한다(fixabley/dearby-server#35).
 
 ### 항목
 
@@ -76,30 +88,250 @@ MyProfile:
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `socialLinks` | | `[{type, url}]`, 종류마다 하나, `url`은 http·https 주소 500자까지 | ㉗-j3 GitHub·인스타그램 |
-| `links` | | `[{url, title?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
+| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
+| `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
+| `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
+| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
 - 줄바꿈(`\n`)은 소개만 받는다. `\r\n`은 `\n`으로 바꾼다. 이름·직업의 줄바꿈과 그 밖의 제어 문자(탭 등)는 400이다.
-- 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
-- 소셜 링크 주소가 그 서비스의 주소인지(GitHub 링크가 github.com인지)는 보지 않는다.
+- `links`의 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
 - 시안에 길이 숫자가 없어 화면 배치로 정했다. 이름은 사진 옆 큰 글씨 한 줄이고 직업도 한 줄이라 짧게 두었다. 소개는 화면에 3줄까지 보이는 것을 기준으로 영문 3줄쯤인 150자로 두었다(한글로 3줄을 넘으면 화면에서 줄임표로 자른다).
 - `links`의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09). `links`는 소개 링크 하나(`bioLink`)를 대신한다: 2026-11-09 사용자 결정으로 `bioLink`를 없애고 링크 여러 개를 둔다. 요청에 `bioLink`를 보내면 모르는 칸이라 무시한다.
-- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`). 바꿀 때는 `ProfileFields`와 마이그레이션을 함께 바꾼다.
+- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`, `V9__profile_social_link_username.sql`). 바꿀 때는 `Profile`·`ProfileLink`·`SocialLinkType`과 마이그레이션을 함께 바꾼다.
 
-### 소셜 링크 종류
+### 소셜 링크
 
-| `type` | 이름 |
+2026-11-09 사용자 결정(fixabley/dearby-server#20): 주소 대신 그 서비스의 사용자 이름을 저장하고 주소(도메인)는 앱이 붙인다. Notion만 사용자 이름 대신 페이지 주소를 받고 서버는 형식만 본다("노션은 링크 추가하면 링크 검증만 하자").
+
+| `type` | 이름 | 넣는 법 | 앱이 붙이는 주소 |
+| --- | --- | --- | --- |
+| `github` | GitHub | GitHub 연결(아래 "GitHub 연결") | `https://github.com/{username}` |
+| `linkedin` | LinkedIn | 사용자 이름 입력 | `https://www.linkedin.com/in/{username}` |
+| `behance` | Behance | 사용자 이름 입력 | `https://www.behance.net/{username}` |
+| `pinterest` | Pinterest | 사용자 이름 입력 | `https://www.pinterest.com/{username}` |
+| `threads` | Threads | 사용자 이름 입력 | `https://www.threads.com/@{username}` |
+| `tiktok` | TikTok | 사용자 이름 입력(연결은 나중에, #62) | `https://www.tiktok.com/@{username}` |
+| `facebook` | Facebook | 사용자 이름 입력(사용자 이름이 없으면 숫자 사용자 ID) | `https://www.facebook.com/{username}` |
+| `x` | X | 사용자 이름 입력 | `https://x.com/{username}` |
+| `notion` | Notion | 페이지 주소 입력(`url`) | 받은 주소 그대로(아래 "Notion 페이지 주소") |
+
+- 응답에는 이 순서로 온다. 모르는 종류(예전의 `instagram` 포함)는 400이다.
+- 순서는 넣는 법으로 묶었다: 연결하는 GitHub, 사용자 이름을 입력하는 종류, 페이지 주소를 입력하는 Notion. Threads(#57), TikTok(#61), Facebook(#63), X(#64)는 사용자 이름 종류의 끝에 차례로 더해 이미 있던 종류의 순서를 바꾸지 않았다.
+- Threads·TikTok 주소는 경로의 사용자 이름 앞에 `@`가 붙는다. 저장한 값에는 `@`가 없으니(입력의 앞 `@` 하나는 뗀다) 앱이 붙인다. `threads.com`이 지금 주소다: 옛 주소 `www.threads.net/@이름`과 `@`를 뺀 `www.threads.com/이름`은 `www.threads.com/@이름`으로 넘어간다(301, 2026-11-09 확인). TikTok은 `tiktok.com/@이름`이 `www.tiktok.com/@이름`으로 넘어가고(301) `@`를 뺀 `www.tiktok.com/이름`은 404 쪽으로 간다(302, 2026-11-09 확인). TikTok 도움말도 사용자 이름이 `@username` 꼴로 프로필 주소를 이룬다고 적는다(아래 "사용자 이름 형식").
+- Facebook은 사용자 이름을 정하지 않은 계정의 주소가 `facebook.com/profile.php?id=숫자`다. 이 숫자(사용자 ID)는 사용자 이름이 없어도 만들어지고 다른 사람이 ID로 프로필을 볼 수 있다고 Facebook이 적는다([사용자 이름과 사용자 ID](https://www.facebook.com/help/211813265517027)). 그래서 사용자 이름 칸에 그 숫자를 넣고, 앱은 같은 꼴(`www.facebook.com/{숫자}`)로 주소를 붙인다. 로그인한 브라우저에서 `facebook.com/4`와 `profile.php?id=4`가 모두 그 프로필(`facebook.com/zuck`)로 열렸다(2026-11-10). 사용자 이름이 없는 계정의 숫자 주소는 확인하지 못했다. `profile.php?id=…` 주소를 통째로 넣으면 다른 종류처럼 400이고 `@`는 붙이지 않는다.
+- X 주소는 `x.com/{username}`이다. 옛 주소 `twitter.com/이름`은 `x.com/이름`으로 넘어가고(301), `x.com/@이름`도 `/이름`으로 넘어간다(301, 2026-11-10 확인). 앱은 `@` 없이 붙인다.
+- 인스타그램은 소셜 링크에서 뺐다. 프로필 연락처로 옮겼다(아래 "연락처", #49). 소셜 링크의 `socialLinks`에 `instagram`을 보내면 400이다. Notion은 OAuth로 연결하지 않는다(#21은 보류).
+- 사용자 이름은 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
+- 주소를 통째로 붙여 넣으면 형식에 맞지 않아 400이다. 앱은 입력 칸 앞에 주소 앞부분(`linkedin.com/in/`)을 보여 주고 사용자 이름만 받는다.
+- 입력 종류는 본인 계정·페이지인지 확인하지 않는다. 남의 사용자 이름이나 페이지도 넣을 수 있으니 화면에서 본인 확인된 링크처럼 보이지 않게 한다. 본인 확인이 되는 것은 GitHub뿐이다.
+- 종류를 늘릴 때는 `SocialLinkType`과 `profile_social_links`의 check를 마이그레이션으로 함께 바꾼다.
+
+#### 사용자 이름 형식
+
+공식 규칙이 있으면 그대로 따르고, 공식 규칙이 없거나 실제 주소가 공식 규칙보다 넓으면 주소에 안전한 문자만 본다. 맞는 이름을 막지 않으려는 것이다. 모두 2026-11-09에 확인했다.
+
+| `type` | 서버가 확인하는 형식 | 근거 |
+| --- | --- | --- |
+| `linkedin` | 글자(라틴 외 글자 포함)·숫자·하이픈 3~100자 | 공식: 직접 정하는 주소는 3~100자이고 공백·기호·특수문자와 "LinkedIn"이라는 단어를 쓸 수 없으며 대소문자를 가리지 않는다([도움말 a542685](https://www.linkedin.com/help/linkedin/answer/a542685)). 하이픈은 공식 문구에 없지만 프로필을 만들 때 자동으로 정해지는 주소에 하이픈·숫자가 섞이고 악센트 글자 같은 라틴 외 글자도 들어간다는 보고가 있어 받는다 |
+| `behance` | 영문·숫자·밑줄·하이픈 1~100자(저장 칸 길이) | 공식 도움말에 형식 규칙이 없다([주소 바꾸기 안내](https://help.behance.net/hc/en-us/articles/204484884)는 바꾸는 곳만 적는다). 비공식 안내가 말하는 문자(영문·숫자·밑줄·하이픈, 3~40자)만 보고 길이는 막지 않는다 |
+| `pinterest` | 영문·숫자·밑줄 3~30자, 숫자만은 안 된다 | 공식: 글자만 또는 글자·숫자·밑줄, 3~30자, 공백·문장부호 없음, 숫자만으로는 안 된다([Edit your profile](https://help.pinterest.com/en/article/edit-your-profile) "Edit your username") |
+| `threads` | 영문·숫자·마침표·밑줄 1~30자(연락처 `instagram`과 같다) | 공식 규칙을 확인하지 못했다. Threads API 문서는 `username`을 "Handle or unique username on Threads."라고만 적는다([Threads Profiles](https://developers.facebook.com/docs/threads/threads-profiles)). Instagram과 연결한 계정은 사용자 이름을 Instagram에서 바꾸고 Threads에 함께 적용된다는 도움말([Where to manage settings for Threads](https://help.instagram.com/1207185479989246))은 본문이 열리지 않아 검색 요약(표의 "Name and username" 줄: 바꾸는 곳 Instagram, 적용되는 곳 Threads and Instagram)으로만 봤다. 그래서 Instagram과 같은 규칙으로 보고 연락처 Instagram(아래 "연락처")의 문자와 길이를 쓴다. Instagram 없이 이메일·전화로 만든 Threads 프로필도 있다([Open Terms Archive 메모](https://opentermsarchive.org/en/memos/threads-expands-profile-creation-beyond-instagram-users/), 2025-05-14 개인정보처리방침 변경). 그 사용자 이름 규칙은 확인하지 못했다 |
+| `tiktok` | 영문·숫자·밑줄·마침표 2~24자, 끝은 마침표가 아니다 | 공식: "Your username must contain 2 to 24 characters.", "Usernames can only contain letters, numbers, underscores, and periods. However, periods can't be added to the end of a username."([Changing your username](https://support.tiktok.com/en/getting-started/setting-up-your-profile/changing-your-username), 본문은 스크립트로 그려져 브라우저로 읽었다. 한국어판은 "영문, 숫자, 밑줄, 마침표"). 사용자 이름은 30일에 한 번 바꿀 수 있다(같은 도움말) |
+| `facebook` | 영문·숫자·마침표 1~100자(저장 칸 길이). 숫자 사용자 ID도 이 형식에 맞는다 | 공식(2026-11-10, 한국어판을 브라우저로 읽었다): "사용자 이름에는 영숫자(A-Z, 0-9)와 마침표(.)만 포함할 수 있습니다", "사용자 이름은 5자 이상이어야 합니다", 마침표와 대문자로 사용자 이름을 구별하지 않는다(johnsmith55와 John.Smith55는 같다)([맞춤 사용자 이름 가이드라인](https://www.facebook.com/help/105399436216001)). 5자는 새로 정하는 이름의 규칙이고 실제 주소에는 더 짧은 예전 이름이 있어(`facebook.com/zuck`, 4자) 길이는 막지 않는다. 최대 길이도 공식 문구에 없다. Facebook은 앞으로 알파벳이 아닌 문자를 지원할 수 있다고 적는다([사용자 이름 찾기·바꾸기](https://www.facebook.com/help/162586890471598)). 그때 넓힌다 |
+| `x` | 영문·숫자·밑줄 1~15자 | 공식(2026-11-10, 브라우저로 읽었다): "Your username cannot be longer than 15 characters.", "A username can only contain alphanumeric characters (letters A-Z, numbers 0-9) with the exception of underscores"([Help with username registration](https://help.x.com/en/managing-your-account/x-username-rules)), "Your username must be more than 4 characters long and can be up to 15 characters or less."([How to change your X username](https://help.x.com/en/managing-your-account/change-x-handle)). 최소 길이는 새로 정하는 이름의 규칙이고 실제로는 더 짧은 예전 이름이 열려(`x.com/ev`, 2자) 막지 않는다 |
+| `github` | 확인하지 않는다 | GitHub가 준 `login`을 그대로 저장하고 계정은 바뀌지 않는 GitHub 사용자 id로 가린다(GitHub 문서에도 개인 계정 사용자 이름 규칙은 없다) |
+
+- 확인하지 않는 것: LinkedIn의 "LinkedIn" 단어 금지, Facebook의 도메인 확장자(.com 등)·일반 단어 금지, X의 "X"·"Admin" 단어 금지, 서비스마다의 예약어와 중복, 실제로 있는 계정인지.
+- 확인하지 못한 것: LinkedIn 자동 주소에 한글이 들어가는지(들어와도 받는다), Behance의 실제 규칙, Pinterest가 대소문자를 가리는지, Threads의 공식 규칙과 Instagram 없이 만든 프로필의 규칙, Threads가 대소문자를 가리는지(대문자 주소 `www.threads.com/@ZUCK`도 200으로 열리기는 한다), TikTok이 대소문자를 가리는지(`www.tiktok.com/@TikTok`도 200).
+- 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
+- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다. TikTok은 이름을 바꾸면(30일에 한 번) 프로필 주소도 바뀐다고 적는다("Changing your username will also change your profile link.", 위 TikTok 근거와 같은 도움말). Facebook도 이름을 바꾸면 프로필 주소가 바뀌고 옛 이름은 다시 쓰지 못할 수 있다고 적는다([사용자 이름 찾기·바꾸기](https://www.facebook.com/help/162586890471598)). 숫자 사용자 ID를 넣었으면 이름이 바뀌어도 열린다(`facebook.com/4`가 지금 이름 주소로 넘어간다). X는 이름을 바꾸면 옛 이름을 다른 사람이 바로 가져갈 수 있다고 적는다(위 X 근거의 "How to change your X username").
+
+#### Notion 페이지 주소
+
+네트워크로 열어 보지 않고 형식만 본다(2026-11-09 사용자 결정). 받은 주소는 앞뒤 공백만 지워 그대로 저장한다.
+
+- `https`만 받는다.
+- 호스트(대소문자는 가리지 않는다)가 아래 가운데 하나여야 한다.
+
+| 호스트 | 무엇인가 | 근거(2026-11-09 확인) |
+| --- | --- | --- |
+| `notion.site`와 그 하위 도메인(`이름.notion.site`) | 웹에 게시한(Publish) 페이지. 하위 도메인은 사용자가 정한다 | [Manage your Notion Sites](https://www.notion.com/help/manage-your-notion-sites), 페이지 객체의 `public_url` 예시 [developers.notion.com/reference/page](https://developers.notion.com/reference/page) |
+| `notion.so`·`www.notion.so` | 앱의 페이지 주소(2026년 6월 전). 지금도 열린다 | [Notion API 변경 기록](https://developers.notion.com/page/changelog) "Existing notion.so links continue to open correctly", [2025-09-03 업그레이드 FAQ](https://developers.notion.com/guides/get-started/upgrade-faqs-2025-09-03)의 `https://notion.so/workspace/…` 예시 |
+
+- 결정을 기다리는 것: `app.notion.com`. 2026년 6월부터 Notion 앱이 페이지 주소로 `app.notion.com/p/…`를 쓰고(같은 변경 기록 "Notion app links in API responses use the new app domain", [Manage your Notion Sites](https://www.notion.com/help/manage-your-notion-sites) "Internally, you will still see the URL as app.notion.com/p/acme", [Notion 소유 도메인 목록](https://www.notion.com/help/allowlist-ip)), 지금 앱에서 복사하는 워크스페이스 페이지 주소가 이 모양이다. 지시받은 호스트 목록에는 없어 지금은 거절한다(더하면 이 호스트 하나만, `SocialLink.kt`의 한 줄).
+
+- 사용자 정보(`@`)가 든 주소는 거절한다(`https://notion.so@다른.호스트`처럼 보이는 곳과 실제 호스트가 다를 수 있다).
+- 500자까지(`links`의 주소와 같다). 경로·쿼리·조각은 보지 않는다: 게시한 사이트는 경로에 페이지 id가 없을 수 있고(유료 요금제의 slug, 도메인 첫 화면) 앱 주소에는 `?v=`·`#블록` 같은 것이 붙는다.
+- 받지 않는 것: 사용자 지정 도메인(유료 요금제에서 Notion Sites를 자기 도메인으로 게시한 페이지)은 주소만으로 Notion 페이지인지 가릴 수 없어 받지 않는다. `notion.com`·`www.notion.com`은 안내·마케팅 사이트(`/help` 등)라 받지 않는다(개발자 문서 예시에 `https://notion.com/…` 페이지 주소가 있지만 지금은 열리지 않는다).
+- 앱 주소(notion.so)는 워크스페이스 안 페이지라 "웹에서 링크가 있는 누구나"를 켜지 않았으면 다른 사람이 열 수 없다. Notion은 게시한 페이지의 notion.site 주소를 공유하라고 안내한다([Public pages and web publishing](https://www.notion.com/help/public-pages-and-web-publishing)). 서버는 공개 여부를 열어 보지 않는다.
+- Notion은 주소 모양이 다시 바뀔 수 있다고 밝혔다("their domain and path format may change again"). 호스트 목록은 `SocialLink.kt`의 한 곳에 있다.
+
+### 연락처
+
+2026-11-09 사용자 결정(fixabley/dearby-server#49) "연락처가 프로필에 있으면 좋겠어": 연락처는 프로필이 가진다. #32에서 명함에만 두기로 했던 것을 바꿨다. 보이는 범위는 항목마다의 공개 여부(아래 "공개용 프로필", 새 항목은 비공개)와 앞으로의 명함(#48)이 정한다.
+
+| `type` | 이름 | 넣는 법 | `value` |
+| --- | --- | --- | --- |
+| `email` | 이메일 | 직접 입력 | 이메일 주소 |
+| `phone` | 전화 | 직접 입력 | 전화번호(받은 그대로) |
+| `instagram` | Instagram | 사용자 이름 입력 | 사용자 이름. 주소는 앱이 붙인다(`https://www.instagram.com/{value}`) |
+| `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름). 프로필 주소는 앱이 `externalId`로 붙인다(`https://discord.com/users/{externalId}`) |
+
+- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram)는 null이다. 요청의 `externalId`는 보지 않는다.
+- 응답에는 이 순서로 온다. 종류마다 하나라 넷까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정).
+- 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
+- 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
+- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 대소문자는 보낸 그대로 둔다.
+
+#### 형식
+
+맞는 값을 막지 않도록 오타를 잡을 만큼만 본다(소셜 링크 "사용자 이름 형식"과 같은 생각). 실제로 있는 주소·번호·계정인지는 보지 않는다.
+
+| `type` | 서버가 확인하는 형식 | 근거 |
+| --- | --- | --- |
+| `email` | 공백 없는 글자 + `@` 하나 + 점이 든 도메인, 254자까지 | 길이는 RFC 5321의 주소 길이(경로 256자에서 꺾쇠 둘을 뺀 254자). 그 밖의 RFC 5322 문법(따옴표 든 이름 등)은 보지 않는다 |
+| `phone` | 숫자 7~15개, 맨 앞의 `+` 하나, 사이의 공백·하이픈·괄호. 25자까지 | 나라를 가리지 않는다(아래 "정한 것"). 15자리는 국제 번호(E.164)의 최대 길이다. `010-1234-5678`, `01012345678`, `+82 10-1234-5678`, `(02) 123-4567` 모두 받는다 |
+| `instagram` | 영문·숫자·마침표·밑줄 1~30자 | 공식 도움말을 확인하지 못했다(help.instagram.com이 본문을 내려주지 않았다, 2026-11-09). 비공식 안내 두 곳([HandleGrab](https://www.handlegrab.com/blog/instagram-username-rules), [InstaNamez](https://instanamez.com/instagram-username-rules/))이 함께 말하는 문자와 30자만 본다. 마침표를 처음·끝에 두거나 이어 쓸 수 없다는 규칙은 InstaNamez 본문이 공식 도움말에서 확인되지 않는다고 스스로 밝혀 막지 않는다. 두 곳 모두 대소문자를 가리지 않는다고 적는다 |
+| `discord` | 확인하지 않는다 | 디스코드가 준 `username`을 그대로 보여 준다 |
+
+- 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
+- 형식을 좁히면 이미 저장한 값을 불러오지 못할 수 있다. 그때는 마이그레이션으로 행을 고친다.
+
+#### 디스코드
+
+- 입력받지 않는다. 로그인·연결 때 저장한 디스코드 계정의 사용자 이름(`username`, [로그인 API](auth.md) "디스코드")을 읽어 보여 준다. 디스코드에서 이름을 바꾸면 다음 디스코드 로그인이나 다시 연결 때 바뀐다.
+- 디스코드가 연결돼 있지 않으면 `contacts`에 `discord`가 없다. 앱은 그때 연결 버튼을 보여 주고 연결(`POST /v1/identities/discord`)로 이어 간다. 연결이 끝나면 내 프로필을 다시 불러온다.
+- 사용자 이름을 아직 받지 못한 계정도 `discord`가 없다: 이 기능 전(`V11__identity_username.sql` 전)에 연결한 디스코드 계정이다. 앱의 연결 버튼으로 같은 계정을 다시 연결하면(204) 사용자 이름이 채워진다. 다음 디스코드 로그인 때도 채워진다.
+- `externalId`는 디스코드 사용자 id(로그인·연결 때 받은 ID 토큰의 `sub`, `user_identities.subject`)다. 디스코드 프로필 주소는 사용자 이름이 아니라 이 숫자 id를 쓴다(`https://discord.com/users/{externalId}`, 사용자 이름 주소는 `channels/@me`로 넘어간다고 2026-11-09 사용자가 확인했다). 디스코드 id는 Snowflake 문자열이다([Reference](https://docs.discord.com/developers/reference) "Snowflakes": 숫자지만 문자열로 온다).
+- 디스코드 사용자 id는 사용자가 바꿀 수 없는 고정 식별자다. 사용자 이름과 달리 계정마다 하나로 정해지고 계정을 만든 시각이 들어 있다(같은 문서 "Convert Snowflake to DateTime"). 그래서 디스코드를 공개로 켰을 때만 남에게 나간다: 공개용 프로필에는 디스코드 항목 통째로 공개로 켰을 때만 실리고, 끄면 항목과 함께 빠진다. 한 번 본 사람은 끈 뒤에도 그 id로 계정을 찾을 수 있다.
+- 공개 여부는 `PATCH /v1/contacts/discord {"public": true}`로 바꾼다. 200과 `{"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": true}`를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 디스코드가 없으면(위 두 경우) 404다.
+- 처음 보일 때는 비공개다. 같은 디스코드 계정을 다시 연결해도 공개 여부는 그대로다. 연결을 끊고 다른 디스코드 계정을 연결하면 새 항목이라 비공개로 돌아간다(공개 여부를 정한 계정 id를 함께 둔다).
+- 연결 해제(`DELETE /v1/identities/discord`)는 프로필을 건드리지 않는다. 디스코드가 없어지면 연락처에서도 빠진다. 공개 여부 행은 남아 있다가 끊긴 동안 프로필을 고치면 지워진다. 그래서 끊었다가 같은 계정을 다시 연결하면, 그 사이 프로필을 고치지 않았으면 끊기 전 공개 여부가 돌아오고 고쳤으면 비공개로 시작한다.
+
+#### 정한 것
+
+시안과 이슈에 숫자·규칙이 없어 2026-11-09에 정했고, 같은 날 사용자가 앞의 둘(종류마다 하나, 전화 규칙)을 확인했다. 뒤의 둘은 근거가 없거나 노출이 늘지 않아 조율 세션이 정했다(#51).
+
+- 종류마다 하나: 이슈의 종류(이메일·전화·Instagram·디스코드)가 하나씩이고 시안 ㉗-j도 이메일·전화를 하나씩 켜고 끈다. 디스코드는 연결 계정이 하나뿐이다. 여러 개(개인·학교 이메일 등)가 필요해지면 응답은 이미 배열이라 모양을 바꾸지 않고 규칙과 저장 키만 바꾼다.
+- 전화는 나라를 가리지 않는다: 형식 검사는 오타를 막는 것이고, 한국 번호만 받으면 외국 번호를 쓰는 참여자를 막는다. 나라별 번호 규칙은 따로 라이브러리가 있어야 정확히 볼 수 있다. 문자 인증을 붙일 때 국제 형식(E.164)으로 맞출지 정한다.
+- Instagram 사용자 이름의 마침표 위치(처음·끝·연속)는 막지 않는다: 공식 규칙을 확인하지 못해 근거 없이 막지 않는다.
+- 디스코드를 끊었다가 같은 계정을 다시 연결할 때의 공개 여부는 위 "연결 해제"대로 둔다: 같은 계정이라 노출이 새로 늘지 않는다.
+
+### 공개용 프로필
+
+2026-11-09 사용자 결정(fixabley/dearby-server#33): 교환 전 프로필(`GET /v1/profiles/{handle}`, 비로그인 포함)에 보일 항목을 사용자가 항목마다 켜고 끈다. 새로 넣은 항목은 비공개로 시작한다.
+
+| 항목 | 공개 여부 | 켜고 끄는 곳 |
+| --- | --- | --- |
+| 핸들·이름 | 늘 공개 | 없음(주소와 알아보기에 필요하다) |
+| 직업·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
+| 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
+| 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
+| GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
+| 연락처(이메일·전화·Instagram) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
+| 디스코드 연락처 | 항목의 `public` | `PATCH /v1/contacts/discord {public}` |
+
+- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub와 디스코드도 `false`다.
+- 값이 없는 직업·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
+- 직업·소개의 글만 고치면(`jobPublic`을 빼면) 공개 여부는 그대로다.
+- `socialLinks`·`links`·`contacts`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을, `contacts`에서는 discord 항목을 빼고 보낸다(넣으면 400).
+- GitHub와 디스코드는 고치기의 `socialLinks`·`contacts`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 계정을 다시 연결하면 공개 여부는 그대로다.
+- 내 프로필(`GET /v1/profiles/me`)은 모든 항목과 공개 여부를 준다. 공개용 프로필의 모양은 아래 "다른 사람 프로필"에 있다.
+- `V10__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
+
+## GitHub 연결
+
+2026-11-09 사용자 결정(#20): GitHub는 사용자 이름을 입력받지 않고 GitHub 로그인(OAuth)으로 계정을 확인해 넣는다. 디스코드 로그인과 같은 PKCE 구조다([로그인 API](auth.md) "디스코드"). 근거 문서는 GitHub의 [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)이고 2026-11-09에 확인했다.
+
+### 흐름(PKCE)
+
+1. 앱·웹이 `codeVerifier`(영문·숫자와 `-` `.` `_` `~`로 된 43~128자 무작위 값), `codeChallenge = BASE64URL(SHA256(codeVerifier))`, 무작위 `state`를 연결할 때마다 새로 만든다.
+2. GitHub 인가 주소를 연다. scope는 넣지 않는다: scope가 없어도 공개 정보(`login`·`id`)는 읽을 수 있다. 다른 GitHub 계정을 고르게 하려면 `prompt=select_account`를 더한다.
+
+```
+https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_uri=<redirectUri>&state=<state>&code_challenge=<codeChallenge>&code_challenge_method=S256
+```
+
+3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다. `error=access_denied`면 사용자가 취소한 것이다.
+4. 로그인한 상태로 `POST /v1/social-links/github {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 인가 code는 10분 뒤 만료된다(GitHub 문서). OAuth 표준대로 한 번만 쓸 수 있다고 보지만, 다시 쓴 code를 GitHub가 어떤 error로 알리는지는 확인하지 못했다.
+5. 성공하면 200과 연결한 소셜 링크 `{"type": "github", "username": "octocat", "public": false}`를 준다. 내 프로필의 `socialLinks`에도 나온다. 새로 연결한 GitHub는 비공개로 시작한다(위 "공개용 프로필").
+
+앱·웹은 GitHub Client ID(공개 값)를 빌드 설정으로 가진다.
+
+### 서버가 하는 일
+
+1. 설정(`GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`·`GITHUB_REDIRECT_URIS`)이 하나라도 비면 GitHub를 부르지 않고 503 `PROVIDER_DISABLED`다. 앱은 이때 연결 버튼을 숨긴다.
+2. `redirectUri`가 `GITHUB_REDIRECT_URIS`에 글자 그대로 있는지 본다. 없으면 GitHub를 부르지 않고 400이다.
+3. `https://github.com/login/oauth/access_token`에서 client id·client secret·`code`·`redirect_uri`·`code_verifier`로 토큰을 받는다(`Accept: application/json`). PKCE를 써도 GitHub는 client secret을 요구한다.
+4. 받은 토큰으로 `GET https://api.github.com/user`를 한 번 불러 `id`·`login`을 읽는다(`User-Agent: dearby-server`, `X-GitHub-Api-Version: 2026-03-10`).
+5. `login`을 사용자 이름으로, `id`를 `external_id`로 저장한다. GitHub 토큰은 저장하지 않고 버린다(새로 만든 OAuth 앱이 함께 주는 refresh token도).
+
+| 상황 | 응답 |
 | --- | --- |
-| `github` | GitHub |
-| `instagram` | 인스타그램 |
+| 처음 연결 | 200, 저장(비공개) |
+| 같은 GitHub 계정(같은 id)을 다시 연결 | 200, 사용자 이름만 새로 받고 공개 여부는 그대로다. GitHub에서 이름을 바꿨을 때 다시 연결한다 |
+| 다른 GitHub 계정이 이미 연결돼 있음 | 409 `SOCIAL_LINK_ALREADY_CONNECTED`. 먼저 끊고 다시 연결한다 |
+| 프로필이 없음 | 404 `PROFILE_NOT_FOUND` |
+| 인가 code가 틀림·만료(`bad_verification_code`), `redirect_uri`가 인가 요청과 다름(`redirect_uri_mismatch`), `code_verifier`가 빠짐·다름(`invalid_grant`로 온다는 보고) | 401. 처음부터 다시 한다 |
+| 사용자의 GitHub 기본 이메일이 인증되지 않음(`unverified_user_email`) | 400 |
+| GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류, 예상하지 못한 응답 | 502 |
 
-시안(㉗-j3)에 보이는 두 가지만 둔다. 모르는 종류는 400이다. 늘릴 때는 `SocialLinkType`과 `profile_social_links`의 check를 마이그레이션으로 함께 바꾼다.
+- GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
+- 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
+- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다.
+- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다. 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
+
+### GitHub OAuth 앱 만들기
+
+GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 환경 변수)에만 둔다. GitHub App이 아니라 OAuth App이다. 근거는 GitHub 문서 [Creating an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)이고 2026-11-09에 확인했다.
+
+1. GitHub 오른쪽 위 프로필 사진 > Settings > 왼쪽 Developer settings > OAuth apps > New OAuth App(처음이면 Register a new application)으로 간다. 바로가기는 https://github.com/settings/applications/new 이다. 조직 소유로 만들려면 조직의 Settings > Developer settings에서 만든다.
+2. 칸을 채운다.
+   - Application name: 사용자가 승인 화면에서 보는 이름(예: Dearby)
+   - Homepage URL: 서비스 주소
+   - Application description: 선택
+   - Authorization callback URL: 아래 "콜백 주소"의 값. 2026-08-14부터 앱 하나에 10개까지 넣을 수 있다(Add callback URL). 그 전에는 하나뿐이었으니 "OAuth 앱은 콜백 주소가 하나"라는 옛 글은 따르지 않는다
+   - Enable Device Flow: 켜지 않는다(CLI·기기용이다)
+   - Expire user access tokens: 기본으로 켜져 있다. 서버가 토큰을 저장하지 않으므로 그대로 둔다
+3. Register application을 누른다.
+4. 앱 설정 화면에서 Client ID를 확인하고 client secret을 새로 만든다. 두 값을 `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`에 넣는다. secret이 새어 나가면 새로 만들어 서버 값을 바꾸고 옛것을 지운다.
+5. 등록한 콜백 주소를 `GITHUB_REDIRECT_URIS`에 쉼표로 똑같이 넣는다.
+
+#### 콜백 주소
+
+- 주소마다 wildcard matching을 끄고 정확한 주소를 등록한다. 켜면 등록한 주소의 하위 경로·서브도메인으로도 code가 돌아갈 수 있어 GitHub도 끄기를 권한다. 2026-08-03 전에 콜백 주소가 하나였던 앱은 켜져 있으니 확인한다. 꺼져 있으면 인가 요청의 `redirect_uri`가 등록한 주소와 글자 그대로 같아야 한다.
+- 서버의 `GITHUB_REDIRECT_URIS`도 글자 그대로 비교한다.
+- GitHub 문서는 loopback 주소(`127.0.0.1`·`::1`)의 포트가 달라도 된다고 하지만 wildcard를 끈 때도 그런지는 적지 않았다. 로컬 웹 개발 서버는 포트까지 같은 주소를 등록한다.
+
+| 쓰는 곳 | 콜백 주소(예) |
+| --- | --- |
+| 운영 웹 | `https://<웹 도메인>/auth/github/callback` |
+| 로컬 웹 개발 서버(3000번 포트) | `http://localhost:3000/auth/github/callback` |
+| iOS·Android 앱 | `dearby://social-links/github` 같은 앱 scheme |
+
+- 앱 scheme은 GitHub 문서에 허용한다고 적혀 있지 않다. 인가 요청 설명에 "non-HTTP redirect URI"를 가진 앱이 나오고 GitHub Desktop이 자기 scheme(`x-github-desktop-auth://oauth`)으로 code를 받는 것으로 보아 될 것으로 보지만, 실제로 등록되는지는 앱을 만들 때 확인한다.
+- 앱 scheme으로 돌아온 code는 다른 앱이 가로챌 수 있지만 `codeVerifier`가 없으면 토큰으로 바꿀 수 없다(PKCE).
+- iOS는 `ASWebAuthenticationSession`(callback scheme `dearby`), Android는 Custom Tab과 그 scheme의 intent filter로 돌아온다. 웹은 돌아오는 페이지(예: `/auth/github/callback`)에서 `code`·`state`를 읽는다.
+
+로컬 `.env.local` 예: `GITHUB_REDIRECT_URIS=http://localhost:3000/auth/github/callback,dearby://social-links/github`
+
+#### 로컬에서 손으로 확인하기
+
+웹 앱이 없어도 확인할 수 있다. 로컬 웹 콜백 주소를 등록하고, 흐름 1번의 값으로 인가 주소를 브라우저에서 연다. 승인하면 브라우저가 `http://localhost:3000/auth/github/callback?code=…&state=…`로 간다(페이지가 없어도 주소창에 보인다). 그 code와 codeVerifier로 `POST /v1/social-links/github`를 부른다.
+
+### 설정
+
+| 키 | 뜻 |
+| --- | --- |
+| `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 Client ID·client secret |
+| `GITHUB_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소와 같은 값 |
 
 ## 핸들
 
-핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{slug}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
+핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{id}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
 
 - 형식: 영문 소문자 `a`~`z`, 숫자, 마침표 `.`, 밑줄 `_`로 3~20자. 마침표는 처음과 끝에 두거나 이어 쓸 수 없다. 예: `doyun`, `jihoo.p`, `harin_j`.
 - 대소문자를 가리지 않는다. 서버가 소문자로 바꿔 확인하고 저장한다(`Doyun`을 보내면 `doyun`).
@@ -124,7 +356,6 @@ MyProfile:
 | 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름 | `null` `undefined` |
 | API에서 핸들 자리에 오는 다른 경로 조각 | `me` `handle` |
 
-- 앞의 두 묶음은 조직 slug 예약어([조직 API](organization.md) "slug")와 같다.
 - `me`·`handle`: 문자 그대로의 경로(`/v1/profiles/me`, `/v1/profiles/handle/{handle}`)가 먼저 맞아 겹치지는 않지만 실제 핸들과 헷갈리지 않게 막는다. `me`는 3자보다 짧아 형식 검사에서 먼저 걸린다(`HANDLE_INVALID`).
 - 웹 주소가 `/users/{핸들}`로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름(`settings` `login` `api` `home` `favicon.ico` 등)은 2026-11-09에 목록에서 뺐다(fixabley/dearby-server#17). 그 이름들은 이제 핸들로 쓸 수 있다.
 - 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.
@@ -155,38 +386,49 @@ MyProfile:
 
 ## 다른 사람 프로필: GET /v1/profiles/{handle}
 
+공개용 프로필(위 "공개용 프로필", #33)을 준다.
+
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": "디자인 시스템을 만들어요."}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912"}]}
 ```
 
-- 이름·핸들·직업·소개만 준다(㉗-i 교환 전 기본 프로필). 소셜 링크·링크·가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
+- 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
+- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드").
+- 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
+- 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
-- 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 바꾸기 전의 옛 핸들도 404다.
-- 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 기본 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
+- 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 탈퇴한 사용자(복구하면 다시 보인다), 바꾸기 전의 옛 핸들도 404다.
+- 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 공개용 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. 세 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `created_at`·`updated_at` |
-| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`INSTAGRAM`, `url` |
-| `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null). 고칠 때 지우고 다시 넣는다 |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`는 비우고 공개 여부는 끈다) |
+| `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
+| `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
+| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
-- 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
+- 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴와 복구"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 복구하면 그대로 보인다.
+- 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·직업·소개·공개 여부, 소셜 링크·링크·연락처 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
 
 ## 오류
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음, 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
-| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정 |
+| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
-| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음 |
+| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결·공개 여부·끊기, 프로필 없이 디스코드 연락처 공개 여부 |
+| 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음, 공개 여부를 바꾸려는 디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못함 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들 |
+| 409 | `SOCIAL_LINK_ALREADY_CONNECTED` | 다른 GitHub 계정이 이미 연결돼 있음(먼저 끊는다) |
+| 502 | | GitHub(토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류 |
+| 503 | `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있음 |

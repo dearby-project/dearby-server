@@ -5,11 +5,13 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.report.Report
 import io.wid.dearby.domain.report.ReportDomain
 import io.wid.dearby.domain.report.ReportId
 import io.wid.dearby.domain.report.ReportStatus
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -26,9 +28,12 @@ class ReportService(
     private val reportTargetResolvers: ReportTargetResolvers,
 ) {
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * 신고한다. 대상은 그 도메인의 ReportTargetResolver가 본문의 식별자로 찾고, 신고에는 대상 id와 신고 시점의 표시 이름을 남긴다.
-     * @throws InvalidInputException 대상 식별자가 없거나 신고 내용이 규칙에 맞지 않을 때, 자기 자신(의 것)을 신고할 때
+     * @throws InvalidInputException 대상 식별자가 없거나 신고 내용이 규칙에 맞지 않을 때(기타 사유인데 내용이 없을 때 포함, 이것은 Report가 본다),
+     * 자기 자신(의 것)을 신고할 때
      * @throws NotFoundException 대상이 없을 때(프로필은 PROFILE_NOT_FOUND)
      * @throws ConflictException 같은 대상에 대한 내 신고가 아직 처리 전일 때(REPORT_ALREADY_PENDING)
      * @throws AuthenticationFailedException 계정이 지워졌을 때
@@ -76,30 +81,20 @@ class ReportService(
     }
 
     /**
-     * 그 도메인의 처리 전 신고를 처리함(RESOLVED)이나 기각(DISMISSED)으로 표시하고 처리한 관리자와 시각을 남긴다.
-     * 두 관리자가 동시에 처리해도 하나만 바뀌고 나머지는 이미 처리한 신고가 된다.
-     * @throws InvalidInputException 처리 상태로 PENDING을 보냈을 때
+     * 그 도메인의 신고를 처리함(RESOLVED)이나 기각(DISMISSED)으로 표시한다. 규칙은 Report.review가 정한다(#31: 처리한 신고도 다른 상태로
+     * 고칠 수 있고 그때 처리한 관리자·시각이 바뀐다. 이미 그 상태면 바꾸지 않는다). 행을 잠가 불러오므로 두 관리자가 동시에 고치면
+     * 차례로 보낸 것과 같다: 같은 상태면 먼저 처리한 기록이 남고, 다른 상태면 나중에 적용된 쪽이 남는다.
      * @throws NotFoundException 그 도메인에 없는 신고일 때
-     * @throws ConflictException 이미 처리한 신고일 때(REPORT_ALREADY_REVIEWED)
-     * @throws AuthenticationFailedException 관리자 계정이 지워졌을 때
+     * @throws InvalidInputException 처리 상태로 PENDING을 보냈을 때
+     * @throws AuthenticationFailedException 다른 상태로 바꾸는데 관리자 계정이 지워졌을 때
      */
-    @Throws(
-        InvalidInputException::class,
-        NotFoundException::class,
-        ConflictException::class,
-        AuthenticationFailedException::class,
-    )
+    @Throws(NotFoundException::class, InvalidInputException::class, AuthenticationFailedException::class)
     @Transactional
     fun review(reportDomain: ReportDomain, reportId: ReportId, reviewerId: UserId, status: ReportStatus): Report {
-        if (status == ReportStatus.PENDING) {
-            throw InvalidInputException("처리 상태는 RESOLVED나 DISMISSED로만 바꿀 수 있습니다")
-        }
-        return reportRepository.review(reportDomain, reportId, status, reviewerId, now())
-            ?: throw if (reportRepository.find(reportDomain, reportId) == null) {
-                notFound(reportId)
-            } else {
-                alreadyReviewed(reportId)
-            }
+        val report = reportRepository.findForUpdate(reportDomain, reportId) ?: throw notFound(reportId)
+        val reviewed = report.review(status, reviewerId, now())
+        // 이미 그 상태라 바뀐 것이 없으면 쓰지 않는다
+        return if (reviewed == report) report else reportRepository.updateReview(reviewed)
     }
 
     // 앞뒤 공백을 지우고 비면 null. 글자 수는 유니코드 문자(code point) 단위로 DB varchar와 같다.
@@ -115,16 +110,18 @@ class ReportService(
         return text
     }
 
-    private fun notFound(reportId: ReportId) = NotFoundException("신고를 찾을 수 없습니다", "Report not found: $reportId")
+    // 하루 한 번 파기(#22): 만든 지 2년 지난 신고. 신고한 사람·대상이 탈퇴해도 그때까지 남는다
+    @Transactional
+    fun destroyExpired(at: OffsetDateTime) {
+        log.info("Retention reports: deleted {} reports", reportRepository.deleteCreatedBefore(at - Retention.RECORD))
+    }
 
-    private fun alreadyReviewed(reportId: ReportId) =
-        ConflictException("이미 처리한 신고입니다", "Report already reviewed: $reportId", REPORT_ALREADY_REVIEWED)
+    private fun notFound(reportId: ReportId) = NotFoundException("신고를 찾을 수 없습니다", "Report not found: $reportId")
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     private companion object {
         const val DETAIL_MAX_LENGTH = 500 // reports.detail
         const val MAX_PAGE_SIZE = 100
-        const val REPORT_ALREADY_REVIEWED = "REPORT_ALREADY_REVIEWED"
     }
 }

@@ -4,9 +4,10 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
+import java.time.OffsetDateTime
 
 // 프로젝트 저장소. 프로젝트와 딸린 관련 앱·GitHub 저장소를 한 묶음으로 읽고 쓴다. 구현은 adaptor/persistence.
-// 하나 찾기는 id로만 찾고 누가 다룰 수 있는지(인가)는 ProjectService가 정한다. 고치기·지우기는 주인 사용자와 함께 쓴다(인가를 거친 뒤의 안전망)
+// 지운 프로젝트는 찾지 않는다(#22). 하나 찾기는 id로만 찾고 누가 다룰 수 있는지(인가)는 ProjectService가 정한다. 고치기·지우기는 주인 사용자와 함께 쓴다(인가를 거친 뒤의 안전망)
 interface ProjectRepository {
 
     // 그 사용자의 프로젝트(목록 순서대로)
@@ -26,6 +27,9 @@ interface ProjectRepository {
     // 없거나 다른 사용자의 것이면 false
     fun replace(project: Project): Boolean
 
-    // 지운다(딸린 행은 FK cascade). 없거나 다른 사용자의 것이면 false
-    fun delete(userId: UserId, projectId: ProjectId): Boolean
+    // 지운 것으로 표시한다(at, 30일 뒤 destroy가 행을 지운다). 없거나 이미 지웠거나 다른 사용자의 것이면 false
+    fun delete(userId: UserId, projectId: ProjectId, at: OffsetDateTime): Boolean
+
+    // deletedBefore 전에 지운 프로젝트와 withdrawnBefore 전에 탈퇴한 계정의 프로젝트 행을 지우고(딸린 행은 FK cascade) 그 수를 돌려준다
+    fun destroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): Int
 }

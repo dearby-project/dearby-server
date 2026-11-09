@@ -5,5 +5,5 @@ enum class ReportReason {
     IMPERSONATION, // 사칭
     SPAM, // 스팸
     INAPPROPRIATE, // 부적절한 내용
-    OTHER, // 기타
+    OTHER, // 기타. 신고 내용(detail)을 꼭 받는다(Report)
 }

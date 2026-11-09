@@ -6,32 +6,29 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
-import io.wid.dearby.domain.organization.OrganizationSlug
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
-// 상위 조직은 여러 단계일 수 있고 순환은 여기서 막는다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다)
+// 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
+// 상위 조직은 여러 단계일 수 있다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
+// 조회 결과의 로고는 보여 줄 로고다: 위쪽 조직들을 한 번에 읽어 넘기면 Organization.displayLogoUrl이 정한다
 @Service
 class OrganizationService(private val organizationRepository: OrganizationRepository) {
 
     /**
-     * id로 찾은 조직과 상위 조직 사슬·바로 아래 하위 조직.
+     * id로 찾은 조직과 상위 조직 사슬.
      * @throws NotFoundException 없는 조직일 때
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun get(id: OrganizationId): OrganizationDetail = detail(organizationRepository.findById(id) ?: throw notFound(id))
-
-    /**
-     * slug로 찾은 조직과 상위 조직 사슬·바로 아래 하위 조직.
-     * @throws NotFoundException 없는 조직일 때
-     */
-    @Throws(NotFoundException::class)
-    @Transactional(readOnly = true)
-    fun getBySlug(slug: String): OrganizationDetail =
-        detail(organizationRepository.findBySlug(slug) ?: throw notFound(slug))
+    fun get(id: OrganizationId): OrganizationDetail {
+        val rows = withAncestors(listOf(id))
+        return detail(rows[id] ?: throw notFound(id), rows)
+    }
 
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
@@ -40,48 +37,57 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true)
     fun list(page: Int, size: Int): OrganizationPage {
-        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
-        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
-        val organizations = organizationRepository.findPage(page.toLong() * size, size)
-        return OrganizationPage(organizations, organizationRepository.count())
+        val organizations = organizationRepository.findPage(offsetOf(page, size), size)
+        return OrganizationPage(views(organizations), organizationRepository.count())
     }
 
     /**
-     * 조직을 만든다. id는 서버가 정한다.
-     * @throws InvalidInputException slug가 예약어일 때, 상위 조직이 없을 때
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
+     * 바로 아래 하위 조직의 이름 순 목록 한 쪽(page는 0부터)과 전체 하위 조직 수.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * @throws NotFoundException 없는 조직일 때
      */
-    @Throws(InvalidInputException::class, ConflictException::class)
+    @Throws(InvalidInputException::class, NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun children(id: OrganizationId, page: Int, size: Int): OrganizationPage {
+        val offset = offsetOf(page, size)
+        if (organizationRepository.findById(id) == null) throw notFound(id)
+        val children = organizationRepository.findChildren(id, offset, size)
+        return OrganizationPage(views(children), organizationRepository.countChildren(id))
+    }
+
+    /**
+     * 조직을 만든다. id와 만든 시각은 서버가 정한다.
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때
+     */
+    @Throws(InvalidInputException::class)
     @Transactional
     fun create(organizationDraft: OrganizationDraft): OrganizationDetail {
-        checkSlug(organizationDraft.slug)
-        val organization = organizationDraft.toOrganization(UUID.randomUUID())
-        organizationRepository.create(organization)
+        val organization = with(organizationDraft) {
+            Organization.create(UUID.randomUUID(), name, parentId, logoUrl, brandColor, initial)
+        }
+        organizationRepository.create(organization, OffsetDateTime.now(ZoneOffset.UTC))
         return detail(organization)
     }
 
     /**
-     * 조직의 값을 모두 바꾼다. 상위 조직이 있으면 다른 계층 바꾸기를 기다리게 한 뒤 순환인지 본다.
+     * 조직의 값을 모두 바꾼다. 조직 행을 잠그고 읽는다. 상위 조직을 고르면 먼저 다른 계층 바꾸기를 기다리게 한 뒤
+     * 새 상위 조직의 위쪽 경로를 모아 넘기고, 순환인지는 Organization.moveUnder가 본다.
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다.
      * @throws NotFoundException 없는 조직일 때
-     * @throws InvalidInputException slug가 예약어일 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
-     * @throws ConflictException 다른 조직이 같은 slug를 쓸 때(SLUG_ALREADY_TAKEN)
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
      */
-    @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
+    @Throws(NotFoundException::class, InvalidInputException::class)
     @Transactional
     fun update(id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
-        checkSlug(organizationDraft.slug)
-        val organization = organizationDraft.toOrganization(id)
-        if (organization.parentId != null) {
-            organizationRepository.lockHierarchy()
-            if (chainUpTo(organization.parentId).any { it.id == id }) {
-                throw InvalidInputException(
-                    "자기 자신이나 하위 조직은 상위 조직으로 고를 수 없습니다",
-                    "Organization cycle: $id under ${organization.parentId}",
-                )
-            }
+        if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
+        val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
+        val parentPath = organizationDraft.parentId?.let {
+            pathUpFrom(it, withAncestors(listOf(it)))
+        }.orEmpty().map { it.id }
+        val organization = with(organizationDraft) {
+            current.edit(name, logoUrl, brandColor, initial).moveUnder(parentId, parentPath)
         }
-        if (!organizationRepository.update(organization)) throw notFound(id)
+        organizationRepository.update(organization)
         return detail(organization)
     }
 
@@ -96,31 +102,53 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         if (!organizationRepository.delete(id)) throw notFound(id)
     }
 
-    private fun detail(organization: Organization) = OrganizationDetail(
-        organization,
-        organization.parentId?.let(::chainUpTo).orEmpty(),
-        organizationRepository.findChildren(organization.id),
-    )
+    // 만들기·고치기 결과: 이 조직은 손에 있으니 그 위쪽만 읽는다
+    private fun detail(organization: Organization) =
+        detail(organization, withAncestors(listOfNotNull(organization.parentId)))
 
-    // parentId 조직부터 최상위까지 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 parentId 조직).
+    // 상위 조직 사슬(최상위부터)과 각자 보여 줄 로고. 사슬의 조직은 자기보다 앞(위)의 조직들로 로고를 정한다
+    private fun detail(organization: Organization, rows: Map<OrganizationId, Organization>): OrganizationDetail {
+        val ancestors = pathUpFrom(organization.parentId, rows)
+        return OrganizationDetail(
+            view(organization, ancestors),
+            ancestors.mapIndexed { index, ancestor -> view(ancestor, ancestors.take(index)) },
+        )
+    }
+
+    // 목록의 조직마다 위쪽 경로를 한 번에 읽어(재귀 CTE 한 번) 보여 줄 로고를 정한다
+    private fun views(organizations: List<Organization>): List<OrganizationView> {
+        val rows = withAncestors(organizations.mapNotNull { it.parentId })
+        return organizations.map { view(it, pathUpFrom(it.parentId, rows)) }
+    }
+
+    private fun view(organization: Organization, ancestors: List<Organization>) =
+        OrganizationView(organization, organization.displayLogoUrl(ancestors))
+
+    // ids 조직과 그 위쪽 조직들을 한 번에 읽어 id로 찾게 둔다
+    private fun withAncestors(ids: Collection<OrganizationId>): Map<OrganizationId, Organization> =
+        organizationRepository.findWithAncestors(ids).associateBy { it.id }
+
+    // id 조직부터 최상위까지 rows에서 거슬러 올라가 최상위가 앞에 오게 돌려준다(마지막이 id 조직, id가 null이면 빈 목록).
     // 저장된 계층이 어긋나 같은 조직을 다시 만나도 멈춘다
-    private fun chainUpTo(parentId: OrganizationId): List<Organization> {
-        val chain = ArrayDeque<Organization>()
-        var nextId: OrganizationId? = parentId
-        while (nextId != null && chain.none { it.id == nextId }) {
-            val next = organizationRepository.findById(nextId) ?: break
-            chain.addFirst(next)
+    private fun pathUpFrom(id: OrganizationId?, rows: Map<OrganizationId, Organization>): List<Organization> {
+        val path = ArrayDeque<Organization>()
+        var nextId = id
+        while (nextId != null && path.none { it.id == nextId }) {
+            val next = rows[nextId] ?: break
+            path.addFirst(next)
             nextId = next.parentId
         }
-        return chain.toList()
+        return path.toList()
     }
 
-    // 형식(문자·길이)은 요청 DTO가 이미 확인했다
-    private fun checkSlug(slug: String) {
-        if (OrganizationSlug.isReserved(slug)) throw InvalidInputException("쓸 수 없는 주소입니다: $slug")
+    // 쪽 번호·크기를 확인하고 그 쪽 첫 조직의 위치를 돌려준다(목록·하위 조직 목록 공통)
+    private fun offsetOf(page: Int, size: Int): Long {
+        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
+        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
+        return page.toLong() * size
     }
 
-    private fun notFound(key: Any) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $key")
+    private fun notFound(id: OrganizationId) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $id")
 
     private companion object {
         const val MAX_PAGE_SIZE = 100

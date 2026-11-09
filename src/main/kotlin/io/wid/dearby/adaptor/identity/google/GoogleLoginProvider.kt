@@ -108,4 +108,5 @@ data class GoogleIdentity(
     override val unsentFields: Set<IdentityField>,
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.GOOGLE
+    override val username: String? get() = null
 }

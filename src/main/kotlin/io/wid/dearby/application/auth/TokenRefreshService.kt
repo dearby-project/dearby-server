@@ -5,6 +5,8 @@ import io.wid.dearby.application.user.UserService
 import io.wid.dearby.domain.AuthenticationFailedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 // refresh token 회전과 로그아웃(POST /v1/auth/refresh·logout)
 @Service
@@ -12,14 +14,15 @@ class TokenRefreshService(private val userService: UserService, private val toke
 
     /**
      * 쓴 refresh token은 폐기하고(회전) 사용자를 다시 읽어 최신 역할로 새 쌍을 발급한다. 발급이 실패하면 폐기도 되돌린다.
-     * @throws AuthenticationFailedException refresh token이 없거나 만료·폐기됐거나 이미 쓰였을 때, 계정이 지워졌을 때
+     * 탈퇴한 계정은 DELETED만 실은 쌍을 받고(복구하면 다음 refresh부터 원래 역할), 복구 기간이 지났으면 계정이 지워진 것과 같다.
+     * @throws AuthenticationFailedException refresh token이 없거나 만료·폐기됐거나 이미 쓰였을 때, 계정이 지워졌거나 복구 기간이 지났을 때
      */
     @Throws(AuthenticationFailedException::class)
     @Transactional
     fun refresh(refreshToken: String): TokenPair {
         val userId = tokenService.consumeRefreshToken(refreshToken) ?: throw AuthenticationFailedException(INVALID)
-        val user = userService.findById(userId)
-            ?: throw AuthenticationFailedException(INVALID, "User not found: $userId")
+        val user = userService.findById(userId)?.takeUnless { it.expired(OffsetDateTime.now(ZoneOffset.UTC)) }
+            ?: throw AuthenticationFailedException(INVALID, "User not found or restore period expired: $userId")
         return tokenService.issue(user)
     }
 

@@ -87,10 +87,11 @@ class AppleLoginProvider(
 
     override fun storedToken(identity: IdentityProfile): StoredAppleToken? = appleTokenRepository.find(identity.subject)
 
-    // 토큰이 없거나 폐기가 실패해도 막지 않고 로그에 남긴다
+    // 토큰이 없거나 폐기가 실패해도 막지 않고 로그에 남긴다. 보관한 행은 폐기 결과와 관계없이 지운다(연결은 이미 끊었거나 떼어 냈다, #22)
     override fun revoke(userId: UserId, token: ProviderToken?) {
         val stored = token as StoredAppleToken?
         val revoked = stored != null && appleTokenClient.revoke(stored.refreshToken, stored.clientId)
+        stored?.let { appleTokenRepository.delete(it.identityId) }
         if (!revoked) {
             log.warn(
                 "Apple token not revoked for user {} (token {})",
@@ -279,6 +280,7 @@ data class AppleIdentity(
 ) : ExternalIdentity {
     override val provider: IdentityProvider get() = IdentityProvider.APPLE
     override val avatarUrl: String? get() = null
+    override val username: String? get() = null
 
     // 이름은 첫 인가 때만 오므로 비어 오면 보내지 않은 것으로 보고 다시 로그인해도 저장된 이름을 그대로 둔다
     override val unsentFields: Set<IdentityField>
