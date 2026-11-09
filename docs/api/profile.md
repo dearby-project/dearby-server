@@ -140,7 +140,7 @@ MyProfile:
 - 확인하지 않는 것: LinkedIn의 "LinkedIn" 단어 금지, 서비스마다의 예약어와 중복, 실제로 있는 계정인지.
 - 확인하지 못한 것: LinkedIn 자동 주소에 한글이 들어가는지(들어와도 받는다), Behance의 실제 규칙, Pinterest가 대소문자를 가리는지, Threads의 공식 규칙과 Instagram 없이 만든 프로필의 규칙, Threads가 대소문자를 가리는지(대문자 주소 `www.threads.com/@ZUCK`도 200으로 열리기는 한다), TikTok이 대소문자를 가리는지(`www.tiktok.com/@TikTok`도 200).
 - 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
-- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다.
+- 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다. TikTok은 이름을 바꾸면(30일에 한 번) 프로필 주소도 바뀐다고 적는다("Changing your username will also change your profile link.", 위 TikTok 근거와 같은 도움말).
 
 #### Notion 페이지 주소
 
