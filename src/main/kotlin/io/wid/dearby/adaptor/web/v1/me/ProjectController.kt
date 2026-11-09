@@ -1,14 +1,10 @@
 package io.wid.dearby.adaptor.web.v1.me
 
 import io.wid.dearby.adaptor.web.userId
+import io.wid.dearby.adaptor.web.v1.relatedapps.RelatedAppResponse
 import io.wid.dearby.application.project.ProjectService
-import io.wid.dearby.application.project.RelatedAppPreview
-import io.wid.dearby.domain.project.AppLinkType
-import io.wid.dearby.domain.project.AppPlatform
-import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
-import io.wid.dearby.domain.project.RelatedApp
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
@@ -64,12 +60,6 @@ class ProjectController(private val projectService: ProjectService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(@AuthenticationPrincipal jwt: Jwt, @PathVariable("projectId") projectId: UUID) =
         projectService.delete(jwt.userId(), projectId)
-
-    // 폼의 앱 추가에서 저장 전에 링크를 읽어 본다. App Store는 이름·아이콘·개발자를 채우고, 다른 종류는 종류·주소만 준다
-    @RolesAllowed(UserRole.Name.USER)
-    @PostMapping("/related-apps/preview")
-    fun previewRelatedApp(@Valid @RequestBody request: RelatedAppPreviewRequest) =
-        RelatedAppResponse.from(projectService.previewRelatedApp(request.url))
 }
 
 data class ProjectListResponse(val items: List<ProjectResponse>)
@@ -90,43 +80,6 @@ data class ProjectResponse(
             to = project.to,
             relatedApps = project.relatedApps.map(RelatedAppResponse::from),
             gitHubRepositories = project.gitHubRepositories,
-        )
-    }
-}
-
-// 저장한 관련 앱과 미리 보기가 같은 모양이다. 미리 보기에서 Google Play·웹은 name·iconUrl·developer·released가 null이다.
-// released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
-data class RelatedAppResponse(
-    val appLinkType: AppLinkType,
-    val appPlatform: AppPlatform,
-    val url: String,
-    val name: String?,
-    val iconUrl: String?,
-    val developer: String?,
-    val released: Boolean?,
-    val appSource: AppSource,
-) {
-    companion object {
-        fun from(relatedApp: RelatedApp) = RelatedAppResponse(
-            appLinkType = relatedApp.appLinkType,
-            appPlatform = relatedApp.appPlatform,
-            url = relatedApp.url,
-            name = relatedApp.name,
-            iconUrl = relatedApp.iconUrl,
-            developer = relatedApp.developer,
-            released = relatedApp.released,
-            appSource = relatedApp.appSource,
-        )
-
-        fun from(relatedAppPreview: RelatedAppPreview) = RelatedAppResponse(
-            appLinkType = relatedAppPreview.appLinkType,
-            appPlatform = relatedAppPreview.appLinkType.appPlatform,
-            url = relatedAppPreview.url,
-            name = relatedAppPreview.appListing?.name,
-            iconUrl = relatedAppPreview.appListing?.iconUrl,
-            developer = relatedAppPreview.appListing?.developer,
-            released = relatedAppPreview.appListing?.released,
-            appSource = relatedAppPreview.appSource,
         )
     }
 }

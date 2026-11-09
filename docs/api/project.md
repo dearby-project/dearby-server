@@ -23,7 +23,7 @@
 | GET /v1/me/projects/{projectId} | 없음 | 200 프로젝트 |
 | PUT /v1/me/projects/{projectId} | 프로젝트 본문 | 200 프로젝트 |
 | DELETE /v1/me/projects/{projectId} | 없음 | 204 |
-| POST /v1/me/projects/related-apps/preview | `{url}` | 200 관련 앱 |
+| GET /v1/related-apps/preview?url= | 없음 | 200 관련 앱 |
 
 * 목록은 만든 순서다. 새 프로젝트는 맨 뒤에 붙는다. 순서를 바꾸는 경로는 아직 없다.
 * 고치기는 폼 하나를 통째로 저장한다. 본문에서 빠진 관련 앱·저장소는 지워진다.
@@ -112,13 +112,14 @@
 * Apple이 2xx가 아닌 응답(속도 제한 등)을 주거나 응답하지 않으면 502다. 연결 5초·읽기 10초에서 끊는다(`spring.http.clients`).
 * 고치기에서 이미 저장한 주소의 App Store 앱은 다시 조회하지 않고 저장한 이름·아이콘·개발자를 그대로 쓴다. 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다. 대신 저장한 뒤 스토어에서 바뀐 이름·아이콘은 반영되지 않는다. 새로 넣은 주소만 조회한다.
 
-### 미리 보기: POST /v1/me/projects/related-apps/preview
+### 미리 보기: GET /v1/related-apps/preview?url=
 
-폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 본문은 `{"url": "…"}`이고 응답은 프로젝트의 관련 앱과 같은 모양이다.
+폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 내 프로젝트를 읽거나 쓰지 않아 `/v1/me` 밖에 둔다. 응답은 프로젝트의 관련 앱과 같은 모양이다.
 
+* 링크는 쿼리 값으로 인코딩해 `url`에 넣는다(예: `?url=https%3A%2F%2Fmoa.app`, 자바스크립트라면 `encodeURIComponent`). 인코딩하지 않으면 Google Play 주소의 `&hl=ko` 같은 뒷부분이 다른 쿼리로 읽혀 `url`이 잘린다.
 * App Store: 공개 조회한 이름·아이콘·개발자와 `released: true`. 찾지 못하면 404, 조회가 실패하면 502다.
 * Google Play·웹: 종류·플랫폼·저장하는 주소만 주고 `name`·`iconUrl`·`developer`·`released`는 null이다. 앱은 이름을 받아 저장 본문에 넣는다.
-* 주소가 틀리면 400이다(만들기와 같은 규칙).
+* 주소가 틀리면 400이다(만들기와 같은 규칙). `url`이 없거나 비었거나 1000자를 넘어도 400이다.
 
 ## GitHub 저장소
 
