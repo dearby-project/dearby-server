@@ -265,7 +265,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 - 로그인·refresh 응답의 `user.roles`에 `DELETED`가 있으면 복구 화면을 띄운다(다른 화면은 403이다).
 - 복구: `PATCH /v1/users/me {"deleted": false}` → `POST /v1/auth/refresh`. 409 `RESTORE_PERIOD_EXPIRED`·`NO_SIGN_IN_METHOD`면 안내하고 로그아웃한다(다시 로그인하면 새 계정이다).
-- 복구하지 않기: `DELETE /v1/identities/{방금 로그인한 제공자}` → `POST /v1/auth/logout` → 로그인 화면. 방금 로그인한 제공자는 로그인·refresh 응답의 `provider`다(위 "토큰"). 탈퇴하면 refresh token을 모두 지우므로 탈퇴 계정의 세션은 늘 탈퇴 뒤의 로그인에서 생긴다. `provider`가 `null`(V17 전에 다시 로그인한 세션)이면 로그아웃만 한다.
+- 복구하지 않기: `DELETE /v1/identities/{방금 로그인한 제공자}` → `POST /v1/auth/logout` → 로그인 화면. 방금 로그인한 제공자는 로그인·refresh 응답의 `provider`다(위 "토큰"). 탈퇴하면 refresh token을 모두 지우므로 탈퇴 계정의 세션은 탈퇴 뒤의 로그인에서 생긴다(탈퇴와 겹쳐 진행 중이던 refresh로 남은 세션은 예외일 수 있고, 그때도 `provider`는 그 세션을 연 제공자다). `provider`가 `null`(V17 전에 다시 로그인한 세션)이면 로그아웃만 한다.
 
 ### 저장
 
