@@ -48,8 +48,8 @@ class ReportController(private val reportService: ReportService) {
         @RequestParam("size", defaultValue = "20") size: Int,
     ) = ReportListResponse.from(reportService.list(reportDomain, status, page, size))
 
-    // 처리 전 신고를 RESOLVED(처리함)나 DISMISSED(기각)로 표시하고 200과 바뀐 신고를 준다. 처리한 관리자는 토큰의 사용자다.
-    // PENDING을 보내면 400, 그 도메인에 없는 신고 404, 이미 처리한 신고 409 REPORT_ALREADY_REVIEWED
+    // 신고를 RESOLVED(처리함)나 DISMISSED(기각)로 표시하고 200과 그 신고를 준다. 처리한 관리자는 토큰의 사용자다.
+    // 처리한 신고도 다른 상태로 고칠 수 있고 이미 그 상태면 바꾸지 않고 200이다. PENDING을 보내면 400, 그 도메인에 없는 신고 404
     @RolesAllowed(UserRole.Name.ADMIN)
     @PatchMapping("/{domain}/{reportId}")
     fun review(

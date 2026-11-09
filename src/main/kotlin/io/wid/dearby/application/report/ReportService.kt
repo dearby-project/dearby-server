@@ -77,30 +77,20 @@ class ReportService(
     }
 
     /**
-     * 그 도메인의 처리 전 신고를 처리함(RESOLVED)이나 기각(DISMISSED)으로 표시하고 처리한 관리자와 시각을 남긴다.
-     * 두 관리자가 동시에 처리해도 하나만 바뀌고 나머지는 이미 처리한 신고가 된다.
-     * @throws InvalidInputException 처리 상태로 PENDING을 보냈을 때
+     * 그 도메인의 신고를 처리함(RESOLVED)이나 기각(DISMISSED)으로 표시한다. 규칙은 Report.review가 정한다(#31: 처리한 신고도 다른 상태로
+     * 고칠 수 있고 그때 처리한 관리자·시각이 바뀐다. 이미 그 상태면 바꾸지 않는다). 행을 잠가 불러오므로 두 관리자가 동시에 고치면
+     * 차례로 보낸 것과 같다: 같은 상태면 먼저 처리한 기록이 남고, 다른 상태면 나중에 적용된 쪽이 남는다.
      * @throws NotFoundException 그 도메인에 없는 신고일 때
-     * @throws ConflictException 이미 처리한 신고일 때(REPORT_ALREADY_REVIEWED)
-     * @throws AuthenticationFailedException 관리자 계정이 지워졌을 때
+     * @throws InvalidInputException 처리 상태로 PENDING을 보냈을 때
+     * @throws AuthenticationFailedException 다른 상태로 바꾸는데 관리자 계정이 지워졌을 때
      */
-    @Throws(
-        InvalidInputException::class,
-        NotFoundException::class,
-        ConflictException::class,
-        AuthenticationFailedException::class,
-    )
+    @Throws(NotFoundException::class, InvalidInputException::class, AuthenticationFailedException::class)
     @Transactional
     fun review(reportDomain: ReportDomain, reportId: ReportId, reviewerId: UserId, status: ReportStatus): Report {
-        if (status == ReportStatus.PENDING) {
-            throw InvalidInputException("처리 상태는 RESOLVED나 DISMISSED로만 바꿀 수 있습니다")
-        }
-        return reportRepository.review(reportDomain, reportId, status, reviewerId, now())
-            ?: throw if (reportRepository.find(reportDomain, reportId) == null) {
-                notFound(reportId)
-            } else {
-                alreadyReviewed(reportId)
-            }
+        val report = reportRepository.findForUpdate(reportDomain, reportId) ?: throw notFound(reportId)
+        val reviewed = report.review(status, reviewerId, now())
+        // 이미 그 상태라 바뀐 것이 없으면 쓰지 않는다
+        return if (reviewed == report) report else reportRepository.updateReview(reviewed)
     }
 
     // 앞뒤 공백을 지우고 비면 null. 글자 수는 유니코드 문자(code point) 단위로 DB varchar와 같다.
@@ -118,14 +108,10 @@ class ReportService(
 
     private fun notFound(reportId: ReportId) = NotFoundException("신고를 찾을 수 없습니다", "Report not found: $reportId")
 
-    private fun alreadyReviewed(reportId: ReportId) =
-        ConflictException("이미 처리한 신고입니다", "Report already reviewed: $reportId", REPORT_ALREADY_REVIEWED)
-
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     private companion object {
         const val DETAIL_MAX_LENGTH = 500 // reports.detail
         const val MAX_PAGE_SIZE = 100
-        const val REPORT_ALREADY_REVIEWED = "REPORT_ALREADY_REVIEWED"
     }
 }

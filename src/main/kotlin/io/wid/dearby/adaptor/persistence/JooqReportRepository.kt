@@ -16,7 +16,6 @@ import org.jooq.DSLContext
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
-import java.time.OffsetDateTime
 
 // 신고(reports). 유일 키(처리 전 신고)·외래 키(신고한 사람·처리한 관리자) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 사용자 외래 키 위반은 그 계정이 막 지워진 것이다(access token은 1분 동안 남는다). 대상(target_id)에는 외래 키가 없다
@@ -52,9 +51,6 @@ class JooqReportRepository(private val dslContext: DSLContext) : ReportRepositor
         }
     }
 
-    override fun find(reportDomain: ReportDomain, id: ReportId): Report? =
-        dslContext.selectFrom(REPORTS).where(inDomain(reportDomain), REPORTS.ID.eq(id)).fetchOne()?.toReport()
-
     // 접수 시각이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다
     override fun findPage(reportDomain: ReportDomain, status: ReportStatus?, offset: Long, limit: Int): List<Report> =
         dslContext.selectFrom(REPORTS)
@@ -67,25 +63,26 @@ class JooqReportRepository(private val dslContext: DSLContext) : ReportRepositor
     override fun count(reportDomain: ReportDomain, status: ReportStatus?): Int =
         dslContext.fetchCount(REPORTS, inDomain(reportDomain, status))
 
-    // 처리 전인 행만 바꾼다. 동시에 처리하면 뒤의 update가 앞 트랜잭션의 커밋을 기다린 뒤 조건을 다시 보고 아무것도 바꾸지 않는다
-    override fun review(
-        reportDomain: ReportDomain,
-        id: ReportId,
-        status: ReportStatus,
-        reviewerId: UserId,
-        reviewedAt: OffsetDateTime,
-    ): Report? = try {
+    // 잠근 행은 이 트랜잭션이 끝날 때까지 다른 트랜잭션이 잠그거나 고치지 못한다. 기다리던 쪽은 앞 트랜잭션이 커밋한 뒤의 행을 받는다
+    override fun findForUpdate(reportDomain: ReportDomain, id: ReportId): Report? = dslContext.selectFrom(REPORTS)
+        .where(inDomain(reportDomain), REPORTS.ID.eq(id))
+        .forUpdate()
+        .fetchOne()
+        ?.toReport()
+
+    // 처리 상태와 처리한 관리자·시각만 쓴다(나머지 칸은 접수할 때 그대로다)
+    override fun updateReview(report: Report): Report = try {
         dslContext.update(REPORTS)
-            .set(REPORTS.STATUS, status.name)
-            .set(REPORTS.REVIEWER_ID, reviewerId)
-            .set(REPORTS.REVIEWED_AT, reviewedAt)
-            .where(inDomain(reportDomain, ReportStatus.PENDING), REPORTS.ID.eq(id))
+            .set(REPORTS.STATUS, report.status.name)
+            .set(REPORTS.REVIEWER_ID, report.reviewerId)
+            .set(REPORTS.REVIEWED_AT, report.reviewedAt)
+            .where(REPORTS.ID.eq(report.id))
             .returning()
-            .fetchOne()
-            ?.toReport()
+            .fetchSingle()
+            .toReport()
     } catch (e: DataIntegrityViolationException) {
         if (constraintOf(e) != REVIEWER_FOREIGN_KEY) throw e
-        throw accountNotFound(reviewerId, e)
+        throw accountNotFound(report.reviewerId, e)
     }
 
     // 그 도메인의 신고(status가 있으면 그 상태만)
