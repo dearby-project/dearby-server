@@ -1,4 +1,4 @@
-package io.wid.dearby.adaptor.web.v1.me
+package io.wid.dearby.adaptor.web.v1.projects
 
 import io.wid.dearby.application.project.ProjectDraft
 import io.wid.dearby.application.project.RelatedAppLink
@@ -43,5 +43,3 @@ data class GitHubRepositoryRequest(
     @field:Pattern(regexp = GitHubRepository.FULL_NAME_PATTERN) val fullName: String,
     val repositoryRole: RepositoryRole,
 )
-
-data class RelatedAppPreviewRequest(@field:NotBlank @field:Size(max = RelatedApp.MAX_URL_LENGTH) val url: String)

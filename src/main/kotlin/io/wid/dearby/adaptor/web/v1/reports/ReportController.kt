@@ -1,6 +1,5 @@
 package io.wid.dearby.adaptor.web.v1.reports
 
-import io.wid.dearby.adaptor.web.v1.me.userId
 import io.wid.dearby.application.report.ReportDraft
 import io.wid.dearby.application.report.ReportPage
 import io.wid.dearby.application.report.ReportService
@@ -8,11 +7,10 @@ import io.wid.dearby.domain.report.Report
 import io.wid.dearby.domain.report.ReportDomain
 import io.wid.dearby.domain.report.ReportReason
 import io.wid.dearby.domain.report.ReportStatus
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpStatus
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -37,11 +35,8 @@ class ReportController(private val reportService: ReportService) {
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/{domain}")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable("domain") reportDomain: ReportDomain,
-        @RequestBody request: ReportRequest,
-    ) = ReportReceiptResponse.from(reportService.report(jwt.userId(), reportDomain, request.toDraft()))
+    fun create(@PathVariable("domain") reportDomain: ReportDomain, @RequestBody request: ReportRequest, user: User) =
+        ReportReceiptResponse.from(reportService.report(user.id, reportDomain, request.toDraft()))
 
     // 그 도메인의 최신순 목록. status로 거르고(빼면 모두) page는 0부터, size는 1~100(기본 20). 범위 밖이면 400
     @RolesAllowed(UserRole.Name.ADMIN)
@@ -58,11 +53,11 @@ class ReportController(private val reportService: ReportService) {
     @RolesAllowed(UserRole.Name.ADMIN)
     @PatchMapping("/{domain}/{reportId}")
     fun review(
-        @AuthenticationPrincipal jwt: Jwt,
         @PathVariable("domain") reportDomain: ReportDomain,
         @PathVariable("reportId") reportId: UUID,
         @RequestBody request: ReportStatusRequest,
-    ) = ReportResponse.from(reportService.review(reportDomain, reportId, jwt.userId(), request.status))
+        user: User,
+    ) = ReportResponse.from(reportService.review(reportDomain, reportId, user.id, request.status))
 }
 
 // 만들기 본문. 대상 식별자는 도메인마다 다르다: profiles는 handle. reason은 꼭 넣는다(빠졌거나 모르는 값이면 읽을 수 없는 본문 400)

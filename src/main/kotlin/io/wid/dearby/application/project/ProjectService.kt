@@ -3,6 +3,7 @@ package io.wid.dearby.application.project
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.application.project.required.ProjectRepository
 import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UpstreamFailedException
@@ -18,7 +19,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.util.UUID
 
-// 내 프로젝트(docs/api/project.md): 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
+// 프로젝트(docs/api/project.md): 내 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
 // 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
 // 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 AppLinkResolvers 하나다.
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
@@ -34,13 +35,13 @@ class ProjectService(
     fun list(userId: UserId): List<Project> = projectRepository.findAllByUser(userId)
 
     /**
-     * 내 프로젝트 하나.
-     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때(다른 사용자의 프로젝트가 있는지는 알리지 않는다)
+     * 프로젝트 하나. 주인, 또는 주인이 허용한 경우만 볼 수 있다(authorized, 허용은 아직 없어 지금은 주인만).
+     * @throws NotFoundException 없는 프로젝트일 때
+     * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      */
-    @Throws(NotFoundException::class)
+    @Throws(NotFoundException::class, ForbiddenException::class)
     @Transactional(readOnly = true)
-    fun get(userId: UserId, projectId: ProjectId): Project =
-        projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
+    fun get(userId: UserId, projectId: ProjectId): Project = authorized(userId, projectId)
 
     /**
      * 만들어 내 프로젝트 목록 맨 뒤에 둔다.
@@ -59,26 +60,35 @@ class ProjectService(
     /**
      * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않고 저장한 정보를 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
-     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때
+     * @throws NotFoundException 없는 프로젝트일 때
+     * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
      * @throws UpstreamFailedException 새로 넣은 App Store 앱의 조회가 시간 초과·실패했을 때
      */
-    @Throws(NotFoundException::class, InvalidInputException::class, UpstreamFailedException::class)
+    @Throws(
+        NotFoundException::class,
+        ForbiddenException::class,
+        InvalidInputException::class,
+        UpstreamFailedException::class,
+    )
     fun update(userId: UserId, projectId: ProjectId, projectDraft: ProjectDraft): Project {
-        val savedProject = projectRepository.find(userId, projectId) ?: throw notFound(userId, projectId)
+        val savedProject = authorized(userId, projectId)
         val project = project(projectId, userId, projectDraft, savedProject.relatedApps.associateBy { it.url })
-        if (!projectRepository.replace(project)) throw notFound(userId, projectId)
+        // 인가 뒤에 다른 요청이 지웠으면 false
+        if (!projectRepository.replace(project)) throw notFound(projectId)
         return project
     }
 
     /**
      * 지운다. 딸린 관련 앱·저장소도 함께 지워진다.
-     * @throws NotFoundException 없거나 다른 사용자의 프로젝트일 때
+     * @throws NotFoundException 없는 프로젝트일 때
+     * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      */
-    @Throws(NotFoundException::class)
+    @Throws(NotFoundException::class, ForbiddenException::class)
     @Transactional
     fun delete(userId: UserId, projectId: ProjectId) {
-        if (!projectRepository.delete(userId, projectId)) throw notFound(userId, projectId)
+        authorized(userId, projectId)
+        if (!projectRepository.delete(userId, projectId)) throw notFound(projectId)
     }
 
     /**
@@ -156,8 +166,18 @@ class ProjectService(
         return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
     }
 
-    private fun notFound(userId: UserId, projectId: ProjectId) =
-        NotFoundException("프로젝트를 찾을 수 없습니다", "Project $projectId not found for user $userId")
+    // 프로젝트 하나를 누가 다룰 수 있는지는 여기서만 정한다(docs/api/project.md "공통", 2026-11-09 사용자 결정).
+    // 보기는 주인, 또는 주인이 허용한 경우(폼에 입력, 조건에 입력, 받은 명함에 포함됨)만 되고 고치기·지우기는 주인만 된다.
+    // 허용을 만드는 기능이 아직 없어 지금은 셋 다 주인만 된다. 허용을 붙일 때 보기만 여기서 넓힌다. 없는 프로젝트는 404, 아니면 403
+    private fun authorized(userId: UserId, projectId: ProjectId): Project {
+        val project = projectRepository.find(projectId) ?: throw notFound(projectId)
+        if (project.userId != userId) {
+            throw ForbiddenException("이 프로젝트를 다룰 수 없습니다", "Project $projectId is not owned by user $userId")
+        }
+        return project
+    }
+
+    private fun notFound(projectId: ProjectId) = NotFoundException("프로젝트를 찾을 수 없습니다", "Project not found: $projectId")
 
     // 종류를 정하고 저장할 모양으로 바꾼 링크와 그 종류의 처리 구현
     private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)

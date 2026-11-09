@@ -5,7 +5,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileFields
 
-// 프로필(profiles)과 소셜 링크(profile_social_links) 저장소. 구현은 adaptor/persistence
+// 프로필(profiles)과 소셜 링크(profile_social_links)·링크(profile_links) 저장소. 구현은 adaptor/persistence
 interface ProfileRepository {
 
     fun find(userId: UserId): Profile?
@@ -23,7 +23,7 @@ interface ProfileRepository {
     @Throws(ConflictException::class)
     fun create(profile: Profile)
 
-    // 핸들 밖의 항목을 통째로 바꾼다(소셜 링크는 지우고 다시 넣는다). 프로필이 없으면 false
+    // 핸들 밖의 항목을 통째로 바꾼다(소셜 링크·링크는 지우고 다시 넣는다). 프로필이 없으면 false
     fun updateFields(userId: UserId, fields: ProfileFields): Boolean
 
     /**

@@ -6,14 +6,14 @@ import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 
 // 프로젝트 저장소. 프로젝트와 딸린 관련 앱·GitHub 저장소를 한 묶음으로 읽고 쓴다. 구현은 adaptor/persistence.
-// 늘 주인 사용자와 함께 찾는다: 다른 사용자의 프로젝트는 없는 것과 같다
+// 하나 찾기는 id로만 찾고 누가 다룰 수 있는지(인가)는 ProjectService가 정한다. 고치기·지우기는 주인 사용자와 함께 쓴다(인가를 거친 뒤의 안전망)
 interface ProjectRepository {
 
     // 그 사용자의 프로젝트(목록 순서대로)
     fun findAllByUser(userId: UserId): List<Project>
 
-    // 그 사용자의 프로젝트. 없거나 다른 사용자의 것이면 null
-    fun find(userId: UserId, projectId: ProjectId): Project?
+    // 주인과 관계없이 id로 찾는다. 없으면 null
+    fun find(projectId: ProjectId): Project?
 
     /**
      * 그 사용자의 프로젝트 목록 맨 뒤에 만든다. 프로젝트와 딸린 행을 한 트랜잭션에 쓴다.

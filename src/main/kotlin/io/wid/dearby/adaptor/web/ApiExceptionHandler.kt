@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web
 
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
@@ -51,6 +52,9 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(AuthenticationFailedException::class)
     fun authenticationFailed(e: AuthenticationFailedException) = problem(HttpStatus.UNAUTHORIZED, e.detail, e)
+
+    @ExceptionHandler(ForbiddenException::class)
+    fun forbidden(e: ForbiddenException) = problem(HttpStatus.FORBIDDEN, e.detail, e)
 
     @ExceptionHandler(NotFoundException::class)
     fun notFound(e: NotFoundException) = problem(HttpStatus.NOT_FOUND, e.detail, e, e.code)

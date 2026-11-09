@@ -36,7 +36,7 @@ class SignInController(private val authService: AuthService) {
 
     // 애플 웹 방식(Android)의 마지막 단계(AppleWebController의 start·callback 다음)
     @PermitAll
-    @PostMapping("/apple/web/exchange")
+    @PostMapping("/apple-web")
     fun appleWeb(@Valid @RequestBody credential: AppleWebCredential): TokenPair = authService.signIn(credential)
 
     @PermitAll

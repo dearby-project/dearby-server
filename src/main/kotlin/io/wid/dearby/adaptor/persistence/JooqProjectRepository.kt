@@ -41,9 +41,8 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
             .fetch(),
     )
 
-    override fun find(userId: UserId, projectId: ProjectId): Project? = projects(
-        dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId)).fetch(),
-    ).singleOrNull()
+    override fun find(projectId: ProjectId): Project? =
+        projects(dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId)).fetch()).singleOrNull()
 
     // 목록 맨 뒤(그 사용자의 가장 큰 순서 + 1)에 둔다. 동시에 만들어 순서가 같아지면 만든 시각으로 가른다.
     // 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)

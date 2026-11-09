@@ -12,6 +12,7 @@ import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
 import java.util.UUID
 
 // 계정과 외부 계정: 사용자 찾기·가입·삭제, 로그인한 사용자에게 외부 계정 연결·해제. 프로필은 다루지 않는다.
@@ -34,15 +35,20 @@ class UserService(
         userIdentityRepository.updateProfile(profile)?.let(userRepository::findById)
 
     /**
-     * 가입일과 연결된 로그인 수단.
+     * 사용자(id·역할). 역할은 토큰이 아니라 지금 DB에 있는 값이다.
      * @throws AuthenticationFailedException 토큰은 맞지만 계정이 지워졌을 때(401)
      */
     @Throws(AuthenticationFailedException::class)
     @Transactional(readOnly = true)
-    fun summary(userId: UserId): AccountSummary {
-        val createdAt = userRepository.findCreatedAt(userId) ?: throw userNotFound(userId)
-        return AccountSummary(createdAt, userIdentityRepository.findAllByUser(userId).map { it.provider }.toSet())
-    }
+    fun get(userId: UserId): User = userRepository.findById(userId) ?: throw userNotFound(userId)
+
+    /**
+     * 가입 시각(users.created_at).
+     * @throws AuthenticationFailedException 토큰은 맞지만 계정이 지워졌을 때(401)
+     */
+    @Throws(AuthenticationFailedException::class)
+    @Transactional(readOnly = true)
+    fun createdAt(userId: UserId): OffsetDateTime = userRepository.findCreatedAt(userId) ?: throw userNotFound(userId)
 
     // 연결된 외부 계정(제공자 이름순)
     @Transactional(readOnly = true)

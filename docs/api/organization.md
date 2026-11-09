@@ -23,15 +23,24 @@
 
 - 소문자 `a`~`z`와 숫자를 하이픈 하나로 이은 2~40자다. 하이픈으로 시작하거나 끝나지 않고 두 번 잇지 않는다. `samsung-electronics`는 되고 `-samsung`, `samsung-`, `samsung--x`, `Samsung`, `삼성`은 400이다.
 - 다른 조직이 쓰는 slug면 409 `SLUG_ALREADY_TAKEN`이다.
-- 웹 주소의 첫 경로로 쓰므로 웹 최상위 경로와 겹칠 수 있는 이름은 예약어로 막는다(400). 웹 경로를 정하면 이 목록(`OrganizationSlug`)을 그것과 맞춘다.
-    - 화면·자원: `activities` `programs` `organizations` `orgs` `events` `cards` `projects` `regions` `fields` `tags` `apps` `users` `profiles` `profile` `discover` `explore` `search` `map` `calendar` `feed` `follow` `following` `followers` `favorites` `notifications` `settings` `me` `my` `home` `wallet` `qr` `share` `invite`
-    - 로그인·계정: `auth` `login` `logout` `signin` `signout` `signup` `join` `register` `account` `oauth` `callback` `verify`
-    - 서버·정적 파일: `admin` `api` `v1` `www` `app` `static` `assets` `public` `images` `img` `media` `files` `uploads` `cdn` `health` `status` `robots` `sitemap` `favicon` `manifest` `well-known`
-    - 안내·정책: `about` `help` `support` `contact` `terms` `privacy` `policy` `legal` `blog` `news` `docs` `faq` `careers` `jobs` `press` `download`
-    - 그 밖: `dearby` `official` `system` `null` `undefined` `new` `edit`
+- slug는 웹 주소 `/organizations/{slug}`에 쓴다(API로는 `GET /v1/organizations/slug/{slug}`로 찾는다). 프로필 웹 주소(`/users/{핸들}`)와 나뉘어 웹 최상위 경로와 다투지 않는다.
+- 예약어(아래 표)는 쓸 수 없다(400).
 - 고치기도 예약어를 다시 본다. 나중에 예약어가 된 slug를 쓰는 조직은 slug를 바꿔야 다른 칸도 고칠 수 있다.
 - 고치기로 slug를 바꾸면 예전 웹 주소는 열리지 않는다. 옛 주소를 넘겨 주는 기록은 두지 않는다.
 - 한글 이름에서 자동으로 만들지 않는다. 관리자가 만들 때 정한다(예: 삼성전자는 `samsung-electronics`).
+
+### 예약어
+
+목록은 `OrganizationSlug` 한 곳에 있고 아래와 같다. 완전히 같은 slug만 막는다(`dearby`는 막지만 `dearby-kr`은 막지 않는다).
+
+| 묶음 | 예약어 |
+| --- | --- |
+| 운영자·공식 계정으로 보일 이름 | `dearby` `wid` `official` `staff` `admin` `administrator` `root` `system` `operator` `moderator` `support` `help` |
+| 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름 | `null` `undefined` |
+| 나중에 `/organizations` 아래 화면으로 올 수 있는 이름 | `new` `edit` |
+
+- 앞의 두 묶음은 핸들 예약어([프로필 API](profile.md) "예약어")와 같다.
+- 웹 주소가 `/organizations/{slug}`로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름(`organizations` `settings` `login` `api` `about` 등)은 2026-11-09에 목록에서 뺐다(fixabley/dearby-server#17). 그 이름들은 이제 slug로 쓸 수 있다.
 
 ## 상위 조직
 

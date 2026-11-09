@@ -49,10 +49,21 @@ docker compose --env-file .env.local --profile dev up -d
 - application에는 로그인 제공자 이름(애플·구글·디스코드)을 쓰지 않는다. 제공자마다 다른 일(nonce, 로그인 뒤 후처리, 보관한 토큰과 그 폐기)은 `LoginProvider`의 기본 구현을 그 제공자가 바꿔서 하고, `LoginProviders`가 제공자 구현 목록을 `IdentityProvider` 키로 묶어 고른다(겹치거나 빠진 제공자가 있으면 기동하지 않는다). 관련 앱 링크 종류도 같은 방식으로 `AppLinkResolvers`가, 신고 도메인의 대상 찾기는 `ReportTargetResolvers`가 고른다.
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
+- `adaptor/web`: 컨트롤러는 로그인한 사용자를 `User` 파라미터로 받는다(2026-11-09 사용자 요청, #23). `UserArgumentResolver`가 access token만으로 `User(id, roles)`를 만들고 DB는 보지 않는다. 비로그인으로도 부르는 `@PermitAll` 핸들러는 `User?`로 받는다. `User`는 다른 인자 뒤에 둔다: 인자는 순서대로 읽으므로 형식이 틀린 요청은 토큰이 없어도 400이 먼저 나온다(지금까지의 동작).
 
 ## 이름
 
 주입받는 필드와 인자(생성자, `@Bean` 메서드)는 타입 이름을 소문자로 시작해 그대로 쓴다: `userService`·`tokenService`·`userRepository`·`userIdentityRepository`·`refreshTokenRepository`·`dslContext`. 서비스와 저장소가 같은 복수형(`users`·`identities`)으로 불려 헷갈리지 않게 하려는 것이다(2026-11-09 결정). 복수형은 `Map`·`List`처럼 여러 개를 담은 것에만 쓴다(`loginProviders`).
+
+## 주소
+
+2026-11-09 사용자 결정: API 주소는 RESTful하게 쓰고 깊이 4 이상은 피한다. 깊이는 버전 접두어 `/v1`을 빼고 센다(#17의 해석: `/v1/profiles/handle/{handle}`은 3).
+
+- 자기 자신의 자원은 `/{리소스}/me`로 가리키고 토큰의 사용자(sub)로 찾는다: `/v1/users/me`, `/v1/profiles/me`, `/v1/projects/me`, `/v1/identities/me`.
+- 특정 자원은 `/{리소스}/{id}`(핸들로 가리키는 자원은 그 키)로 가리키고 토큰을 해석해 인가를 판단한다: `/v1/projects/{projectId}`(주인이 아니면 403), `/v1/profiles/{handle}`, `/v1/organizations/{id}`.
+- 문자 그대로의 `/me`가 `/{id}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`는 핸들 예약어다.
+- 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`).
+- 로그인 주소는 동작 이름을 그대로 두고 애플 웹 방식만 `apple-web` 한 칸으로 묶는다(2026-11-09 사용자 결정): `/v1/auth/apple-web/start`·`/v1/auth/apple-web/callback`, 로그인 `POST /v1/auth/apple-web`, 연결 `POST /v1/identities/apple-web`.
 
 ## 마이그레이션
 
