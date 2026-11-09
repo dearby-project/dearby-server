@@ -1,0 +1,52 @@
+package io.wid.dearby.adaptor.web.v1.sociallinks
+
+import io.wid.dearby.adaptor.web.v1.profiles.SocialLinkBody
+import io.wid.dearby.application.profile.SocialLinkService
+import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.user.User
+import io.wid.dearby.domain.user.UserRole
+import jakarta.annotation.security.RolesAllowed
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+// 연결 종류의 소셜 링크(docs/api/profile.md "GitHub 연결"). 주소의 종류 이름(github)이 토큰 사용자의 그 소셜 링크를 가리킨다
+// (/v1/identities/{provider}와 같은 방식). 사용자 이름을 입력하는 종류는 PATCH /v1/profiles/me의 socialLinks로 고친다.
+// 로그인 필요(@RolesAllowed USER)
+@RestController
+@RequestMapping("/v1/social-links")
+class SocialLinkController(private val socialLinkService: SocialLinkService) {
+
+    // 성공하면 200과 연결한 소셜 링크. 다른 GitHub 계정이 이미 연결돼 있으면 409 SOCIAL_LINK_ALREADY_CONNECTED
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/github")
+    fun connectGitHub(@Valid @RequestBody request: GitHubConnectRequest, user: User): SocialLinkBody {
+        val socialLink = socialLinkService.connectGitHub(user.id, request.toAuthorization())
+        return SocialLinkBody(socialLink.type.apiName, socialLink.username)
+    }
+
+    // 연결돼 있지 않으면 404
+    @RolesAllowed(UserRole.Name.USER)
+    @DeleteMapping("/github")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun disconnectGitHub(user: User) = socialLinkService.disconnect(user.id, SocialLinkType.GITHUB)
+}
+
+// GitHub 인가로 받은 값. 핸들러는 @Valid로 형식만 본다. codeVerifier는 RFC 7636 형식(영문·숫자와 - . _ ~ 로 된 43~128자),
+// redirectUri는 인가 요청에 쓴 주소 그대로(GITHUB_REDIRECT_URIS 중 하나)
+data class GitHubConnectRequest(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
+    @field:NotBlank val redirectUri: String,
+) {
+    fun toAuthorization() = GitHubAuthorization(code, codeVerifier, redirectUri)
+}

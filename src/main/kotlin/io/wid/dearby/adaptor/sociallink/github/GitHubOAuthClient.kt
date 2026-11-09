@@ -1,0 +1,142 @@
+package io.wid.dearby.adaptor.sociallink.github
+
+import io.wid.dearby.application.profile.required.GitHubAccount
+import io.wid.dearby.application.profile.required.GitHubAccountVerifier
+import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.UpstreamFailedException
+import org.slf4j.LoggerFactory
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.stereotype.Component
+import org.springframework.util.LinkedMultiValueMap
+import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
+import org.springframework.web.client.RestClientResponseException
+import tools.jackson.databind.JsonNode
+
+// GitHub 연결(docs/api/profile.md "GitHub 연결", 2026-11-09 사용자 결정 #20). 디스코드 로그인과 같은 구조다:
+// 앱·웹이 PKCE(S256)로 받은 인가 코드를 client secret과 code_verifier로 토큰으로 바꾸고 → GET /user로 사용자 id·login을 읽는다.
+// scope 없이 받은 토큰도 공개 정보(/user의 login·id)는 읽는다. state는 클라이언트가 확인하고 서버 상태는 없다.
+// GitHub 토큰은 저장하지 않고 버린다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 GitHub 오류 이름만)
+@Component
+@EnableConfigurationProperties(GitHubProperties::class)
+class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClientBuilder: RestClient.Builder) :
+    GitHubAccountVerifier {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
+
+    // 꺼져 있으면 503, 허용하지 않은 redirectUri면 GitHub를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
+    override fun verify(gitHubAuthorization: GitHubAuthorization): GitHubAccount {
+        if (!gitHubProperties.isConfigured()) {
+            throw ServiceUnavailableException(
+                "GitHub 연결을 지금 쓸 수 없습니다",
+                "dearby.github client-id·client-secret·redirect-uris(GITHUB_*) missing",
+                ServiceUnavailableException.PROVIDER_DISABLED,
+            )
+        }
+        if (gitHubAuthorization.redirectUri !in gitHubProperties.allowedRedirectUris) {
+            throw InvalidInputException("허용하지 않은 redirectUri입니다", "GitHub redirectUri not in GITHUB_REDIRECT_URIS")
+        }
+        val user = currentUser(exchange(gitHubAuthorization))
+        val id = user.path("id").takeIf { it.isIntegralNumber }?.asString()
+        val login = user.text("login")
+        if (id == null || login == null) throw unavailable("GitHub /user without id or login")
+        return GitHubAccount(id, login)
+    }
+
+    // Accept: application/json이어야 JSON으로 준다(기본은 form 인코딩). 새로 만든 OAuth 앱은 refresh token도 함께 주지만 쓰지 않고 버린다
+    private fun exchange(gitHubAuthorization: GitHubAuthorization): String {
+        val form = LinkedMultiValueMap<String, String>().apply {
+            add("client_id", gitHubProperties.clientId)
+            add("client_secret", gitHubProperties.clientSecret)
+            add("code", gitHubAuthorization.code)
+            add("redirect_uri", gitHubAuthorization.redirectUri)
+            add("code_verifier", gitHubAuthorization.codeVerifier)
+        }
+        val token = try {
+            http.post().uri(gitHubProperties.tokenUri).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(form).retrieve().body(JsonNode::class.java) ?: throw unavailable("GitHub token response empty")
+        } catch (e: RestClientResponseException) {
+            val error = runCatching { e.getResponseBodyAs(JsonNode::class.java)?.text("error") }.getOrNull()
+            throw exchangeFailure(error, e.statusCode.value(), e)
+        } catch (e: RestClientException) {
+            log.warn("GitHub token exchange failed: {}", e.javaClass.simpleName)
+            throw unavailable("GitHub token exchange failed: ${e.javaClass.simpleName}", e)
+        }
+        token.text("error")?.let { throw exchangeFailure(it, HttpStatus.OK.value()) }
+        return token.text("access_token") ?: throw unavailable("GitHub token response without access_token")
+    }
+
+    // GitHub는 토큰 교환 실패를 대개 200과 본문의 error로 주고, PKCE verifier가 맞지 않으면 400 invalid_grant로 준다는 보고도 있다.
+    // 그래서 상태가 아니라 error 이름으로 가른다: 인가 code 쪽(CODE_ERRORS)은 연결 실패(401), 기본 이메일 미인증은 사용자가 고칠 일(400),
+    // 그 밖(incorrect_client_credentials = 설정 오류, 모르는 이름, error 없는 4xx·5xx)은 502
+    private fun exchangeFailure(error: String?, status: Int, cause: Throwable? = null): RuntimeException =
+        when (error) {
+            in CODE_ERRORS -> AuthenticationFailedException(
+                FAILED,
+                "GitHub token exchange rejected: $error ($status)",
+                cause,
+            )
+
+            UNVERIFIED_EMAIL -> InvalidInputException(
+                "GitHub 계정의 기본 이메일을 인증한 뒤 다시 연결해 주세요",
+                "GitHub token exchange rejected: $error",
+                cause = cause,
+            )
+
+            else -> {
+                log.warn("GitHub token exchange failed: status {} error {}", status, error)
+                unavailable("GitHub token exchange failed: $status ${error.orEmpty()}", cause)
+            }
+        }
+
+    // 401이면 방금 받은 토큰이 무효(연결 실패), 그 밖은 502
+    private fun currentUser(accessToken: String): JsonNode = try {
+        http.get().uri("${gitHubProperties.apiBaseUrl}/user")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+            .header(API_VERSION_HEADER, API_VERSION)
+            .accept(GITHUB_JSON)
+            .retrieve().body(JsonNode::class.java) ?: throw unavailable("GitHub /user empty")
+    } catch (e: RestClientResponseException) {
+        if (e.statusCode.value() == HttpStatus.UNAUTHORIZED.value()) {
+            throw AuthenticationFailedException(FAILED, "GitHub /user 401", cause = e)
+        }
+        log.warn("GitHub /user failed: status {}", e.statusCode.value())
+        throw unavailable("GitHub /user failed: ${e.statusCode.value()}", e)
+    } catch (e: RestClientException) {
+        log.warn("GitHub /user failed: {}", e.javaClass.simpleName)
+        throw unavailable("GitHub /user failed: ${e.javaClass.simpleName}", e)
+    }
+
+    private fun unavailable(logMessage: String, cause: Throwable? = null) =
+        UpstreamFailedException("GitHub 연결을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요", logMessage, cause)
+
+    private fun JsonNode.text(field: String): String? =
+        path(field).takeIf { it.isString }?.stringValue()?.takeIf { it.isNotBlank() }
+
+    private companion object {
+        const val FAILED = "GitHub 연결을 확인하지 못했습니다"
+
+        // GitHub API는 User-Agent가 없는 요청을 받지 않는다. 앱 이름을 쓴다
+        const val USER_AGENT = "dearby-server"
+
+        // REST API 버전. 빼면 2022-11-28(2028-03-10 지원 종료)로 처리되어 지금 버전을 적는다. /user의 login·id는 두 버전이 같다
+        const val API_VERSION_HEADER = "X-GitHub-Api-Version"
+        const val API_VERSION = "2026-03-10"
+        val GITHUB_JSON = MediaType.parseMediaType("application/vnd.github+json")
+
+        // 인가 code 쪽 실패: code가 틀렸거나 만료·이미 쓰였고(bad_verification_code), redirect_uri가 인가 요청과 다르고,
+        // code_verifier가 빠졌거나 맞지 않는다(invalid_grant)
+        val CODE_ERRORS = setOf("bad_verification_code", "redirect_uri_mismatch", "invalid_grant")
+
+        // 사용자의 GitHub 기본 이메일이 인증되지 않아 토큰을 주지 않는다
+        const val UNVERIFIED_EMAIL = "unverified_user_email"
+    }
+}

@@ -203,7 +203,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### 탈퇴: DELETE /v1/users/me
 
-204. 되돌릴 수 없다. 보관한 애플 토큰 폐기를 먼저 시도하고(실패해도 진행) 계정과 역할·외부 계정 연결·refresh token·애플 토큰·프로필(소셜 링크·옛 핸들 기록 포함)을 지운다. 이미 발급한 access token은 1분 안에 끝난다. 앱은 성공하면 저장한 토큰을 지운다.
+204. 되돌릴 수 없다. 보관한 애플 토큰 폐기를 먼저 시도하고(실패해도 진행) 계정과 역할·외부 계정 연결·refresh token·애플 토큰·프로필(소셜 링크·GitHub 연결·링크 포함)을 지운다. 이미 발급한 access token은 1분 안에 끝난다. 앱은 성공하면 저장한 토큰을 지운다.
 
 ## 오류
 

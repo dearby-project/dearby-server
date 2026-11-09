@@ -15,6 +15,7 @@ import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
@@ -99,6 +100,31 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         }
     }
 
+    // 한 문장으로 넣거나, 같은 계정(external_id)이 있으면 사용자 이름만 바꾼다. 다른 계정이 있으면 바꾸지 않아 돌려받는 행이 없다.
+    // 프로필 FK 위반은 프로필이 없는 것이다(만들지 않았거나 계정과 함께 지워졌다)
+    override fun connectSocialLink(userId: UserId, socialLink: SocialLink, externalId: String): SocialLink? = try {
+        dslContext.insertInto(PROFILE_SOCIAL_LINKS)
+            .set(PROFILE_SOCIAL_LINKS.USER_ID, userId)
+            .set(PROFILE_SOCIAL_LINKS.TYPE, socialLink.type.name)
+            .set(PROFILE_SOCIAL_LINKS.USERNAME, socialLink.username)
+            .set(PROFILE_SOCIAL_LINKS.EXTERNAL_ID, externalId)
+            .onConflict(PROFILE_SOCIAL_LINKS.USER_ID, PROFILE_SOCIAL_LINKS.TYPE)
+            .doUpdate()
+            .set(PROFILE_SOCIAL_LINKS.USERNAME, DSL.excluded(PROFILE_SOCIAL_LINKS.USERNAME))
+            .where(PROFILE_SOCIAL_LINKS.EXTERNAL_ID.eq(DSL.excluded(PROFILE_SOCIAL_LINKS.EXTERNAL_ID)))
+            .returning(PROFILE_SOCIAL_LINKS.USERNAME)
+            .fetchOne()
+            ?.let { SocialLink(socialLink.type, it.username!!) }
+    } catch (e: DataIntegrityViolationException) {
+        if (constraintOf(e) != SOCIAL_LINK_PROFILE_FOREIGN_KEY) throw e
+        throw ProfileErrors.notFound("No profile for user $userId")
+    }
+
+    override fun deleteSocialLink(userId: UserId, type: SocialLinkType): Boolean =
+        dslContext.deleteFrom(PROFILE_SOCIAL_LINKS)
+            .where(PROFILE_SOCIAL_LINKS.USER_ID.eq(userId), PROFILE_SOCIAL_LINKS.TYPE.eq(type.name))
+            .execute() == 1
+
     // 입력 종류의 소셜 링크(external_id 없음)
     private fun insertSocialLinks(userId: UserId, socialLinks: List<SocialLink>) {
         socialLinks.forEach {
@@ -147,6 +173,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         const val PRIMARY_KEY = "profiles_pkey"
         const val HANDLE_KEY = "profiles_handle_key"
         const val USER_FOREIGN_KEY = "profiles_user_id_fkey"
+        const val SOCIAL_LINK_PROFILE_FOREIGN_KEY = "profile_social_links_user_id_fkey"
 
         // 고치기가 지우고 다시 넣는 소셜 링크 종류(사용자 이름을 입력하는 종류)
         val INPUT_TYPES = SocialLinkType.entries.filterNot { it.connected }.map { it.name }

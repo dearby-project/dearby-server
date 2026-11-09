@@ -8,7 +8,7 @@
 
 ## 주소
 
-API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
+프로필 API 주소는 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 연결해서 넣는 소셜 링크(GitHub)만 `/v1/social-links/{종류}`다. 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
 
 - 내 프로필은 `/v1/profiles/me`로 가리키고 서버가 토큰의 사용자로 찾는다.
 - 문자 그대로의 경로(`/me`, `/handle/{handle}`)가 `/{handle}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`·`handle`은 핸들 예약어다(아래 "예약어").
@@ -22,8 +22,10 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 | PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, socialLinks?, links?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
 | GET /v1/profiles/{handle} | 없음 | 없음 | 200 `{handle, name, job, bio}` |
+| POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username}` |
+| DELETE /v1/social-links/github | USER | 없음 | 204 |
 
-고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405).
+고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식).
 
 MyProfile:
 
@@ -97,7 +99,7 @@ MyProfile:
 
 | `type` | 이름 | 넣는 법 | 앱이 붙이는 주소 |
 | --- | --- | --- | --- |
-| `github` | GitHub | GitHub 계정 연결(OAuth)로만 넣는다 | `https://github.com/{username}` |
+| `github` | GitHub | GitHub 연결(아래 "GitHub 연결") | `https://github.com/{username}` |
 | `linkedin` | LinkedIn | 사용자 이름 입력 | `https://www.linkedin.com/in/{username}` |
 | `behance` | Behance | 사용자 이름 입력 | `https://www.behance.net/{username}` |
 | `pinterest` | Pinterest | 사용자 이름 입력 | `https://www.pinterest.com/{username}` |
@@ -124,6 +126,93 @@ MyProfile:
 - 확인하지 못한 것: LinkedIn 자동 주소에 한글이 들어가는지(들어와도 받는다), Behance의 실제 규칙, Pinterest가 대소문자를 가리는지.
 - 라틴 외 글자가 든 LinkedIn 이름은 앱이 주소를 붙일 때 퍼센트 인코딩한다. 서버는 퍼센트 인코딩된 값(`%C3%A9`)을 받지 않으므로 앱이 풀어서 보낸다.
 - 서비스에서 이름을 바꾸면 저장한 이름은 그대로라 주소가 깨진다. LinkedIn은 옛 주소를 6개월만 이어 주고 Behance는 이어 주지 않는다. GitHub는 옛 주소가 404가 되고 옛 이름을 다른 사람이 가져갈 수 있다. GitHub는 다시 연결하면 새 이름을 받는다.
+
+## GitHub 연결
+
+2026-11-09 사용자 결정(#20): GitHub는 사용자 이름을 입력받지 않고 GitHub 로그인(OAuth)으로 계정을 확인해 넣는다. 디스코드 로그인과 같은 PKCE 구조다([로그인 API](auth.md) "디스코드"). 근거 문서는 GitHub의 [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)이고 2026-11-09에 확인했다.
+
+### 흐름(PKCE)
+
+1. 앱·웹이 `codeVerifier`(영문·숫자와 `-` `.` `_` `~`로 된 43~128자 무작위 값), `codeChallenge = BASE64URL(SHA256(codeVerifier))`, 무작위 `state`를 연결할 때마다 새로 만든다.
+2. GitHub 인가 주소를 연다. scope는 넣지 않는다: scope가 없어도 공개 정보(`login`·`id`)는 읽을 수 있다. 다른 GitHub 계정을 고르게 하려면 `prompt=select_account`를 더한다.
+
+```
+https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_uri=<redirectUri>&state=<state>&code_challenge=<codeChallenge>&code_challenge_method=S256
+```
+
+3. 돌아온 주소의 `state`가 보낸 값과 같은지 앱·웹이 확인한다. `error=access_denied`면 사용자가 취소한 것이다.
+4. 로그인한 상태로 `POST /v1/social-links/github {code, codeVerifier, redirectUri}`를 부른다. `redirectUri`는 2번의 값과 글자 하나까지 같아야 한다. 인가 code는 10분 안에 한 번만 쓸 수 있다.
+5. 성공하면 200과 연결한 소셜 링크 `{"type": "github", "username": "octocat"}`를 준다. 내 프로필의 `socialLinks`에도 나온다.
+
+앱·웹은 GitHub Client ID(공개 값)를 빌드 설정으로 가진다.
+
+### 서버가 하는 일
+
+1. 설정(`GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`·`GITHUB_REDIRECT_URIS`)이 하나라도 비면 GitHub를 부르지 않고 503 `PROVIDER_DISABLED`다. 앱은 이때 연결 버튼을 숨긴다.
+2. `redirectUri`가 `GITHUB_REDIRECT_URIS`에 글자 그대로 있는지 본다. 없으면 GitHub를 부르지 않고 400이다.
+3. `https://github.com/login/oauth/access_token`에서 client id·client secret·`code`·`redirect_uri`·`code_verifier`로 토큰을 받는다(`Accept: application/json`). PKCE를 써도 GitHub는 client secret을 요구한다.
+4. 받은 토큰으로 `GET https://api.github.com/user`를 한 번 불러 `id`·`login`을 읽는다(`User-Agent: dearby-server`, `X-GitHub-Api-Version: 2026-03-10`).
+5. `login`을 사용자 이름으로, `id`를 `external_id`로 저장한다. GitHub 토큰은 저장하지 않고 버린다(새로 만든 OAuth 앱이 함께 주는 refresh token도).
+
+| 상황 | 응답 |
+| --- | --- |
+| 처음 연결 | 200, 저장 |
+| 같은 GitHub 계정(같은 id)을 다시 연결 | 200, 사용자 이름만 새로 받는다. GitHub에서 이름을 바꿨을 때 다시 연결한다 |
+| 다른 GitHub 계정이 이미 연결돼 있음 | 409 `SOCIAL_LINK_ALREADY_CONNECTED`. 먼저 끊고 다시 연결한다 |
+| 프로필이 없음 | 404 `PROFILE_NOT_FOUND` |
+| 인가 code가 틀림·만료·이미 씀, `redirect_uri`·`code_verifier`가 인가 요청과 다름 | 401. 처음부터 다시 한다 |
+| 사용자의 GitHub 기본 이메일이 인증되지 않음(`unverified_user_email`) | 400 |
+| GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류, 예상하지 못한 응답 | 502 |
+
+- GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
+- 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
+- 끊기 `DELETE /v1/social-links/github`는 204이고 연결돼 있지 않으면 404다. 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
+
+### GitHub OAuth 앱 만들기
+
+GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 환경 변수)에만 둔다. GitHub App이 아니라 OAuth App이다. 근거는 GitHub 문서 [Creating an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)이고 2026-11-09에 확인했다.
+
+1. GitHub 오른쪽 위 프로필 사진 > Settings > 왼쪽 Developer settings > OAuth apps > New OAuth App(처음이면 Register a new application)으로 간다. 바로가기는 https://github.com/settings/applications/new 이다. 조직 소유로 만들려면 조직의 Settings > Developer settings에서 만든다.
+2. 칸을 채운다.
+   - Application name: 사용자가 승인 화면에서 보는 이름(예: Dearby)
+   - Homepage URL: 서비스 주소
+   - Application description: 선택
+   - Authorization callback URL: 아래 "콜백 주소"의 값. 2026-08-14부터 앱 하나에 10개까지 넣을 수 있다(Add callback URL). 그 전에는 하나뿐이었으니 "OAuth 앱은 콜백 주소가 하나"라는 옛 글은 따르지 않는다
+   - Enable Device Flow: 켜지 않는다(CLI·기기용이다)
+   - Expire user access tokens: 기본으로 켜져 있다. 서버가 토큰을 저장하지 않으므로 그대로 둔다
+3. Register application을 누른다.
+4. 앱 설정 화면에서 Client ID를 확인하고 client secret을 새로 만든다. 두 값을 `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`에 넣는다. secret이 새어 나가면 새로 만들어 서버 값을 바꾸고 옛것을 지운다.
+5. 등록한 콜백 주소를 `GITHUB_REDIRECT_URIS`에 쉼표로 똑같이 넣는다.
+
+#### 콜백 주소
+
+- 주소마다 wildcard matching을 끄고 정확한 주소를 등록한다. 켜면 등록한 주소의 하위 경로·서브도메인으로도 code가 돌아갈 수 있어 GitHub도 끄기를 권한다. 2026-08-03 전에 콜백 주소가 하나였던 앱은 켜져 있으니 확인한다. 꺼져 있으면 인가 요청의 `redirect_uri`가 등록한 주소와 글자 그대로 같아야 한다.
+- 서버의 `GITHUB_REDIRECT_URIS`도 글자 그대로 비교한다.
+- GitHub 문서는 loopback 주소(`127.0.0.1`·`::1`)의 포트가 달라도 된다고 하지만 wildcard를 끈 때도 그런지는 적지 않았다. 로컬 웹 개발 서버는 포트까지 같은 주소를 등록한다.
+
+| 쓰는 곳 | 콜백 주소(예) |
+| --- | --- |
+| 운영 웹 | `https://<웹 도메인>/auth/github/callback` |
+| 로컬 웹 개발 서버(3000번 포트) | `http://localhost:3000/auth/github/callback` |
+| iOS·Android 앱 | `dearby://social-links/github` 같은 앱 scheme |
+
+- 앱 scheme은 GitHub 문서에 허용한다고 적혀 있지 않다. 인가 요청 설명에 "non-HTTP redirect URI"를 가진 앱이 나오고 GitHub Desktop이 자기 scheme(`x-github-desktop-auth://oauth`)으로 code를 받는 것으로 보아 될 것으로 보지만, 실제로 등록되는지는 앱을 만들 때 확인한다.
+- 앱 scheme으로 돌아온 code는 다른 앱이 가로챌 수 있지만 `codeVerifier`가 없으면 토큰으로 바꿀 수 없다(PKCE).
+- iOS는 `ASWebAuthenticationSession`(callback scheme `dearby`), Android는 Custom Tab과 그 scheme의 intent filter로 돌아온다. 웹은 돌아오는 페이지(예: `/auth/github/callback`)에서 `code`·`state`를 읽는다.
+
+로컬 `.env.local` 예: `GITHUB_REDIRECT_URIS=http://localhost:3000/auth/github/callback,dearby://social-links/github`
+
+#### 로컬에서 손으로 확인하기
+
+웹 앱이 없어도 확인할 수 있다. 로컬 웹 콜백 주소를 등록하고, 흐름 1번의 값으로 인가 주소를 브라우저에서 연다. 승인하면 브라우저가 `http://localhost:3000/auth/github/callback?code=…&state=…`로 간다(페이지가 없어도 주소창에 보인다). 그 code와 codeVerifier로 `POST /v1/social-links/github`를 부른다.
+
+### 설정
+
+| 키 | 뜻 |
+| --- | --- |
+| `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 Client ID·client secret |
+| `GITHUB_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소와 같은 값 |
 
 ## 핸들
 
@@ -208,12 +297,16 @@ MyProfile:
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri` |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
-| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기 |
+| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료·이미 씀 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
-| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음 |
+| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결 |
+| 404 | | 끊으려는 GitHub가 연결돼 있지 않음 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들 |
+| 409 | `SOCIAL_LINK_ALREADY_CONNECTED` | 다른 GitHub 계정이 이미 연결돼 있음(먼저 끊는다) |
+| 502 | | GitHub(토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류 |
+| 503 | `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있음 |

@@ -6,17 +6,30 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.HandleRules
+import io.wid.dearby.domain.profile.SocialLinkType
 
-// 프로필 오류와 응답의 code. 저장소 구현은 유일 키 충돌을 여기 예외로 바꾼다
+// 프로필 오류와 응답의 code. 저장소 구현은 유일 키 충돌·프로필 FK 위반을 여기 예외로 바꾼다
 object ProfileErrors {
     const val PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
     const val PROFILE_ALREADY_EXISTS = "PROFILE_ALREADY_EXISTS"
+    const val SOCIAL_LINK_ALREADY_CONNECTED = "SOCIAL_LINK_ALREADY_CONNECTED"
 
     // 내 프로필을 아직 만들지 않았거나 그 핸들의 프로필이 없다(404)
     fun notFound(logMessage: String) = NotFoundException("프로필을 찾을 수 없습니다", logMessage, PROFILE_NOT_FOUND)
 
     fun alreadyExists(userId: UserId) =
         ConflictException("이미 프로필이 있습니다", "Profile already exists for user $userId", PROFILE_ALREADY_EXISTS)
+
+    // 연결 종류(GitHub)에 다른 계정이 이미 연결돼 있다(409). 먼저 끊고 다시 연결한다
+    fun socialLinkAlreadyConnected(type: SocialLinkType, userId: UserId) = ConflictException(
+        "다른 ${type.label} 계정이 이미 연결돼 있습니다. 먼저 연결을 끊어 주세요",
+        "Another $type account already connected for user $userId",
+        SOCIAL_LINK_ALREADY_CONNECTED,
+    )
+
+    // 끊으려는 연결 종류가 연결돼 있지 않다(404)
+    fun socialLinkNotConnected(type: SocialLinkType, userId: UserId) =
+        NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type social link for user $userId")
 
     // 형식 틀림·예약어는 400, 사용 중은 409. code는 HandleProblem.code(HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN)
     fun handle(problem: HandleProblem, handle: String): RuntimeException = when (problem) {
