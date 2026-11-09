@@ -10,6 +10,7 @@ import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
+import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
@@ -25,14 +26,16 @@ import java.util.Optional
 
 // 프로필(docs/api/profile.md). API 주소는 모두 /v1/profiles 아래다(2026-11-09 사용자 결정, 웹 페이지 주소 /users/{핸들}과 다르다).
 // 내 프로필은 /me로 가리키고 토큰의 사용자로 찾는다. 문자 그대로의 경로(/me, /handle/{handle})가 /{handle}보다 먼저 맞는다.
-// 로그인 필요(@RolesAllowed USER). 처음에는 프로필이 없어서 /me가 404 PROFILE_NOT_FOUND이고, 앱은 그때 만들기 화면을 띄워 POST로 만든다
+// 다른 사람 프로필만 토큰 없이(@PermitAll), 나머지는 로그인 필요(@RolesAllowed USER).
+// 처음에는 프로필이 없어서 /me가 404 PROFILE_NOT_FOUND이고, 앱은 그때 만들기 화면을 띄워 POST로 만든다
 @RestController
 @RequestMapping("/v1/profiles")
 class ProfileController(private val profileService: ProfileService) {
 
-    // 다른 사람의 기본 프로필(시안 ㉗-i 교환 전): 이름·핸들·직업·소개만. 30일 안에 놓인 옛 핸들이면 주인의 지금 프로필을 주므로
+    // 다른 사람의 기본 프로필(시안 ㉗-i 교환 전): 이름·핸들·직업·소개만. 비로그인도 이것을 본다(2026-11-09 사용자 결정, #18).
+    // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다. 30일 안에 놓인 옛 핸들이면 주인의 지금 프로필을 주므로
     // 응답의 handle이 요청과 다르다(웹은 그 핸들의 주소로 보낸다)
-    @RolesAllowed(UserRole.Name.USER)
+    @PermitAll
     @GetMapping("/{handle}")
     fun get(@PathVariable("handle") handle: String) = BasicProfileResponse.from(profileService.findByHandle(handle))
 

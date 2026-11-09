@@ -21,7 +21,7 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 | POST /v1/profiles | USER | `{handle, name, job?, bio?, bioLink?, socialLinks?}` | 201 MyProfile |
 | PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 `{handle, name, job, bio}` |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405).
 
@@ -166,7 +166,7 @@ MyProfile:
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
 - 30일 안에 놓인 옛 핸들로 찾으면 주인의 지금 프로필을 주므로 응답의 `handle`이 요청과 다르다. 웹은 응답의 핸들 주소(`/users/{핸들}`)로 보내고 앱은 응답의 핸들을 쓴다. 웹은 임시 이동(302·307)으로 보낸다: 30일 뒤에는 그 핸들을 다른 사람이 가질 수 있는데 영구 이동(301·308)은 브라우저에 남아 계속 옛 주인에게 보낸다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 놓은 지 30일이 지난 옛 핸들도 404다.
-- 로그인한 사용자만 부를 수 있다(USER).
+- 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 기본 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
 
 ## 저장
 
@@ -188,8 +188,8 @@ MyProfile:
 | 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
-| 401 | | access token 없음·잘못됨·만료, 지워진 계정 |
-| 403 | | 역할(USER)이 없는 토큰 |
+| 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정 |
+| 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
