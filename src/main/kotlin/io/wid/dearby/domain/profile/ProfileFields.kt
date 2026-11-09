@@ -4,18 +4,20 @@ import io.wid.dearby.domain.InvalidInputException
 import java.net.URI
 
 // 사용자가 고치는 프로필 항목(핸들 빼고, docs/api/profile.md "항목"). 만들 때와 고칠 때 같은 규칙으로 다듬고 확인한다(normalized).
-// 시안에 숫자가 없는 길이는 화면 배치(㉗-a)로 정했다: 이름·직업은 한 줄, 소개는 최대 3줄. DB 컬럼 길이와 같아야 한다
+// 시안에 숫자가 없는 길이는 화면 배치(㉗-a)로 정했다: 이름·직업은 한 줄, 소개는 최대 3줄. DB 컬럼 길이와 같아야 한다.
+// 링크(links)의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09)
 data class ProfileFields(
     val name: String,
     val job: String?,
     val bio: String?,
-    val bioLink: String?,
     val socialLinks: List<SocialLink>,
+    val links: List<ProfileLink>,
 ) {
 
     /**
-     * 앞뒤 공백을 지우고 비운 선택 항목은 null로 바꾼 뒤 길이·줄·주소 규칙을 확인한다. 소셜 링크는 종류 순서로 둔다.
-     * @throws InvalidInputException 이름이 비었거나 규칙에 맞지 않는 항목이 있을 때, 같은 종류의 소셜 링크가 둘 이상일 때
+     * 앞뒤 공백을 지우고 비운 선택 항목은 null로 바꾼 뒤 길이·줄·주소 규칙을 확인한다. 소셜 링크는 종류 순서로, 링크는 넣은 순서로 둔다.
+     * @throws InvalidInputException 이름이 비었거나 규칙에 맞지 않는 항목이 있을 때, 같은 종류의 소셜 링크가 둘 이상일 때,
+     *   링크가 5개를 넘거나 같은 주소가 두 번 있을 때
      */
     @Throws(InvalidInputException::class)
     fun normalized(): ProfileFields {
@@ -30,8 +32,8 @@ data class ProfileFields(
             name = text(name, "이름", NAME_MAX) ?: throw InvalidInputException("이름을 입력해 주세요"),
             job = text(job, "직업", JOB_MAX),
             bio = bio,
-            bioLink = link(bioLink, "소개 링크"),
             socialLinks = socialLinks.map { SocialLink(it.type, socialLinkUrl(it)) }.sortedBy { it.type },
+            links = normalizedLinks(links),
         )
     }
 
@@ -41,6 +43,8 @@ data class ProfileFields(
         const val BIO_MAX = 150
         const val BIO_MAX_LINES = 3
         const val LINK_MAX = 500
+        const val LINKS_MAX = 5
+        const val LINK_TITLE_MAX = 30
     }
 }
 
@@ -69,3 +73,18 @@ private fun link(value: String?, label: String): String? {
 
 private fun socialLinkUrl(socialLink: SocialLink): String = link(socialLink.url, "${socialLink.type.label} 링크")
     ?: throw InvalidInputException("${socialLink.type.label} 링크를 입력해 주세요")
+
+// 링크: 넣은 순서를 지키고 5개까지, 주소는 소셜 링크와 같은 규칙, 이름은 선택이고 한 줄. 같은 주소는 한 번만 넣는다
+private fun normalizedLinks(links: List<ProfileLink>): List<ProfileLink> {
+    if (links.size > ProfileFields.LINKS_MAX) {
+        throw InvalidInputException("링크는 ${ProfileFields.LINKS_MAX}개까지 넣을 수 있습니다")
+    }
+    val normalized = links.map {
+        ProfileLink(
+            url = link(it.url, "링크") ?: throw InvalidInputException("링크 주소를 입력해 주세요"),
+            title = text(it.title, "링크 이름", ProfileFields.LINK_TITLE_MAX),
+        )
+    }
+    if (normalized.distinctBy { it.url }.size != normalized.size) throw InvalidInputException("같은 링크가 두 번 들어 있습니다")
+    return normalized
+}

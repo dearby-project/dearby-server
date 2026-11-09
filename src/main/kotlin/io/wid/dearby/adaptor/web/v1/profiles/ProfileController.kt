@@ -6,6 +6,7 @@ import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileFields
+import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
@@ -71,36 +72,36 @@ data class ProfileRequest(
     val name: String? = null,
     val job: String? = null,
     val bio: String? = null,
-    val bioLink: String? = null,
     val socialLinks: List<SocialLinkBody>? = null,
+    val links: List<ProfileLinkBody>? = null,
 ) {
     // 나머지 규칙은 ProfileService가 ProfileFields.normalized로 확인한다
     fun toFields() = ProfileFields(
         name = name.orEmpty(),
         job = job,
         bio = bio,
-        bioLink = bioLink,
         socialLinks = socialLinks.orEmpty().map(SocialLinkBody::toSocialLink),
+        links = links.orEmpty().map(ProfileLinkBody::toProfileLink),
     )
 }
 
 // 고치기(PATCH) 본문: 보낸 칸만 바꾼다. 칸마다 안 보냄(null)·null을 보냄(Optional.empty, Jackson이 JSON null을 빈 Optional로 읽는다)·값으로 나뉜다.
-// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio·bioLink)과 socialLinks는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다
+// null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다
 data class ProfilePatchRequest(
     val handle: Optional<String>? = null,
     val name: Optional<String>? = null,
     val job: Optional<String>? = null,
     val bio: Optional<String>? = null,
-    val bioLink: Optional<String>? = null,
     val socialLinks: Optional<List<SocialLinkBody>>? = null,
+    val links: Optional<List<ProfileLinkBody>>? = null,
 ) {
     fun toPatch() = ProfilePatch(
         handle = handle?.orElse(""),
         name = name?.orElse(""),
         job = job?.orElse(""),
         bio = bio?.orElse(""),
-        bioLink = bioLink?.orElse(""),
         socialLinks = socialLinks?.orElse(emptyList())?.map(SocialLinkBody::toSocialLink),
+        links = links?.orElse(emptyList())?.map(ProfileLinkBody::toProfileLink),
     )
 }
 
@@ -111,14 +112,19 @@ data class SocialLinkBody(val type: String, val url: String) {
         SocialLink(SocialLinkType.fromApiName(type) ?: throw InvalidInputException("모르는 소셜 링크 종류입니다"), url)
 }
 
-// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), joinedAt은 가입 시각
+// 요청과 응답이 같은 모양이다. title은 선택
+data class ProfileLinkBody(val url: String, val title: String? = null) {
+    fun toProfileLink() = ProfileLink(url, title)
+}
+
+// 선택 항목은 비었으면 null, socialLinks는 종류 순서(github, instagram), links는 넣은 순서, joinedAt은 가입 시각
 data class MyProfileResponse(
     val handle: String,
     val name: String,
     val job: String?,
     val bio: String?,
-    val bioLink: String?,
     val socialLinks: List<SocialLinkBody>,
+    val links: List<ProfileLinkBody>,
     val joinedAt: OffsetDateTime,
 ) {
     companion object {
@@ -129,8 +135,8 @@ data class MyProfileResponse(
                 name = fields.name,
                 job = fields.job,
                 bio = fields.bio,
-                bioLink = fields.bioLink,
                 socialLinks = fields.socialLinks.map { SocialLinkBody(it.type.apiName, it.url) },
+                links = fields.links.map { ProfileLinkBody(it.url, it.title) },
                 joinedAt = myProfile.joinedAt,
             )
         }

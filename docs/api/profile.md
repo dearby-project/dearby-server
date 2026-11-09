@@ -18,8 +18,8 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, job?, bio?, bioLink?, socialLinks?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, bio?, socialLinks?, links?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, bio?, socialLinks?, links?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
 | GET /v1/profiles/{handle} | 없음 | 없음 | 200 `{handle, name, job, bio}` |
 
@@ -28,10 +28,10 @@ API 주소는 모두 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 웹 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "bioLink": "https://notion.so/doyun", "socialLinks": [{"type": "github", "url": "https://github.com/doyun"}, {"type": "instagram", "url": "https://instagram.com/doyun"}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "bio": "iOS와 온디바이스 AI를 만들어요.", "socialLinks": [{"type": "github", "url": "https://github.com/doyun"}, {"type": "instagram", "url": "https://instagram.com/doyun"}], "links": [{"url": "https://doyun.dev", "title": "블로그"}, {"url": "https://notion.so/doyun", "title": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다.
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 종류 순서(github, instagram)로 온다. `links`도 늘 배열이고 넣은 순서로 온다.
 - `joinedAt`은 계정 가입 시각이다(`users.created_at`). 화면에는 "2026년 10월에 가입"처럼 보인다.
 
 ## 내 프로필
@@ -57,11 +57,11 @@ MyProfile:
 
 프로필 수정 화면의 완료(㉗-b)와 핸들 바꾸기 시트(㉗-c2)가 함께 쓴다(2026-11-09 사용자 결정). 보낸 칸만 바꾸고 200과 MyProfile을 준다.
 
-| 보낸 값 | `handle`·`name` | `job`·`bio`·`bioLink` | `socialLinks` |
+| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links` |
 | --- | --- | --- | --- |
 | 칸을 빼면 | 그대로 | 그대로 | 그대로 |
 | `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
-| 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(빈 배열이면 모두 지운다) |
+| 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
@@ -76,8 +76,8 @@ MyProfile:
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
 | `job` | | 40자까지, 한 줄 | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `bioLink` | | http·https 주소, 500자까지 | ㉗-b 소개 링크 |
 | `socialLinks` | | `[{type, url}]`, 종류마다 하나, `url`은 http·https 주소 500자까지 | ㉗-j3 GitHub·인스타그램 |
+| `links` | | `[{url, title?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -85,7 +85,8 @@ MyProfile:
 - 주소는 스킴(`http`·`https`)과 호스트가 있는 전체 주소로 보낸다. 시안은 `notion.so/…`처럼 스킴 없이 보여 주지만 서버는 스킴을 붙여 주지 않으므로 앱이 붙여 보낸다.
 - 소셜 링크 주소가 그 서비스의 주소인지(GitHub 링크가 github.com인지)는 보지 않는다.
 - 시안에 길이 숫자가 없어 화면 배치로 정했다. 이름은 사진 옆 큰 글씨 한 줄이고 직업도 한 줄이라 짧게 두었다. 소개는 화면에 3줄까지 보이는 것을 기준으로 영문 3줄쯤인 150자로 두었다(한글로 3줄을 넘으면 화면에서 줄임표로 자른다).
-- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`). 바꿀 때는 `ProfileFields`와 마이그레이션을 함께 바꾼다.
+- `links`의 개수·길이도 시안에 숫자가 없어 정한 기본값이다(2026-11-09). `links`는 소개 링크 하나(`bioLink`)를 대신한다: 2026-11-09 사용자 결정으로 `bioLink`를 없애고 링크 여러 개를 둔다. 요청에 `bioLink`를 보내면 모르는 칸이라 무시한다.
+- 같은 길이가 DB 컬럼에도 있다(`V4__profile.sql`, `V7__profile_cleanup.sql`). 바꿀 때는 `ProfileFields`와 마이그레이션을 함께 바꾼다.
 
 ### 소셜 링크 종류
 
@@ -158,21 +159,22 @@ MyProfile:
 {"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": "디자인 시스템을 만들어요."}
 ```
 
-- 이름·핸들·직업·소개만 준다(㉗-i 교환 전 기본 프로필). 소개 링크·소셜 링크·가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
+- 이름·핸들·직업·소개만 준다(㉗-i 교환 전 기본 프로필). 소셜 링크·링크·가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 바꾸기 전의 옛 핸들도 404다.
 - 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 기본 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)을 지웠다. 두 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. 세 테이블 모두 profile이 쓴다.
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`·`bio_link`, `created_at`·`updated_at` |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `created_at`·`updated_at` |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`INSTAGRAM`, `url` |
+| `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null). 고칠 때 지우고 다시 넣는다 |
 
-- 계정을 지우면(`DELETE /v1/users/me`) 두 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
+- 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
 
 ## 오류
