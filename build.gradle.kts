@@ -41,6 +41,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     // 외부 로그인 제공자 호출(공개키·토큰 교환·사용자 조회). 시간 제한은 spring.http.clients
     implementation("org.springframework.boot:spring-boot-starter-restclient")
+    // FCM 보내기(adaptor/push/fcm)의 OAuth access token. 서비스 계정 키로 받고 만료 전까지 다시 쓴다(Google 공식 라이브러리)
+    implementation("com.google.auth:google-auth-library-oauth2-http:1.57.0")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.flywaydb:flyway-database-postgresql")

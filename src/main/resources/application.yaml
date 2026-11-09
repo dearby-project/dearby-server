@@ -18,7 +18,8 @@ spring:
           authorities-claim-name: roles
           authority-prefix: ROLE_
   # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회,
-  # App Store 공개 조회(docs/api/project.md)
+  # App Store 공개 조회(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
+  # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다
   http:
     clients:
       connect-timeout: 5s
@@ -53,3 +54,7 @@ dearby:
     client-id: ${GITHUB_CLIENT_ID:} # GitHub OAuth 앱의 Client ID
     client-secret: ${GITHUB_CLIENT_SECRET:}
     redirect-uris: ${GITHUB_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소 규칙에 맞아야 한다
+  # 알림 보내기(docs/api/notification.md, FCM). 서비스 계정 키가 비었거나 읽지 못하면 기기 토큰 등록·시험 알림 경로는 503
+  fcm:
+    service-account-path: ${FCM_SERVICE_ACCOUNT_PATH:} # Firebase 서비스 계정 키(JSON) 파일 경로. 보낼 프로젝트도 이 키가 정한다
+    web-origin: ${FCM_WEB_ORIGIN:} # 브라우저 시스템 알림을 누르면 열 웹 주소(https만, 아니면 링크 없이 보낸다)
