@@ -78,11 +78,11 @@ MyProfile:
 
 ## 핸들
 
-핸들은 프로필 주소에도 쓰인다(웹 `/{핸들}`). 만들 때와 바꿀 때 같은 규칙을 쓴다.
+핸들은 프로필 주소에 쓰인다: API `/v1/users/{핸들}`, 웹 `/users/{핸들}`(조직 웹 주소 `/organizations/{slug}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
 
 - 형식: 영문 소문자 `a`~`z`, 숫자, 마침표 `.`, 밑줄 `_`로 3~20자. 마침표는 처음과 끝에 두거나 이어 쓸 수 없다. 예: `doyun`, `jihoo.p`, `harin_j`.
 - 대소문자를 가리지 않는다. 서버가 소문자로 바꿔 확인하고 저장한다(`Doyun`을 보내면 `doyun`).
-- 앱은 `@` 없이 보낸다. 화면의 `@`는 표시일 뿐이고 `@doyun`은 형식 오류다.
+- 핸들 값에는 `@`를 넣지 않는다(2026-11-09 사용자 결정). 화면에서 사람을 인용하거나 태그할 때만 앞에 `@`를 붙여 보인다. 요청 본문과 주소에는 `@` 없이 쓰고, `@doyun`은 형식 오류(`HANDLE_INVALID`)다.
 - 예약어는 쓸 수 없다(아래 목록).
 - 사용 중인 핸들은 쓸 수 없다: 다른 사람의 지금 핸들, 그리고 다른 사람이 30일 안에 놓은 옛 핸들.
 - 명함·교환·QR 주소는 핸들이 아니라 고유 id라 핸들을 바꿔도 깨지지 않는다(시안 노트).
@@ -97,12 +97,16 @@ MyProfile:
 
 목록은 `HandleRules.RESERVED` 한 곳에 있고 아래와 같다. 완전히 같은 핸들만 막는다(`dearby`는 막지만 `dearby_kr`은 막지 않는다).
 
-- 웹 최상위 경로·파일과 겹칠 이름(2026-11-09 사용자 목록): `settings` `login` `logout` `cards` `activities` `programs` `users` `profiles` `api` `v1` `auth` `admin` `help` `support` `about` `terms` `privacy` `www` `static` `_next` `favicon.ico` `robots.txt` `sitemap.xml`
-- 시안의 탭·화면 이름(홈·발견·알림·내 프로필): `home` `discover` `notifications` `me` `profile`
-- 브랜드·운영자로 보일 이름: `dearby` `wid` `official` `staff` `administrator` `root` `system` `operator` `moderator`
-- 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름: `null` `undefined`
+| 묶음 | 예약어 |
+| --- | --- |
+| 운영자·공식 계정으로 보일 이름 | `dearby` `wid` `official` `staff` `admin` `administrator` `root` `system` `operator` `moderator` `support` `help` |
+| 값이 비었을 때 화면에 찍히는 글자와 헷갈릴 이름 | `null` `undefined` |
+| 나중에 `/users` 아래 올 수 있는 이름 | `me` |
 
-웹의 실제 경로와는 아직 맞춰 보지 않았다. 웹 최상위 경로가 늘면 이 목록도 늘린다. 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.
+- 앞의 두 묶음은 조직 slug 예약어([조직 API](organization.md) "slug")와 같다.
+- `me`는 3자보다 짧아 지금은 형식 검사에서 먼저 걸린다(`HANDLE_INVALID`). 최소 길이를 줄여도 `/users/me`와 겹치지 않게 목록에 둔다.
+- 웹 주소가 `/users/{핸들}`로 나뉘어(2026-11-09 사용자 결정) 웹 최상위 경로와 겹칠까 봐 넣었던 이름(`settings` `login` `api` `home` `favicon.ico` 등)은 2026-11-09에 목록에서 뺐다(fixabley/dearby-server#17). 그 이름들은 이제 핸들로 쓸 수 있다.
+- 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 두고 새로 정할 때만 막는다.
 
 ### 사용 가능 확인: GET /v1/handles/{handle}
 
