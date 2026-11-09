@@ -33,8 +33,7 @@ import java.util.Optional
 class ProfileController(private val profileService: ProfileService) {
 
     // 다른 사람의 기본 프로필(시안 ㉗-i 교환 전): 이름·핸들·직업·소개만. 비로그인도 이것을 본다(2026-11-09 사용자 결정, #18).
-    // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다. 30일 안에 놓인 옛 핸들이면 주인의 지금 프로필을 주므로
-    // 응답의 handle이 요청과 다르다(웹은 그 핸들의 주소로 보낸다)
+    // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
     @PermitAll
     @GetMapping("/{handle}")
     fun get(@PathVariable("handle") handle: String) = BasicProfileResponse.from(profileService.findByHandle(handle))
@@ -57,7 +56,7 @@ class ProfileController(private val profileService: ProfileService) {
         MyProfileResponse.from(profileService.patch(user.id, request?.toPatch() ?: ProfilePatch()))
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
-    // 내 지금 핸들과 내가 30일 안에 놓은 옛 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
+    // 내 지금 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/handle/{handle}")
     fun handleAvailability(@PathVariable("handle") handle: String, user: User): HandleAvailabilityResponse {
