@@ -6,7 +6,7 @@ import java.net.URI
 // 소셜 링크 하나(docs/api/profile.md "소셜 링크"). value는 종류에 따라 그 서비스의 사용자 이름(주소는 클라이언트가 붙인다, #20)이거나
 // Notion 페이지 주소다. externalId는 연결 종류의 그 서비스 계정 id(GitHub 사용자 id)이고 다른 종류는 null이다.
 // isPublic은 교환 전 프로필에 보일지다(#33). 불변이고 규칙은 init이 보므로 copy로도 어길 수 없다(#35).
-// 사용자가 넣은 값은 entered로, 연결한 계정은 connected로 만든다.
+// 사용자가 넣은 값은 entered로 만들고, 연결한 계정은 Profile.connect가 그 서비스가 준 값(형식을 보지 않는다)으로 만든다.
 // 형식을 좁히면 이미 저장한 행을 불러오지 못할 수 있으니 그때는 마이그레이션으로 행을 고친다
 data class SocialLink(val type: SocialLinkType, val value: String, val isPublic: Boolean, val externalId: String?) {
     init {
@@ -43,10 +43,6 @@ data class SocialLink(val type: SocialLinkType, val value: String, val isPublic:
             }
             return SocialLink(type, entered, isPublic, externalId = null)
         }
-
-        // 연결한 계정(연결 종류): 그 서비스가 준 사용자 이름과 계정 id. 서비스가 준 값이라 형식을 보지 않는다
-        fun connected(type: SocialLinkType, username: String, externalId: String, isPublic: Boolean) =
-            SocialLink(type, username, isPublic, externalId)
     }
 }
 

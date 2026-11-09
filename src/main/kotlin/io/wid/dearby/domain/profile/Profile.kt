@@ -94,7 +94,7 @@ data class Profile(
         if (current != null && current.externalId != externalId) {
             throw ProfileErrors.socialLinkAlreadyConnected(type, userId)
         }
-        val connected = SocialLink.connected(type, username, externalId, isPublic = current?.isPublic ?: false)
+        val connected = SocialLink(type, username, isPublic = current?.isPublic ?: false, externalId = externalId)
         return copy(socialLinks = (socialLinks.filter { it.type != type } + connected).sortedBy { it.type })
     }
 
