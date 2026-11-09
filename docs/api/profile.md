@@ -15,7 +15,7 @@
 | PUT /v1/me/profile | USER | `{name, job?, bio?, bioLink?, socialLinks?}` | 200 MyProfile |
 | PUT /v1/me/profile/handle | USER | `{handle}` | 200 MyProfile |
 | GET /v1/me/profile/handle/availability?handle= | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
+| GET /v1/users/{handle} | USER | 없음 | 200 `{handle, name, job, bio}` |
 
 MyProfile:
 
@@ -125,13 +125,13 @@ MyProfile:
 
 - 200과 MyProfile을 준다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 아무것도 바꾸지 않고 200이다.
 - 놓은 옛 핸들은 30일 동안 이렇게 된다.
-    - `GET /v1/profiles/{옛 핸들}`이 주인의 지금 프로필을 준다(옛 주소가 새 프로필로 이어진다).
+    - `GET /v1/users/{옛 핸들}`이 주인의 지금 프로필을 준다(옛 주소가 새 프로필로 이어진다).
     - 다른 사람은 그 핸들로 만들거나 바꿀 수 없다(409 `HANDLE_TAKEN`, 사칭 방지).
     - 주인은 그 핸들로 다시 바꿀 수 있다.
 - 30일이 지나면 누구나 쓸 수 있고 옛 핸들로는 찾을 수 없다(404).
 - 바꾸는 횟수에는 제한이 없다. 바꿀 때마다 놓은 핸들이 30일씩 막힌다.
 
-## 다른 사람 프로필: GET /v1/profiles/{handle}
+## 다른 사람 프로필: GET /v1/users/{handle}
 
 ```json
 {"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": "디자인 시스템을 만들어요."}
