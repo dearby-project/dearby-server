@@ -49,6 +49,7 @@ docker compose --env-file .env.local --profile dev up -d
 - application에는 로그인 제공자 이름(애플·구글·디스코드)을 쓰지 않는다. 제공자마다 다른 일(nonce, 로그인 뒤 후처리, 보관한 토큰과 그 폐기)은 `LoginProvider`의 기본 구현을 그 제공자가 바꿔서 하고, `LoginProviders`가 제공자 구현 목록을 `IdentityProvider` 키로 묶어 고른다(겹치거나 빠진 제공자가 있으면 기동하지 않는다). 관련 앱 링크 종류도 같은 방식으로 `AppLinkResolvers`가, 신고 도메인의 대상 찾기는 `ReportTargetResolvers`가 고른다.
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
+- `adaptor/web`: 컨트롤러는 로그인한 사용자를 `User` 파라미터로 받는다(2026-11-09 사용자 요청, #23). `UserArgumentResolver`가 access token만으로 `User(id, roles)`를 만들고 DB는 보지 않는다. 비로그인으로도 부르는 `@PermitAll` 핸들러는 `User?`로 받는다. `User`는 다른 인자 뒤에 둔다: 인자는 순서대로 읽으므로 형식이 틀린 요청은 토큰이 없어도 400이 먼저 나온다(지금까지의 동작).
 
 ## 이름
 

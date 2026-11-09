@@ -4,17 +4,15 @@ import io.wid.dearby.adaptor.identity.apple.AppleIdTokenCredential
 import io.wid.dearby.adaptor.identity.apple.AppleWebCredential
 import io.wid.dearby.adaptor.identity.discord.DiscordCredential
 import io.wid.dearby.adaptor.identity.google.GoogleCredential
-import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.StoredIdentity
 import io.wid.dearby.application.user.UserService
 import io.wid.dearby.domain.user.IdentityProvider
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -36,40 +34,35 @@ class IdentityController(private val userService: UserService, private val authS
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/identities/me")
-    fun list(@AuthenticationPrincipal jwt: Jwt) =
-        IdentityListResponse(userService.identities(jwt.userId()).map(IdentityResponse::from))
+    fun list(user: User) = IdentityListResponse(userService.identities(user.id).map(IdentityResponse::from))
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/identities/google")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun google(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: GoogleCredential) =
-        authService.link(jwt.userId(), credential)
+    fun google(@Valid @RequestBody credential: GoogleCredential, user: User) = authService.link(user.id, credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/identities/apple")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun apple(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleIdTokenCredential) =
-        authService.link(jwt.userId(), credential)
+    fun apple(@Valid @RequestBody credential: AppleIdTokenCredential, user: User) =
+        authService.link(user.id, credential)
 
     // 애플 웹 방식(Android): /v1/auth/apple/web/start·callback을 거쳐 앱 주소로 돌아온 code와 verifier. 로그인 주소 결정 대기라 옛 주소 그대로
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/me/identities/apple/web/exchange")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun appleWeb(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: AppleWebCredential) =
-        authService.link(jwt.userId(), credential)
+    fun appleWeb(@Valid @RequestBody credential: AppleWebCredential, user: User) = authService.link(user.id, credential)
 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/identities/discord")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun discord(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody credential: DiscordCredential) =
-        authService.link(jwt.userId(), credential)
+    fun discord(@Valid @RequestBody credential: DiscordCredential, user: User) = authService.link(user.id, credential)
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/identities/{provider}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unlink(@AuthenticationPrincipal jwt: Jwt, @PathVariable("provider") provider: IdentityProvider) =
-        authService.unlink(jwt.userId(), provider)
+    fun unlink(@PathVariable("provider") provider: IdentityProvider, user: User) = authService.unlink(user.id, provider)
 }
 
 data class IdentityListResponse(val items: List<IdentityResponse>)

@@ -1,14 +1,12 @@
 package io.wid.dearby.adaptor.web.v1.accounts
 
-import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.user.UserService
 import io.wid.dearby.domain.user.IdentityProvider
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpStatus
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -26,11 +24,10 @@ class AccountController(private val userService: UserService, private val authSe
     // 가입일과 연결된 로그인 수단. 토큰은 맞지만 계정이 지워졌으면 401
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
-    fun me(@AuthenticationPrincipal jwt: Jwt): MeResponse {
-        val userId = jwt.userId()
-        val summary = userService.summary(userId)
+    fun me(user: User): MeResponse {
+        val summary = userService.summary(user.id)
         return MeResponse(
-            userId,
+            user.id,
             summary.createdAt,
             SignInMethodsResponse(
                 apple = IdentityProvider.APPLE in summary.providers,
@@ -44,7 +41,7 @@ class AccountController(private val userService: UserService, private val authSe
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/me")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@AuthenticationPrincipal jwt: Jwt) = authService.deleteAccount(jwt.userId())
+    fun delete(user: User) = authService.deleteAccount(user.id)
 }
 
 data class MeResponse(val id: UUID, val createdAt: OffsetDateTime, val signInMethods: SignInMethodsResponse)

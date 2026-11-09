@@ -1,6 +1,5 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
-import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.application.profile.MyProfile
 import io.wid.dearby.application.profile.ProfilePatch
 import io.wid.dearby.application.profile.ProfileService
@@ -9,11 +8,10 @@ import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileFields
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpStatus
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -40,30 +38,27 @@ class ProfileController(private val profileService: ProfileService) {
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
-    fun me(@AuthenticationPrincipal jwt: Jwt) = MyProfileResponse.from(profileService.myProfile(jwt.userId()))
+    fun me(user: User) = MyProfileResponse.from(profileService.myProfile(user.id))
 
     // 핸들·이름은 꼭 넣는다. 이미 있으면 409 PROFILE_ALREADY_EXISTS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@AuthenticationPrincipal jwt: Jwt, @RequestBody request: ProfileRequest) =
-        MyProfileResponse.from(profileService.create(jwt.userId(), request.handle.orEmpty(), request.toFields()))
+    fun create(@RequestBody request: ProfileRequest, user: User) =
+        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toFields()))
 
     // 보낸 칸만 바꾼다(핸들 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/me")
-    fun patch(@AuthenticationPrincipal jwt: Jwt, @RequestBody(required = false) request: ProfilePatchRequest?) =
-        MyProfileResponse.from(profileService.patch(jwt.userId(), request?.toPatch() ?: ProfilePatch()))
+    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User) =
+        MyProfileResponse.from(profileService.patch(user.id, request?.toPatch() ?: ProfilePatch()))
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
     // 내 지금 핸들과 내가 30일 안에 놓은 옛 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/handle/{handle}")
-    fun handleAvailability(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable("handle") handle: String,
-    ): HandleAvailabilityResponse {
-        val problem = profileService.checkHandle(jwt.userId(), handle)
+    fun handleAvailability(@PathVariable("handle") handle: String, user: User): HandleAvailabilityResponse {
+        val problem = profileService.checkHandle(user.id, handle)
         return HandleAvailabilityResponse(available = problem == null, reason = problem?.code)
     }
 }

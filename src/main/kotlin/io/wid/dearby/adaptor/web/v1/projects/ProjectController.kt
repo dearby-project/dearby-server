@@ -1,16 +1,14 @@
 package io.wid.dearby.adaptor.web.v1.projects
 
-import io.wid.dearby.adaptor.web.userId
 import io.wid.dearby.adaptor.web.v1.relatedapps.RelatedAppResponse
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
-import org.springframework.security.core.annotation.AuthenticationPrincipal
-import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -32,35 +30,30 @@ class ProjectController(private val projectService: ProjectService) {
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
-    fun list(@AuthenticationPrincipal jwt: Jwt) =
-        ProjectListResponse(projectService.list(jwt.userId()).map(ProjectResponse::from))
+    fun list(user: User) = ProjectListResponse(projectService.list(user.id).map(ProjectResponse::from))
 
     // 201과 만든 프로젝트. 주인은 토큰의 사용자이고 그 사용자의 목록 맨 뒤에 둔다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@AuthenticationPrincipal jwt: Jwt, @Valid @RequestBody request: ProjectRequest) =
-        ProjectResponse.from(projectService.create(jwt.userId(), request.toDraft()))
+    fun create(@Valid @RequestBody request: ProjectRequest, user: User) =
+        ProjectResponse.from(projectService.create(user.id, request.toDraft()))
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/{projectId}")
-    fun get(@AuthenticationPrincipal jwt: Jwt, @PathVariable("projectId") projectId: UUID) =
-        ProjectResponse.from(projectService.get(jwt.userId(), projectId))
+    fun get(@PathVariable("projectId") projectId: UUID, user: User) =
+        ProjectResponse.from(projectService.get(user.id, projectId))
 
     // 폼 하나를 통째로 저장한다(시안의 프로젝트 폼). 200과 바뀐 프로젝트
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/{projectId}")
-    fun update(
-        @AuthenticationPrincipal jwt: Jwt,
-        @PathVariable("projectId") projectId: UUID,
-        @Valid @RequestBody request: ProjectRequest,
-    ) = ProjectResponse.from(projectService.update(jwt.userId(), projectId, request.toDraft()))
+    fun update(@PathVariable("projectId") projectId: UUID, @Valid @RequestBody request: ProjectRequest, user: User) =
+        ProjectResponse.from(projectService.update(user.id, projectId, request.toDraft()))
 
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{projectId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@AuthenticationPrincipal jwt: Jwt, @PathVariable("projectId") projectId: UUID) =
-        projectService.delete(jwt.userId(), projectId)
+    fun delete(@PathVariable("projectId") projectId: UUID, user: User) = projectService.delete(user.id, projectId)
 }
 
 data class ProjectListResponse(val items: List<ProjectResponse>)
