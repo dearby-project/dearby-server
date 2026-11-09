@@ -51,7 +51,7 @@ enum class UploadPurpose(val pathName: String, val fileTypes: Set<FileType>, val
     }
 
     companion object {
-        // 버킷 설정과 짝이다(docs/api/uploads.md "버킷 준비", compose의 minio-setup): tmp/는 수명 규칙으로 지우고 public/은 누구나 읽는다
+        // 버킷 설정과 짝이다(docs/api/uploads.md "버킷 준비"): tmp/는 수명 규칙으로 지우고 public/은 누구나 읽는다
         private const val TEMPORARY_PREFIX = "tmp/"
         private const val PUBLIC_PREFIX = "public/"
 

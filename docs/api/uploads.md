@@ -1,6 +1,6 @@
 # 업로드 API
 
-2026-11-09 사용자 결정: 파일은 미리 서명한 주소(presigned URL)로 클라이언트가 저장소에 바로 올린다. 서버는 파일 내용을 중계하지 않는다. 저장소는 S3 호환이면 무엇이든 설정만 바꿔 끼운다(개발은 compose의 MinIO, 운영은 따로 정한다). 이미지·파일을 받는 곳에 모두 이 방식을 쓴다.
+2026-11-09 사용자 결정: 파일은 미리 서명한 주소(presigned URL)로 클라이언트가 저장소에 바로 올린다. 서버는 파일 내용을 중계하지 않는다. 저장소는 AWS S3이고 개발과 운영은 버킷을 나눈다(같은 날 사용자 결정 "S3적용하자 그냥", 개발에도 로컬 저장소를 띄우지 않는다). 서버는 S3 호환 저장소면 설정만 바꿔 끼울 수 있다. 이미지·파일을 받는 곳에 모두 이 방식을 쓴다.
 
 업로드는 다른 도메인과 따로 둔 도메인이다(`domain/upload`, `application/upload`, adaptor의 저장소 구현·컨트롤러). 파일을 받는 도메인(조직 로고 등)이 upload를 한 방향으로 부르고 upload는 그 도메인들을 모른다.
 
@@ -40,7 +40,7 @@
 성공하면 201을 준다.
 
 ```json
-{"id": "22e233da-3c61-487e-93d6-ae7a85d61f62", "method": "PUT", "url": "http://127.0.0.1:9102/dearby-uploads/tmp/organization-logos/…?X-Amz-Algorithm=AWS4-HMAC-SHA256&…", "headers": {"content-type": "image/png"}, "expiresAt": "2026-11-09T04:09:32.996483Z"}
+{"id": "22e233da-3c61-487e-93d6-ae7a85d61f62", "method": "PUT", "url": "https://dearby-uploads-dev.s3.ap-northeast-2.amazonaws.com/tmp/organization-logos/…?X-Amz-Algorithm=AWS4-HMAC-SHA256&…", "headers": {"content-type": "image/png"}, "expiresAt": "2026-11-09T04:09:32.996483Z"}
 ```
 
 | 칸 | 뜻 |
@@ -118,7 +118,7 @@ SVG는 스크립트를 담을 수 있어 받지 않는다. iPhone 사진의 기�
 
 업로드 기록을 DB에 두지 않는 이유: 임시 키에 용도·사용자·업로드 id가 들어 있어 붙일 때 그 셋으로 주인과 용도를 가릴 수 있고, 붙지 않은 파일은 수명 규칙이 지우므로 지울 행이 생기지 않는다. 사용자별 업로드 횟수 제한처럼 기록이 필요해지면 그때 테이블을 둔다.
 
-S3 수명 규칙은 날짜 단위이고 자정(UTC)에 맞춰 돌므로 실제로는 1~2일 뒤에 지워진다. MinIO도 주기적으로 훑어 지운다.
+S3 수명 규칙은 날짜 단위이고 자정(UTC)에 맞춰 돌므로 실제로는 1~2일 뒤에 지워진다.
 
 ### 공개 읽기
 
@@ -126,19 +126,11 @@ S3 수명 규칙은 날짜 단위이고 자정(UTC)에 맞춰 돌므로 실제�
 
 ### 버킷 준비
 
-버킷 하나에 세 가지를 설정한다. 개발은 compose가 한 번에 준비한다([README](../../README.md) "로컬 실행").
+버킷마다 아래를 설정하고 서버에는 그 버킷에만 닿는 IAM 키를 준다. 콘솔에서 하는 순서와 정책 JSON은 [README](../../README.md) "파일 저장소(AWS S3)"에 있다.
 
-* 공개 읽기: `public/*`의 GetObject를 누구에게나 허용하는 버킷 정책
-* 수명 규칙: `tmp/` 접두어를 1일 뒤 지운다. 다 올리지 못한 멀티파트 업로드도 함께 정리하면 좋다(지금은 멀티파트를 쓰지 않는다)
+* 공개 읽기: `public/*`의 GetObject만 누구에게나 허용하는 버킷 정책
+* 수명 규칙: `tmp/` 접두어를 1일 뒤 지우고, 올리다 만 멀티파트 업로드도 1일 뒤 지운다(지금은 멀티파트를 쓰지 않는다)
 * CORS: 웹 출처의 PUT과 `content-type` 헤더를 허용한다
-
-S3·R2의 CORS 예(버킷 설정):
-
-```json
-[{"AllowedOrigins": ["https://dearby.example"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3000}]
-```
-
-MinIO는 버킷별 CORS 대신 서버 환경 변수 `MINIO_API_CORS_ALLOW_ORIGIN`으로 출처를 정한다.
 
 ## 설정
 
@@ -147,9 +139,9 @@ MinIO는 버킷별 CORS 대신 서버 환경 변수 `MINIO_API_CORS_ALLOW_ORIGIN
 | 환경 변수 | 뜻 |
 | --- | --- |
 | `STORAGE_ENDPOINT` | S3 API 주소. 비우면 AWS S3 기본 주소. 서명한 업로드 주소의 호스트가 되므로 클라이언트가 닿는 주소여야 한다 |
-| `STORAGE_REGION` | 지역(기본 `us-east-1`, R2는 `auto`) |
+| `STORAGE_REGION` | 지역(기본 서울 `ap-northeast-2`, R2는 `auto`) |
 | `STORAGE_BUCKET` | 버킷 |
 | `STORAGE_ACCESS_KEY`·`STORAGE_SECRET_KEY` | 접근 키 |
-| `STORAGE_PATH_STYLE` | 주소에 버킷을 경로로 넣는다(MinIO `true`, S3·R2 `false`) |
+| `STORAGE_PATH_STYLE` | 주소에 버킷을 경로로 넣는다. AWS S3는 `false`, 경로 방식만 받는 S3 호환 저장소만 `true` |
 | `STORAGE_PUBLIC_BASE_URL` | 공개 접두어를 읽는 주소(버킷까지). 이 뒤에 키를 붙인다 |
 | `STORAGE_UPLOAD_URL_TTL` | 업로드 주소 수명(기본 `5m`) |

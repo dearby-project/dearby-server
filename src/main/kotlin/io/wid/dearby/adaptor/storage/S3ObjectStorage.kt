@@ -22,7 +22,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.URI
 import java.time.ZoneOffset
 
-// 파일 저장소 포트의 S3 구현(AWS SDK for Java v2). S3 호환 저장소(MinIO·R2 등)는 dearby.storage의 주소·지역·키·path-style만 바꿔 쓴다.
+// 파일 저장소 포트의 S3 구현(AWS SDK for Java v2). S3 호환 저장소(R2 등)는 dearby.storage의 주소·지역·키·path-style만 바꿔 쓴다.
 // 설정이 없으면 클라이언트를 만들지 않고 모든 호출이 503 STORAGE_DISABLED다. SDK 예외는 여기서 502(UpstreamFailedException)로 바꾸고
 // 로그에는 상태 코드와 S3 오류 이름만 남긴다(서명한 주소는 남기지 않는다)
 @Component

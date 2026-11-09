@@ -47,14 +47,14 @@ dearby:
     client-id: ${DISCORD_CLIENT_ID:} # 개발자 포털 앱의 Client ID. id_token의 aud
     client-secret: ${DISCORD_CLIENT_SECRET:}
     redirect-uris: ${DISCORD_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). 포털 OAuth2 Redirects에도 같은 값을 등록한다
-  # 파일 저장소(docs/api/uploads.md). S3 호환이면 무엇이든 이 값만 바꿔 끼운다(개발은 compose의 MinIO).
+  # 파일 저장소(docs/api/uploads.md). 개발·운영 모두 AWS S3이고 버킷을 나눈다(README "파일 저장소(AWS S3)"). S3 호환 저장소도 이 값만 바꿔 끼운다.
   # 버킷·키·공개 주소 가운데 하나라도 비어 있으면 업로드 경로만 503 STORAGE_DISABLED이고 서버는 그대로 뜬다
   storage:
     endpoint: ${STORAGE_ENDPOINT:} # S3 API 주소. 비우면 AWS S3 기본 주소. 서명한 업로드 주소의 호스트라 클라이언트가 닿는 주소여야 한다
-    region: ${STORAGE_REGION:us-east-1} # R2는 auto
+    region: ${STORAGE_REGION:ap-northeast-2} # 서울. R2는 auto
     bucket: ${STORAGE_BUCKET:}
     access-key: ${STORAGE_ACCESS_KEY:}
     secret-key: ${STORAGE_SECRET_KEY:}
-    path-style: ${STORAGE_PATH_STYLE:false} # 주소에 버킷을 경로로 넣는다(MinIO는 true)
+    path-style: ${STORAGE_PATH_STYLE:false} # 주소에 버킷을 경로로 넣는다(AWS S3는 false)
     public-base-url: ${STORAGE_PUBLIC_BASE_URL:} # 공개 접두어(public/)를 누구나 읽는 주소. 이 뒤에 키를 붙인다
     upload-url-ttl: ${STORAGE_UPLOAD_URL_TTL:5m} # 서명한 업로드 주소의 수명
