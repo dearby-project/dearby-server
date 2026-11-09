@@ -47,10 +47,11 @@ interface LoginProvider {
     fun revoke(userId: UserId, token: ProviderToken?) {}
 
     companion object {
-        const val PROVIDER_DISABLED = "PROVIDER_DISABLED"
-
         // 설정이 비어 꺼진 제공자. providerName은 응답 문장에 들어가는 제공자 이름, logMessage는 빠진 설정
-        fun disabled(providerName: String, logMessage: String) =
-            ServiceUnavailableException("$providerName 로그인을 지금 쓸 수 없습니다", logMessage, PROVIDER_DISABLED)
+        fun disabled(providerName: String, logMessage: String) = ServiceUnavailableException(
+            "$providerName 로그인을 지금 쓸 수 없습니다",
+            logMessage,
+            ServiceUnavailableException.PROVIDER_DISABLED,
+        )
     }
 }
