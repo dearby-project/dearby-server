@@ -11,7 +11,7 @@ interface IdentityProfile {
     val displayName: String?
     val avatarUrl: String?
 
-    // 이 정보에 실려 오지 않은 항목. 다시 로그인해 정보를 바꿀 때 저장된 값을 그대로 둔다(실려 온 빈 값은 지운다). 기본: 모두 실려 왔다
+    // 이 정보에 실려 오지 않은 항목. 다시 로그인하거나 다시 연결해 정보를 바꿀 때 저장된 값을 그대로 둔다(실려 온 빈 값은 지운다). 기본: 모두 실려 왔다
     val unsentFields: Set<IdentityField> get() = emptySet()
 }
 
