@@ -11,5 +11,6 @@ data class StoredIdentity(
     override val email: String?,
     override val displayName: String?,
     override val avatarUrl: String?,
+    override val username: String?,
     val linkedAt: OffsetDateTime,
 ) : IdentityProfile

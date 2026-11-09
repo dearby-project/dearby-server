@@ -6,13 +6,15 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
 import java.time.OffsetDateTime
 
-// 프로필 집합(docs/api/profile.md): 프로필과 소셜 링크·링크. user와 따로 둔 도메인이고 사용자 id로만 user를 가리킨다.
+// 프로필 집합(docs/api/profile.md): 프로필과 소셜 링크·링크·연락처. user와 따로 둔 도메인이고 사용자 id로만 user를 가리킨다.
 // 2026-11-09 사용자 결정(#35): 불변이고 바꾸기는 메서드가 새 프로필을 돌려준다. 칸 규칙은 init이 보므로 copy로도 어길 수 없다.
 // 저장소로 하는 확인(핸들 사용 중)·외부 확인(GitHub 계정)과 시각은 application이 넘긴다.
 // handle은 소문자로 바꾼 값이다(HandleRules). init은 형식만 보고 예약어·사용 중은 새로 정할 때(create·changeHandle)만 막는다:
 // 예약어를 늘려도 이미 그 핸들을 쓰는 사람은 그대로 둔다.
 // 길이는 시안에 숫자가 없어 화면 배치(㉗-a)로 정했다: 이름·직업은 한 줄, 소개는 최대 3줄. DB 칸 길이와 같아야 한다.
 // socialLinks는 종류 순서이고 연결 종류(GitHub)도 함께 담는다. links는 넣은 순서다.
+// contacts는 종류 순서이고 연결 종류(디스코드)도 함께 담는다. 디스코드는 저장소가 연결된 디스코드 계정에서 읽어 채우고(#49)
+// 여기서는 공개 여부만 바꾼다.
 // jobPublic·bioPublic과 항목의 isPublic은 교환 전 프로필에 보일지다(#33). createdAt은 프로필을 만든 시각이고 가입 시각(joinedAt)으로 보인다(#25)
 data class Profile(
     val userId: UserId,
@@ -24,6 +26,7 @@ data class Profile(
     val bioPublic: Boolean,
     val socialLinks: List<SocialLink>,
     val links: List<ProfileLink>,
+    val contacts: List<Contact>,
     val createdAt: OffsetDateTime,
 ) {
     init {
@@ -44,12 +47,15 @@ data class Profile(
         }
         if (links.size > LINKS_MAX) throw InvalidInputException("링크는 ${LINKS_MAX}개까지 넣을 수 있습니다")
         if (links.distinctBy { it.url }.size != links.size) throw InvalidInputException("같은 링크가 두 번 들어 있습니다")
+        if (contacts.distinctBy { it.type }.size != contacts.size) {
+            throw InvalidInputException("연락처는 종류마다 하나만 넣을 수 있습니다")
+        }
     }
 
     /**
      * 보낸 칸만 바꾼 프로필(ProfileEdit에서 null인 칸은 그대로 둔다). 선택 칸(job·bio)은 빈 문자열이면 비우고 소개의 \r\n은 \n으로 바꾼다.
      * 값이 없는 직업·소개는 공개 여부도 끈다: 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(#33).
-     * socialLinks는 입력 종류를 통째로 바꾸고 연결 종류(GitHub)는 그대로 둔다. links는 통째로 바꾼다(빈 목록이면 모두 지운다)
+     * socialLinks·contacts는 입력 종류를 통째로 바꾸고 연결 종류(GitHub·디스코드)는 그대로 둔다. links는 통째로 바꾼다(빈 목록이면 모두 지운다)
      * @throws InvalidInputException 합친 결과가 규칙에 맞지 않을 때
      */
     @Throws(InvalidInputException::class)
@@ -66,6 +72,9 @@ data class Profile(
                 ?.let { entered -> (socialLinks.filter { it.type.connected } + entered).sortedBy { it.type } }
                 ?: socialLinks,
             links = profileEdit.links ?: links,
+            contacts = profileEdit.contacts
+                ?.let { entered -> (contacts.filter { it.type.connected } + entered).sortedBy { it.type } }
+                ?: contacts,
         )
     }
 
@@ -121,6 +130,19 @@ data class Profile(
     // 그 종류의 소셜 링크(없으면 null)
     fun socialLink(type: SocialLinkType): SocialLink? = socialLinks.firstOrNull { it.type == type }
 
+    /**
+     * 그 종류의 연락처를 교환 전 프로필에 보일지 바꾼 프로필(#33, #49). 입력 종류는 edit의 contacts로 공개 여부까지 함께 바꾼다.
+     * @throws NotFoundException 그 종류가 없을 때(디스코드는 연결돼 있지 않거나 사용자 이름을 아직 받지 못했을 때)
+     */
+    @Throws(NotFoundException::class)
+    fun changeContactVisibility(type: ContactType, isPublic: Boolean): Profile {
+        if (contact(type) == null) throw ProfileErrors.contactNotConnected(type, userId)
+        return copy(contacts = contacts.map { if (it.type == type) it.copy(isPublic = isPublic) else it })
+    }
+
+    // 그 종류의 연락처(없으면 null)
+    fun contact(type: ContactType): Contact? = contacts.firstOrNull { it.type == type }
+
     // 교환 전에 보이는 모습(GET /v1/profiles/{handle}, #33): 핸들·이름과 공개로 켠 항목만
     fun publicView() = PublicProfile(
         handle = handle,
@@ -129,6 +151,7 @@ data class Profile(
         bio = bio.takeIf { bioPublic },
         socialLinks = socialLinks.filter { it.isPublic },
         links = links.filter { it.isPublic },
+        contacts = contacts.filter { it.isPublic },
     )
 
     companion object {
@@ -140,7 +163,8 @@ data class Profile(
 
         /**
          * 새 프로필: 핸들을 정하고(소문자, 형식·예약어·사용 중 확인) 나머지 칸은 edit와 같은 규칙으로 정리한다.
-         * 처음에는 연결한 소셜 링크가 없다. handleTakenByOther(그 핸들을 다른 사람이 쓰는지)와 만든 시각은 application이 넘긴다.
+         * 처음에는 연결한 소셜 링크와 디스코드 연락처가 없다(디스코드는 저장소가 연결된 계정에서 읽어 채운다).
+         * handleTakenByOther(그 핸들을 다른 사람이 쓰는지)와 만든 시각은 application이 넘긴다.
          * 형식 오류(400)를 모두 본 뒤 사용 중(409)을 본다: 핸들 형식·예약어, 칸 규칙, 핸들 사용 중 순이다.
          * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때
          * @throws ConflictException 다른 사람이 그 핸들을 쓰고 있을 때(HANDLE_TAKEN)
@@ -163,6 +187,7 @@ data class Profile(
                 bioPublic = false,
                 socialLinks = emptyList(),
                 links = emptyList(),
+                contacts = emptyList(),
                 createdAt = createdAt,
             ).edit(profileEdit)
             if (handleTakenByOther) throw ProfileErrors.handle(HandleProblem.TAKEN, profile.handle)
@@ -179,7 +204,8 @@ data class Profile(
 }
 
 // 만들기·고치기에서 보낸 칸(Profile.create·edit). null인 칸은 보내지 않은 것이라 그대로 둔다. 선택 칸(job·bio)에 빈 문자열을 주면 비운다.
-// socialLinks(입력 종류만)·links는 SocialLink.entered·ProfileLink.entered로 만든 값이고 주면 통째로 바꾼다. 항목의 공개 여부도 보낸 대로 바뀐다
+// socialLinks·contacts(입력 종류만)·links는 SocialLink.entered·Contact.entered·ProfileLink.entered로 만든 값이고 주면 통째로 바꾼다.
+// 항목의 공개 여부도 보낸 대로 바뀐다
 data class ProfileEdit(
     val name: String? = null,
     val job: String? = null,
@@ -188,6 +214,7 @@ data class ProfileEdit(
     val bioPublic: Boolean? = null,
     val socialLinks: List<SocialLink>? = null,
     val links: List<ProfileLink>? = null,
+    val contacts: List<Contact>? = null,
 )
 
 // 교환 전에 보이는 프로필(#33): Profile.publicView가 핸들·이름과 공개로 켠 항목만 골라 만든다. 켜지 않은 직업·소개는 null이다
@@ -198,4 +225,5 @@ data class PublicProfile(
     val bio: String?,
     val socialLinks: List<SocialLink>,
     val links: List<ProfileLink>,
+    val contacts: List<Contact>,
 )

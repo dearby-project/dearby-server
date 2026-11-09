@@ -29,6 +29,10 @@ object ProfileErrors {
     fun socialLinkNotConnected(type: SocialLinkType, userId: UserId) =
         NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type social link for user $userId")
 
+    // 공개 여부를 바꾸려는 연결 종류의 연락처(디스코드)가 없다(404): 연결돼 있지 않거나 사용자 이름을 아직 받지 못했다
+    fun contactNotConnected(type: ContactType, userId: UserId) =
+        NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type contact for user $userId")
+
     // 형식 틀림·예약어는 400, 사용 중은 409. code는 HandleProblem.code(HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN)
     fun handle(problem: HandleProblem, handle: String): RuntimeException = when (problem) {
         HandleProblem.INVALID -> InvalidInputException(

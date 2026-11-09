@@ -1,12 +1,17 @@
 package io.wid.dearby.adaptor.persistence
 
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProfileContactsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProfilesRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_CONTACTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_LINKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_SOCIAL_LINKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USER_IDENTITIES
 import io.wid.dearby.application.profile.required.ProfileRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.Contact
+import io.wid.dearby.domain.profile.ContactType
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileErrors
@@ -14,6 +19,7 @@ import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.user.IdentityProvider
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.postgresql.util.PSQLException
@@ -22,8 +28,9 @@ import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 프로필 집합(profiles와 소셜 링크 profile_social_links·링크 profile_links). 고칠 때 프로필 행을 바꾸고 소셜 링크·링크는
-// 지우고 다시 넣는다(몇 줄 안 된다). 고치기는 모두 findForUpdate로 프로필 행을 잠근 뒤라 같은 프로필의 저장이 섞이지 않는다
+// 프로필 집합(profiles와 소셜 링크 profile_social_links·링크 profile_links·연락처 profile_contacts). 고칠 때 프로필 행을 바꾸고
+// 소셜 링크·링크·연락처는 지우고 다시 넣는다(몇 줄 안 된다). 고치기는 모두 findForUpdate로 프로필 행을 잠근 뒤라 같은 프로필의 저장이 섞이지 않는다.
+// 디스코드 연락처는 연결된 디스코드 계정(user_identities, 읽기만)의 사용자 이름이고 profile_contacts에는 공개 여부만 둔다(#49)
 @Repository
 class JooqProfileRepository(private val dslContext: DSLContext) : ProfileRepository {
 
@@ -76,6 +83,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         }
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.eq(profile.userId)).execute()
+        dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.eq(profile.userId)).execute()
         insertItems(profile)
     }
 
@@ -89,7 +97,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         PROFILES.BIO_PUBLIC to profile.bioPublic,
     )
 
-    // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께)와 링크(넣은 순서가 position, 0부터)
+    // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께), 링크(넣은 순서가 position, 0부터),
+    // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다)
     private fun insertItems(profile: Profile) {
         profile.socialLinks.forEach {
             val pageUrl = it.type.kind == SocialLinkKind.PAGE_URL
@@ -111,6 +120,15 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
                 .set(PROFILE_LINKS.IS_PUBLIC, link.isPublic)
                 .execute()
         }
+        profile.contacts.forEach {
+            dslContext.insertInto(PROFILE_CONTACTS)
+                .set(PROFILE_CONTACTS.USER_ID, profile.userId)
+                .set(PROFILE_CONTACTS.TYPE, it.type.name)
+                .set(PROFILE_CONTACTS.VALUE, it.value.takeUnless { _ -> it.type.connected })
+                .set(PROFILE_CONTACTS.EXTERNAL_ID, it.externalId)
+                .set(PROFILE_CONTACTS.IS_PUBLIC, it.isPublic)
+                .execute()
+        }
     }
 
     private fun toProfile(record: ProfilesRecord): Profile {
@@ -130,6 +148,12 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .where(PROFILE_LINKS.USER_ID.eq(userId))
             .orderBy(PROFILE_LINKS.POSITION)
             .fetch { ProfileLink(it.url!!, it.title, it.isPublic!!) }
+        val storedContacts = dslContext.selectFrom(PROFILE_CONTACTS)
+            .where(PROFILE_CONTACTS.USER_ID.eq(userId))
+            .fetch()
+            .associateBy { ContactType.valueOf(it.type!!) }
+        val enteredContacts = storedContacts.filterKeys { !it.connected }
+            .map { (type, row) -> Contact(type, row.value!!, row.isPublic!!, externalId = null) }
         return Profile(
             userId = userId,
             handle = record.handle!!,
@@ -140,8 +164,23 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             bioPublic = record.bioPublic!!,
             socialLinks = socialLinks,
             links = links,
+            contacts = (enteredContacts + listOfNotNull(discordContact(userId, storedContacts[ContactType.DISCORD])))
+                .sortedBy { it.type },
             createdAt = record.createdAt!!,
         )
+    }
+
+    // 연결된 디스코드 계정의 사용자 이름(V11 전에 연결해 아직 받지 못했으면 없다). 공개 여부는 저장한 행이 지금 연결된 계정(같은 id)의 것일 때만
+    // 따른다: 연결을 끊고 다른 계정을 연결하면 새 항목이라 비공개로 시작한다(#33)
+    private fun discordContact(userId: UserId, stored: ProfileContactsRecord?): Contact? {
+        val identity = dslContext.select(USER_IDENTITIES.SUBJECT, USER_IDENTITIES.USERNAME)
+            .from(USER_IDENTITIES)
+            .where(USER_IDENTITIES.USER_ID.eq(userId), USER_IDENTITIES.PROVIDER.eq(IdentityProvider.DISCORD.name))
+            .fetchOne() ?: return null
+        val subject = identity.value1()!!
+        val username = identity.value2() ?: return null
+        val isPublic = stored != null && stored.externalId == subject && stored.isPublic!!
+        return Contact(ContactType.DISCORD, username, isPublic, externalId = subject)
     }
 
     private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }

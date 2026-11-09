@@ -17,8 +17,8 @@ interface UserIdentityRepository {
     @Throws(ConflictException::class)
     fun create(userId: UserId, profile: IdentityProfile)
 
-    // 다시 로그인하거나 다시 연결한 외부 계정의 이름·이메일·사진을 profile의 값으로 바꾸고 주인을 돌려준다. profile.unsentFields에 든 항목은
-    // 저장된 값을 그대로 둔다. 없는 외부 계정이면 null
+    // 다시 로그인하거나 다시 연결한 외부 계정의 이름·이메일·사진·사용자 이름을 profile의 값으로 바꾸고 주인을 돌려준다.
+    // profile.unsentFields에 든 항목은 저장된 값을 그대로 둔다. 없는 외부 계정이면 null
     fun updateProfile(profile: IdentityProfile): UserId?
 
     fun findAllByUser(userId: UserId): List<StoredIdentity>

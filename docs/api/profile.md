@@ -3,12 +3,12 @@
 2026-11-09 결정: 프로필은 user와 따로 둔 도메인이다(profile이 user를 참조하고 user는 profile을 모른다). 처음에는 프로필이 없고, 사용자가 핸들과 이름을 넣어 직접 만든다. 가입할 때 만들지 않고 핸들도 자동으로 정하지 않는다.
 
 - 공통 규칙(경로 `/v1`, JSON camelCase, 시각 ISO 8601, 오류 본문 ProblemDetail과 `code`, Bearer 인증과 핸들러 인가 애너테이션)은 [로그인 API](auth.md) "공통"과 같다.
-- 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정, ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j3 명함 고치기.
+- 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정(연락처 묶음 포함), ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j·㉗-j3 명함 고치기(연락처·링크).
 - 사진과 버전 기록은 아직 없다.
 
 ## 주소
 
-프로필 API 주소는 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 연결해서 넣는 소셜 링크(GitHub)만 `/v1/social-links/{종류}`다. 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
+프로필 API 주소는 `/v1/profiles` 아래다(2026-11-09 사용자 결정). 연결해서 넣는 소셜 링크(GitHub)만 `/v1/social-links/{종류}`, 연결해서 들어오는 연락처(디스코드)의 공개 여부만 `/v1/contacts/{종류}`다. 웹 페이지 주소는 `/users/{핸들}`이라 API 주소와 다르다: 웹 `/users/doyun` 페이지가 API `GET /v1/profiles/doyun`을 부른다.
 
 - 내 프로필은 `/v1/profiles/me`로 가리키고 서버가 토큰의 사용자로 찾는다.
 - 문자 그대로의 경로(`/me`, `/handle/{handle}`)가 `/{handle}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`·`handle`은 핸들 예약어다(아래 "예약어").
@@ -18,23 +18,24 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts}` |
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
+| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, public}` |
 
-고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식).
+고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "public": false}, {"type": "phone", "value": "010-1234-5678", "public": false}, {"type": "instagram", "value": "doyun.dev", "public": true}, {"type": "discord", "value": "doyun", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다.
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -63,22 +64,22 @@ MyProfile:
 
 프로필 수정 화면의 완료(㉗-b)와 핸들 바꾸기 시트(㉗-c2)가 함께 쓴다(2026-11-09 사용자 결정). 보낸 칸만 바꾸고 200과 MyProfile을 준다.
 
-| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links` |
+| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links`·`contacts` |
 | --- | --- | --- | --- |
 | 칸을 빼면 | 그대로 | 그대로 | 그대로 |
 | `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
 | 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
 
-`jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
+`jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
-`socialLinks`로 바꾸고 지우는 것은 사용자 이름을 입력하는 종류(linkedin·behance·pinterest)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다.
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
 - `handle`을 보내면 아래 "핸들" 규칙(형식·예약어·사용 중)을 적용한다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다. 바꾸면 옛 핸들은 바로 풀린다(아래 "핸들 바꾸기").
 - 핸들과 다른 칸을 같이 보내면 한 트랜잭션에서 바꾼다. 하나라도 틀리면(예: 새 핸들과 빈 이름) 아무것도 바뀌지 않는다.
 - 형식 오류(400)를 모두 본 뒤 핸들 사용 중(409)을 본다. 사용 중인 핸들과 규칙에 맞지 않는 칸을 함께 보내면 400이다.
-- 같은 프로필의 고치기·GitHub 연결·공개 여부·끊기가 겹치면 프로필 행을 잠그고 불러와 차례로 처리한다(fixabley/dearby-server#35).
+- 같은 프로필의 고치기·GitHub 연결·공개 여부(GitHub·디스코드)·끊기가 겹치면 프로필 행을 잠그고 불러와 차례로 처리한다(fixabley/dearby-server#35).
 
 ### 항목
 
@@ -90,6 +91,7 @@ MyProfile:
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
 | `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
+| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -112,7 +114,7 @@ MyProfile:
 | `notion` | Notion | 페이지 주소 입력(`url`) | 받은 주소 그대로(아래 "Notion 페이지 주소") |
 
 - 응답에는 이 순서로 온다. 모르는 종류(예전의 `instagram` 포함)는 400이다.
-- 인스타그램은 프로필에서 뺐다. 명함 연락처로 옮긴다(#32). Notion은 OAuth로 연결하지 않는다(#21은 보류).
+- 인스타그램은 소셜 링크에서 뺐다. 프로필 연락처로 옮겼다(아래 "연락처", #49). 소셜 링크의 `socialLinks`에 `instagram`을 보내면 400이다. Notion은 OAuth로 연결하지 않는다(#21은 보류).
 - 사용자 이름은 앞뒤 공백과 앞의 `@` 하나를 떼고 아래 형식을 확인한다. 대소문자는 보낸 그대로 둔다.
 - 주소를 통째로 붙여 넣으면 형식에 맞지 않아 400이다. 앱은 입력 칸 앞에 주소 앞부분(`linkedin.com/in/`)을 보여 주고 사용자 이름만 받는다.
 - 입력 종류는 본인 계정·페이지인지 확인하지 않는다. 남의 사용자 이름이나 페이지도 넣을 수 있으니 화면에서 본인 확인된 링크처럼 보이지 않게 한다. 본인 확인이 되는 것은 GitHub뿐이다.
@@ -154,6 +156,52 @@ MyProfile:
 - 앱 주소(notion.so)는 워크스페이스 안 페이지라 "웹에서 링크가 있는 누구나"를 켜지 않았으면 다른 사람이 열 수 없다. Notion은 게시한 페이지의 notion.site 주소를 공유하라고 안내한다([Public pages and web publishing](https://www.notion.com/help/public-pages-and-web-publishing)). 서버는 공개 여부를 열어 보지 않는다.
 - Notion은 주소 모양이 다시 바뀔 수 있다고 밝혔다("their domain and path format may change again"). 호스트 목록은 `SocialLink.kt`의 한 곳에 있다.
 
+### 연락처
+
+2026-11-09 사용자 결정(fixabley/dearby-server#49) "연락처가 프로필에 있으면 좋겠어": 연락처는 프로필이 가진다. #32에서 명함에만 두기로 했던 것을 바꿨다. 보이는 범위는 항목마다의 공개 여부(아래 "공개용 프로필", 새 항목은 비공개)와 앞으로의 명함(#48)이 정한다.
+
+| `type` | 이름 | 넣는 법 | `value` |
+| --- | --- | --- | --- |
+| `email` | 이메일 | 직접 입력 | 이메일 주소 |
+| `phone` | 전화 | 직접 입력 | 전화번호(받은 그대로) |
+| `instagram` | Instagram | 사용자 이름 입력 | 사용자 이름. 주소는 앱이 붙인다(`https://www.instagram.com/{value}`) |
+| `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름) |
+
+- 응답에는 이 순서로 온다. 종류마다 하나라 넷까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정).
+- 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
+- 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
+- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 대소문자는 보낸 그대로 둔다.
+
+#### 형식
+
+맞는 값을 막지 않도록 오타를 잡을 만큼만 본다(소셜 링크 "사용자 이름 형식"과 같은 생각). 실제로 있는 주소·번호·계정인지는 보지 않는다.
+
+| `type` | 서버가 확인하는 형식 | 근거 |
+| --- | --- | --- |
+| `email` | 공백 없는 글자 + `@` 하나 + 점이 든 도메인, 254자까지 | 길이는 RFC 5321의 주소 길이(경로 256자에서 꺾쇠 둘을 뺀 254자). 그 밖의 RFC 5322 문법(따옴표 든 이름 등)은 보지 않는다 |
+| `phone` | 숫자 7~15개, 맨 앞의 `+` 하나, 사이의 공백·하이픈·괄호. 25자까지 | 나라를 가리지 않는다(아래 "정한 것"). 15자리는 국제 번호(E.164)의 최대 길이다. `010-1234-5678`, `01012345678`, `+82 10-1234-5678`, `(02) 123-4567` 모두 받는다 |
+| `instagram` | 영문·숫자·마침표·밑줄 1~30자 | 공식 도움말을 확인하지 못했다(help.instagram.com이 본문을 내려주지 않았다, 2026-11-09). 비공식 안내 두 곳([HandleGrab](https://www.handlegrab.com/blog/instagram-username-rules), [InstaNamez](https://instanamez.com/instagram-username-rules/))이 함께 말하는 문자와 30자만 본다. 마침표를 처음·끝에 두거나 이어 쓸 수 없다는 규칙은 InstaNamez 본문이 공식 도움말에서 확인되지 않는다고 스스로 밝혀 막지 않는다. 두 곳 모두 대소문자를 가리지 않는다고 적는다 |
+| `discord` | 확인하지 않는다 | 디스코드가 준 `username`을 그대로 보여 준다 |
+
+- 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
+- 형식을 좁히면 이미 저장한 값을 불러오지 못할 수 있다. 그때는 마이그레이션으로 행을 고친다.
+
+#### 디스코드
+
+- 입력받지 않는다. 로그인·연결 때 저장한 디스코드 계정의 사용자 이름(`username`, [로그인 API](auth.md) "디스코드")을 읽어 보여 준다. 디스코드에서 이름을 바꾸면 다음 디스코드 로그인이나 다시 연결 때 바뀐다.
+- 디스코드가 연결돼 있지 않으면 `contacts`에 `discord`가 없다. 앱은 그때 연결 버튼을 보여 주고 연결(`POST /v1/identities/discord`)로 이어 간다. 연결이 끝나면 내 프로필을 다시 불러온다.
+- 사용자 이름을 아직 받지 못한 계정도 `discord`가 없다: 이 기능 전(`V11__identity_username.sql` 전)에 연결한 디스코드 계정이다. 앱의 연결 버튼으로 같은 계정을 다시 연결하면(204) 사용자 이름이 채워진다. 다음 디스코드 로그인 때도 채워진다.
+- 공개 여부는 `PATCH /v1/contacts/discord {"public": true}`로 바꾼다. 200과 `{"type": "discord", "value": "doyun", "public": true}`를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 디스코드가 없으면(위 두 경우) 404다.
+- 처음 보일 때는 비공개다. 같은 디스코드 계정을 다시 연결해도 공개 여부는 그대로다. 연결을 끊고 다른 디스코드 계정을 연결하면 새 항목이라 비공개로 돌아간다(공개 여부를 정한 계정 id를 함께 둔다).
+- 연결 해제(`DELETE /v1/identities/discord`)는 프로필을 건드리지 않는다. 디스코드가 없어지면 연락처에서도 빠진다. 공개 여부 행은 남아 있다가 끊긴 동안 프로필을 고치면 지워진다. 그래서 끊었다가 같은 계정을 다시 연결하면, 그 사이 프로필을 고치지 않았으면 끊기 전 공개 여부가 돌아오고 고쳤으면 비공개로 시작한다.
+
+#### 정한 것
+
+시안과 이슈에 숫자·규칙이 없어 2026-11-09에 정했다. 사용자가 바꿀 수 있다.
+
+- 종류마다 하나: 이슈의 종류(이메일·전화·Instagram·디스코드)가 하나씩이고 시안 ㉗-j도 이메일·전화를 하나씩 켜고 끈다. 디스코드는 연결 계정이 하나뿐이다. 여러 개(개인·학교 이메일 등)가 필요해지면 응답은 이미 배열이라 모양을 바꾸지 않고 규칙과 저장 키만 바꾼다.
+- 전화는 나라를 가리지 않는다: 형식 검사는 오타를 막는 것이고, 한국 번호만 받으면 외국 번호를 쓰는 참여자를 막는다. 나라별 번호 규칙은 따로 라이브러리가 있어야 정확히 볼 수 있다. 문자 인증을 붙일 때 국제 형식(E.164)으로 맞출지 정한다.
+
 ### 공개용 프로필
 
 2026-11-09 사용자 결정(fixabley/dearby-server#33): 교환 전 프로필(`GET /v1/profiles/{handle}`, 비로그인 포함)에 보일 항목을 사용자가 항목마다 켜고 끈다. 새로 넣은 항목은 비공개로 시작한다.
@@ -165,12 +213,14 @@ MyProfile:
 | 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
+| 연락처(이메일·전화·Instagram) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
+| 디스코드 연락처 | 항목의 `public` | `PATCH /v1/contacts/discord {public}` |
 
-- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub도 `false`다.
+- 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub와 디스코드도 `false`다.
 - 값이 없는 직업·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
 - 직업·소개의 글만 고치면(`jobPublic`을 빼면) 공개 여부는 그대로다.
-- `socialLinks`·`links`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을 빼고 보낸다(넣으면 400).
-- GitHub는 고치기의 `socialLinks`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 GitHub 계정을 다시 연결하면 공개 여부는 그대로다.
+- `socialLinks`·`links`·`contacts`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을, `contacts`에서는 discord 항목을 빼고 보낸다(넣으면 400).
+- GitHub와 디스코드는 고치기의 `socialLinks`·`contacts`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 계정을 다시 연결하면 공개 여부는 그대로다.
 - 내 프로필(`GET /v1/profiles/me`)은 모든 항목과 공개 여부를 준다. 공개용 프로필의 모양은 아래 "다른 사람 프로필"에 있다.
 - `V10__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
 
@@ -322,11 +372,12 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}]}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design"}]}
 ```
 
 - 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
-- `socialLinks`·`links`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다.
+- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다.
+- 공개로 켠 이메일·전화번호는 비로그인에게도 보이고 웹 페이지(`/users/{핸들}`)에 실리므로 검색 엔진·수집기도 가져갈 수 있다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 계정을 지운 사용자, 바꾸기 전의 옛 핸들도 404다.
@@ -334,28 +385,29 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. 세 테이블 모두 profile이 쓴다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at` |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
+| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
-- 계정을 지우면(`DELETE /v1/users/me`) 세 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
+- 계정을 지우면(`DELETE /v1/users/me`) 네 테이블의 행이 함께 지워진다(on delete cascade). 그 사람의 핸들은 바로 다른 사람이 쓸 수 있다(탈퇴한 계정의 핸들 막기는 soft delete를 하는 #22에서 한다).
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
 
 ## 오류
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri` |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음, 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
-| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결·공개 여부·끊기 |
-| 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음 |
+| 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결·공개 여부·끊기, 프로필 없이 디스코드 연락처 공개 여부 |
+| 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음, 공개 여부를 바꾸려는 디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못함 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들 |

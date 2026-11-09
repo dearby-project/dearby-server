@@ -137,6 +137,9 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 2. `https://discord.com/api/v10/oauth2/token`에 client id·client secret·`code`·`redirect_uri`·`code_verifier`로 코드를 바꾼다.
 3. 받은 `id_token`을 디스코드 공개키(`https://discord.com/api/oauth2/keys`, RS256) 서명, `iss` `https://discord.com`, `aud` `DISCORD_CLIENT_ID`, 만료로 확인하고 `sub`(디스코드 사용자 id)로 계정을 정한다. 구글·애플과 같은 ID 토큰 구조다.
 4. 받은 access token으로 `/users/@me`를 한 번 불러 이름(`global_name`, 없으면 `username`)·아바타·인증된 이메일(`verified`가 true일 때만)을 채운다. 그 `id`가 `sub`와 다르면 401이다.
+   친구 추가에 쓰는 고유 사용자 이름(`username`)도 받은 그대로 저장한다(`user_identities.username`, fixabley/dearby-server#49). 프로필 연락처의 디스코드가 이 값을 보여 준다([프로필 API](profile.md) "연락처"). 형식은 보지 않는다.
+   - 이 저장(`V11__identity_username.sql`) 전에 연결한 디스코드 계정은 사용자 이름이 비어 있고, 다음 디스코드 로그인이나 다시 연결(`POST /v1/identities/discord`) 때 채워진다.
+   - 옛 디스코드 태그(이름 뒤 `#숫자`)는 저장하지 않는다. 디스코드 개발자 문서([User Object](https://docs.discord.com/developers/resources/user))는 `discriminator`를 "the user's Discord-tag"로만 적고 새 사용자 이름으로 옮긴 계정에서 어떤 값인지 밝히지 않는다(2026-11-09 확인). 아직 옮기지 않은 계정이 있다면 `username`만으로는 친구를 찾지 못할 수 있다.
 5. 디스코드 토큰은 저장하지 않는다.
 
 코드가 만료됐거나 이미 썼거나 verifier·redirect_uri가 맞지 않으면(`invalid_grant`) 401, scope에 `openid identify`가 없어 `id_token`이 오지 않으면 400, 디스코드가 응답하지 않거나 5xx·429·`invalid_client`(설정 오류)면 502다.
@@ -181,7 +184,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}`. `provider`는 소문자, `avatarUrl`은 구글 사진·디스코드 아바타(애플은 null), `linkedAt`은 연결 시각이다.
 
-이름·이메일·사진은 그 외부 계정으로 로그인하거나 다시 연결할 때마다 제공자가 준 최신 값으로 바뀐다(2026-11-09 결정). `linkedAt`은 그대로다. 제공자가 빈 값으로 준 항목은 비운다(인증되지 않은 구글 이메일, 빈 값으로 온 구글 이름·사진, 지운 디스코드 아바타).
+이름·이메일·사진과 디스코드 사용자 이름은 그 외부 계정으로 로그인하거나 다시 연결할 때마다 제공자가 준 최신 값으로 바뀐다(2026-11-09 결정). 디스코드 사용자 이름은 이 목록에 싣지 않고 프로필 연락처에서 보인다. `linkedAt`은 그대로다. 제공자가 빈 값으로 준 항목은 비운다(인증되지 않은 구글 이메일, 빈 값으로 온 구글 이름·사진, 지운 디스코드 아바타).
 
 애플은 이름을 첫 인가 때만 준다. 그래서 다시 로그인할 때 이름이 비어 오면 저장된 이름을 그대로 둔다. 이메일은 애플이 다시 로그인할 때도 identity token에 넣으므로 받은 값으로 바꾼다.
 

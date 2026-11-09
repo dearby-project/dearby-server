@@ -35,6 +35,7 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
                 .set(USER_IDENTITIES.EMAIL, profile.email)
                 .set(USER_IDENTITIES.DISPLAY_NAME, profile.displayName)
                 .set(USER_IDENTITIES.AVATAR_URL, profile.avatarUrl)
+                .set(USER_IDENTITIES.USERNAME, profile.username)
                 .set(USER_IDENTITIES.CREATED_AT, OffsetDateTime.now(ZoneOffset.UTC))
                 .execute()
         } catch (e: DuplicateKeyException) {
@@ -55,6 +56,7 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
             USER_IDENTITIES.AVATAR_URL,
             profile.sentOrStored(IdentityField.AVATAR_URL, USER_IDENTITIES.AVATAR_URL, profile.avatarUrl),
         )
+        .set(USER_IDENTITIES.USERNAME, profile.username)
         .where(USER_IDENTITIES.PROVIDER.eq(profile.provider.name), USER_IDENTITIES.SUBJECT.eq(profile.subject))
         .returningResult(USER_IDENTITIES.USER_ID)
         .fetchOne(USER_IDENTITIES.USER_ID)
@@ -67,6 +69,7 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
                 it.email,
                 it.displayName,
                 it.avatarUrl,
+                it.username,
                 it.createdAt!!,
             )
         }
