@@ -9,6 +9,6 @@ enum class VerifiedSource {
 
     ;
 
-    // 기록하고 찾을 때 쓰는 키 모양. GitHub 이름은 대소문자를 가리지 않아 소문자로 맞춘다
+    // 기록하고 찾을 때 해시에 넣는 키 모양. GitHub 이름은 대소문자를 가리지 않아 소문자로 맞춘다
     fun itemKey(value: String): String = if (this == GITHUB) value.lowercase() else value
 }

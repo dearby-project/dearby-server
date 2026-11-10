@@ -32,7 +32,7 @@ class RetentionService(
         authService.finishWithdrawals()
         profileService.destroyWithdrawn(at)
         projectService.destroyDeleted(at)
-        verifiedItemService.destroyWithdrawn(at)
+        verifiedItemService.destroyExpired(at)
         notificationService.removeWithdrawn()
         userService.destroyExpired(at)
         reportService.destroyExpired(at)

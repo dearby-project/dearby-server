@@ -1,11 +1,10 @@
 package io.wid.dearby.adaptor.persistence
 
-import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.VERIFIED_ITEMS
+import io.wid.dearby.application.verification.required.StoredVerifiedItem
 import io.wid.dearby.application.verification.required.VerifiedItemRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
-import io.wid.dearby.domain.verification.VerifiedItem
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -14,7 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 확인 기록(verified_items). (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned와 시각만 새로 한다
+// 확인 기록(verified_items). item_key에는 키의 해시(hex 64자)만 온다. (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned와 시각만 새로 한다
 @Repository
 class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedItemRepository {
 
@@ -23,11 +22,11 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
     override fun save(
         userId: UserId,
         verifiedSource: VerifiedSource,
-        verifiedItems: Collection<VerifiedItem>,
+        ownedByKeyHash: Map<String, Boolean?>,
         at: OffsetDateTime,
     ) {
         try {
-            verifiedItems.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
+            ownedByKeyHash.entries.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
                 val insert = dslContext.insertInto(
                     VERIFIED_ITEMS,
                     VERIFIED_ITEMS.USER_ID,
@@ -36,7 +35,7 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
                     VERIFIED_ITEMS.OWNED,
                     VERIFIED_ITEMS.VERIFIED_AT,
                 )
-                chunk.forEach { insert.values(userId, verifiedSource.name, it.itemKey, it.owned, at) }
+                chunk.forEach { (keyHash, owned) -> insert.values(userId, verifiedSource.name, keyHash, owned, at) }
                 insert.onConflict(VERIFIED_ITEMS.USER_ID, VERIFIED_ITEMS.VERIFIED_SOURCE, VERIFIED_ITEMS.ITEM_KEY)
                     .doUpdate()
                     .set(VERIFIED_ITEMS.OWNED, DSL.excluded(VERIFIED_ITEMS.OWNED))
@@ -49,23 +48,23 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
         }
     }
 
-    override fun find(userId: UserId, verifiedSource: VerifiedSource, itemKey: String): VerifiedItem? =
-        dslContext.select(VERIFIED_ITEMS.ITEM_KEY, VERIFIED_ITEMS.OWNED)
-            .from(VERIFIED_ITEMS)
-            .where(
-                VERIFIED_ITEMS.USER_ID.eq(userId),
-                VERIFIED_ITEMS.VERIFIED_SOURCE.eq(verifiedSource.name),
-                VERIFIED_ITEMS.ITEM_KEY.eq(itemKey),
-            )
-            .fetchOne { VerifiedItem(it.value1()!!, it.value2()) }
-
-    override fun destroyWithdrawnBefore(withdrawnBefore: OffsetDateTime): Int = dslContext.deleteFrom(VERIFIED_ITEMS)
+    override fun find(
+        userId: UserId,
+        verifiedSource: VerifiedSource,
+        keyHash: String,
+        verifiedSince: OffsetDateTime,
+    ): StoredVerifiedItem? = dslContext.select(VERIFIED_ITEMS.OWNED)
+        .from(VERIFIED_ITEMS)
         .where(
-            VERIFIED_ITEMS.USER_ID.`in`(
-                DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(withdrawnBefore)),
-            ),
+            VERIFIED_ITEMS.USER_ID.eq(userId),
+            VERIFIED_ITEMS.VERIFIED_SOURCE.eq(verifiedSource.name),
+            VERIFIED_ITEMS.ITEM_KEY.eq(keyHash),
+            VERIFIED_ITEMS.VERIFIED_AT.ge(verifiedSince),
         )
-        .execute()
+        .fetchOne { StoredVerifiedItem(it.value1()) }
+
+    override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
+        dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
 
     // 제약 이름으로 어떤 위반인지 가린다(JooqProjectRepository와 같은 방식)
     private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }

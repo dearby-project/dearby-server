@@ -14,6 +14,10 @@ object Retention {
     // 탈퇴한 계정의 최소 정보(계정 id, 연결된 로그인 식별자, 핸들)는 탈퇴한 날부터, 신고 기록은 만든 날부터 두는 기간
     val RECORD: Period = Period.ofYears(2)
 
+    // 불러온 항목의 확인 기록을 확인 시각부터 두는 기간(#82). 목록을 받은 뒤 프로젝트를 저장할 때까지만 필요하다.
+    // 저장할 때도 이 기간 안의 기록만 인정한다
+    val VERIFIED_ITEM: Duration = Duration.ofDays(7)
+
     // 지원팀 문의를 처리 표시(처리함·닫음)한 날부터 두는 기간(2026-11-10 사용자 결정, #75). 처리 전 문의는 지우지 않는다
     val INQUIRY: Period = Period.ofYears(1)
 }
