@@ -124,7 +124,10 @@
 
 ### 미리 보기: GET /v1/related-apps/preview?url=
 
-폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 `/v1/projects` 밖의 `/v1/related-apps`에 둔다. 응답은 프로젝트의 관련 앱과 같은 모양이다.
+폼의 앱 추가에서 저장하기 전에 링크를 읽어 본다. 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 `/v1/projects` 밖의 `/v1/related-apps`에 둔다. 응답은 프로젝트의 관련 앱과 같은 칸에 `firstReleasedAt`이 더 온다.
+
+* `firstReleasedAt`: App Store에 처음 출시한 시각(ISO 8601, 예: `"2010-03-18T03:17:28Z"`). Apple 공개 조회의 `releaseDate`다(지금 버전의 출시일 `currentVersionReleaseDate`와 다른 칸이다. 2026-11-10 실제 응답으로 확인). App Store에서 찾지 못한 앱과 Google Play·웹은 null이다. Google Play는 Play Console 목록(`apps:search`)에도 날짜가 없다.
+    * 폼이 작업 기간을 제안할 때 쓰는 근거일 뿐이고 확인된 작업 기간이 아니다. 저장하지 않으며 프로젝트 응답의 `relatedApps`에는 없다.
 
 * 링크는 쿼리 값으로 인코딩해 `url`에 넣는다(예: `?url=https%3A%2F%2Fmoa.app`, 자바스크립트라면 `encodeURIComponent`). 인코딩하지 않으면 Google Play 주소의 `&hl=ko` 같은 뒷부분이 다른 쿼리로 읽혀 `url`이 잘린다.
 * App Store: 찾으면 공개 조회한 이름·아이콘·개발자와 `released: true`를 준다. 찾지 못하면 200이고 Google Play·웹처럼 `name`·`iconUrl`·`developer`·`released`가 null이다. `appLinkType`이 `APP_STORE`인데 `name`이 null이면 찾지 못한 것이다. 조회가 실패하면 502다.
@@ -149,6 +152,7 @@
 
 * 클라이언트는 범위 `https://www.googleapis.com/auth/playdeveloperreporting`로 구글 인가 code를 받아 보낸다. OAuth 클라이언트는 `GOOGLE_PLAY_CLIENT_ID`의 웹 애플리케이션 클라이언트다.
     * 웹: Google Identity Services의 code 방식 팝업(`google.accounts.oauth2.initCodeClient`, `ux_mode: "popup"`). `redirectUri`에는 팝업을 연 페이지의 origin(`https://dearby.wid.io.kr`, 끝 `/` 없음)을 보낸다. 구글 문서: "When you use popup mode, the redirect_uri value you use in Step 5 and later is the origin of the calling page"([Use Code Model](https://developers.google.com/identity/oauth2/web/guides/use-code-model)). 서버는 그 값이 `GOOGLE_PLAY_REDIRECT_URIS`에 글자 그대로 있는지 본다(없으면 구글을 부르지 않고 400).
+        * 2026-11-10 다시 확인: 참조 문서도 같다("When `ux_mode: 'popup'` is used this parameter is ignored and `redirect_uri` defaults to the origin of the page that calls `initCodeClient`", [JS 참조](https://developers.google.com/identity/oauth2/web/reference/js-reference)). 옛 라이브러리에서 쓰던 `postmessage`라는 값은 구글의 지금 문서(위 두 페이지, [옮기기 안내](https://developers.google.com/identity/oauth2/web/guides/migration-to-gis), [옛 서버 흐름](https://developers.google.com/identity/sign-in/web/server-side-flow))에 없다. 실제 구글로 교환해 보지는 못했다. origin으로 교환이 거절되면 서버를 고치지 않고 `GOOGLE_PLAY_REDIRECT_URIS`에 `postmessage`를 더해 웹이 그 값을 `redirectUri`로 보내면 된다(서버는 받은 값을 그대로 구글에 넘긴다).
     * iOS: Info.plist의 `GIDServerClientID`에 웹 클라이언트 id를 두고 `addScopes`로 범위를 더한 결과의 `serverAuthCode`를 보낸다([iOS 서버 접근](https://developers.google.com/identity/sign-in/ios/offline-access)). Android: `AuthorizationRequest`에 범위와 `requestOfflineAccess(웹 클라이언트 id)`를 넣어 받은 `serverAuthCode`를 보낸다. 앱은 `redirectUri`를 보내지 않고 서버는 빈 `redirect_uri`로 바꾼다(위 iOS 안내의 예제: "If you don't have a web version of your app, you can specify an empty string").
 * 서버는 code를 `https://oauth2.googleapis.com/token`에서 client secret으로 access token으로 바꾸고, Play Developer Reporting API `GET https://playdeveloperreporting.googleapis.com/v1beta1/apps:search`("Searches for Apps accessible by the user", [참조](https://developers.google.com/play/developer/reporting/reference/rest/v1beta1/apps/search))를 `pageSize=1000`으로 끝 쪽(`nextPageToken`이 없을 때)까지 읽는다. 5쪽(5000개)에서 끊는다.
 * code를 받는 까닭(2026-11-10): access token을 받으면 그 토큰이 우리 OAuth 클라이언트의 동의에서 나왔는지 서버가 확인해야 하는데, 구글의 `tokeninfo`는 ID 토큰용으로만 문서에 있고 "not suitable for use in production code"라고 적혀 있다([OpenID Connect 참조](https://developers.google.com/identity/openid-connect/reference), [서버 인증](https://developers.google.com/identity/sign-in/web/backend-auth)). code는 발급받은 클라이언트의 secret으로만 바뀌므로 따로 확인할 것이 없다. 이 사실이 뒤에 콘솔 확인 표시를 붙일 근거가 된다.
@@ -160,13 +164,15 @@
 | 상태·`code` | 언제 | 화면 |
 | --- | --- | --- |
 | 400 | `code`가 없거나 512자를 넘음, `redirectUri`가 허용 목록에 없음 | |
-| 400 `GOOGLE_PLAY_CODE_INVALID` | 구글이 code를 거절(`invalid_grant`: 틀렸거나 만료됐거나 이미 썼다, `redirectUri`가 인가 요청과 다르다) | 인가를 다시 받는다 |
+| 400 `GOOGLE_PLAY_CODE_INVALID` | 구글이 code를 거절(400 `invalid_grant`: 틀렸거나 만료됐거나 이미 썼다, `redirectUri`가 인가 요청과 다르다. 400 `invalid_request`: 값이 틀린 요청) | 인가를 다시 받는다 |
 | 400 `GOOGLE_PLAY_SCOPE_MISSING` | 사용자가 동의 화면에서 Play Console 권한을 끄고 허용 | 권한을 허용해 달라고 알리고 인가를 다시 받는다 |
 | 403 `GOOGLE_PLAY_ACCESS_DENIED` | 그 구글 계정에 Play Console 접근 권한이 없다(구글 403) | 다른 구글 계정으로 다시 |
-| 429 `GOOGLE_PLAY_RATE_LIMITED` | 구글 호출 한도(구글 429) | 잠시 뒤 다시 |
+| 429 `GOOGLE_PLAY_RATE_LIMITED` | 한 사용자가 10분에 10번 넘게 불렀다(아래), 구글 호출 한도(구글 429) | 잠시 뒤 다시 |
 | 502 | 구글이 응답하지 않거나 그 밖의 오류(우리 설정 오류 포함: client secret이 틀림, 구글 클라우드 프로젝트에서 API가 꺼져 있음) | 잠시 뒤 다시 |
 | 503 `PROVIDER_DISABLED` | `GOOGLE_PLAY_CLIENT_ID`·`GOOGLE_PLAY_CLIENT_SECRET`이 비어 있다 | 버튼을 숨긴다 |
 
+* 토큰 교환 오류는 구글의 오류 표([OpenID Connect 참조](https://developers.google.com/identity/openid-connect/reference) 토큰 엔드포인트)를 따른다. `redirect_uri`가 인가 요청과 다르면 `invalid_grant` 400이다("does not match the Redirection URI used in the authorization request"). `redirect_uri_mismatch`는 표에 인가 단계 오류로만 있지만 교환에서 400으로 와도 `GOOGLE_PLAY_CODE_INVALID`로 받는다. 설정 오류(`invalid_client` 401, `unauthorized_client`·`unsupported_grant_type`·`invalid_scope` 400)와 Workspace 관리자 정책(`admin_policy_enforced` 400, `org_internal` 403)은 502다.
+* 횟수 제한: 호출마다 우리 OAuth 클라이언트로 구글 토큰 엔드포인트를 치므로 한 사용자가 10분에 10번까지 부를 수 있다(성공·실패를 가리지 않고 센다. 형식이 틀린 본문은 세지 않는다). 넘으면 구글을 부르지 않고 429다. 서버 메모리에 세므로 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
 * 구글 403 본문의 오류 이름(`error.details[].reason`)으로 가른다: `SERVICE_DISABLED`는 502, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`는 `GOOGLE_PLAY_SCOPE_MISSING`, 그 밖은 `GOOGLE_PLAY_ACCESS_DENIED`. 이 본문 모양과, Play Console 계정이 없는 사용자에게 구글이 403을 주는지 빈 목록을 주는지는 Reporting API 문서에 없어 실제 구글로 확인하지 못했다(가짜 서버로만 확인).
 * 구글 쪽 설정: 구글 클라우드 프로젝트에서 Google Play Developer Reporting API를 켠다("Enable the Google Play Developer Reporting API for your Google Cloud project", [시작하기](https://developers.google.com/play/developer/reporting/overview)). 동의 화면에 위 범위를 더한다. 웹 클라이언트의 승인된 자바스크립트 원본에 웹 origin을 둔다.
 
