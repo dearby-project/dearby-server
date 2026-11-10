@@ -7,7 +7,7 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.program.ProgramId
 import java.time.OffsetDateTime
 
-// 활동 저장소(활동과 그 일정·상태 선택지). 구현은 adaptor/persistence
+// 활동 저장소(활동과 그 일정·상태 선택지, 구분 묶음·항목·항목 일정). 구현은 adaptor/persistence
 interface ActivityRepository {
 
     fun findById(id: ActivityId): Activity?
@@ -29,7 +29,7 @@ interface ActivityRepository {
     fun create(activity: Activity, at: OffsetDateTime)
 
     /**
-     * 활동의 값을 모두 바꾼다. findForUpdate로 잠근 활동을 고친 것을 넘긴다. 일정과 상태 선택지는 id가 같은 행을 그대로 두고 고치며
+     * 활동의 값을 모두 바꾼다. findForUpdate로 잠근 활동을 고친 것을 넘긴다. 일정·상태 선택지·묶음·항목은 id가 같은 행을 그대로 두고 고치며
      * (그 행을 가리키는 다른 표의 행이 남는다), 새 id는 넣고, 넘긴 활동에 없는 행은 지운다.
      * @throws InvalidInputException 프로그램이 없을 때
      * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN)
@@ -37,6 +37,6 @@ interface ActivityRepository {
     @Throws(InvalidInputException::class, ConflictException::class)
     fun update(activity: Activity, at: OffsetDateTime)
 
-    // 활동을 지운다(일정과 상태 선택지도 함께). 없는 활동이면 false
+    // 활동을 지운다(일정·상태 선택지·구분도 함께). 없는 활동이면 false
     fun delete(id: ActivityId): Boolean
 }
