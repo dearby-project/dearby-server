@@ -4,7 +4,8 @@ import io.wid.dearby.domain.program.ProgramId
 
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
 // 한 방향) 종류·태그·커버는 그 프로그램의 것을 쓴다. 모집 중·모집 예정 같은 상태는 값으로 두지 않는다(기간과 지금 시각으로 정한다).
-// 일정(schedules)은 보여 줄 순서대로 든다. 구분(캠퍼스·트랙)마다 다른 값은 뒤 이슈가 이 값들을 기본값으로 삼아 덮어쓴다.
+// 일정(schedules)은 보여 줄 순서대로 든다. 구분(trackGroups, 캠퍼스·트랙)의 항목은 이 값들을 기본값으로 삼아 덮어쓴다(#96).
+// 고른 항목으로 최종 값을 정하는 해석은 앱이 한다(docs/api/activity.md "해석 규칙"). 서버는 저장과 충돌 경고만 한다.
 // 불변이고 바꾸기는 메서드가 새 활동으로 돌려준다(#35). 칸 규칙은 init이 보므로 copy로도 어길 수 없다.
 // 저장된 행을 읽을 때도 같은 init을 거친다: 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행은 조회가 400이 된다)
 data class Activity(
@@ -19,7 +20,8 @@ data class Activity(
     val eligibility: List<String>, // 자격 카드의 줄들
     val fee: String?, // 참여비("무료", "30만 원")
     val benefits: List<String>, // 혜택 낱말들
-    val schedules: List<Schedule>,
+    val schedules: List<Schedule>, // 기본 일정
+    val trackGroups: List<TrackGroup>,
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
@@ -36,8 +38,36 @@ data class Activity(
             benefits.size <= MAX_BENEFIT_COUNT && benefits.all { isOneLine(it, BENEFIT_MAX_LENGTH) },
             "benefits",
         )
-        requireValid(schedules.size <= MAX_SCHEDULE_COUNT && isDistinct(schedules.map { it.id }), "schedules")
-        requireValid(isDistinct(schedules.flatMap { schedule -> schedule.statusOptions.map { it.id } }), "schedules")
+        requireValid(schedules.size <= MAX_SCHEDULE_COUNT, "schedules")
+        requireValid(trackGroups.size <= MAX_TRACK_GROUP_COUNT, "trackGroups")
+        requireValid(isDistinct(trackGroups.map { it.name.lowercase() }), "trackGroups.name")
+        val tracks = trackGroups.flatMap { it.tracks }
+        requireValid(isDistinct(trackGroups.map { it.id } + tracks.map { it.id }), "trackGroups")
+        // 기본 일정과 항목 일정은 한 표에 있어 id가 서로 겹칠 수 없다. 선택지도 같다
+        val allSchedules = schedules + tracks.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+        requireValid(isDistinct(allSchedules.map { it.id }), "schedules")
+        requireValid(isDistinct(allSchedules.flatMap { schedule -> schedule.statusOptions.map { it.id } }), "schedules")
+        // 항목 일정이 대신하는 것은 이 활동의 기본 일정이다
+        val baseIds = schedules.map { it.id }.toSet()
+        requireValid(
+            tracks.all { track -> track.overrides.schedules.all { it.replaces == null || it.replaces in baseIds } },
+            "trackGroups.tracks.overrides.schedules.replaces",
+        )
+    }
+
+    // 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(시안: 어드민 저장 때 충돌 경고). 저장은 막지 않는다.
+    // 같은 묶음 안의 항목끼리는 함께 고를 수 없어 충돌이 아니고, 더하는 일정끼리도 충돌이 아니다(모두 더해진다).
+    // 순서: 칸(TrackField 순서), 그다음 대신하는 기본 일정(schedules 순서)
+    fun trackConflicts(): List<TrackConflict> =
+        TrackField.entries.mapNotNull { field -> conflict(field, null) { it.overrides.overrides(field) } } +
+            schedules.mapNotNull { base ->
+                conflict(null, base.id) { track -> track.overrides.schedules.any { it.replaces == base.id } }
+            }
+
+    private fun conflict(field: TrackField?, replaces: ScheduleId?, overrides: (Track) -> Boolean): TrackConflict? {
+        val groups = trackGroups.filter { group -> group.tracks.any(overrides) }
+        if (groups.size < 2) return null
+        return TrackConflict(field, replaces, groups.flatMap { group -> group.tracks.filter(overrides).map { it.id } })
     }
 
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.
@@ -54,6 +84,7 @@ data class Activity(
         fee: String?,
         benefits: List<String>,
         schedules: List<Schedule>,
+        trackGroups: List<TrackGroup>,
     ): Activity = create(
         id,
         programId,
@@ -67,6 +98,7 @@ data class Activity(
         fee,
         benefits,
         schedules,
+        trackGroups,
     )
 
     companion object {
@@ -80,6 +112,7 @@ data class Activity(
         const val MAX_BENEFIT_COUNT = 10
         const val BENEFIT_MAX_LENGTH = 30 // activities.benefits의 한 낱말
         const val MAX_SCHEDULE_COUNT = 50
+        const val MAX_TRACK_GROUP_COUNT = 5
 
         private val URL = Regex(URL_PATTERN)
 
@@ -97,6 +130,7 @@ data class Activity(
             fee: String?,
             benefits: List<String>,
             schedules: List<Schedule>,
+            trackGroups: List<TrackGroup>,
         ) = Activity(
             id = id,
             programId = programId,
@@ -110,10 +144,9 @@ data class Activity(
             fee = fee?.let(::cleaned)?.ifEmpty { null },
             benefits = benefits.map(::cleaned),
             schedules = schedules,
+            trackGroups = trackGroups,
         )
 
         private fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
-
-        private fun isDistinct(ids: List<Any>) = ids.distinct().size == ids.size
     }
 }

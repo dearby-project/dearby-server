@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.application.activity.ActivityPage
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
@@ -8,12 +9,19 @@ import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
+import io.wid.dearby.domain.activity.Track
+import io.wid.dearby.domain.activity.TrackConflict
+import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.activity.TrackGroupIcon
+import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackSchedule
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 // 활동 하나(조회·만들기·고치기 응답과 목록의 항목이 같은 모양이다). 프로그램은 id만 싣는다(종류·조직·커버·태그는
-// GET /v1/programs/{id}). 모집 중 같은 상태와 D-day는 싣지 않는다(뒤 이슈). 날짜·시각은 한국 시각이다
+// GET /v1/programs/{id}). 모집 중 같은 상태와 D-day는 싣지 않는다(뒤 이슈). 날짜·시각은 한국 시각이다.
+// 구분(trackGroups)은 기본값과 덮어쓰기를 그대로 싣고 고른 항목으로 해석한 값은 싣지 않는다(앱이 계산한다, #96)
 data class ActivityResponse(
     val id: UUID,
     val programId: UUID,
@@ -27,9 +35,12 @@ data class ActivityResponse(
     val fee: String?,
     val benefits: List<String>,
     val schedules: List<ScheduleResponse>,
+    val trackGroups: List<TrackGroupResponse>,
+    val trackConflicts: List<TrackConflictResponse>,
 ) {
     companion object {
         fun from(activity: Activity) = with(activity) {
+            val positions = schedules.mapIndexed { index, schedule -> schedule.id to index }.toMap()
             ActivityResponse(
                 id = id,
                 programId = programId,
@@ -43,6 +54,8 @@ data class ActivityResponse(
                 fee = fee,
                 benefits = benefits,
                 schedules = schedules.map(ScheduleResponse::from),
+                trackGroups = trackGroups.map { TrackGroupResponse.from(it, positions) },
+                trackConflicts = trackConflicts().map { TrackConflictResponse.from(it, positions) },
             )
         }
     }
@@ -92,6 +105,89 @@ data class ScheduleResponse(
 
 // 상태 선택지 하나. id는 활동을 고쳐도 그대로다
 data class StatusOptionResponse(val id: UUID, val kind: StatusKind, val label: String)
+
+// 구분 묶음 하나. 순서가 해석의 순서다(같은 칸을 덮어쓰면 뒤 묶음이 이긴다). icon은 없으면 null이다
+data class TrackGroupResponse(
+    val id: UUID,
+    val label: TrackGroupLabel,
+    val name: String,
+    val icon: TrackGroupIcon?,
+    val tracks: List<TrackResponse>,
+) {
+    companion object {
+        fun from(group: TrackGroup, positions: Map<UUID, Int>) = TrackGroupResponse(
+            id = group.id,
+            label = group.label,
+            name = group.name,
+            icon = group.icon,
+            tracks = group.tracks.map { TrackResponse.from(it, positions) },
+        )
+    }
+}
+
+// 구분 항목 하나와 그 덮어쓰기
+data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOverridesResponse) {
+    companion object {
+        fun from(track: Track, positions: Map<UUID, Int>) = with(track.overrides) {
+            TrackResponse(
+                id = track.id,
+                name = track.name,
+                overrides = TrackOverridesResponse(
+                    place = place,
+                    eligibility = eligibility,
+                    fee = fee,
+                    benefits = benefits,
+                    period = period?.let(MomentRangeResponse::from),
+                    schedules = schedules.map { TrackScheduleResponse.from(it, positions) },
+                ),
+            )
+        }
+    }
+}
+
+// 항목의 덮어쓰기. null인 칸은 덮어쓰지 않는다(기본값을 따른다). null이 아닌 값은 비어 있지 않다. schedules는 늘 목록이다
+data class TrackOverridesResponse(
+    val place: Place?,
+    val eligibility: List<String>?,
+    val fee: String?,
+    val benefits: List<String>?,
+    val period: MomentRangeResponse?,
+    val schedules: List<TrackScheduleResponse>,
+)
+
+// 항목 일정 하나. 칸은 기본 일정과 같고, 대신하는 기본 일정을 그 자리(replaces, schedules의 0부터)와
+// id(replacesScheduleId)로 함께 싣는다. 더하는 일정이면 둘 다 null이다
+data class TrackScheduleResponse(
+    @get:JsonUnwrapped val schedule: ScheduleResponse,
+    val replaces: Int?,
+    val replacesScheduleId: UUID?,
+) {
+    companion object {
+        fun from(trackSchedule: TrackSchedule, positions: Map<UUID, Int>) = TrackScheduleResponse(
+            schedule = ScheduleResponse.from(trackSchedule.schedule),
+            replaces = trackSchedule.replaces?.let { positions.getValue(it) },
+            replacesScheduleId = trackSchedule.replaces,
+        )
+    }
+}
+
+// 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(관리 화면의 경고, 저장은 막지 않는다). field는 덮어쓰기의 칸 이름이고
+// 일정이면 "schedules"와 그 기본 일정의 자리·id다. trackIds는 그 칸을 덮어쓰는 항목들(묶음 순서)이다
+data class TrackConflictResponse(
+    val field: String,
+    val replaces: Int?,
+    val replacesScheduleId: UUID?,
+    val trackIds: List<UUID>,
+) {
+    companion object {
+        fun from(conflict: TrackConflict, positions: Map<UUID, Int>) = TrackConflictResponse(
+            field = conflict.field?.key ?: "schedules",
+            replaces = conflict.replaces?.let { positions.getValue(it) },
+            replacesScheduleId = conflict.replaces,
+            trackIds = conflict.trackIds,
+        )
+    }
+}
 
 // 프로그램별 목록 응답. totalCount는 쪽과 관계없이 그 프로그램에 딸린 활동 수
 data class ActivityListResponse(val items: List<ActivityResponse>, val totalCount: Int) {

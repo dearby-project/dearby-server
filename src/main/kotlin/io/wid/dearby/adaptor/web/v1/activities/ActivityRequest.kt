@@ -5,6 +5,10 @@ import com.fasterxml.jackson.annotation.OptBoolean
 import io.wid.dearby.application.activity.ActivityDraft
 import io.wid.dearby.application.activity.ScheduleDraft
 import io.wid.dearby.application.activity.StatusOptionDraft
+import io.wid.dearby.application.activity.TrackDraft
+import io.wid.dearby.application.activity.TrackGroupDraft
+import io.wid.dearby.application.activity.TrackOverridesDraft
+import io.wid.dearby.application.activity.TrackScheduleDraft
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
@@ -13,6 +17,11 @@ import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.StatusOption
+import io.wid.dearby.domain.activity.Track
+import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.activity.TrackGroupIcon
+import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackOverrides
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -46,6 +55,9 @@ data class ActivityRequest(
     @field:Size(max = Activity.MAX_BENEFIT_COUNT)
     val benefits: List<String> = emptyList(),
     @field:Valid @field:Size(max = Activity.MAX_SCHEDULE_COUNT) val schedules: List<ScheduleRequest> = emptyList(),
+    @field:Valid
+    @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT)
+    val trackGroups: List<TrackGroupRequest> = emptyList(),
 ) {
     fun toDraft() = ActivityDraft(
         programId = programId,
@@ -59,6 +71,7 @@ data class ActivityRequest(
         fee = fee,
         benefits = benefits,
         schedules = schedules.map { it.toDraft() },
+        trackGroups = trackGroups.map { it.toDraft() },
     )
 }
 
@@ -121,3 +134,66 @@ data class StatusOptionRequest(
     val kind: StatusKind,
     @field:NotBlank @field:Size(max = StatusOption.LABEL_MAX_LENGTH) val label: String,
 )
+
+// 구분 묶음 하나(docs/api/activity.md "구분"). id는 고칠 때 그 묶음을 가리키고 새 묶음에는 넣지 않는다. 항목은 1개 이상
+data class TrackGroupRequest(
+    val id: UUID? = null,
+    val label: TrackGroupLabel,
+    @field:NotBlank @field:Size(max = TrackGroup.NAME_MAX_LENGTH) val name: String,
+    val icon: TrackGroupIcon? = null,
+    @field:Valid @field:Size(min = 1, max = TrackGroup.MAX_TRACK_COUNT) val tracks: List<TrackRequest>,
+) {
+    fun toDraft() = TrackGroupDraft(id, label, name, icon, tracks.map { it.toDraft() })
+}
+
+// 구분 항목 하나. overrides를 빼면 아무 칸도 덮어쓰지 않는다
+data class TrackRequest(
+    val id: UUID? = null,
+    @field:NotBlank @field:Size(max = Track.NAME_MAX_LENGTH) val name: String,
+    @field:Valid val overrides: TrackOverridesRequest? = null,
+) {
+    fun toDraft() = TrackDraft(id, name, (overrides ?: TrackOverridesRequest()).toDraft())
+}
+
+// 항목의 덮어쓰기. 빼거나 null인 칸은 덮어쓰지 않는다. 빈 값(참여비 "", 빈 목록, 칸이 모두 빈 장소, 양쪽 모두 모르는 기간)도
+// 덮어쓰지 않는 것으로 저장한다. schedules는 기본 일정에 더하거나(replaces 없음) 기본 일정을 대신하는 일정이다
+data class TrackOverridesRequest(
+    @field:Valid val place: PlaceRequest? = null,
+    @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT) val eligibility: List<String>? = null,
+    @field:Size(max = Activity.FEE_MAX_LENGTH) val fee: String? = null,
+    @field:Size(max = Activity.MAX_BENEFIT_COUNT) val benefits: List<String>? = null,
+    @field:Valid val period: MomentRangeRequest? = null,
+    @field:Valid
+    @field:Size(max = TrackOverrides.MAX_SCHEDULE_COUNT)
+    val schedules: List<TrackScheduleRequest> = emptyList(),
+) {
+    fun toDraft() = TrackOverridesDraft(
+        place = place?.toPlace(),
+        eligibility = eligibility,
+        fee = fee,
+        benefits = benefits,
+        period = period?.toRange(),
+        schedules = schedules.map { it.toDraft() },
+    )
+}
+
+// 항목 일정 하나. 칸은 기본 일정(ScheduleRequest)과 같고 replaces가 더해진다: 이 본문 schedules의 자리(0부터)이고
+// 그 항목을 고르면 이 일정이 그 기본 일정을 대신한다. 빼면 기본 일정에 더하는 일정이다.
+// ScheduleRequest를 @JsonUnwrapped로 품지 않고 칸을 되풀이한 것은 Jackson이 생성자로 읽는 본문에서 그것을 받지 않아서다
+data class TrackScheduleRequest(
+    val id: UUID? = null,
+    val phase: SchedulePhase,
+    @field:NotBlank @field:Size(max = Schedule.TITLE_MAX_LENGTH) val title: String,
+    @field:Valid val from: MomentRequest? = null,
+    @field:Valid val to: MomentRequest? = null,
+    @field:Size(max = Schedule.DATE_LABEL_MAX_LENGTH) val dateLabel: String? = null,
+    @field:Valid
+    @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
+    val statusOptions: List<StatusOptionRequest> = emptyList(),
+    @field:Min(0) val replaces: Int? = null,
+) {
+    fun toDraft() = TrackScheduleDraft(
+        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions).toDraft(),
+        replaces,
+    )
+}

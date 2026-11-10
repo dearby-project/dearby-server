@@ -17,3 +17,6 @@ internal fun isOneLine(text: String, maxLength: Int) = text.isNotEmpty() &&
 internal fun requireValid(valid: Boolean, field: String) {
     if (!valid) throw InvalidInputException("요청 값이 올바르지 않습니다: $field")
 }
+
+// 목록에 같은 값이 없는지(id, 대소문자를 맞춘 이름)
+internal fun isDistinct(values: List<Any>) = values.distinct().size == values.size
