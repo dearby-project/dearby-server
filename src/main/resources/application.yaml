@@ -45,6 +45,11 @@ dearby:
   # 구글 로그인(docs/api/auth.md "구글"). ID 토큰 aud로 허용하는 OAuth 클라이언트 id(쉼표 구분: 웹, iOS). 비어 있으면 구글 로그인 경로는 503
   google:
     client-ids: ${GOOGLE_CLIENT_IDS:}
+  # Play Console 앱 목록(docs/api/project.md "Play Console에서 불러오기"). client id·secret 중 하나라도 비어 있으면 그 경로는 503
+  google-play:
+    client-id: ${GOOGLE_PLAY_CLIENT_ID:} # 구글 OAuth 웹 애플리케이션 클라이언트의 id(구글 로그인의 웹 클라이언트와 같은 것을 쓴다)
+    client-secret: ${GOOGLE_PLAY_CLIENT_SECRET:}
+    redirect-uris: ${GOOGLE_PLAY_REDIRECT_URIS:} # 웹이 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교): 인가 팝업을 여는 페이지의 origin
   # 디스코드 로그인(docs/api/auth.md "디스코드"). 셋 중 하나라도 비어 있으면 디스코드 로그인 경로는 503
   discord:
     client-id: ${DISCORD_CLIENT_ID:} # 개발자 포털 앱의 Client ID. id_token의 aud

@@ -2,13 +2,20 @@ package io.wid.dearby.adaptor.web.v1.relatedapps
 
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.project.RelatedAppPreview
+import io.wid.dearby.application.project.required.GooglePlayApp
+import io.wid.dearby.application.project.required.GooglePlayAuthorization
 import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.AppPlatform
 import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.RelatedApp
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -26,6 +33,32 @@ class RelatedAppController(private val projectService: ProjectService) {
     @GetMapping("/preview")
     fun preview(@RequestParam("url", defaultValue = "") url: String) =
         RelatedAppResponse.from(projectService.previewRelatedApp(url))
+
+    // Play Console의 내 앱 목록(docs/api/project.md "Play Console에서 불러오기", #39). 저장하지 않는 조회지만 인가 code를 주소에 싣지 않으려고
+    // POST 본문으로 받는다(주소는 기록에 남는다). code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/google-play")
+    fun listGooglePlayApps(@Valid @RequestBody request: GooglePlayAppsRequest) = GooglePlayAppsResponse(
+        projectService.listGooglePlayApps(request.toAuthorization()).map(GooglePlayAppResponse::from),
+    )
+}
+
+// 구글 인가(범위 playdeveloperreporting)로 받은 code. redirectUri는 웹만 보낸다: 인가 팝업을 연 페이지의 origin(GOOGLE_PLAY_REDIRECT_URIS 중 하나)
+data class GooglePlayAppsRequest(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Size(max = 500) val redirectUri: String? = null,
+) {
+    fun toAuthorization() = GooglePlayAuthorization(code, redirectUri)
+}
+
+data class GooglePlayAppsResponse(val items: List<GooglePlayAppResponse>)
+
+// url과 name을 프로젝트 본문의 relatedApps에 그대로 넣는다. name이 null이면(Play Console에 제목이 없다) 폼이 이름을 받는다
+data class GooglePlayAppResponse(val packageName: String, val name: String?, val url: String) {
+    companion object {
+        fun from(googlePlayApp: GooglePlayApp) =
+            GooglePlayAppResponse(googlePlayApp.packageName, googlePlayApp.name, googlePlayApp.url)
+    }
 }
 
 // 저장한 관련 앱(프로젝트 응답의 relatedApps)과 미리 보기가 같은 모양이다. 미리 보기에서 Google Play·웹과 App Store에서 찾지 못한 앱은
