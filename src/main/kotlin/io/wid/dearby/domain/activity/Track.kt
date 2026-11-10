@@ -86,6 +86,9 @@ data class TrackOverrides(
         )
     }
 
+    // 그 기본 일정을 대신하는 일정들(항목 안의 순서). 없으면 빈 목록
+    fun replacing(base: ScheduleId): List<Schedule> = schedules.filter { it.replaces == base }.map { it.schedule }
+
     // 그 칸을 덮어쓰는지(충돌 경고에 쓴다)
     fun overrides(field: TrackField): Boolean = when (field) {
         TrackField.PLACE -> place != null
@@ -121,6 +124,18 @@ data class TrackOverrides(
 // 항목의 일정 하나. replaces는 그 항목을 고르면 이 일정이 대신하는 기본 일정의 id다(null이면 기본 일정에 더한다).
 // 한 항목의 여러 일정이 같은 기본 일정을 대신할 수 있다(그 자리에 차례로 들어간다)
 data class TrackSchedule(val schedule: Schedule, val replaces: ScheduleId?)
+
+// 고른 항목으로 해석한 활동의 값(Activity.resolve). tracks는 고른 것으로 본 항목(묶음 순서, 묶음마다 하나까지)이다.
+// 일정의 id는 낸 일정의 것이다: 대신한 자리에는 항목 일정의 id가 실리고 대신당한 기본 일정의 id는 빠진다
+data class ResolvedActivity(
+    val tracks: List<Track>,
+    val place: Place?,
+    val eligibility: List<String>,
+    val fee: String?,
+    val benefits: List<String>,
+    val period: MomentRange,
+    val schedules: List<Schedule>,
+)
 
 // 항목이 통째로 덮어쓰는 칸(일정 밖). key는 JSON의 칸 이름이다(trackConflicts.field)
 enum class TrackField(val key: String) {

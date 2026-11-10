@@ -5,7 +5,7 @@ import io.wid.dearby.domain.program.ProgramId
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
 // 한 방향) 종류·태그·커버는 그 프로그램의 것을 쓴다. 모집 중·모집 예정 같은 상태는 값으로 두지 않는다(기간과 지금 시각으로 정한다).
 // 일정(schedules)은 보여 줄 순서대로 든다. 구분(trackGroups, 캠퍼스·트랙)의 항목은 이 값들을 기본값으로 삼아 덮어쓴다(#96).
-// 고른 항목으로 최종 값을 정하는 해석은 앱이 한다(docs/api/activity.md "해석 규칙"). 서버는 저장과 충돌 경고만 한다.
+// 고른 항목으로 최종 값을 정하는 해석(docs/api/activity.md "해석 규칙")은 앱이 각자 하고, 서버도 같은 규칙을 resolve에 한 벌 둔다(#104).
 // 불변이고 바꾸기는 메서드가 새 활동으로 돌려준다(#35). 칸 규칙은 init이 보므로 copy로도 어길 수 없다.
 // 저장된 행을 읽을 때도 같은 init을 거친다: 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행은 조회가 400이 된다)
 data class Activity(
@@ -69,6 +69,35 @@ data class Activity(
         if (groups.size < 2) return null
         return TrackConflict(field, replaces, groups.flatMap { group -> group.tracks.filter(overrides).map { it.id } })
     }
+
+    // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙", 앱과 같은 규칙을 서버에 한 벌 둔다: 내 활동, 캘린더 피드, 알림).
+    // trackIds 가운데 이 활동에 없는 id는 고르지 않은 것으로 보고, 한 묶음의 항목이 둘 이상이면 그 묶음의 항목 순서로 처음 것만 고른 것으로 본다.
+    // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 기본 일정의 순서대로, 그 일정을 대신하는
+    // 일정을 가진 마지막 항목의 것으로 바꾸고(진 항목의 대신하는 일정은 버린다), 고른 항목들의 더하는 일정을 묶음 순서대로 뒤에 붙인다
+    fun resolve(trackIds: Collection<TrackId>): ResolvedActivity {
+        val ids = trackIds.toSet()
+        val chosen = trackGroups.mapNotNull { group -> group.tracks.firstOrNull { it.id in ids } }
+        val overrides = chosen.map { it.overrides }
+        val replaced = schedules.flatMap { base ->
+            overrides.lastOrNull { it.replacing(base.id).isNotEmpty() }?.replacing(base.id) ?: listOf(base)
+        }
+        val added = overrides.flatMap { it.schedules.filter { schedule -> schedule.replaces == null } }
+        return ResolvedActivity(
+            tracks = chosen,
+            place = overrides.mapNotNull { it.place }.lastOrNull() ?: place,
+            eligibility = overrides.mapNotNull { it.eligibility }.lastOrNull() ?: eligibility,
+            fee = overrides.mapNotNull { it.fee }.lastOrNull() ?: fee,
+            benefits = overrides.mapNotNull { it.benefits }.lastOrNull() ?: benefits,
+            period = overrides.mapNotNull { it.period }.lastOrNull() ?: period,
+            schedules = replaced + added.map { it.schedule },
+        )
+    }
+
+    // 이 활동의 일정(기본 일정이나 항목 일정)인지
+    fun hasSchedule(scheduleId: ScheduleId): Boolean = schedules.any { it.id == scheduleId } ||
+        trackGroups.any { group ->
+            group.tracks.any { track -> track.overrides.schedules.any { it.schedule.id == scheduleId } }
+        }
 
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.
     // schedules에서 이 활동의 일정과 id가 같은 것은 그 일정을 고친 것이고, 나머지는 새 일정이며, 빠진 일정은 지워진다
