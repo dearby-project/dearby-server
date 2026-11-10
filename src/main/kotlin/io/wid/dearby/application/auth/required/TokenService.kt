@@ -8,7 +8,7 @@ import io.wid.dearby.domain.user.User
 // 서비스 토큰 발급·소비(JWT 서명). 구현은 adaptor/security
 interface TokenService {
 
-    // 새 refresh token을 저장하고 access token을 서명해 함께 돌려준다. 역할은 User.grantedRoles(탈퇴한 계정은 DELETED만).
+    // 새 refresh token을 저장하고 access token을 서명해 함께 돌려준다. 역할은 저장된 역할(User.roles)이다.
     // provider는 이 세션을 연 로그인 제공자이고 refresh token에 함께 두어 회전할 때 잇는다(모르면 null, #56)
     fun issue(user: User, provider: IdentityProvider?): TokenPair
 

@@ -71,8 +71,7 @@ class NotificationService(private val pushTokenRepository: PushTokenRepository, 
         )
     }
 
-    // 하루 한 번 정리(#22): 탈퇴한 계정의 기기 토큰을 지운다. 탈퇴한 사이 보내기에서는 이미 빠진다(findAllByUser).
-    // 복구하면 앱·웹이 시작할 때 다시 등록한다
+    // 하루 한 번 정리(#22): 탈퇴한 계정의 기기 토큰을 지운다. 그 사이 보내기에서는 이미 빠진다(findAllByUser)
     fun removeWithdrawn() {
         log.info("Retention push tokens: deleted {} tokens", pushTokenRepository.deleteOfWithdrawnUsers())
     }

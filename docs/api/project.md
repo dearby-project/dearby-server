@@ -153,7 +153,7 @@
 `V5__project.sql`이 만들고 `V14__soft_delete.sql`이 `deleted_at`을 더했다. 이름은 snake_case로 쓴다.
 
 * `projects`: 주인(`user_id`, 사용자를 지우면 함께 지워진다), 이름, 작업 기간(`period_from`·`period_to`, 그달 1일의 date), 목록 순서(`position`), 만든·고친 시각, 지운 시각(`deleted_at`).
-* 탈퇴한 계정의 프로젝트는 그대로 두고(탈퇴한 계정의 토큰에는 USER 역할이 없어 부르지 못한다) 복구하면 다시 보인다. 탈퇴 30일 뒤 하루 한 번 작업이 지운다.
+* 탈퇴한 계정의 프로젝트는 그대로 두고(탈퇴하면 로그인 연결이 끊겨 그 계정으로 로그인하지 못한다) 탈퇴 30일 뒤 하루 한 번 작업이 지운다.
 * `project_related_apps`: 프로젝트 안 순서(`position`)가 키다. 링크 종류·플랫폼·주소·이름·아이콘 주소·개발자·출시·넣은 방법(`app_source`).
 * `project_github_repositories`: 프로젝트 안 순서(`position`)가 키다. `full_name`·`repository_role`.
 * 고치기는 프로젝트 행을 잠근 뒤 관련 앱·저장소를 지우고 다시 넣는다. 그래서 관련 앱·저장소에는 따로 id가 없고 API에도 내지 않는다.

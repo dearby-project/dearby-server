@@ -110,10 +110,10 @@ class ProjectService(
         if (!projectRepository.delete(userId, projectId, now())) throw notFound(projectId)
     }
 
-    // 하루 한 번 파기(#22): 지운 지 30일 지난 프로젝트와 복구 기간(30일)이 지난 탈퇴 계정의 프로젝트
+    // 하루 한 번 파기(#22): 지운 지 30일 지난 프로젝트와 탈퇴한 지 30일 지난 계정의 프로젝트
     @Transactional
     fun destroyDeleted(at: OffsetDateTime) {
-        val destroyed = projectRepository.destroy(at - Retention.DELETED_ITEM, at - Retention.RESTORE)
+        val destroyed = projectRepository.destroy(at - Retention.DELETED_ITEM, at - Retention.WITHDRAWN_CONTENT)
         log.info("Retention projects: destroyed {} projects", destroyed)
     }
 

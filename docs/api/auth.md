@@ -19,7 +19,6 @@
 ### 인증과 인가
 
 - 로그인한 사용자용 경로는 `Authorization: Bearer <accessToken>`이 필요하다. 토큰이 없으면 401이고 `WWW-Authenticate: Bearer` 헤더가 붙는다. 역할(USER)이 없는 토큰이면 403이다.
-- 탈퇴한 계정은 로그인·refresh 응답과 access token의 `roles`가 `["DELETED"]` 하나뿐이다(#22). 그래서 USER 경로는 모두 403이고, 부를 수 있는 것은 복구(`PATCH /v1/users/me`)와 연결 해제(`DELETE /v1/identities/{provider}`)와 토큰 없이 부르는 경로(refresh·로그아웃·공개 프로필 등)다. 아래 "탈퇴와 복구".
 - 인가는 각 핸들러에 붙인 표준 애너테이션이 정한다: 로그인 사용자용은 `@RolesAllowed(UserRole.Name.USER)`, refresh·로그인·nonce·애플 웹 방식·로그아웃은 `@PermitAll`. 애너테이션이 빠진 핸들러가 있으면 서버가 뜨지 않는다.
 - access token의 `roles` 클레임이 `ROLE_` 권한이 된다(`spring.security.oauth2.resourceserver.jwt.authorities-claim-name`·`authority-prefix`).
 - Bearer가 붙어 있으면 어느 경로든 핸들러보다 먼저 확인한다. 그래서 앱은 refresh·로그인·nonce를 부를 때 만료된 access token을 `Authorization`에 붙이지 않는다. 잘못됐거나 만료된 Bearer가 오면 그 경로가 `@PermitAll`이어도 401이다.
@@ -55,14 +54,13 @@
 | POST /v1/auth/refresh | 없음 | `{refreshToken}` | 200 TokenPair |
 | POST /v1/auth/logout | 없음 | `{refreshToken}` | 204 (이미 무효여도 204) |
 | GET /v1/users/me | USER | 없음 | 200 `{id, roles}` |
-| DELETE /v1/users/me | USER | 없음 | 204 (탈퇴, 30일 동안 복구할 수 있다. 이미 탈퇴했거나 없는 계정이어도 204) |
-| PATCH /v1/users/me | DELETED | `{deleted: false}` | 200 `{id, roles}` (복구) |
+| DELETE /v1/users/me | USER | 없음 | 204 (탈퇴, 되돌릴 수 없다. 이미 탈퇴했거나 없는 계정이어도 204) |
 | GET /v1/identities/me | USER | 없음 | 200 `{items: [{provider, email, displayName, avatarUrl, linkedAt}]}` |
 | POST /v1/identities/google | USER | 로그인과 같다 | 204 |
 | POST /v1/identities/apple | USER | 로그인과 같다 | 204 |
 | POST /v1/identities/apple-web | USER | `{code, verifier}` | 204 |
 | POST /v1/identities/discord | USER | 로그인과 같다 | 204 |
-| DELETE /v1/identities/{provider} | USER·DELETED | 없음 | 204 |
+| DELETE /v1/identities/{provider} | USER | 없음 | 204 |
 
 - 자기 자신의 자원은 `/{자원}/me`로 가리키고 서버가 토큰의 사용자로 찾는다(2026-11-09 사용자 결정, [README](../../README.md) "주소").
 - 애플 웹 방식(Android)의 주소는 `apple-web` 한 칸으로 묶는다(2026-11-09 사용자 결정): 시작 `/v1/auth/apple-web/start`, 콜백 `/v1/auth/apple-web/callback`, 로그인 `POST /v1/auth/apple-web`, 연결 `POST /v1/identities/apple-web`.
@@ -185,7 +183,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### GET /v1/users/me
 
-`{id, roles}`. `id`는 토큰의 `sub`와 같은 사용자 id, `roles`는 지금 DB에 있는 역할이다(예: `["USER"]`). 토큰은 맞지만 계정이 지워졌으면 401이다. 탈퇴한 계정의 토큰(DELETED)이면 403이다.
+`{id, roles}`. `id`는 토큰의 `sub`와 같은 사용자 id, `roles`는 지금 DB에 있는 역할이다(예: `["USER"]`). 토큰은 맞지만 탈퇴했거나 지워진 계정이면 401이다(탈퇴 직후 1분 남은 access token).
 
 계정 자원은 따로 두지 않는다(2026-11-09 사용자 결정): 간편 로그인만 쓰므로 id·역할이면 충분하다. 연결된 로그인은 `GET /v1/identities/me`에 있다. 계정 가입 시각은 주지 않고, 화면의 가입 시각은 내 프로필의 `joinedAt`(프로필을 만든 시각)이다.
 
@@ -211,68 +209,74 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### 해제: DELETE /v1/identities/{provider}
 
-204. 끊은 연결은 로그인·목록에서 빠지고 행은 30일 뒤 지운다(아래 "보관과 파기"). 끊은 뒤 같은 외부 계정으로 로그인하면 새 계정이고, 다른 계정에 연결할 수도 있다. 연결된 외부 계정이 하나뿐이면 409 `LAST_SIGN_IN_METHOD`, 그 제공자가 연결돼 있지 않으면 404다. 탈퇴한 계정(DELETED)은 마지막 연결도 끊는다(복구하지 않기). 애플이면 보관한 애플 토큰을 폐기하고 지운다(폐기가 실패해도 해제는 된다). 두 수단을 동시에 해제해도 하나는 남는다(사용자 행을 잠근다).
+204. 끊은 연결은 로그인·목록에서 빠지고 행은 30일 뒤 지운다(아래 "보관과 파기"). 끊은 뒤 같은 외부 계정으로 로그인하면 새 계정이고, 다른 계정에 연결할 수도 있다. 연결된 외부 계정이 하나뿐이면 409 `LAST_SIGN_IN_METHOD`, 그 제공자가 연결돼 있지 않으면 404다. 애플이면 보관한 애플 토큰을 폐기하고 지운다(폐기가 실패해도 해제는 된다). 두 수단을 동시에 해제해도 하나는 남는다(사용자 행을 잠근다).
 
 ### 탈퇴: DELETE /v1/users/me
 
-204. 30일 동안은 복구할 수 있다(아래 "탈퇴와 복구"). 앱은 확인을 받은 뒤 부르고, 성공하면 저장한 토큰을 지운다.
+204. 되돌릴 수 없다(아래 "탈퇴"). 앱은 확인을 받은 뒤 부르고, 성공하면 저장한 토큰을 지운다.
 
-### 복구: PATCH /v1/users/me
+## 탈퇴
 
-탈퇴한 계정(DELETED)의 토큰으로 `{"deleted": false}`를 보내면 200 `{id, roles}`(원래 역할)다. 아래 "탈퇴와 복구".
-
-## 탈퇴와 복구
-
-2026-11-09 사용자 결정(fixabley/dearby-server#22): 탈퇴해도 30일 동안은 같은 계정으로 로그인해 복구하거나, 그 로그인 연결만 끊고 새로 시작할 수 있다. 이 흐름에서는 계정이 바로 지워지지 않으므로 "삭제" 대신 "연결 해제"라고 쓴다.
+2026-11-10 사용자 결정(fixabley/dearby-server#71): 탈퇴하면 복구 없이 모든 로그인 수단을 끊고 데이터는 30일 뒤 파기만 한다. 2026-11-09의 30일 복구 결정(#22)을 대신한다. 복구(`PATCH /v1/users/me`)와 DELETED 역할은 없앴다.
 
 ### 흐름
 
-1. 탈퇴(`DELETE /v1/users/me`, USER): 계정에 탈퇴 시각을 찍고 refresh token을 모두 지우고 보관한 애플 토큰을 폐기한다(실패해도 탈퇴는 된다). 연결·프로필·프로젝트는 지우지 않고 감춘다: 공개 프로필과 그 핸들로 하는 신고는 404이고, 핸들은 그대로 쥐어 다른 사람이 쓰지 못한다. 이미 발급한 access token은 1분 안에 끝난다.
-2. 30일 안에 그 계정의 연결로 로그인하면 200 TokenPair이고 `user.roles`가 `["DELETED"]`다. refresh도 같다. 클라이언트는 이것을 보고 복구 화면을 띄운다.
-3. 복구(`PATCH /v1/users/me {"deleted": false}`, DELETED): 탈퇴 시각을 비우고 200 `{id, roles}`(원래 역할)를 준다. 토큰의 역할은 그대로라 클라이언트는 이어서 `POST /v1/auth/refresh`로 새 쌍을 받는다. 프로필·프로젝트는 탈퇴 전 그대로 보인다.
-4. 복구하지 않기: 방금 로그인한 그 연결만 `DELETE /v1/identities/{provider}`(DELETED)로 끊는다. 마지막 연결이어도 끊는다. 끊은 뒤 클라이언트는 로그아웃(`POST /v1/auth/logout`)하고 로그인 화면으로 돌아간다. 같은 외부 계정으로 다시 로그인하면 새 계정이다. 다른 연결은 남아서 그 외부 계정으로 로그인하면 다시 복구 화면이 뜬다.
-5. 30일이 지나면 그 계정으로는 로그인하지 않는다. 그 계정의 연결로 로그인하면 연결을 모두 떼어 내고(보관용으로 남기고 로그인에 쓰지 않는다) 새 계정을 만든다. refresh는 401, 복구는 409 `RESTORE_PERIOD_EXPIRED`다.
+1. 탈퇴(`DELETE /v1/users/me`, USER): 한 트랜잭션에서 계정에 탈퇴 시각을 찍고 그 계정의 로그인 연결을 모두 끊는다. 이어서 refresh token을 모두 지우고 보관한 애플 토큰을 폐기한다(실패해도 탈퇴는 된다). 이미 발급한 access token은 1분 안에 끝난다.
+2. 프로필·프로젝트는 지우지 않고 감춘다: 공개 프로필과 그 핸들로 하는 신고는 404이고, 핸들은 그대로 쥐어 다른 사람이 쓰지 못한다. 30일 뒤 하루 한 번 작업이 내용을 파기한다(아래 "보관과 파기").
+3. 탈퇴한 뒤 같은 외부 계정으로 로그인하면 새 계정이다(새 사용자 id, 프로필 없음). 옛 데이터는 되살리지 않고 옛 핸들도 2년 동안 쓸 수 없다. 그 외부 계정을 다른 계정에 연결할 수도 있다.
+4. 탈퇴한 계정으로는 로그인·refresh하지 않는다. refresh token이 남아 있어도(아래) refresh는 401이다.
 
-- 복구 본문은 `deleted: false`만 받는다. 빠지거나 `true`면 400이다(탈퇴는 `DELETE`). 이미 복구한 계정이면 그대로 200이다.
-- 탈퇴한 사이 연결을 모두 끊었으면 복구는 409 `NO_SIGN_IN_METHOD`다. 복구해도 다시 로그인할 수 없는 계정이 되기 때문이다.
-- DELETED 역할은 저장하지 않고 탈퇴 시각으로 정한다. ADMIN이 탈퇴해도 DELETED 하나뿐이고 복구하면 원래 역할로 돌아온다.
-- 탈퇴 직후 남은 access token(USER, 1분)으로 만든 것은 탈퇴한 계정의 것으로 남는다(복구하면 보이고 30일 뒤 함께 파기된다).
-- 30일이 지났지만 하루 한 번 작업이 아직 연결을 떼어 내기 전(최대 하루)에 다른 계정이 그 외부 계정을 연결하면 409 `IDENTITY_ALREADY_LINKED`다. 로그인은 그 자리에서 떼어 내므로 기다리지 않는다.
+- 수단이 여럿인 계정도 모두 끊긴다. 어느 수단으로 로그인해도 새 계정이다.
+- 탈퇴 직후 남은 access token(USER, 1분): `GET /v1/users/me`와 연결(`POST /v1/identities/…`)은 401, 연결 목록은 비어 있고 해제는 404다. 그 밖의 경로에서 만든 것은 탈퇴한 계정의 것으로 남아 보이지 않고 30일 뒤 함께 파기된다.
+- 탈퇴와 겹쳐 진행 중이던 refresh가 넣은 새 refresh token 행은 탈퇴가 지우지 못하고 남을 수 있다(#69). 그 토큰으로 하는 refresh는 401이고 행은 계정 행이 지워질 때까지(2년) 남는다(쓸 수 없다. 401이면 폐기 표시도 되돌려진다). 그 refresh가 내준 access token은 1분 안에 끝난다.
+- 탈퇴와 겹친 로그인도 같다: 로그인이 잠금 없이 사용자를 읽은 직후 탈퇴가 끝나면 탈퇴한 계정의 access token(1분)과 refresh token 행이 새로 생긴다. 그 refresh는 401이고 행은 위와 같이 남는다.
+- 애플 연결(`POST /v1/identities/apple`)과 탈퇴가 수 밀리초 안에 겹치면, 탈퇴가 보관 토큰을 꺼낸 뒤에 저장된 애플 토큰은 폐기되지 않고 계정 행이 지워질 때까지 남을 수 있다.
+- ADMIN이 탈퇴해도 같다. 역할 행은 계정 행과 함께 2년 뒤 지워진다.
+
+### #71 전에 탈퇴한 계정
+
+#71 전에는 탈퇴해도 연결을 30일 동안 두었다(복구용). 그렇게 연결이 남은 탈퇴 계정은 데이터 마이그레이션 없이 코드가 정리한다.
+
+- 그 연결로 로그인하면 그 자리에서 그 계정의 연결을 모두 떼어 내고(refresh token 삭제, 보관한 애플 토큰 폐기) 새 계정을 만든다.
+- 하루 한 번 작업이 탈퇴했는데 연결이 남은 계정을 찾아 같은 식으로 떼어 낸다. 배포 뒤 첫 작업에서 모두 정리된다.
+- 그 계정의 refresh token(복구 화면까지 간 세션)으로 하는 refresh는 바로 401이다.
+- 연결은 이미 없는데(복구하지 않기로 모두 끊음) refresh token만 남은 탈퇴 계정은 하루 한 번 작업이 건너뛴다. 그 토큰은 쓸 수 없고 행은 계정 행과 함께 지워진다.
+- 첫 작업 전(최대 하루)에 다른 계정이 그 외부 계정을 연결하면 409 `IDENTITY_ALREADY_LINKED`다. 로그인은 그 자리에서 떼어 내므로 기다리지 않는다.
+- 복구는 더 할 수 없다. 내용은 탈퇴한 날부터 30일 뒤 파기된다(전과 같다).
 
 ### 보관과 파기
 
 | 무엇 | 언제 | 어떻게 |
 | --- | --- | --- |
 | refresh token | 탈퇴할 때 | 지운다 |
-| 애플 토큰 | 연결이 살아 있는 상태를 벗어날 때(해제, 탈퇴, 30일 뒤 떼어 냄) | 애플에 폐기를 요청하고 실패해도 행을 지운다 |
-| 기기 토큰(알림) | 탈퇴 뒤 다음 하루 작업 | 지운다. 그 사이 보내기에서 빠진다. 복구하면 앱·웹이 다시 등록한다 |
-| 탈퇴한 계정의 내용: 프로필 이름·직업·소개·공개 여부·소셜 링크·링크·연락처, 프로젝트(관련 앱·저장소 포함), 연결의 이메일·이름·사진·사용자 이름 | 탈퇴 30일 뒤 | 프로필은 행을 남겨 핸들을 쥐고 내용만 비운다. 프로젝트는 행을 지운다. 연결은 떼어 내고 식별자(제공자·subject)만 남긴다 |
+| 애플 토큰 | 연결이 살아 있는 상태를 벗어날 때(해제, 탈퇴) | 애플에 폐기를 요청하고 실패해도 행을 지운다 |
+| 기기 토큰(알림) | 탈퇴 뒤 다음 하루 작업 | 지운다. 그 사이 보내기에서 빠진다 |
+| 탈퇴한 계정의 내용: 프로필 이름·직업·소개·공개 여부·소셜 링크·링크·연락처, 프로젝트(관련 앱·저장소 포함), 연결의 이메일·이름·사진·사용자 이름 | 탈퇴 30일 뒤 | 프로필은 행을 남겨 핸들을 쥐고 내용만 비운다. 프로젝트는 행을 지운다. 연결(탈퇴할 때 이미 끊었다)은 식별자(제공자·subject)만 남긴다 |
 | 탈퇴한 계정의 최소 정보: 계정 id, 연결된 로그인 식별자, 핸들 | 탈퇴 2년 뒤 | 계정 행을 지운다. 역할·연결·프로필·refresh token 행은 FK로 함께 지워지고 핸들이 풀린다. 신고의 신고한 사람·처리한 관리자 id는 비워진다 |
-| 계정을 둔 채 지운 것: 지운 프로젝트, 끊은 연결 | 지운 지 30일 뒤 | 행을 지운다. 탈퇴한 뒤에 끊은 연결은 탈퇴한 계정의 최소 정보라 2년 둔다 |
+| 계정을 둔 채 지운 것: 지운 프로젝트, 끊은 연결 | 지운 지 30일 뒤 | 행을 지운다. 탈퇴하면서 끊은 연결은 탈퇴한 계정의 최소 정보라 2년 둔다 |
 | 신고 기록 | 만든 날부터 2년 | 지운다([신고 API](report.md)) |
 
 - 목적·항목·기간은 개인정보 처리방침에 적는다(서버 범위 밖).
-- 같은 사람이 30일 뒤 같은 외부 계정으로 다시 가입하면 새 계정이고 옛 데이터는 되살리지 않는다. 옛 핸들도 2년 동안 쓸 수 없다.
-- 기간은 `Retention`(도메인)에 있다: 복구 30일, 계정을 둔 채 지운 것 30일, 최소 정보·신고 2년.
+- 같은 사람이 같은 외부 계정으로 다시 가입하면 새 계정이고 옛 데이터는 되살리지 않는다. 옛 핸들도 2년 동안 쓸 수 없다.
+- 기간은 `Retention`(도메인)에 있다: 탈퇴한 계정의 내용 30일, 계정을 둔 채 지운 것 30일, 최소 정보·신고 2년.
 
 ### 하루 한 번 작업
 
-- `RetentionScheduler`가 매일 서울 시각 4시(`RETENTION_CRON`)에 `RetentionService`를 부른다. 순서: 30일 지난 탈퇴 계정의 연결 떼어 내기(보관한 애플 토큰 폐기) → 프로필 내용 파기 → 프로젝트 → 기기 토큰 → 연결 내용 지우기·끊은 연결·2년 지난 계정 → 신고.
+- `RetentionScheduler`가 매일 서울 시각 4시(`RETENTION_CRON`)에 `RetentionService`를 부른다. 순서: 탈퇴했는데 연결이 남은 계정(#71 전에 탈퇴)의 연결 떼어 내기(보관한 애플 토큰 폐기) → 프로필 내용 파기 → 프로젝트 → 기기 토큰 → 연결 내용 지우기·끊은 연결·2년 지난 계정 → 신고.
 - 서버가 여럿이어도 한 곳에서만 돌게 PostgreSQL advisory lock(세션 잠금 `pg_try_advisory_lock`)을 잡는다. 다른 서버가 잡고 있으면 건너뛴다. 애플 폐기 같은 네트워크 호출이 있어 작업 전체를 트랜잭션 하나로 감싸지 않고 도메인마다 트랜잭션을 연다.
 - 다시 돌려도 이미 지운 것은 건드리지 않는다. 중간에 실패하면 다음 날 이어서 한다.
 
 ### 클라이언트가 할 일
 
-- 로그인·refresh 응답의 `user.roles`에 `DELETED`가 있으면 복구 화면을 띄운다(다른 화면은 403이다).
-- 복구: `PATCH /v1/users/me {"deleted": false}` → `POST /v1/auth/refresh`. 409 `RESTORE_PERIOD_EXPIRED`·`NO_SIGN_IN_METHOD`면 안내하고 로그아웃한다(다시 로그인하면 새 계정이다).
-- 복구하지 않기: `DELETE /v1/identities/{방금 로그인한 제공자}` → `POST /v1/auth/logout` → 로그인 화면. 방금 로그인한 제공자는 로그인·refresh 응답의 `provider`다(위 "토큰"). 탈퇴하면 refresh token을 모두 지우므로 탈퇴 계정의 세션은 탈퇴 뒤의 로그인에서 생긴다(탈퇴와 겹쳐 진행 중이던 refresh로 남은 세션은 예외일 수 있고, 그때도 `provider`는 그 세션을 연 제공자다). `provider`가 `null`(V17 전에 다시 로그인한 세션)이면 로그아웃만 한다.
+- 탈퇴: 되돌릴 수 없다고 알리고 확인을 받은 뒤 `DELETE /v1/users/me` → 저장한 토큰을 지우고 로그인 화면으로 간다.
+- 복구 화면은 없앤다. 로그인·refresh 응답의 `user.roles`에 `DELETED`는 더 오지 않고 `PATCH /v1/users/me`는 없는 경로다.
 
 ### 저장
 
 `V14__soft_delete.sql`이 만든다.
 
-- `users.deleted_at`: 탈퇴한 시각. 복구하면 비운다. 프로필·프로젝트·기기 토큰은 탈퇴할 때 바꾸지 않고 조회가 이 칸을 읽어 뺀다. 그래서 복구는 이 칸을 비우면 끝난다.
-- `user_identities.deleted_at`: 끊거나 떼어 낸 시각. 유일 키 `(provider, subject)`·`(user_id, provider)`는 이 칸이 빈 행에만 있는 부분 유일 인덱스다. 그래서 같은 외부 계정으로 새로 가입·연결할 수 있다. 행을 가리키는 대리 키 `id`를 두었다(도메인 id가 아니라 `apple_tokens`가 가리키는 저장용 키라 DB가 만든다).
+- `users.deleted_at`: 탈퇴한 시각. 프로필·프로젝트·기기 토큰은 탈퇴할 때 바꾸지 않고 조회가 이 칸을 읽어 뺀다.
+- `user_identities.deleted_at`: 끊은 시각(탈퇴하면서 끊은 연결은 탈퇴 시각과 같다). 유일 키 `(provider, subject)`·`(user_id, provider)`는 이 칸이 빈 행에만 있는 부분 유일 인덱스다. 그래서 같은 외부 계정으로 새로 가입·연결할 수 있다. 행을 가리키는 대리 키 `id`를 두었다(도메인 id가 아니라 `apple_tokens`가 가리키는 저장용 키라 DB가 만든다).
 - `apple_tokens.identity_id`: 그 토큰의 연결 행. 연결 행이 지워지면 함께 지워진다.
 - `profiles.deleted_at`(내용을 파기한 시각, 그때 `name` 등은 비운다), `projects.deleted_at`(지운 시각).
 
@@ -281,15 +285,12 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 | 상태 | code | 언제 |
 | --- | --- | --- |
 | 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용하지 않은 디스코드 redirectUri, 디스코드 scope 부족, 허용하지 않은 애플 redirectUri(`APPLE_REDIRECT_URIS`에 없음) |
-| 401 | | access token 없음·잘못됨·만료(로그인 사용자용 경로, Bearer가 붙은 모든 경로), 제공자 증표 확인 실패, nonce·인가 코드·웹 방식 결과가 없음·만료·이미 씀, refresh token 무효, 지워진 계정, 복구 기간이 지난 탈퇴 계정의 refresh |
-| 400 | | 복구 본문의 `deleted`가 빠지거나 `true` |
-| 403 | | 역할(USER)이 없는 토큰(탈퇴한 계정의 DELETED 토큰 포함), USER 토큰으로 복구 |
+| 401 | | access token 없음·잘못됨·만료(로그인 사용자용 경로, Bearer가 붙은 모든 경로), 제공자 증표 확인 실패, nonce·인가 코드·웹 방식 결과가 없음·만료·이미 씀, refresh token 무효, 탈퇴했거나 지워진 계정(refresh, `GET /v1/users/me`, 연결) |
+| 403 | | 역할(USER)이 없는 토큰 |
 | 404 | | 해제하려는 제공자가 연결돼 있지 않음 |
 | 409 | `IDENTITY_ALREADY_LINKED` | 연결하려는 외부 계정이 다른 계정에 연결돼 있음 |
 | 409 | `PROVIDER_ALREADY_LINKED` | 같은 제공자의 다른 계정이 이미 연결돼 있음 |
-| 409 | `LAST_SIGN_IN_METHOD` | 마지막 로그인 수단은 해제할 수 없음(탈퇴한 계정은 빼고) |
-| 409 | `RESTORE_PERIOD_EXPIRED` | 탈퇴 뒤 30일이 지나 복구할 수 없음 |
-| 409 | `NO_SIGN_IN_METHOD` | 탈퇴한 사이 연결을 모두 끊어 복구할 수 없음 |
+| 409 | `LAST_SIGN_IN_METHOD` | 마지막 로그인 수단은 해제할 수 없음 |
 | 502 | | 제공자(공개키·토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류 |
 | 503 | `PROVIDER_DISABLED` | 그 제공자의 설정이 비어 있음 |
 

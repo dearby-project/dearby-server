@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
 
-// 설정 화면 "연결된 로그인"(docs/api/auth.md "내 계정"): 연결된 외부 계정 목록·연결·해제. 로그인 필요(@RolesAllowed USER, 해제는 DELETED도).
+// 설정 화면 "연결된 로그인"(docs/api/auth.md "내 계정"): 연결된 외부 계정 목록·연결·해제. 로그인 필요(@RolesAllowed USER).
 // 연결 본문은 그 제공자의 로그인 본문과 같고 같은 확인을 거친다(제공자별 엔드포인트, 모두 같은 AuthService.link). 성공 204,
 // 다른 Dearby 계정에 연결된 외부 계정 409 IDENTITY_ALREADY_LINKED, 이 계정에 같은 제공자의 다른 계정이 이미 있으면 409 PROVIDER_ALREADY_LINKED.
 // 내 목록은 /identities/me다(토큰의 사용자)
@@ -58,8 +58,7 @@ class IdentityController(private val userService: UserService, private val authS
     fun discord(@Valid @RequestBody credential: DiscordCredential, user: User) = authService.link(user.id, credential)
 
     // 마지막 로그인 수단이면 409 LAST_SIGN_IN_METHOD. 모르는 제공자 이름 400, 연결 안 됨 404.
-    // 탈퇴한 계정(DELETED)도 부른다: 복구하지 않기로 고르면 방금 로그인한 연결을 끊는다(마지막 연결이어도, #22)
-    @RolesAllowed(UserRole.Name.USER, UserRole.Name.DELETED)
+    @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{provider}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun unlink(@PathVariable("provider") provider: IdentityProvider, user: User) = authService.unlink(user.id, provider)

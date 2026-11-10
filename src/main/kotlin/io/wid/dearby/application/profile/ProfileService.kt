@@ -145,10 +145,10 @@ class ProfileService(private val profileRepository: ProfileRepository) {
     @Transactional(readOnly = true)
     fun publicProfile(handle: String): PublicProfile = profileByHandle(handle).publicView()
 
-    // 하루 한 번 파기(#22): 복구 기간(30일)이 지난 탈퇴 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다
+    // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다
     @Transactional
     fun destroyWithdrawn(at: OffsetDateTime) {
-        val destroyed = profileRepository.destroyWithdrawnBefore(at - Retention.RESTORE, at)
+        val destroyed = profileRepository.destroyWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT, at)
         log.info("Retention profiles: destroyed {} profiles", destroyed)
     }
 
