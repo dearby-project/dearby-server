@@ -15,5 +15,6 @@ data class ProgramDraft(
     val brandColor: String?,
     val cover: ProgramImage?,
     val logo: ProgramImage?,
+    val websiteUrl: String?,
     val tagIds: List<TagId>,
 )

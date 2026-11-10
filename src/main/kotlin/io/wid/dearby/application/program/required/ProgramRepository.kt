@@ -36,6 +36,10 @@ interface ProgramRepository {
     @Throws(InvalidInputException::class, ConflictException::class)
     fun update(program: Program, at: OffsetDateTime)
 
-    // 프로그램을 지운다(붙인 태그도 함께). 없는 프로그램이면 false
+    /**
+     * 프로그램을 지운다(붙인 태그도 함께). 없는 프로그램이면 false.
+     * @throws ConflictException 이 프로그램에 활동이 있을 때(HAS_ACTIVITIES)
+     */
+    @Throws(ConflictException::class)
     fun delete(id: ProgramId): Boolean
 }

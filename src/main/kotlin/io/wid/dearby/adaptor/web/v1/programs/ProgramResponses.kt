@@ -21,6 +21,7 @@ data class ProgramResponse(
     val brandColor: String?,
     val cover: ProgramImage?,
     val logo: ProgramImage?,
+    val websiteUrl: String?,
     val tags: List<TagResponse>,
     val organization: OrganizationSummaryResponse,
 ) {
@@ -35,6 +36,7 @@ data class ProgramResponse(
                 brandColor = brandColor,
                 cover = cover,
                 logo = logo,
+                websiteUrl = websiteUrl,
                 tags = programView.tags.map(TagResponse::from),
                 organization = OrganizationSummaryResponse.from(programView.organization),
             )

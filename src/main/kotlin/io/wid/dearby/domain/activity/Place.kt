@@ -1,0 +1,34 @@
+package io.wid.dearby.domain.activity
+
+import io.wid.dearby.domain.InvalidInputException
+
+// 활동이 열리는 장소(시안 ④의 장소 카드와 행의 장소 줄). 구분 덮어쓰기(뒤 이슈)가 장소를 한 덩어리로 바꾸므로 한 타입으로 묶는다.
+// short는 목록 행에 쓰는 짧은 꼴("서울 관악구", "온라인", 시안의 placeShort), lat·lng는 지도에 쓰는 좌표(WGS84)다.
+// 지오코딩이 붙기 전에는(뒤 이슈) 짧은 꼴과 좌표를 관리자가 넣는다. 칸은 모두 선택이지만 하나는 있어야 하고 좌표는 둘이 함께 있다
+data class Place(val name: String?, val address: String?, val short: String?, val lat: Double?, val lng: Double?) {
+    init {
+        requireValid(name == null || isOneLine(name, NAME_MAX_LENGTH), "place.name")
+        requireValid(address == null || isOneLine(address, ADDRESS_MAX_LENGTH), "place.address")
+        requireValid(short == null || isOneLine(short, SHORT_MAX_LENGTH), "place.short")
+        requireValid((lat == null) == (lng == null), "place.lat, place.lng")
+        requireValid(lat == null || lat in -MAX_LAT..MAX_LAT, "place.lat")
+        requireValid(lng == null || lng in -MAX_LNG..MAX_LNG, "place.lng")
+        requireValid(name != null || address != null || short != null || lat != null, "place")
+    }
+
+    companion object {
+        // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
+        const val NAME_MAX_LENGTH = 100 // activities.place_name
+        const val ADDRESS_MAX_LENGTH = 200 // activities.place_address
+        const val SHORT_MAX_LENGTH = 30 // activities.place_short
+        const val MAX_LAT = 90.0
+        const val MAX_LNG = 180.0
+
+        // 글 칸을 정리한 장소(NFC, 앞뒤 공백. 비면 없는 칸). 남은 칸이 하나도 없으면 장소가 없는 것(null)이다
+        fun create(name: String?, address: String?, short: String?, lat: Double?, lng: Double?): Place? {
+            val texts = listOf(name, address, short).map { it?.let(::cleaned)?.ifEmpty { null } }
+            if (texts.all { it == null } && lat == null && lng == null) return null
+            return Place(texts[0], texts[1], texts[2], lat, lng)
+        }
+    }
+}
