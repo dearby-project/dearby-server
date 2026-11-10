@@ -4,11 +4,13 @@ import io.wid.dearby.application.inquiry.required.InquiryRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.inquiry.Inquiry
 import io.wid.dearby.domain.inquiry.InquiryId
 import io.wid.dearby.domain.inquiry.InquiryStatus
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -20,6 +22,8 @@ import java.util.UUID
 // 서버는 저장만 한다(알림·앱 안 답변 없음). 다른 도메인을 부르지 않고 사용자 id만 참조한다
 @Service
 class InquiryService(private val inquiryRepository: InquiryRepository) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     /**
      * 문의를 받는다. senderId는 로그인한 요청이면 그 사용자, 비로그인이면 null이다. 내용 규칙은 Inquiry가 본다.
@@ -81,6 +85,14 @@ class InquiryService(private val inquiryRepository: InquiryRepository) {
         val reviewed = inquiry.review(status, reviewerId, now())
         // 이미 그 상태라 바뀐 것이 없으면 쓰지 않는다
         return if (reviewed == inquiry) inquiry else inquiryRepository.updateReview(reviewed)
+    }
+
+    // 하루 한 번 파기(#75): 처리 표시한 지 1년 지난 문의. 처리 전 문의는 남는다.
+    // 처리한 문의를 다른 상태로 고치면 처리 시각이 바뀌어 그날부터 다시 센다
+    @Transactional
+    fun destroyExpired(at: OffsetDateTime) {
+        val deleted = inquiryRepository.deleteReviewedBefore(at - Retention.INQUIRY)
+        log.info("Retention inquiries: deleted {} inquiries", deleted)
     }
 
     private fun rateLimited(by: String) = TooManyRequestsException(

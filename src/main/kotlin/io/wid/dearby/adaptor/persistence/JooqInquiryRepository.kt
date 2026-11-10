@@ -81,6 +81,10 @@ class JooqInquiryRepository(private val dslContext: DSLContext) : InquiryReposit
         throw accountNotFound(inquiry.reviewerId, e)
     }
 
+    // reviewed_at이 null인 처리 전 문의는 비교가 참이 되지 않아 남는다
+    override fun deleteReviewedBefore(before: OffsetDateTime): Int =
+        dslContext.deleteFrom(INQUIRIES).where(INQUIRIES.REVIEWED_AT.lt(before)).execute()
+
     private fun withStatus(status: InquiryStatus?): Condition =
         if (status == null) DSL.noCondition() else INQUIRIES.STATUS.eq(status.name)
 

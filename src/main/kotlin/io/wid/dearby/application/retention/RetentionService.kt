@@ -1,6 +1,7 @@
 package io.wid.dearby.application.retention
 
 import io.wid.dearby.application.auth.AuthService
+import io.wid.dearby.application.inquiry.InquiryService
 import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
@@ -20,6 +21,7 @@ class RetentionService(
     private val projectService: ProjectService,
     private val notificationService: NotificationService,
     private val reportService: ReportService,
+    private val inquiryService: InquiryService,
 ) {
 
     // 탈퇴한 계정에 남은 연결(#71 전에 탈퇴한 계정)을 먼저 끊는다(제공자 토큰 폐기는 살아 있는 연결로 찾는다). 계정 행 삭제(2년)는 FK로 딸린 행을 함께
@@ -31,5 +33,6 @@ class RetentionService(
         notificationService.removeWithdrawn()
         userService.destroyExpired(at)
         reportService.destroyExpired(at)
+        inquiryService.destroyExpired(at)
     }
 }
