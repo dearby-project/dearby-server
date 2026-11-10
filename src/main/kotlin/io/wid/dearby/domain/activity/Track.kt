@@ -98,8 +98,6 @@ data class TrackOverrides(
     companion object {
         const val MAX_SCHEDULE_COUNT = 10
 
-        val NONE = TrackOverrides(null, null, null, null, null, emptyList())
-
         // 글 칸을 정리하고(NFC, 앞뒤 공백) 빈 값을 null로 맞춘 덮어쓰기: 참여비 빈 글자, 빈 자격·혜택 목록,
         // 시작과 끝을 모두 모르는 기간은 덮어쓰지 않는 것이다(장소는 Place.create가 이미 null로 맞춘다)
         fun create(

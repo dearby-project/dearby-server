@@ -178,7 +178,8 @@ data class TrackOverridesRequest(
 }
 
 // 항목 일정 하나. 칸은 기본 일정(ScheduleRequest)과 같고 replaces가 더해진다: 이 본문 schedules의 자리(0부터)이고
-// 그 항목을 고르면 이 일정이 그 기본 일정을 대신한다. 빼면 기본 일정에 더하는 일정이다
+// 그 항목을 고르면 이 일정이 그 기본 일정을 대신한다. 빼면 기본 일정에 더하는 일정이다.
+// ScheduleRequest를 @JsonUnwrapped로 품지 않고 칸을 되풀이한 것은 Jackson이 생성자로 읽는 본문에서 그것을 받지 않아서다
 data class TrackScheduleRequest(
     val id: UUID? = null,
     val phase: SchedulePhase,

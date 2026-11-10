@@ -118,11 +118,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             dslContext.deleteFrom(ACTIVITY_TRACKS)
                 .where(
                     ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activity.id)),
-                    ACTIVITY_TRACKS.ID.notIn(
-                        tracks.map {
-                            it.id
-                        },
-                    ),
+                    ACTIVITY_TRACKS.ID.notIn(tracks.map { it.id }),
                 )
                 .execute()
             dslContext.deleteFrom(ACTIVITY_TRACK_GROUPS)
@@ -272,9 +268,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     }
 
     // 이 활동의 묶음·항목·일정(기본과 항목)을 고르는 조건
-    private fun groupsOf(activityId: ActivityId) = select(
-        ACTIVITY_TRACK_GROUPS.ID,
-    ).from(ACTIVITY_TRACK_GROUPS).where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(activityId))
+    private fun groupsOf(activityId: ActivityId) = select(ACTIVITY_TRACK_GROUPS.ID)
+        .from(ACTIVITY_TRACK_GROUPS)
+        .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(activityId))
 
     private fun tracksOf(activityId: ActivityId) =
         select(ACTIVITY_TRACKS.ID).from(ACTIVITY_TRACKS).where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityId)))
