@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.time.OffsetDateTime
 
 // 관련 앱 링크 미리 보기(docs/api/project.md "미리 보기"): 프로젝트 폼의 앱 추가에서 저장 전에 링크를 읽어 본다. 로그인 필요(@RolesAllowed USER).
 // 저장하지 않는 조회라 GET이고, 프로젝트를 읽거나 쓰지 않아 /v1/projects 밖에 둔다
@@ -32,14 +33,14 @@ class RelatedAppController(private val projectService: ProjectService) {
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/preview")
     fun preview(@RequestParam("url", defaultValue = "") url: String) =
-        RelatedAppResponse.from(projectService.previewRelatedApp(url))
+        RelatedAppPreviewResponse.from(projectService.previewRelatedApp(url))
 
     // Play Console의 내 앱 목록(docs/api/project.md "Play Console에서 불러오기", #39). 저장하지 않는 조회지만 인가 code를 주소에 싣지 않으려고
     // POST 본문으로 받는다(주소는 기록에 남는다). code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/google-play")
-    fun listGooglePlayApps(@Valid @RequestBody request: GooglePlayAppsRequest) = GooglePlayAppsResponse(
-        projectService.listGooglePlayApps(request.toAuthorization()).map(GooglePlayAppResponse::from),
+    fun listGooglePlayApps(@Valid @RequestBody request: GooglePlayAppsRequest, user: User) = GooglePlayAppsResponse(
+        projectService.listGooglePlayApps(user.id, request.toAuthorization()).map(GooglePlayAppResponse::from),
     )
 }
 
@@ -61,8 +62,7 @@ data class GooglePlayAppResponse(val packageName: String, val name: String?, val
     }
 }
 
-// 저장한 관련 앱(프로젝트 응답의 relatedApps)과 미리 보기가 같은 모양이다. 미리 보기에서 Google Play·웹과 App Store에서 찾지 못한 앱은
-// name·iconUrl·developer·released가 null이다. released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
+// 저장한 관련 앱(프로젝트 응답의 relatedApps). released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
 data class RelatedAppResponse(
     val appLinkType: AppLinkType,
     val appPlatform: AppPlatform,
@@ -84,8 +84,24 @@ data class RelatedAppResponse(
             released = relatedApp.released,
             appSource = relatedApp.appSource,
         )
+    }
+}
 
-        fun from(relatedAppPreview: RelatedAppPreview) = RelatedAppResponse(
+// 미리 보기: 관련 앱과 같은 칸에 firstReleasedAt(App Store에 처음 출시한 시각, 그 밖은 null)이 더 온다.
+// 폼이 작업 기간을 제안할 때의 근거일 뿐이고 저장하지 않는다
+data class RelatedAppPreviewResponse(
+    val appLinkType: AppLinkType,
+    val appPlatform: AppPlatform,
+    val url: String,
+    val name: String?,
+    val iconUrl: String?,
+    val developer: String?,
+    val released: Boolean?,
+    val appSource: AppSource,
+    val firstReleasedAt: OffsetDateTime?,
+) {
+    companion object {
+        fun from(relatedAppPreview: RelatedAppPreview) = RelatedAppPreviewResponse(
             appLinkType = relatedAppPreview.appLinkType,
             appPlatform = relatedAppPreview.appLinkType.appPlatform,
             url = relatedAppPreview.url,
@@ -94,6 +110,7 @@ data class RelatedAppResponse(
             developer = relatedAppPreview.appListing?.developer,
             released = relatedAppPreview.appListing?.released,
             appSource = relatedAppPreview.appSource,
+            firstReleasedAt = relatedAppPreview.appListing?.firstReleasedAt,
         )
     }
 }
