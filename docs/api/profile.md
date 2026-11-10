@@ -25,6 +25,7 @@
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
+| GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, owned, fork, description}], nextPage}` |
 | PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
@@ -280,8 +281,8 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 
 - GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
 - 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
-- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다.
-- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다. 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다.
+- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
 - 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
 
 ### GitHub OAuth 앱 만들기
@@ -328,6 +329,37 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | --- | --- |
 | `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 Client ID·client secret |
 | `GITHUB_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소와 같은 값 |
+
+
+### GitHub 저장소 목록: GET /v1/social-links/github/repositories?page=
+
+2026-11-10 사용자 요청(#77): GitHub가 연결돼 있으면 저장소를 가져와 프로젝트 폼에서 골라 넣는다. 연결한 계정의 공개 저장소만 준다.
+
+```json
+{"items": [
+  {"fullName": "doyun/moa-ios", "owned": true, "fork": false, "description": "모아 가계부 iOS"},
+  {"fullName": "some-org/team-app", "owned": false, "fork": false, "description": null}
+], "nextPage": 2}
+```
+
+- GitHub 연결은 scope 없이 인가받고 토큰을 저장하지 않는다(위 "서버가 하는 일"). 그래서 사용자 토큰 대신 OAuth 앱의 client id·client secret(Basic 인증)으로 공개 정보만 읽는다. GitHub 문서: "OAuth apps can also use their client ID and client secret to fetch public data", 한도는 앱마다 시간당 5000번이고 인증 없는 요청은 IP마다 시간당 60번이다([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), 2026-11-10 확인).
+- 서버가 하는 일: 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾고(`GET /user/{account_id}`, "takes their durable user ID instead of their login, which can change over time", [Users](https://docs.github.com/en/rest/users/users)), 그 이름으로 `GET /users/{username}/repos?type=all&sort=pushed&per_page=100&page=`를 부른다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user), "Lists public repositories for the specified user"). 저장한 사용자 이름을 바로 쓰지 않는 까닭: GitHub에서 이름을 바꾸면 옛 이름을 다른 사람이 가져갈 수 있다. 요청 하나에 GitHub 호출이 두 번이다.
+- `page`는 1부터이고 빼면 1이다. 한 쪽은 100개까지, 최근에 push한 순서다. `nextPage`는 다음 쪽 번호이고 마지막 쪽이면 null이다(GitHub `Link` 헤더의 `rel="next"`).
+- `owned`는 저장소 소유자가 연결한 계정인지다. `type=all`이라 협력자로 들어간 공개 저장소(`owned: false`)도 온다. 폼은 `owned`가 true면 역할을 `OWNER`로, 아니면 `CONTRIBUTOR`로 채워 두고 사용자가 바꿀 수 있게 한다. `fork`는 포크한 저장소다.
+- `fullName`을 프로젝트 본문의 `gitHubRepositories[].fullName`에 그대로 넣는다([프로젝트 API](project.md)). 저장할 때 서버가 이 목록에서 고른 저장소인지 확인하지 않는다(직접 입력과 같다).
+- 오지 않는 것: 비공개 저장소, PR로만 기여한 남의 저장소. 조직 저장소가 `type=all`에 어디까지 들어오는지(조직 멤버이기만 한 경우)는 GitHub 문서에 없어 확인하지 못했다. 목록에 없는 저장소는 지금처럼 `소유자/저장소`를 직접 입력한다. 저장한 GitHub 사용자 이름(`socialLinks`의 `username`)은 이 호출로 바뀌지 않는다(이름을 바꿨으면 다시 연결한다).
+
+| 상태·`code` | 언제 | 화면 |
+| --- | --- | --- |
+| 400 | `page`가 1보다 작거나 숫자가 아님 | |
+| 404 `PROFILE_NOT_FOUND` | 프로필이 없다 | |
+| 404 `SOCIAL_LINK_NOT_CONNECTED` | GitHub가 연결돼 있지 않다 | 연결하고 가져오기 |
+| 404 `GITHUB_ACCOUNT_NOT_FOUND` | 연결한 GitHub 계정이 없어졌다(GitHub 404) | 다시 연결 |
+| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다) | 잠시 뒤 다시 |
+| 502 | GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류 | 잠시 뒤 다시 |
+| 503 `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있다 | 버튼을 숨긴다 |
+
+- 캐시와 우리 쪽 호출 제한은 두지 않았다. 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429다(GitHub 연결은 사용자 토큰으로 부르므로 영향이 없다).
 
 ## 핸들
 
