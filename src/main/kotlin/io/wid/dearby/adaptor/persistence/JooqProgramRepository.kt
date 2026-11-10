@@ -21,8 +21,8 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 프로그램과 붙인 태그(programs·program_tags). 외래 키(조직·태그)와 같은 조직 안 같은 이름(유일 색인) 위반은 제약 이름으로 가려
-// 도메인 오류로 바꾼다.
+// 프로그램과 붙인 태그(programs·program_tags). 외래 키(조직·태그, 활동의 program_id)와 같은 조직 안 같은 이름(유일 색인) 위반은
+// 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 고치기는 통째 저장이라 붙인 태그는 지우고 다시 넣는다. 여러 테이블에 쓰는 일은 ProgramService의 트랜잭션 안에서 돈다.
 // 조회는 프로그램 행과 붙인 태그를 두 번에 읽으므로 부르는 쪽이 한 시점의 DB를 보게 한다(ProgramService)
 @Repository
@@ -74,8 +74,16 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         }
     }
 
-    override fun delete(id: ProgramId): Boolean =
+    override fun delete(id: ProgramId): Boolean = try {
         dslContext.deleteFrom(PROGRAMS).where(PROGRAMS.ID.eq(id)).execute() == 1
+    } catch (e: DataIntegrityViolationException) {
+        if (constraintOf(e) != ACTIVITY_KEY) throw e
+        throw ConflictException(
+            "활동이 있는 프로그램은 지울 수 없습니다. 활동을 먼저 옮기거나 지워 주세요",
+            "Program has activities: $id",
+            "HAS_ACTIVITIES",
+        )
+    }
 
     private fun of(organizationId: OrganizationId?): Condition =
         organizationId?.let(PROGRAMS.ORGANIZATION_ID::eq) ?: noCondition()
@@ -116,6 +124,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         PROGRAMS.LOGO_URL to program.logo?.url,
         PROGRAMS.LOGO_WIDTH to program.logo?.width,
         PROGRAMS.LOGO_HEIGHT to program.logo?.height,
+        PROGRAMS.WEBSITE_URL to program.websiteUrl,
     )
 
     private fun translated(program: Program, write: () -> Unit) = try {
@@ -149,6 +158,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         brandColor = brandColor,
         cover = coverUrl?.let { ProgramImage(it, coverWidth!!, coverHeight!!) },
         logo = logoUrl?.let { ProgramImage(it, logoWidth!!, logoHeight!!) },
+        websiteUrl = websiteUrl,
         tagIds = tagIds,
     )
 
@@ -156,5 +166,6 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         const val ORGANIZATION_KEY = "programs_organization_id_fkey"
         const val TAG_KEY = "program_tags_tag_id_fkey"
         const val NAME_KEY = "programs_organization_name_key"
+        const val ACTIVITY_KEY = "activities_program_id_fkey" // 활동이 프로그램을 가리키는 외래 키(V23)
     }
 }

@@ -14,7 +14,8 @@ import java.util.UUID
 
 // 만들기·고치기 본문(POST /v1/programs, PUT /v1/programs/{id}). 고치기도 전체 바꾸기라 빠진 칸은 지워진다.
 // organizationId·name·kind는 꼭 넣는다(빠졌거나 모르는 kind면 읽을 수 없는 본문 400). brandColor는 #RRGGBB(대소문자 무관,
-// 대문자로 저장), cover·logo는 없거나 주소·너비·높이를 모두 넣는다. 형식은 Program 규칙의 값으로 인가보다 먼저 본다(@Valid).
+// 대문자로 저장), cover·logo는 없거나 주소·너비·높이를 모두 넣는다. websiteUrl은 공식 사이트의 https 주소다.
+// 형식은 Program 규칙의 값으로 인가보다 먼저 본다(@Valid).
 // 정리와 나머지 규칙(겹친 tagIds 등)은 Program이 맡는다
 data class ProgramRequest(
     val organizationId: UUID,
@@ -24,6 +25,9 @@ data class ProgramRequest(
     @field:Pattern(regexp = Program.BRAND_COLOR_PATTERN) val brandColor: String? = null,
     @field:Valid val cover: ProgramImageRequest? = null,
     @field:Valid val logo: ProgramImageRequest? = null,
+    @field:Size(max = Program.WEBSITE_URL_MAX_LENGTH)
+    @field:Pattern(regexp = Program.WEBSITE_URL_PATTERN)
+    val websiteUrl: String? = null,
     @field:Size(max = Program.MAX_TAG_COUNT) val tagIds: List<UUID> = emptyList(),
 ) {
     fun toDraft() = ProgramDraft(
@@ -34,6 +38,7 @@ data class ProgramRequest(
         brandColor = brandColor,
         cover = cover?.toImage(),
         logo = logo?.toImage(),
+        websiteUrl = websiteUrl,
         tagIds = tagIds,
     )
 }

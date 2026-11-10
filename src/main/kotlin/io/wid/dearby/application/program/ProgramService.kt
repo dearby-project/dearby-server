@@ -69,7 +69,18 @@ class ProgramService(
     @Transactional
     fun create(programDraft: ProgramDraft): ProgramView {
         val program = with(programDraft) {
-            Program.create(UUID.randomUUID(), organizationId, name, kind, description, brandColor, cover, logo, tagIds)
+            Program.create(
+                UUID.randomUUID(),
+                organizationId,
+                name,
+                kind,
+                description,
+                brandColor,
+                cover,
+                logo,
+                websiteUrl,
+                tagIds,
+            )
         }
         programRepository.create(program, now())
         return view(program)
@@ -86,7 +97,7 @@ class ProgramService(
     fun update(id: ProgramId, programDraft: ProgramDraft): ProgramView {
         val current = programRepository.findForUpdate(id) ?: throw notFound(id)
         val program = with(programDraft) {
-            current.edit(organizationId, name, kind, description, brandColor, cover, logo, tagIds)
+            current.edit(organizationId, name, kind, description, brandColor, cover, logo, websiteUrl, tagIds)
         }
         programRepository.update(program, now())
         return view(program)
@@ -95,8 +106,9 @@ class ProgramService(
     /**
      * 프로그램을 지운다. 붙인 태그도 함께 지워진다(태그 사전의 태그는 남는다).
      * @throws NotFoundException 없는 프로그램일 때
+     * @throws ConflictException 이 프로그램에 활동이 있을 때(HAS_ACTIVITIES)
      */
-    @Throws(NotFoundException::class)
+    @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: ProgramId) {
         if (!programRepository.delete(id)) throw notFound(id)

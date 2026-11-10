@@ -60,7 +60,7 @@ class ProgramController(private val programService: ProgramService) {
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ProgramRequest) =
         ProgramResponse.from(programService.update(id, request.toDraft()))
 
-    // 없는 프로그램 404
+    // 없는 프로그램 404, 활동이 있는 프로그램 409 HAS_ACTIVITIES
     @RolesAllowed(UserRole.Name.ADMIN)
     @DeleteMapping("/programs/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

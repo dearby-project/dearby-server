@@ -1,10 +1,10 @@
 # 프로그램 API
 
-프로그램은 조직이 여는 것이다(메인 시안 ⑤ 프로그램 화면: SSAFY, 카카오테크 부트캠프). 조직과 별개 도메인이고(`domain/program`, `application/program`, adaptor의 저장소·컨트롤러) 조직과 태그를 한 방향으로 참조한다. 조직과 태그는 프로그램을 모른다. 활동(기수·회차), 발견, 팔로우, 맞춤 대기열이 모두 이 프로그램을 가리킨다.
+프로그램은 조직이 여는 것이다(메인 시안 ⑤ 프로그램 화면: SSAFY, 카카오테크 부트캠프). 조직과 별개 도메인이고(`domain/program`, `application/program`, adaptor의 저장소·컨트롤러) 조직과 태그를 한 방향으로 참조한다. 조직과 태그는 프로그램을 모른다. 활동(기수·회차, [활동 API](activity.md)), 발견, 팔로우, 맞춤 대기열이 모두 이 프로그램을 가리킨다.
 
 1단계(fixabley/dearby-server#94)는 프로그램 항목, 태그 사전, 공개 조회(한 건·목록·조직별 목록), 관리자의 만들기·고치기·지우기까지다. 화면 기준은 메인 시안의 ⑤ 프로그램 화면, ⑬ 발견의 프로그램 행, ㉒ 맞춤 대기열 카드다.
 
-아직 없는 것: 활동과 일정(#95), 개수 줄(n 모집 중 · n 모집 예정 · n 지난 활동)과 행의 활동 n개, 발견의 순서·검색·필터와 필터 구성, 팔로우, 대기열, 커버·로고 파일 저장(#37), ⑤ 맨 아래의 공식 사이트 링크(아래 "정할 것"). 초기 데이터는 넣지 않았고 프로그램과 태그는 관리자 API로 만든다.
+아직 없는 것: 개수 줄(n 모집 중 · n 모집 예정 · n 지난 활동)과 행의 활동 n개, 발견의 순서·검색·필터와 필터 구성, 팔로우, 대기열, 커버·로고 파일 저장(#37). 초기 데이터는 넣지 않았고 프로그램과 태그는 관리자 API로 만든다. 프로그램에 딸린 활동은 [활동 API](activity.md)에 있다(#95).
 
 ## 항목
 
@@ -19,6 +19,7 @@
 | `brandColor` | 브랜드 색 | 선택. `#RRGGBB`이고 소문자로 보내도 대문자로 저장한다 | ⑤ 배너(커버가 없으면 브랜드 색), ㉒ 카드의 바탕 |
 | `cover` | 커버 | 선택. `{url, width, height}`. null이거나 셋 모두 | ⑤ 배너, ㉒ 카드 전면, 활동 상세 맨 위 |
 | `logo` | 로고 | 선택. `{url, width, height}`. null이거나 셋 모두 | ⑤ 배너에 걸친 로고, ⑬ 행의 썸네일 |
+| `websiteUrl` | 공식 사이트 | 선택. `https://`로 시작하고 공백·제어 문자가 없는 500자까지(이미지 주소와 같은 규칙) | ⑤ 맨 아래의 "공식 사이트 kakaotechbootcamp.com" 링크(#95에서 더함) |
 | `tagIds`·`tags` | 태그 | 요청은 태그 id 목록(`tagIds`), 응답은 `{id, name}` 목록(`tags`). 10개까지, 넣은 순서대로. 겹치거나 없는 태그면 400 | ⑤의 태그 칩, ㉒ 카드의 분야 칩. 개수는 정한 것 |
 | `organization` | 여는 조직의 요약 | 응답에만 있다. 조직 목록의 요약과 같은 모양(`id`·`name`·`logoUrl`·`brandColor`·`initial`) | ⑬ 행의 조직 이름과 썸네일 대체 글자, ⑤의 조직 줄 |
 
@@ -113,6 +114,7 @@
   "brandColor": "#1428A0",
   "cover": {"url": "https://example.com/ssafy-cover.png", "width": 1200, "height": 630},
   "logo": null,
+  "websiteUrl": "https://www.ssafy.com",
   "tags": [
     {"id": "320f…", "name": "데이터·AI"},
     {"id": "4eb7…", "name": "웹·앱"}
@@ -154,18 +156,19 @@
   "brandColor": "#1428a0",
   "cover": {"url": "https://example.com/ssafy-cover.png", "width": 1200, "height": 630},
   "logo": null,
+  "websiteUrl": "https://www.ssafy.com",
   "tagIds": ["320f…", "4eb7…"]
 }
 ```
 
 * `organizationId`·`name`·`kind`가 필수다. 가장 작은 본문은 `{"organizationId": "…", "name": "…", "kind": "CONTEST"}`이다.
-* `description`·`brandColor`·`cover`·`logo`는 빼거나 null이면 없는 것이다. `tagIds`는 빼면 빈 목록이고 null을 보내면 400이다.
+* `description`·`brandColor`·`cover`·`logo`·`websiteUrl`은 빼거나 null이면 없는 것이다. `tagIds`는 빼면 빈 목록이고 null을 보내면 400이다.
 * 빠진 `organizationId`·`kind`, 모르는 `kind`(소문자 포함), `cover`·`logo` 안에서 빠진 칸은 읽을 수 없는 본문 400이다. 그 밖의 형식 오류는 `detail`에 칸 이름이 실린다(`cover.width`처럼).
 * 201과 만든 프로그램.
 
 ### PUT /v1/programs/{id}
 
-* 본문은 만들기와 같고 값을 모두 바꾼다. 빠진 칸은 비우므로 바꾸지 않을 값도 함께 보낸다(`tagIds`를 빼면 태그를 모두 뗀다).
+* 본문은 만들기와 같고 값을 모두 바꾼다. 빠진 칸은 비우므로 바꾸지 않을 값도 함께 보낸다(`tagIds`를 빼면 태그를 모두 뗀다). `websiteUrl`(#95에서 더한 칸)도 같다: 이 칸을 모르고 보낸 고치기는 공식 사이트를 비운다.
 * 받은 프로그램을 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`·`mode`·`tags`·`organization`)은 무시하므로 `organizationId`와 `tagIds`만 채워 보낸다.
 * 같은 프로그램을 동시에 고치면 차례로 저장되어 나중 것이 남는다.
 * 200과 고친 프로그램. 없는 프로그램이면 404다.
@@ -173,6 +176,8 @@
 ### DELETE /v1/programs/{id}
 
 204. 붙인 태그도 함께 떼어진다(태그 사전의 태그는 남는다). 없는 프로그램이면 404이고, 지운 프로그램은 조회·목록·고치기에서 빠진다(404). 조직처럼 바로 지운다(되살리는 경로 없음).
+
+활동이 있는 프로그램은 지울 수 없다(409 `HAS_ACTIVITIES`, #95). 활동을 먼저 지우거나 다른 프로그램으로 옮긴다([활동 API](activity.md)).
 
 ### 태그
 
@@ -196,14 +201,15 @@
 | 409 | `PROGRAM_NAME_TAKEN` | 그 조직에 같은 이름의 프로그램이 있음(만들기, 이름이나 조직을 바꾸는 고치기) |
 | 409 | `TAG_NAME_TAKEN` | 같은 이름의 태그가 있음(만들기·이름 바꾸기) |
 | 409 | `TAG_IN_USE` | 붙인 곳이 있는 태그 지우기 |
+| 409 | `HAS_ACTIVITIES` | 활동이 있는 프로그램 지우기 |
 | 409 | `HAS_PROGRAMS` | 프로그램이 있는 조직 지우기(`DELETE /v1/organizations/{id}`, [조직 API](organization.md)) |
 
 ## 저장
 
-V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않는다.
+V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않는다. V23(#95)이 `programs.website_url` 칸을 더했다(기존 프로그램은 null).
 
 * `tags`: `id`, `name`(ICU 한국어 정렬), `created_at`. 유일 색인 `tags_name_key`는 `lower(name)`이고 색인의 정렬은 `"C"`다(같은지만 보므로 ICU 정렬 순서에 기대지 않게 했다. DB 이미지의 ICU 버전이 바뀌어도 색인을 다시 만들지 않는다).
-* `programs`: `id`, `organization_id`(조직을 가리키는 외래 키, 프로그램이 있는 조직은 지울 수 없다), `name`(ICU 한국어 정렬), `kind`, `description`, `brand_color`, `cover_url`·`cover_width`·`cover_height`, `logo_url`·`logo_width`·`logo_height`, `created_at`, `updated_at`.
+* `programs`: `id`, `organization_id`(조직을 가리키는 외래 키, 프로그램이 있는 조직은 지울 수 없다), `name`(ICU 한국어 정렬), `kind`, `description`, `brand_color`, `cover_url`·`cover_width`·`cover_height`, `logo_url`·`logo_width`·`logo_height`, `website_url`(V23), `created_at`, `updated_at`. 활동(`activities.program_id`, V23)이 이 표를 가리키고 활동이 있는 프로그램은 지울 수 없다(저장소는 그 외래 키의 이름만 알아 409 `HAS_ACTIVITIES`로 바꾼다).
     * 종류·색 형식과 "이미지 세 칸은 모두 없거나 모두 있다"는 DB check로도 막는다. 종류를 늘릴 때는 `programs_kind_check`도 함께 바꾼다.
     * 유일 색인 `programs_organization_name_key`는 `(organization_id, lower(name))`이고(정렬은 태그처럼 `"C"`) 조직별 목록의 색인도 겸한다.
     * `mode`는 저장하지 않는다(`ProgramKind`가 정한다).
@@ -238,12 +244,11 @@ V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 
 정할 것:
 
-* ⑤ 맨 아래의 "공식 사이트 kakaotechbootcamp.com" 링크는 이슈 범위 목록에 없어 넣지 않았다. 어느 이슈에도 없는 칸이다. 넣는다면 `websiteUrl`(선택, https) 한 칸이다.
 * 한 조직 안 같은 이름 막기를 유지할지.
 
 ## 뒤 이슈가 알아야 할 것
 
-* 활동(#95): `activities.program_id`가 `programs.id`를 가리킨다. 활동이 있는 프로그램 지우기는 외래 키로 막고 409로 바꾸는 쪽이 조직·태그와 맞는다. 종류와 태그는 프로그램의 것을 쓴다.
+* 활동(#95, 만들었다): `activities.program_id`가 `programs.id`를 가리키고 활동이 있는 프로그램 지우기는 409 `HAS_ACTIVITIES`다. 종류와 태그는 프로그램의 것을 쓴다. 프로그램별 활동 목록은 `GET /v1/programs/{id}/activities`다([활동 API](activity.md)).
 * 공개 조회: 프로그램 응답에 칸을 더한다(활동 수, 개수 줄, `organization.ancestors`). `GET /v1/organizations/{id}/programs`의 순서는 최근 활동 순으로 바뀔 수 있다.
 * 발견: `GET /v1/programs`는 이름 순 관리 목록이다. 발견의 순서·검색·필터는 이 주소의 뜻을 바꾸지 말고 따로 둔다. 필터 구성이 태그 id를 담으면 지워진 태그를 어떻게 다룰지 정한다(지금은 프로그램에 붙은 태그만 지우기를 막는다).
 * 팔로우·대기열: 대상은 프로그램 id와 태그 id다. 외래 키 없이 id만 담는 행은 프로그램·태그를 지울 때의 정리를 정해야 한다. 태그를 가리키는 외래 키를 더하면 태그 지우기는 그대로 409 `TAG_IN_USE`가 된다.

@@ -18,12 +18,17 @@ data class Program(
     val brandColor: String?, // #RRGGBB 대문자
     val cover: ProgramImage?,
     val logo: ProgramImage?,
+    val websiteUrl: String?, // 공식 사이트(시안 ⑤ 맨 아래 링크, #95)
     val tagIds: List<TagId>, // 붙인 순서
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
         requireValid(description == null || isOneLine(description, DESCRIPTION_MAX_LENGTH), "description")
         requireValid(brandColor == null || STORED_BRAND_COLOR.matches(brandColor), "brandColor")
+        requireValid(
+            websiteUrl == null || (websiteUrl.length <= WEBSITE_URL_MAX_LENGTH && WEBSITE_URL.matches(websiteUrl)),
+            "websiteUrl",
+        )
         requireValid(tagIds.size <= MAX_TAG_COUNT && tagIds.distinct().size == tagIds.size, "tagIds")
     }
 
@@ -36,17 +41,21 @@ data class Program(
         brandColor: String?,
         cover: ProgramImage?,
         logo: ProgramImage?,
+        websiteUrl: String?,
         tagIds: List<TagId>,
-    ): Program = create(id, organizationId, name, kind, description, brandColor, cover, logo, tagIds)
+    ): Program = create(id, organizationId, name, kind, description, brandColor, cover, logo, websiteUrl, tagIds)
 
     companion object {
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
         const val NAME_MAX_LENGTH = 100 // programs.name
         const val DESCRIPTION_MAX_LENGTH = 200 // programs.description
         const val BRAND_COLOR_PATTERN = "^#[0-9A-Fa-f]{6}$"
+        const val WEBSITE_URL_MAX_LENGTH = ProgramImage.URL_MAX_LENGTH // programs.website_url
+        const val WEBSITE_URL_PATTERN = ProgramImage.URL_PATTERN // 이미지 주소와 같은 https 주소 규칙
         const val MAX_TAG_COUNT = 10
 
         private val STORED_BRAND_COLOR = Regex("^#[0-9A-F]{6}$")
+        private val WEBSITE_URL = Regex(WEBSITE_URL_PATTERN)
 
         // 새 프로그램. 이름·설명은 앞뒤 공백을 지우고(설명이 비면 없는 것으로) 색은 대문자로 맞춘다. 이름의 한글은 조합형(NFC)으로
         // 맞춰 풀어 쓴 자모(NFD)가 같은 이름의 다른 프로그램으로 들어가지 않게 한다. id는 application이 정한다
@@ -59,6 +68,7 @@ data class Program(
             brandColor: String?,
             cover: ProgramImage?,
             logo: ProgramImage?,
+            websiteUrl: String?,
             tagIds: List<TagId>,
         ) = Program(
             id = id,
@@ -69,6 +79,7 @@ data class Program(
             brandColor = brandColor?.uppercase(),
             cover = cover,
             logo = logo,
+            websiteUrl = websiteUrl,
             tagIds = tagIds,
         )
 
