@@ -40,7 +40,7 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
     GitHubRepositoryLister {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
+    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, GitHubApi.USER_AGENT).build()
 
     // 꺼져 있으면 503, 허용하지 않은 redirectUri면 GitHub를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
     override fun verify(gitHubAuthorization: GitHubAuthorization): GitHubAccount {
@@ -77,14 +77,12 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
     private fun publicGet(path: String, vararg variables: Any): ResponseEntity<JsonNode> = try {
         http.get().uri(gitHubProperties.apiBaseUrl + path, *variables)
             .headers { it.setBasicAuth(gitHubProperties.clientId.orEmpty(), gitHubProperties.clientSecret.orEmpty()) }
-            .header(API_VERSION_HEADER, API_VERSION)
-            .accept(GITHUB_JSON)
+            .header(GitHubApi.VERSION_HEADER, GitHubApi.VERSION)
+            .accept(GitHubApi.JSON)
             .retrieve().toEntity(JsonNode::class.java)
     } catch (e: RestClientResponseException) {
         val status = e.statusCode.value()
-        val headers = e.responseHeaders
-        val limited = status in RATE_LIMIT_STATUSES &&
-            (headers?.getFirst(RATE_LIMIT_REMAINING) == "0" || headers?.getFirst(HttpHeaders.RETRY_AFTER) != null)
+        val limited = GitHubApi.rateLimited(e)
         log.warn("GitHub public API failed: status {} rate limited {}", status, limited)
         throw when {
             limited -> TooManyRequestsException(
@@ -167,8 +165,8 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
     private fun currentUser(accessToken: String): JsonNode = try {
         http.get().uri("${gitHubProperties.apiBaseUrl}/user")
             .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
-            .header(API_VERSION_HEADER, API_VERSION)
-            .accept(GITHUB_JSON)
+            .header(GitHubApi.VERSION_HEADER, GitHubApi.VERSION)
+            .accept(GitHubApi.JSON)
             .retrieve().body(JsonNode::class.java) ?: throw unavailable("GitHub /user empty")
     } catch (e: RestClientResponseException) {
         if (e.statusCode.value() == HttpStatus.UNAUTHORIZED.value()) {
@@ -190,14 +188,6 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
     private companion object {
         const val FAILED = "GitHub 연결을 확인하지 못했습니다"
 
-        // GitHub API는 User-Agent가 없는 요청을 받지 않는다. 앱 이름을 쓴다
-        const val USER_AGENT = "dearby-server"
-
-        // REST API 버전. 빼면 2022-11-28(2028-03-10 지원 종료)로 처리되어 지금 버전을 적는다. /user의 login·id는 두 버전이 같다
-        const val API_VERSION_HEADER = "X-GitHub-Api-Version"
-        const val API_VERSION = "2026-03-10"
-        val GITHUB_JSON = MediaType.parseMediaType("application/vnd.github+json")
-
         // 인가 code 쪽 실패: code가 틀렸거나 만료됐고(bad_verification_code, 다시 쓴 code도 이렇게 온다고 보지만 확인하지 못했다),
         // redirect_uri가 인가 요청과 다르고, code_verifier가 빠졌거나 맞지 않는다(invalid_grant)
         val CODE_ERRORS = setOf("bad_verification_code", "redirect_uri_mismatch", "invalid_grant")
@@ -207,8 +197,6 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
 
         const val PAGE_SIZE = 100 // per_page의 최대값
         const val NEXT_LINK = "rel=\"next\""
-        const val RATE_LIMIT_REMAINING = "x-ratelimit-remaining"
-        val RATE_LIMIT_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.TOO_MANY_REQUESTS.value())
         const val ACCOUNT_NOT_FOUND = "GITHUB_ACCOUNT_NOT_FOUND"
     }
 }

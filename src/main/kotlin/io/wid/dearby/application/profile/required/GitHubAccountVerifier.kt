@@ -25,8 +25,10 @@ interface GitHubAccountVerifier {
     fun verify(gitHubAuthorization: GitHubAuthorization): GitHubAccount
 }
 
-// 클라이언트가 GitHub 인가로 받은 값: 인가 code, 인가 요청의 code_challenge(S256)를 만든 원래 값, 인가 요청에 쓴 redirect_uri 그대로
-data class GitHubAuthorization(val code: String, val codeVerifier: String, val redirectUri: String)
+// 클라이언트가 GitHub 인가로 받은 값: 인가 code, 인가 요청의 code_challenge(S256)를 만든 원래 값, 인가 요청에 쓴 redirect_uri 그대로.
+// codeVerifier가 null인 것은 저장소 가져오기에서만이다: GitHub App 설치 화면이 시작한 인가는 우리가 연 인가 요청이 아니라
+// code_challenge를 실을 수 없다. GitHub 연결은 늘 값이 있다(요청 DTO가 요구한다)
+data class GitHubAuthorization(val code: String, val codeVerifier: String?, val redirectUri: String)
 
 // GitHub 계정: 사용자 id(바뀌지 않는 숫자, 문자열로 둔다)와 사용자 이름(login, 사용자가 GitHub에서 바꿀 수 있다)
 data class GitHubAccount(val id: String, val login: String)

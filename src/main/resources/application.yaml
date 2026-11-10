@@ -60,7 +60,7 @@ dearby:
     client-id: ${GITHUB_CLIENT_ID:} # GitHub OAuth 앱의 Client ID
     client-secret: ${GITHUB_CLIENT_SECRET:}
     redirect-uris: ${GITHUB_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소 규칙에 맞아야 한다
-  # GitHub 저장소 가져오기(docs/api/profile.md "GitHub 저장소 목록·가져오기"). 위 OAuth 앱과 다른 GitHub App(권한: 저장소 Metadata 읽기만).
+  # GitHub 저장소 가져오기(docs/api/profile.md "GitHub 저장소 목록·가져오기"). 위 OAuth 앱과 다른 GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는 없다).
   # 셋 중 하나라도 비어 있으면 가져오기 경로(POST /v1/social-links/github/repositories)는 503
   github-app:
     client-id: ${GITHUB_APP_CLIENT_ID:}

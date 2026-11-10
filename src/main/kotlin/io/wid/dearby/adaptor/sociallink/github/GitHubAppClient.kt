@@ -9,10 +9,10 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.UserId
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
@@ -21,27 +21,34 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import tools.jackson.databind.JsonNode
-import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.time.Instant
 
 // GitHub 저장소 가져오기(docs/api/profile.md "GitHub 저장소 목록·가져오기", 2026-11-10 사용자 요청 #77: 비공개·조직 저장소도 사용자가 고르면).
-// OAuth 앱으로 비공개 저장소를 보려면 코드 읽기·쓰기까지 따라오는 repo scope뿐이라, 권한이 저장소 Metadata 읽기뿐인 GitHub App을 쓴다.
+// OAuth 앱으로 비공개 저장소를 보려면 코드 읽기·쓰기까지 따라오는 repo scope뿐이라, 코드를 읽는 권한(Contents)이 없는 GitHub App을 쓴다
+// (권한: 저장소 Metadata·Issues·Pull requests 읽기).
 // 사용자가 앱을 설치하며 저장소를 고르고(조직은 소유자가 설치), 앱·웹이 PKCE로 받은 인가 code를 사용자 토큰으로 바꾼 뒤 →
-// GET /user(연결한 계정인지) → GET /user/installations → 설치마다 GET /user/installations/{id}/repositories → 토큰 폐기.
-// 사용자 토큰은 "사용자와 앱이 둘 다 접근할 수 있는 것"만 본다. 토큰은 저장하지 않는다.
+// GET /user(연결한 계정인지) → GET /user/installations → 설치마다 GET /user/installations/{id}/repositories.
+// 사용자 토큰은 "사용자와 앱이 둘 다 접근할 수 있는 것"만 본다. 목록을 읽은 토큰은 기여 수 세기(#84)에 쓰도록 서버 메모리에만
+// 최대 10분 쥐었다가 폐기하고(GitHubUserTokens), 목록을 읽지 못했으면 바로 폐기한다. DB에는 넣지 않는다.
 // 토큰·인가 code·응답 본문·저장소 이름은 로그에 남기지 않는다(상태 코드와 GitHub 오류 이름, 개수만)
 @Component
 @EnableConfigurationProperties(GitHubAppProperties::class)
-class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, restClientBuilder: RestClient.Builder) :
-    GitHubRepositoryImporter {
+class GitHubAppClient(
+    private val gitHubAppProperties: GitHubAppProperties,
+    private val gitHubUserTokens: GitHubUserTokens,
+    restClientBuilder: RestClient.Builder,
+) : GitHubRepositoryImporter {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
-    private val jsonMapper = JsonMapper.builder().build()
+    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, GitHubApi.USER_AGENT).build()
 
     // 꺼져 있으면 503, 허용하지 않은 redirectUri면 GitHub를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
-    override fun list(gitHubAccountId: String, gitHubAuthorization: GitHubAuthorization): GitHubRepositoryImport {
+    override fun list(
+        userId: UserId,
+        gitHubAccountId: String,
+        gitHubAuthorization: GitHubAuthorization,
+    ): GitHubRepositoryImport {
         if (!gitHubAppProperties.isConfigured()) {
             throw ServiceUnavailableException(
                 "GitHub 저장소 가져오기를 지금 쓸 수 없습니다",
@@ -56,6 +63,7 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
             )
         }
         val accessToken = exchange(gitHubAuthorization)
+        var held = false
         try {
             val accountId = get(accessToken, "/user").path("id").takeIf { it.isIntegralNumber }?.asString()
                 ?: throw unavailable("GitHub /user without id")
@@ -66,11 +74,17 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
                     ACCOUNT_MISMATCH,
                 )
             }
-            return repositories(accessToken, gitHubAccountId)
+            val gitHubRepositoryImport = repositories(accessToken, gitHubAccountId)
+            gitHubUserTokens.hold(userId, gitHubAccountId, accessToken)
+            held = true
+            return gitHubRepositoryImport
         } finally {
-            revoke(accessToken)
+            // 목록을 읽지 못했으면 쥐지 않고 바로 폐기한다
+            if (!held) gitHubUserTokens.revoke(accessToken)
         }
     }
+
+    override fun revokeHeldToken(userId: UserId) = gitHubUserTokens.revokeHeld(userId)
 
     // 한 요청이 오래 붙잡히지 않게 끊는다: 설치는 앞에서 MAX_INSTALLATIONS곳, 설치마다 MAX_PAGES쪽, 모두 합쳐 MAX_REPOSITORIES개,
     // 목록 읽기를 시작한 지 DEADLINE까지. 걸리면 그때까지 모은 것을 주고 잘렸다고 알린다(code가 1회용이라 실패로 돌리지 않는다).
@@ -134,7 +148,8 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
             add("client_secret", gitHubAppProperties.clientSecret)
             add("code", gitHubAuthorization.code)
             add("redirect_uri", gitHubAuthorization.redirectUri)
-            add("code_verifier", gitHubAuthorization.codeVerifier)
+            // 설치 화면에서 돌아온 code는 PKCE 없이 받은 것이라 code_verifier를 넣지 않는다
+            gitHubAuthorization.codeVerifier?.let { add("code_verifier", it) }
         }
         val token = try {
             http.post().uri(gitHubAppProperties.tokenUri).contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -174,14 +189,12 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
         try {
             http.get().uri(gitHubAppProperties.apiBaseUrl + path, *variables)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
-                .header(API_VERSION_HEADER, API_VERSION)
-                .accept(GITHUB_JSON)
+                .header(GitHubApi.VERSION_HEADER, GitHubApi.VERSION)
+                .accept(GitHubApi.JSON)
                 .retrieve().body(JsonNode::class.java) ?: throw unavailable("GitHub App API response empty")
         } catch (e: RestClientResponseException) {
             val status = e.statusCode.value()
-            val headers = e.responseHeaders
-            val limited = status in RATE_LIMIT_STATUSES &&
-                (headers?.getFirst(RATE_LIMIT_REMAINING) == "0" || headers?.getFirst(HttpHeaders.RETRY_AFTER) != null)
+            val limited = GitHubApi.rateLimited(e)
             log.warn("GitHub App API failed: status {} rate limited {}", status, limited)
             when {
                 limited -> throw TooManyRequestsException(
@@ -199,28 +212,6 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
             throw unavailable("GitHub App API failed: ${e.javaClass.simpleName}", e)
         }
 
-    // 쓴 토큰을 바로 폐기한다(DELETE /applications/{client_id}/token, 앱 자격의 Basic 인증). 승인(grant)은 지우지 않아 다음 인가는 바로 된다.
-    // 폐기가 실패해도 목록은 준다(토큰은 8시간 뒤 만료된다)
-    private fun revoke(accessToken: String) {
-        try {
-            http.method(HttpMethod.DELETE)
-                .uri("${gitHubAppProperties.apiBaseUrl}/applications/{clientId}/token", gitHubAppProperties.clientId)
-                .headers {
-                    it.setBasicAuth(gitHubAppProperties.clientId.orEmpty(), gitHubAppProperties.clientSecret.orEmpty())
-                }
-                .header(API_VERSION_HEADER, API_VERSION)
-                .accept(GITHUB_JSON)
-                .contentType(MediaType.APPLICATION_JSON)
-                // 문자열로 보내 Content-Length가 붙게 한다(객체로 보내면 본문이 조각 전송된다)
-                .body(jsonMapper.writeValueAsString(mapOf("access_token" to accessToken)))
-                .retrieve().toBodilessEntity()
-        } catch (e: RestClientResponseException) {
-            log.warn("GitHub App token revoke failed: status {}", e.statusCode.value())
-        } catch (e: RestClientException) {
-            log.warn("GitHub App token revoke failed: {}", e.javaClass.simpleName)
-        }
-    }
-
     private fun unavailable(logMessage: String, cause: Throwable? = null) =
         UpstreamFailedException("GitHub 저장소를 지금 불러올 수 없습니다. 잠시 뒤 다시 시도해 주세요", logMessage, cause)
 
@@ -228,10 +219,6 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
         path(field).takeIf { it.isString }?.stringValue()?.takeIf { it.isNotBlank() }
 
     private companion object {
-        const val USER_AGENT = "dearby-server"
-        const val API_VERSION_HEADER = "X-GitHub-Api-Version"
-        const val API_VERSION = "2026-03-10"
-        val GITHUB_JSON = MediaType.parseMediaType("application/vnd.github+json")
 
         const val PAGE_SIZE = 100 // per_page의 최대값
         const val MAX_INSTALLATIONS = 20
@@ -243,8 +230,6 @@ class GitHubAppClient(private val gitHubAppProperties: GitHubAppProperties, rest
         val SKIPPED_INSTALLATION_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.NOT_FOUND.value())
 
         val CODE_ERRORS = setOf("bad_verification_code", "redirect_uri_mismatch", "invalid_grant")
-        const val RATE_LIMIT_REMAINING = "x-ratelimit-remaining"
-        val RATE_LIMIT_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.TOO_MANY_REQUESTS.value())
 
         const val CODE_INVALID = "GITHUB_CODE_INVALID"
         const val ACCOUNT_MISMATCH = "GITHUB_ACCOUNT_MISMATCH"

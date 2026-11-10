@@ -5,7 +5,6 @@ import io.wid.dearby.application.project.RelatedAppLink
 import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.RelatedApp
-import io.wid.dearby.domain.project.RepositoryRole
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
@@ -28,7 +27,7 @@ data class ProjectRequest(
         from = from,
         to = to,
         relatedAppLinks = relatedApps.map { RelatedAppLink(it.url, it.name?.trim()?.ifEmpty { null }) },
-        gitHubRepositories = gitHubRepositories.map { GitHubRepository(it.fullName, it.repositoryRole) },
+        gitHubRepositories = gitHubRepositories.map { GitHubRepository(it.fullName) },
     )
 }
 
@@ -39,8 +38,5 @@ data class RelatedAppRequest(
     @field:Size(max = RelatedApp.MAX_NAME_LENGTH) val name: String? = null,
 )
 
-// fullName: 소유자/저장소. repositoryRole: 사용자가 고른 내 역할(OWNER·CONTRIBUTOR)
-data class GitHubRepositoryRequest(
-    @field:Pattern(regexp = GitHubRepository.FULL_NAME_PATTERN) val fullName: String,
-    val repositoryRole: RepositoryRole,
-)
+// fullName: 소유자/저장소. 역할(repositoryRole)은 받지 않는다: 서버가 정하므로 보내도 읽지 않는다(모르는 값이어도 400이 아니다)
+data class GitHubRepositoryRequest(@field:Pattern(regexp = GitHubRepository.FULL_NAME_PATTERN) val fullName: String)
