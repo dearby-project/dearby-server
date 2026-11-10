@@ -3,7 +3,7 @@
 2026-11-09 결정: 프로젝트는 user·profile과 별개 도메인이다. 주인 사용자(user)만 참조하고 profile과는 서로 참조하지 않는다. 1단계(fixabley/dearby-server#10)는 내 프로젝트만 다룬다. 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
-* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. 콘솔(App Store Connect·Play Console)로 확인하는 일은 2단계다.
+* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console의 내 앱은 목록으로 불러와 골라 넣을 수 있다(#39, 넣은 뒤에는 링크로 넣은 앱과 같다). 콘솔(App Store Connect·Play Console)로 확인한 표시는 2단계다.
 * GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. 확인 표시(GitHub 연결)는 2단계다.
 
 ## 공통
@@ -26,6 +26,7 @@
 | PUT /v1/projects/{projectId} | 프로젝트 본문 | 200 프로젝트 |
 | DELETE /v1/projects/{projectId} | 없음 | 204 |
 | GET /v1/related-apps/preview?url= | 없음 | 200 관련 앱 |
+| POST /v1/related-apps/google-play | `{code, redirectUri?}` | 200 `{items: [{packageName, name, url}]}` |
 
 * 내 목록은 `/v1/projects/me`이고 서버가 토큰의 사용자로 찾는다. 만들기의 주인도 토큰의 사용자다. 문자 그대로의 `/me`가 `/{projectId}`보다 먼저 맞는다(`PUT`·`DELETE /v1/projects/me`는 `me`를 프로젝트 id로 읽어 400이다).
 * 목록은 만든 순서다. 새 프로젝트는 맨 뒤에 붙는다. 순서를 바꾸는 경로는 아직 없다.
@@ -131,6 +132,44 @@
 * `name`이 null이면 앱은 이름을 받아 저장 본문에 넣는다.
 * 주소가 틀리면 400이다(만들기와 같은 규칙). `url`이 없거나 비었거나 1000자를 넘어도 400이다.
 
+### Play Console에서 불러오기: POST /v1/related-apps/google-play
+
+2026-11-10 사용자 결정(#39): 폼의 앱 추가에서 Play Console의 내 앱을 구글 OAuth 2.0 사용자 동의로 불러와 골라 넣는다. 서버는 구글 토큰을 저장하지 않고 이 요청에만 쓴다.
+
+```json
+{"code": "4/0Ab…", "redirectUri": "https://dearby.wid.io.kr"}
+```
+
+```json
+{"items": [
+  {"packageName": "com.example.moa", "name": "모아 가계부", "url": "https://play.google.com/store/apps/details?id=com.example.moa"},
+  {"packageName": "com.example.draft", "name": null, "url": "https://play.google.com/store/apps/details?id=com.example.draft"}
+]}
+```
+
+* 클라이언트는 범위 `https://www.googleapis.com/auth/playdeveloperreporting`로 구글 인가 code를 받아 보낸다. OAuth 클라이언트는 `GOOGLE_PLAY_CLIENT_ID`의 웹 애플리케이션 클라이언트다.
+    * 웹: Google Identity Services의 code 방식 팝업(`google.accounts.oauth2.initCodeClient`, `ux_mode: "popup"`). `redirectUri`에는 팝업을 연 페이지의 origin(`https://dearby.wid.io.kr`, 끝 `/` 없음)을 보낸다. 구글 문서: "When you use popup mode, the redirect_uri value you use in Step 5 and later is the origin of the calling page"([Use Code Model](https://developers.google.com/identity/oauth2/web/guides/use-code-model)). 서버는 그 값이 `GOOGLE_PLAY_REDIRECT_URIS`에 글자 그대로 있는지 본다(없으면 구글을 부르지 않고 400).
+    * iOS: Info.plist의 `GIDServerClientID`에 웹 클라이언트 id를 두고 `addScopes`로 범위를 더한 결과의 `serverAuthCode`를 보낸다([iOS 서버 접근](https://developers.google.com/identity/sign-in/ios/offline-access)). Android: `AuthorizationRequest`에 범위와 `requestOfflineAccess(웹 클라이언트 id)`를 넣어 받은 `serverAuthCode`를 보낸다. 앱은 `redirectUri`를 보내지 않고 서버는 빈 `redirect_uri`로 바꾼다(위 iOS 안내의 예제: "If you don't have a web version of your app, you can specify an empty string").
+* 서버는 code를 `https://oauth2.googleapis.com/token`에서 client secret으로 access token으로 바꾸고, Play Developer Reporting API `GET https://playdeveloperreporting.googleapis.com/v1beta1/apps:search`("Searches for Apps accessible by the user", [참조](https://developers.google.com/play/developer/reporting/reference/rest/v1beta1/apps/search))를 `pageSize=1000`으로 끝 쪽(`nextPageToken`이 없을 때)까지 읽는다. 5쪽(5000개)에서 끊는다.
+* code를 받는 까닭(2026-11-10): access token을 받으면 그 토큰이 우리 OAuth 클라이언트의 동의에서 나왔는지 서버가 확인해야 하는데, 구글의 `tokeninfo`는 ID 토큰용으로만 문서에 있고 "not suitable for use in production code"라고 적혀 있다([OpenID Connect 참조](https://developers.google.com/identity/openid-connect/reference), [서버 인증](https://developers.google.com/identity/sign-in/web/backend-auth)). code는 발급받은 클라이언트의 secret으로만 바뀌므로 따로 확인할 것이 없다. 이 사실이 뒤에 콘솔 확인 표시를 붙일 근거가 된다.
+* code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다. 다시 불러오려면 인가를 다시 받는다. code를 주소에 싣지 않으려고 저장하지 않는 조회지만 POST다.
+* `items`는 구글이 준 순서다. `name`은 Play Console에 적힌 최신 제목(`displayName`, 200자까지)이고 비어 있으면 null이다. `url`은 저장하는 모양의 스토어 주소다. 아이콘·출시 여부는 이 API에 없다. 패키지 이름이 스토어 주소 규칙에 맞지 않는 앱은 뺀다. 접근할 수 있는 앱이 없으면 빈 목록이다.
+* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 지금은 다른 Google Play 앱과 똑같이 `appSource: "LINK"`로 저장된다. 콘솔로 불러온 앱이라는 표시는 클라이언트가 보낸 값을 믿을 수 없어 아직 두지 않았다(아래 "2단계로 미룬 것").
+* 구글 code·토큰·응답 본문은 로그에 남기지 않는다(상태 코드와 구글 오류 이름만).
+
+| 상태·`code` | 언제 | 화면 |
+| --- | --- | --- |
+| 400 | `code`가 없거나 512자를 넘음, `redirectUri`가 허용 목록에 없음 | |
+| 400 `GOOGLE_PLAY_CODE_INVALID` | 구글이 code를 거절(`invalid_grant`: 틀렸거나 만료됐거나 이미 썼다, `redirectUri`가 인가 요청과 다르다) | 인가를 다시 받는다 |
+| 400 `GOOGLE_PLAY_SCOPE_MISSING` | 사용자가 동의 화면에서 Play Console 권한을 끄고 허용 | 권한을 허용해 달라고 알리고 인가를 다시 받는다 |
+| 403 `GOOGLE_PLAY_ACCESS_DENIED` | 그 구글 계정에 Play Console 접근 권한이 없다(구글 403) | 다른 구글 계정으로 다시 |
+| 429 `GOOGLE_PLAY_RATE_LIMITED` | 구글 호출 한도(구글 429) | 잠시 뒤 다시 |
+| 502 | 구글이 응답하지 않거나 그 밖의 오류(우리 설정 오류 포함: client secret이 틀림, 구글 클라우드 프로젝트에서 API가 꺼져 있음) | 잠시 뒤 다시 |
+| 503 `PROVIDER_DISABLED` | `GOOGLE_PLAY_CLIENT_ID`·`GOOGLE_PLAY_CLIENT_SECRET`이 비어 있다 | 버튼을 숨긴다 |
+
+* 구글 403 본문의 오류 이름(`error.details[].reason`)으로 가른다: `SERVICE_DISABLED`는 502, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`는 `GOOGLE_PLAY_SCOPE_MISSING`, 그 밖은 `GOOGLE_PLAY_ACCESS_DENIED`. 이 본문 모양과, Play Console 계정이 없는 사용자에게 구글이 403을 주는지 빈 목록을 주는지는 Reporting API 문서에 없어 실제 구글로 확인하지 못했다(가짜 서버로만 확인).
+* 구글 쪽 설정: 구글 클라우드 프로젝트에서 Google Play Developer Reporting API를 켠다("Enable the Google Play Developer Reporting API for your Google Cloud project", [시작하기](https://developers.google.com/play/developer/reporting/overview)). 동의 화면에 위 범위를 더한다. 웹 클라이언트의 승인된 자바스크립트 원본에 웹 origin을 둔다.
+
 ## GitHub 저장소
 
 * `fullName`은 `소유자/저장소`다. 소유자는 영문·숫자로 시작하고 영문·숫자·`_`·`-`로 39자까지, 저장소는 영문·숫자·`.`·`_`·`-`로 100자까지다(`.`과 `..`은 안 된다). 틀리면 400이고 `detail`에 칸 이름(`gitHubRepositories[0].fullName`)이 붙는다.
@@ -141,12 +180,15 @@
 
 | 상태 | 언제 |
 | --- | --- |
+| 400 | Play Console 불러오기의 `GOOGLE_PLAY_CODE_INVALID`·`GOOGLE_PLAY_SCOPE_MISSING`(위 "Play Console에서 불러오기") |
 | 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱과 App Store에서 찾지 못한 앱, 같은 앱·저장소를 두 번 넣음, UUID가 아닌 `projectId` |
 | 401 | access token 없음·잘못됨·만료, 지워진 계정으로 만들기 |
-| 403 | 역할(USER)이 없는 토큰, 다른 사용자의 프로젝트 보기·고치기·지우기 |
+| 403 | 역할(USER)이 없는 토큰, 다른 사용자의 프로젝트 보기·고치기·지우기, `GOOGLE_PLAY_ACCESS_DENIED` |
 | 404 | 없는 프로젝트 |
 | 409 | `PROJECT_LIMIT_REACHED`: 지우지 않은 프로젝트가 이미 20개인데 만들기 |
-| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음 |
+| 429 | `GOOGLE_PLAY_RATE_LIMITED` |
+| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음, Play Console 불러오기에서 구글 실패 |
+| 503 | `PROVIDER_DISABLED`: Play Console 불러오기 설정이 비어 있음 |
 
 ## 저장
 
@@ -160,7 +202,8 @@
 
 ## 2단계로 미룬 것
 
-* App Store Connect·Play Console로 관련 앱 불러오기와 출시·미출시 확인
+* App Store Connect로 관련 앱 불러오기와 출시·미출시 확인(#39)
+* Play Console로 불러온 앱의 확인 표시(`appSource`에 값 더하기). 목록은 위 "Play Console에서 불러오기"로 한다. 표시는 서버가 확인한 사실로만 저장해야 한다: 목록을 줄 때 서버가 (사용자, 패키지 이름)을 확인한 것으로 적어 두고 저장할 때 그 기록과 맞는 Google Play 앱에만 표시하는 방법이 후보다
 * 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
 * 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)
 * Google Play 공개 정보 읽기
