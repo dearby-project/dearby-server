@@ -3,7 +3,7 @@
 2026-11-09 결정: 프로젝트는 user·profile과 별개 도메인이다. 주인 사용자(user)만 참조하고 profile과는 서로 참조하지 않는다. 1단계(fixabley/dearby-server#10)는 내 프로젝트만 다룬다. 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
-* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console의 내 앱은 목록으로 불러와 골라 넣을 수 있다(#39, 넣은 뒤에는 링크로 넣은 앱과 같다). 콘솔(App Store Connect·Play Console)로 확인한 표시는 2단계다.
+* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다(넣은 뒤에는 링크로 넣은 앱과 같다). 콘솔(App Store Connect·Play Console)로 확인한 표시는 2단계다.
 * GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 확인 표시는 2단계다.
 
 ## 공통
@@ -27,6 +27,7 @@
 | DELETE /v1/projects/{projectId} | 없음 | 204 |
 | GET /v1/related-apps/preview?url= | 없음 | 200 관련 앱 |
 | POST /v1/related-apps/google-play | `{code, redirectUri?}` | 200 `{items: [{packageName, name, url}]}` |
+| POST /v1/related-apps/app-store-connect | `{token}` | 200 `{items: [{appId, bundleId, name, url}], truncated}` |
 
 * 내 목록은 `/v1/projects/me`이고 서버가 토큰의 사용자로 찾는다. 만들기의 주인도 토큰의 사용자다. 문자 그대로의 `/me`가 `/{projectId}`보다 먼저 맞는다(`PUT`·`DELETE /v1/projects/me`는 `me`를 프로젝트 id로 읽어 400이다).
 * 목록은 만든 순서다. 새 프로젝트는 맨 뒤에 붙는다. 순서를 바꾸는 경로는 아직 없다.
@@ -176,6 +177,51 @@
 * 구글 403 본문의 오류 이름(`error.details[].reason`)으로 가른다: `SERVICE_DISABLED`는 502, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`는 `GOOGLE_PLAY_SCOPE_MISSING`, 그 밖은 `GOOGLE_PLAY_ACCESS_DENIED`. 이 본문 모양과, Play Console 계정이 없는 사용자에게 구글이 403을 주는지 빈 목록을 주는지는 Reporting API 문서에 없어 실제 구글로 확인하지 못했다(가짜 서버로만 확인).
 * 구글 쪽 설정: 구글 클라우드 프로젝트에서 Google Play Developer Reporting API를 켠다("Enable the Google Play Developer Reporting API for your Google Cloud project", [시작하기](https://developers.google.com/play/developer/reporting/overview)). 동의 화면에 위 범위를 더한다. 웹 클라이언트의 승인된 자바스크립트 원본에 웹 origin을 둔다.
 
+### App Store Connect에서 불러오기: POST /v1/related-apps/app-store-connect
+
+폼의 앱 추가에서 App Store Connect의 내 앱을 불러와 골라 넣는다(#80). 사용자의 브라우저·기기가 App Store Connect API 키(.p8)로 JWT를 서명해 보내고, 서버는 그 JWT로 Apple을 한 번 부른다. 키는 서버에 오지 않는다. 서버는 JWT를 저장하지 않고 이 요청에만 쓴다.
+
+```json
+{"token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjJYOVI0SFhGMzQiLCJ0eXAiOiJKV1QifQ.…"}
+```
+
+```json
+{"items": [
+  {"appId": "6451234567", "bundleId": "com.example.moa", "name": "모아 가계부", "url": "https://apps.apple.com/app/id6451234567"},
+  {"appId": "6459999999", "bundleId": "com.example.draft", "name": null, "url": "https://apps.apple.com/app/id6459999999"}
+], "truncated": false}
+```
+
+* 클라이언트가 만드는 JWT(Apple "Generating Tokens for API Requests"의 모양). 서버는 서명을 확인하지 못하므로(공개 키가 없다) Apple에 보내기 전에 머리와 본문만 풀어 아래를 확인하고, 하나라도 어기면 Apple을 부르지 않고 400 `APP_STORE_CONNECT_TOKEN_INVALID`로 거절한다. 서명이 맞는지는 Apple이 본다.
+    * 머리: `alg`가 `ES256`, `kid`(키 ID)가 있다.
+    * `aud`가 `appstoreconnect-v1` 하나다.
+    * 팀 키는 `iss`(발급자 ID)가 있고 `sub`가 없다. 개별 키는 `iss` 없이 `sub`가 `"user"`다. 둘 중 하나의 모양이어야 한다.
+    * `exp`가 서버 시각으로 아직 지나지 않았고 5분 안이다. 기기 시계가 서버보다 빠르면 딱 5분으로 만든 JWT가 거절되므로 3분쯤으로 만든다.
+    * `scope`가 있고 모든 항목이 `GET /v1/apps`로 시작한다. 범위를 좁히지 않은 JWT(그 키로 할 수 있는 모든 요청이 되는 JWT)는 받지 않는다: 서버가 받은 JWT로 할 수 있는 일이 앱 목록 조회뿐이게 하려는 것이다.
+* `scope`에는 서버가 Apple에 보내는 요청 줄을 글자 그대로 넣는다(`AppStoreConnectClient.APPS_REQUEST`).
+
+    ```
+    GET /v1/apps?limit=200&fields[apps]=name,bundleId
+    ```
+
+    * 서버는 `GET https://api.appstoreconnect.apple.com/v1/apps?limit=200&fields[apps]=name,bundleId`를 `Authorization: Bearer {token}`으로 한 번만 부른다. 대괄호를 `%5B`·`%5D`로 바꾸지 않고 위 글자 그대로 보낸다(가짜 서버가 받은 요청 줄로 확인).
+    * 실제 Apple이 이 `scope`와 요청을 맞는 것으로 보는지는 확인하지 못했다(가짜 서버로만 확인). 맞지 않으면 Apple이 401을 주어 `APP_STORE_CONNECT_TOKEN_REJECTED`가 된다.
+* 다음 쪽은 따라가지 않는다(`scope`가 위 요청 줄 하나만 허용한다). 첫 쪽 200개만 주고, Apple 응답에 `links.next`가 있으면 `truncated`가 true다.
+* `items`는 Apple이 준 순서다. `appId`는 앱 번호(Apple ID), `name`은 App Store Connect에 적힌 이름(200자까지)이고 비어 있으면 null이다. `bundleId`가 없으면 null이다. `url`은 저장하는 모양의 스토어 주소 `https://apps.apple.com/app/id{appId}`다(나라 없음). 앱 번호가 숫자가 아닌 항목은 뺀다. 볼 수 있는 앱이 없으면 빈 목록이다.
+* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 저장할 때는 다른 App Store 주소와 똑같이 공개 조회를 한다: 출시된 앱은 공개 조회한 이름·아이콘으로, 출시 전이라 조회되지 않는 앱은 함께 보낸 이름으로 저장된다(위 "App Store 공개 조회"). `appSource`는 `LINK`다. 콘솔로 불러온 앱이라는 표시는 아직 두지 않았다(아래 "2단계로 미룬 것").
+* JWT는 저장하지 않고 로그에도 남기지 않는다(상태 코드와 Apple 오류 이름, 거절한 까닭의 이름만). 요청 본문 타입의 `toString`에도 실리지 않게 했다.
+
+| 상태·`code` | 언제 | 화면 |
+| --- | --- | --- |
+| 400 | `token`이 없거나 4096자를 넘음 | |
+| 400 `APP_STORE_CONNECT_TOKEN_INVALID` | JWT가 위 조건을 어김(`detail`에 어긴 조건). Apple을 부르지 않는다 | JWT를 다시 만든다(조건이 맞지 않으면 클라이언트 오류) |
+| 422 `APP_STORE_CONNECT_TOKEN_REJECTED` | Apple이 JWT를 받지 않음(Apple 401·403: 서명이 틀림, 키 ID·발급자 ID가 틀림, 키가 폐기됨, 키에 앱을 볼 권한이 없음) | 키 ID·발급자 ID·키 파일을 다시 넣게 한다 |
+| 429 `APP_STORE_CONNECT_RATE_LIMITED` | 한 사용자가 10분에 10번 넘게 불렀다(아래), Apple 호출 한도(Apple 429) | 잠시 뒤 다시 |
+| 502 | Apple이 응답하지 않거나(연결 5초·읽기 10초) 그 밖의 오류 | 잠시 뒤 다시 |
+
+* 횟수 제한: Play Console 불러오기와 같은 방식으로 한 사용자가 10분에 10번까지 부를 수 있다(성공·실패를 가리지 않고 세고, `APP_STORE_CONNECT_TOKEN_INVALID`로 거절한 요청도 센다. `token`이 없거나 너무 긴 본문은 세지 않는다). Play Console 불러오기와는 따로 센다. 넘으면 Apple을 부르지 않고 429다. 서버 메모리에 세므로 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
+* 우리 쪽 설정이나 비밀 값은 없어 꺼진 상태(503)가 없다. Apple 주소만 `dearby.app-store-connect.api-base-url`(환경 변수 `DEARBY_APP_STORE_CONNECT_API_BASE_URL`)로 바꿀 수 있고, 로컬에서 가짜 서버로 확인할 때만 쓴다.
+
 ## GitHub 저장소
 
 * `fullName`은 `소유자/저장소`다. 소유자는 영문·숫자로 시작하고 영문·숫자·`_`·`-`로 39자까지, 저장소는 영문·숫자·`.`·`_`·`-`로 100자까지다(`.`과 `..`은 안 된다). 틀리면 400이고 `detail`에 칸 이름(`gitHubRepositories[0].fullName`)이 붙는다.
@@ -186,14 +232,15 @@
 
 | 상태 | 언제 |
 | --- | --- |
-| 400 | Play Console 불러오기의 `GOOGLE_PLAY_CODE_INVALID`·`GOOGLE_PLAY_SCOPE_MISSING`(위 "Play Console에서 불러오기") |
+| 400 | Play Console 불러오기의 `GOOGLE_PLAY_CODE_INVALID`·`GOOGLE_PLAY_SCOPE_MISSING`(위 "Play Console에서 불러오기"), App Store Connect 불러오기의 `APP_STORE_CONNECT_TOKEN_INVALID`(위 "App Store Connect에서 불러오기") |
 | 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱과 App Store에서 찾지 못한 앱, 같은 앱·저장소를 두 번 넣음, UUID가 아닌 `projectId` |
 | 401 | access token 없음·잘못됨·만료, 지워진 계정으로 만들기 |
 | 403 | 역할(USER)이 없는 토큰, 다른 사용자의 프로젝트 보기·고치기·지우기, `GOOGLE_PLAY_ACCESS_DENIED` |
 | 404 | 없는 프로젝트 |
 | 409 | `PROJECT_LIMIT_REACHED`: 지우지 않은 프로젝트가 이미 20개인데 만들기 |
-| 429 | `GOOGLE_PLAY_RATE_LIMITED` |
-| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음, Play Console 불러오기에서 구글 실패 |
+| 422 | `APP_STORE_CONNECT_TOKEN_REJECTED`: Apple이 JWT를 받지 않음 |
+| 429 | `GOOGLE_PLAY_RATE_LIMITED`, `APP_STORE_CONNECT_RATE_LIMITED` |
+| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음, Play Console 불러오기에서 구글 실패, App Store Connect 불러오기에서 Apple 실패 |
 | 503 | `PROVIDER_DISABLED`: Play Console 불러오기 설정이 비어 있음 |
 
 ## 저장
@@ -208,7 +255,7 @@
 
 ## 2단계로 미룬 것
 
-* App Store Connect로 관련 앱 불러오기와 출시·미출시 확인(#39)
+* App Store Connect로 불러온 앱의 확인 표시와 출시·미출시 확인(#39). 목록은 위 "App Store Connect에서 불러오기"로 한다(첫 쪽 200개까지, 다음 쪽 읽기는 없다)
 * Play Console로 불러온 앱의 확인 표시(`appSource`에 값 더하기). 목록은 위 "Play Console에서 불러오기"로 한다. 표시는 서버가 확인한 사실로만 저장해야 한다: 목록을 줄 때 서버가 (사용자, 패키지 이름)을 확인한 것으로 적어 두고 저장할 때 그 기록과 맞는 Google Play 앱에만 표시하는 방법이 후보다
 * 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
 * 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)

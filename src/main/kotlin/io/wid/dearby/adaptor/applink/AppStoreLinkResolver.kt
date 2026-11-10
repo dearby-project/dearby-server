@@ -38,7 +38,7 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
     // https://apps.apple.com/kr/app/moa/id6451234567?l=en → https://apps.apple.com/kr/app/id6451234567 (나라가 없으면 /app/id…)
     override fun normalize(uri: URI): String {
         val appPath = appPath(uri)
-        return STORE_URL + appPath.country?.let { "/$it" }.orEmpty() + "/app/id" + appPath.appId
+        return storeUrl(appPath.appId, appPath.country)
     }
 
     // iOS 앱(kind software)만 찾는다. Mac 앱(mac-software)은 찾지 못한 것으로 본다
@@ -98,12 +98,19 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
     // 주소의 나라(두 글자 소문자, 없으면 null)와 앱 번호
     private data class AppPath(val country: String?, val appId: String)
 
-    private companion object {
-        const val STORE_URL = "https://apps.apple.com"
-        const val DEFAULT_COUNTRY = "kr"
-        const val IOS_APP_KIND = "software"
+    companion object {
+        private const val STORE_URL = "https://apps.apple.com"
+        private const val DEFAULT_COUNTRY = "kr"
+        private const val IOS_APP_KIND = "software"
 
         // /{나라}/app/{이름}/id{번호}. 나라와 이름은 없을 수 있다(apps.apple.com/app/id…, itunes.apple.com/kr/app/…/id…)
-        val APP_PATH = Regex("^/(?:([A-Za-z]{2})/)?app/(?:[^/]+/)?id(\\d{1,15})/?$")
+        private val APP_PATH = Regex("^/(?:([A-Za-z]{2})/)?app/(?:[^/]+/)?id(\\d{1,15})/?$")
+
+        // 앱 번호(APP_PATH의 번호와 같은 모양)
+        val APP_ID = Regex("^\\d{1,15}$")
+
+        // 저장하는 모양의 스토어 주소. App Store Connect에서 불러온 앱(AppStoreConnectClient)도 같은 주소를 쓴다(나라 없이)
+        fun storeUrl(appId: String, country: String? = null) =
+            STORE_URL + country?.let { "/$it" }.orEmpty() + "/app/id" + appId
     }
 }

@@ -1,6 +1,8 @@
 package io.wid.dearby.application.project
 
 import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.AppStoreConnectAppLister
+import io.wid.dearby.application.project.required.AppStoreConnectApps
 import io.wid.dearby.application.project.required.GooglePlayApp
 import io.wid.dearby.application.project.required.GooglePlayAppLister
 import io.wid.dearby.application.project.required.GooglePlayAuthorization
@@ -13,6 +15,7 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.TooManyRequestsException
+import io.wid.dearby.domain.UnprocessableException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.AppLinkType
@@ -41,10 +44,12 @@ class ProjectService(
     private val projectRepository: ProjectRepository,
     private val appLinkResolvers: AppLinkResolvers,
     private val googlePlayAppLister: GooglePlayAppLister,
+    private val appStoreConnectAppLister: AppStoreConnectAppLister,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val googlePlayImports = ConcurrentHashMap<UserId, ImportWindow>()
+    private val appStoreConnectImports = ConcurrentHashMap<UserId, ImportWindow>()
 
     // 내 프로젝트(목록 순서는 만든 순서)
     @Transactional(readOnly = true)
@@ -156,19 +161,54 @@ class ProjectService(
         UpstreamFailedException::class,
     )
     fun listGooglePlayApps(userId: UserId, googlePlayAuthorization: GooglePlayAuthorization): List<GooglePlayApp> {
-        countGooglePlayImport(userId)
+        countImport(googlePlayImports, userId) {
+            TooManyRequestsException(
+                "Play Console 불러오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
+                "Google Play import rate limited: $userId",
+                GooglePlayAppLister.RATE_LIMITED,
+            )
+        }
         return googlePlayAppLister.list(googlePlayAuthorization)
     }
 
-    // 호출마다 우리 OAuth 클라이언트로 구글 토큰 엔드포인트를 치므로 사용자마다 횟수를 센다(틀린 code로 반복 호출하는 것을 막는다).
+    /**
+     * 폼의 앱 추가에서 App Store Connect의 내 앱을 불러온다(#80): 사용자의 브라우저·기기가 .p8 키로 서명한 JWT로 그 키가 볼 수 있는 앱의
+     * 번호·번들 ID·이름·저장할 주소(첫 쪽만). 저장하지 않는다. 고른 앱은 다른 App Store 앱처럼 주소와 이름으로 프로젝트에 넣는다.
+     * @throws InvalidInputException JWT가 받는 모양이 아닐 때(APP_STORE_CONNECT_TOKEN_INVALID)
+     * @throws UnprocessableException Apple이 그 JWT를 받지 않았을 때(APP_STORE_CONNECT_TOKEN_REJECTED)
+     * @throws TooManyRequestsException 한 사용자가 짧은 시간에 너무 자주 불렀을 때, Apple의 호출 한도에 걸렸을 때(APP_STORE_CONNECT_RATE_LIMITED)
+     * @throws UpstreamFailedException Apple이 응답하지 않거나 예상하지 못한 오류를 냈을 때
+     */
+    @Throws(
+        InvalidInputException::class,
+        UnprocessableException::class,
+        TooManyRequestsException::class,
+        UpstreamFailedException::class,
+    )
+    fun listAppStoreConnectApps(userId: UserId, token: String): AppStoreConnectApps {
+        countImport(appStoreConnectImports, userId) {
+            TooManyRequestsException(
+                "App Store Connect 불러오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
+                "App Store Connect import rate limited: $userId",
+                AppStoreConnectAppLister.RATE_LIMITED,
+            )
+        }
+        return appStoreConnectAppLister.list(token)
+    }
+
+    // 호출마다 바깥(구글 토큰 엔드포인트, Apple)을 치므로 불러오기 종류마다 사용자별 횟수를 센다(틀린 code·JWT로 반복 호출하는 것을 막는다).
     // 메모리에만 세어 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다(지금은 하나다). 지난 창은 맵이 커졌을 때만 치운다
-    private fun countGooglePlayImport(userId: UserId) {
+    private fun countImport(
+        imports: ConcurrentHashMap<UserId, ImportWindow>,
+        userId: UserId,
+        tooManyRequests: () -> TooManyRequestsException,
+    ) {
         val now = Instant.now()
-        if (googlePlayImports.size > IMPORT_WINDOWS_TO_KEEP) {
-            googlePlayImports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
+        if (imports.size > IMPORT_WINDOWS_TO_KEEP) {
+            imports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
         }
         var count = 1
-        googlePlayImports.compute(userId) { _, current ->
+        imports.compute(userId) { _, current ->
             if (current == null || current.startedAt + IMPORT_WINDOW <= now) {
                 ImportWindow(now, 1)
             } else {
@@ -176,13 +216,7 @@ class ProjectService(
                 current.copy(count = count)
             }
         }
-        if (count > IMPORT_LIMIT) {
-            throw TooManyRequestsException(
-                "Play Console 불러오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
-                "Google Play import rate limited: $userId",
-                GooglePlayAppLister.RATE_LIMITED,
-            )
-        }
+        if (count > IMPORT_LIMIT) throw tooManyRequests()
     }
 
     // savedApps: 고치기에서 이미 저장한 관련 앱(저장할 모양의 주소가 키)
@@ -250,7 +284,7 @@ class ProjectService(
     private fun notFound(projectId: ProjectId) = NotFoundException("프로젝트를 찾을 수 없습니다", "Project not found: $projectId")
 
     // 종류를 정하고 저장할 모양으로 바꾼 링크와 그 종류의 처리 구현
-    // 한 사용자의 Play Console 불러오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
+    // 한 사용자의 불러오기(Play Console·App Store Connect 따로) 횟수 창: 시작 시각과 그 뒤 부른 횟수
     private data class ImportWindow(val startedAt: Instant, val count: Int)
 
     private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)
@@ -259,7 +293,7 @@ class ProjectService(
         const val INVALID_URL = "올바른 https 주소가 아닙니다: "
         const val PROJECT_LIMIT_REACHED = "PROJECT_LIMIT_REACHED"
 
-        // Play Console 불러오기: 한 사용자가 10분에 10번까지
+        // Play Console·App Store Connect 불러오기: 종류마다 한 사용자가 10분에 10번까지
         val IMPORT_WINDOW: Duration = Duration.ofMinutes(10)
         const val IMPORT_LIMIT = 10
         const val IMPORT_WINDOWS_TO_KEEP = 10_000

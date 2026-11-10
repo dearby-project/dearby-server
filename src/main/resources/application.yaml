@@ -18,7 +18,7 @@ spring:
           authorities-claim-name: roles
           authority-prefix: ROLE_
   # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회와 저장소 목록·가져오기,
-  # App Store 공개 조회와 Play Console 앱 목록의 토큰 교환·apps:search(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
+  # App Store 공개 조회와 Play Console 앱 목록의 토큰 교환·apps:search, App Store Connect 앱 목록(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
   # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다
   http:
     clients:
