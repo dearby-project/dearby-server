@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -40,6 +40,46 @@ docker compose --env-file .env.local --profile dev up -d
 
 `--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다. access token 서명 키는 `JWT_KEY_PATH`(예: `data/jwt/private.pem`)에 없으면 처음 뜰 때 만든다.
 
+### 파일 저장소(AWS S3)
+
+업로드는 클라이언트가 S3 버킷에 바로 올린다([docs/api/uploads.md](docs/api/uploads.md)). 2026-11-09 사용자 결정으로 개발에도 로컬 저장소를 띄우지 않고 실제 AWS S3를 쓴다. 서버는 `STORAGE_*`로 버킷에 붙고, 비워 두면 업로드만 503이고 서버는 뜬다.
+
+개발과 운영은 버킷을 나눈다(예: `dearby-uploads-dev`·`dearby-uploads-prod`, 이름은 전 세계에서 하나라 겹치면 뒤에 글자를 붙인다). 버킷마다 IAM 키를 따로 두면 개발 키로 운영 파일을 건드릴 수 없고, CORS는 버킷 단위라 개발 출처(localhost)가 운영 버킷에 열리지 않으며, 비용도 버킷별로 보인다. 한 버킷을 접두어로 나누면 이 셋을 정책 조건으로 일일이 막아야 한다.
+
+AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순서로 따로 한다. 아래 `<버킷>`은 만든 버킷 이름):
+
+1. 버킷 만들기: 리전은 아시아 태평양(서울) `ap-northeast-2`. 이름에 점(.)을 넣지 않는다(가상 호스트 주소의 TLS 인증서가 맞지 않는다). 객체 소유권은 ACL 비활성화(기본), 버전 관리·암호화는 기본값.
+2. 퍼블릭 액세스 차단(버킷 → 권한): 정책으로 주는 공개를 막는 두 칸(BlockPublicPolicy·RestrictPublicBuckets)만 끄고 ACL로 주는 공개를 막는 두 칸(BlockPublicAcls·IgnorePublicAcls)은 켜 둔다. 계정 단위 차단이 켜져 있으면 거기서도 같은 두 칸을 끈다.
+3. 버킷 정책(버킷 → 권한): 공개 읽기는 `public/`만 연다. 목록 보기·`tmp/` 읽기는 열지 않는다.
+
+   ```json
+   {"Version": "2012-10-17", "Statement": [{"Sid": "PublicRead", "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::<버킷>/public/*"}]}
+   ```
+
+4. CORS(버킷 → 권한): 브라우저가 바로 올릴 웹 출처. 개발 버킷은 웹 개발 서버 주소, 운영 버킷은 운영 웹 주소만 넣는다.
+
+   ```json
+   [{"AllowedOrigins": ["http://localhost:3000"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3000}]
+   ```
+
+5. 수명 주기 규칙(버킷 → 관리) 두 개: 붙이지 않은 파일은 접두어 `tmp/`의 현재 버전 객체를 만든 지 1일 뒤 만료, 올리다 만 멀티파트 업로드는 버킷 전체에서 1일 뒤 삭제.
+6. IAM 사용자(IAM → 사용자 만들기, 콘솔 접근 없음, 예: `dearby-uploads-dev`)에 아래 인라인 정책을 붙이고, 보안 자격 증명에서 액세스 키를 만든다(사용 사례: AWS 밖에서 실행되는 애플리케이션). 키는 `.env.local`(운영은 배포 폴더의 `.env.production`)에만 넣고 문서·채팅·커밋에 적지 않는다.
+
+   ```json
+   {"Version": "2012-10-17", "Statement": [
+     {"Sid": "Temporary", "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::<버킷>/tmp/*"},
+     {"Sid": "Publish", "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::<버킷>/public/*"},
+     {"Sid": "MissingIs404", "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<버킷>"}
+   ]}
+   ```
+
+   서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. 2단계에서 바뀐 공개 파일을 지우게 되면 `public/*`에 DeleteObject를 더한다.
+7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`·`STORAGE_PATH_STYLE`은 두지 않는다(S3 호환 저장소를 쓸 때만 넣는다).
+
+나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 업로드 코드는 그대로다. 파일을 받는 도메인이 전체 주소가 아니라 공개 키(`AttachedFile.key`)만 저장하고 응답에서 주소를 조합해야 이 전환이 기존 행까지 따라간다(2단계 지침).
+
+예상 비용(서울, 2026-11-09 AWS 가격표): 저장 GB당 월 $0.025, PUT·COPY·LIST 1,000건당 $0.0045, GET 1,000건당 $0.00035, 인터넷으로 나가는 전송은 AWS 무료 한도를 넘으면 GB당 $0.126이다. 개발 버킷은 1GB를 두고 한 달에 1만 번 올리고 10만 번 읽어도 $0.1 안팎이다.
+
 ## 운영 배포
 
 운영은 이 저장소의 별도 배포 폴더(이 Mac의 git worktree)에서 `compose.prod.yaml`로 돌린다. 앱은 `127.0.0.1:${APP_PORT}`(기본 58866)에서만 열리고 바깥은 nginx가 `api.dearby.wid.io.kr`을 넘긴다. DB와 키는 배포 폴더의 `data/prod-postgres`·`secrets/`에 남는다(Git 제외).
@@ -58,11 +98,13 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 - `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. verification(불러온 항목의 확인 기록 #82, GitHub 기여 수 기록 #84)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다. 목록을 돌려주는 project(Play Console·App Store Connect)와 profile(GitHub 저장소 목록, GitHub 기여 수)이 기록을 남기고 project가 저장할 때 찾아본다(한 방향). report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53). inquiry(지원팀 문의)도 사용자 id만 참조하고 다른 도메인을 부르지 않는다(#70). program(프로그램)은 organization(여는 조직의 요약)과 tag(태그 사전)를 한 방향으로 부르고 그 둘은 program을 모른다(#94). tag는 다른 도메인을 참조하지 않는다. 프로그램이 있는 조직과 붙인 곳이 있는 태그의 삭제는 DB 외래 키가 막는다(조직 저장소는 그 외래 키의 이름만 알아 409 `HAS_PROGRAMS`로 바꾼다). 탈퇴는 `users.deleted_at`에만 찍히고(#22) profile·project·notification의 저장소가 그 칸을 읽기만 해서 탈퇴한 주인의 것을 뺀다.
 - `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·project·verification·notification·report·inquiry를 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
-- `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·Play Console 앱 목록(`GooglePlayAppLister`)·App Store Connect 앱 목록(`AppStoreConnectAppLister`)·토큰 서명·GitHub 계정 확인·저장소 목록·가져오기·기여 수 세기(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`·`GitHubRepositoryLister`·`GitHubRepositoryImporter`·`GitHubContributionCounter`)·알림 보내기(`PushSender`)·확인 기록 항목 키 해시(`ItemKeyHasher`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
+- upload는 다른 도메인과 따로 둔다. 파일을 받는 도메인(조직 로고 등)이 `UploadService.attach`를 한 방향으로 부르고 upload는 그 도메인들을 모른다. 업로드 기록은 DB에 두지 않고 저장소의 키(`tmp/{용도}/{사용자}/{업로드 id}`)로 주인과 용도를 가린다.
+- `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·Play Console 앱 목록(`GooglePlayAppLister`)·App Store Connect 앱 목록(`AppStoreConnectAppLister`)·토큰 서명·GitHub 계정 확인·저장소 목록·가져오기·기여 수 세기(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`·`GitHubRepositoryLister`·`GitHubRepositoryImporter`·`GitHubContributionCounter`)·알림 보내기(`PushSender`)·확인 기록 항목 키 해시(`ItemKeyHasher`)·파일 저장소(`ObjectStorage`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
 - application에는 로그인 제공자 이름(애플·구글·디스코드)을 쓰지 않는다. 제공자마다 다른 일(nonce, 로그인 뒤 후처리, 보관한 토큰과 그 폐기)은 `LoginProvider`의 기본 구현을 그 제공자가 바꿔서 하고, `LoginProviders`가 제공자 구현 목록을 `IdentityProvider` 키로 묶어 고른다(겹치거나 빠진 제공자가 있으면 기동하지 않는다). 관련 앱 링크 종류도 같은 방식으로 `AppLinkResolvers`가, 신고 도메인의 대상 찾기는 `ReportTargetResolvers`가 고른다.
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
 - `adaptor/sociallink/<서비스>`: 연결해서 넣는 소셜 링크의 그 서비스 호출(GitHub 토큰 교환·사용자 조회). 로그인 제공자가 아니라서 `adaptor/identity`와 나눈다.
 - `adaptor/push/fcm`: 알림 보내기(`PushSender`)의 Firebase Cloud Messaging HTTP v1 구현. 서비스 계정 키로 OAuth access token을 받는다.
+- `adaptor/storage`: 파일 저장소 포트의 S3 구현(AWS SDK for Java v2). S3 호환 저장소는 `dearby.storage`의 주소·지역·키·path-style만 바꿔 쓴다.
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
 - `adaptor/web`: 컨트롤러는 로그인한 사용자를 `User` 파라미터로 받는다(2026-11-09 사용자 요청, #23). `UserArgumentResolver`가 access token만으로 `User(id, roles)`를 만들고 DB는 보지 않는다. 비로그인으로도 부르는 `@PermitAll` 핸들러는 `User?`로 받는다. `User`는 다른 인자 뒤에 둔다: 인자는 순서대로 읽으므로 형식이 틀린 요청은 토큰이 없어도 400이 먼저 나온다(지금까지의 동작).
 

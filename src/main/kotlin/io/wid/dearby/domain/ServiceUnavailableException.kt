@@ -7,5 +7,8 @@ class ServiceUnavailableException(val detail: String, logMessage: String = detai
     companion object {
         // 외부 제공자(로그인 제공자, GitHub 같은 소셜 링크 연결)의 설정이 비어 꺼짐. 앱은 이 code를 받으면 그 버튼을 숨긴다
         const val PROVIDER_DISABLED = "PROVIDER_DISABLED"
+
+        // 파일 저장소(STORAGE_*) 설정이 비어 업로드가 꺼짐(docs/api/uploads.md). 제공자가 아니라 이 서버의 저장소라 PROVIDER_DISABLED와 따로 둔다
+        const val STORAGE_DISABLED = "STORAGE_DISABLED"
     }
 }
