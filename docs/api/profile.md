@@ -370,7 +370,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 - 서버가 하는 일: 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾고(`GET /user/{account_id}`, "takes their durable user ID instead of their login, which can change over time", [Users](https://docs.github.com/en/rest/users/users)), 그 이름으로 `GET /users/{username}/repos?type=all&sort=pushed&per_page=100&page=`를 부른다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user), "Lists public repositories for the specified user"). 저장한 사용자 이름을 바로 쓰지 않는 까닭: GitHub에서 이름을 바꾸면 옛 이름을 다른 사람이 가져갈 수 있다. 요청 하나에 GitHub 호출이 두 번이다.
 - `page`는 1부터이고 빼면 1이다. 한 쪽은 100개까지, 최근에 push한 순서다. `nextPage`는 다음 쪽 번호이고 마지막 쪽이면 null이다(GitHub `Link` 헤더의 `rel="next"`).
 - `type=all`이라 협력자로 들어간 공개 저장소(`owned: false`)도 온다. 조직 저장소가 어디까지 들어오는지(조직 멤버이기만 한 경우)는 GitHub 문서에 없어 확인하지 못했다. 저장한 GitHub 사용자 이름(`socialLinks`의 `username`)은 이 호출로 바뀌지 않는다.
-- 캐시와 우리 쪽 호출 제한은 두지 않았다. 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429다.
+- 캐시는 두지 않았다. GitHub 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429 `GITHUB_RATE_LIMITED`다. 사용자마다의 횟수 제한은 아래 "오류".
 
 #### 비공개·조직 저장소: POST /v1/social-links/github/repositories
 
@@ -401,11 +401,12 @@ GitHub App(권한: 저장소 Metadata 읽기만)을 쓴다. 근거(2026-11-10, d
 | 404 `SOCIAL_LINK_NOT_CONNECTED` | GitHub가 연결돼 있지 않다 | 연결하고 가져오기 |
 | 404 `GITHUB_ACCOUNT_NOT_FOUND` | GET: 연결한 GitHub 계정이 없어졌다(GitHub 404) | 다시 연결 |
 | 409 `GITHUB_ACCOUNT_MISMATCH` | POST: 인가한 GitHub 계정이 연결한 계정과 다르다 | 연결한 계정으로 다시 인가 |
-| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다). POST는 한 사용자가 10분에 10번 넘게 불렀을 때도 | 잠시 뒤 다시 |
+| 429 `GITHUB_REPOSITORIES_RATE_LIMITED` | 한 사용자가 GET·POST를 합쳐 10분에 30번 넘게 불렀다. GitHub를 부르지 않는다 | 잠시 뒤 다시 |
+| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다) | 잠시 뒤 다시 |
 | 502 | GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류 | 잠시 뒤 다시 |
 | 503 `PROVIDER_DISABLED` | GET: GitHub 연결 설정이 비어 있다. POST: GitHub App 설정(`GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`·`GITHUB_APP_REDIRECT_URIS`)이 비어 있다 | 그 버튼을 숨긴다 |
 
-- POST의 횟수 제한은 서버 메모리에 센다(연결·프로필 확인을 지난 호출을 성공·실패 가리지 않고 센다). 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
+- 사용자마다의 횟수 제한(10분에 30번, 두 경로 합쳐)은 한 사용자의 반복 호출이 앱 전체의 GitHub 한도를 태우지 않게 하려는 것이다. 서버 메모리에 세고 연결·프로필 확인을 지난 호출을 성공·실패 가리지 않고 센다. 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
 
 #### GitHub App 만들기
 

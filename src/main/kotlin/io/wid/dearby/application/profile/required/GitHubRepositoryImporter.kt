@@ -30,7 +30,7 @@ interface GitHubRepositoryImporter {
     fun list(gitHubAccountId: String, gitHubAuthorization: GitHubAuthorization): List<GitHubRepositorySummary>
 
     companion object {
-        // GitHub의 호출 한도와 우리 쪽 횟수 제한(SocialLinkService)이 함께 쓰는 code
+        // GitHub의 호출 한도에 걸렸을 때의 code(공개 목록과 가져오기가 함께 쓴다)
         const val RATE_LIMITED = "GITHUB_RATE_LIMITED"
     }
 }

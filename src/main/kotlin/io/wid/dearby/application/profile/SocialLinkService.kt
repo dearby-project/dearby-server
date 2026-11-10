@@ -66,7 +66,8 @@ class SocialLinkService(
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED),
      * 연결한 GitHub 계정이 없어졌을 때(GITHUB_ACCOUNT_NOT_FOUND)
      * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
-     * @throws TooManyRequestsException GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
+     * @throws TooManyRequestsException 한 사용자가 너무 자주 불렀을 때(GITHUB_REPOSITORIES_RATE_LIMITED),
+     * GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
      * @throws UpstreamFailedException GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
      */
     @Throws(
@@ -78,14 +79,17 @@ class SocialLinkService(
     )
     fun listGitHubRepositories(userId: UserId, page: Int): GitHubRepositoryPage {
         if (page < 1) throw InvalidInputException("쪽 번호는 1부터입니다")
-        return gitHubRepositoryLister.list(connectedGitHubAccountId(userId), page)
+        val gitHubAccountId = connectedGitHubAccountId(userId)
+        countRepositoryRequest(userId)
+        return gitHubRepositoryLister.list(gitHubAccountId, page)
     }
 
     /**
      * 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함)를 인가 code로 한 번에 읽는다(#77). 프로젝트 폼이 골라 넣고
-     * 서버는 목록을 저장하지 않는다. 인가한 GitHub 계정은 연결한 계정이어야 한다. 한 사용자가 10분에 10번까지 부를 수 있다.
+     * 서버는 목록을 저장하지 않는다. 인가한 GitHub 계정은 연결한 계정이어야 한다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
-     * @throws TooManyRequestsException 너무 자주 불렀을 때, GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
+     * @throws TooManyRequestsException 한 사용자가 너무 자주 불렀을 때(GITHUB_REPOSITORIES_RATE_LIMITED),
+     * GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
      * @throws ServiceUnavailableException 가져오기 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws InvalidInputException 허용하지 않은 redirectUri일 때, code가 틀렸거나 만료됐을 때(GITHUB_CODE_INVALID)
      * @throws ConflictException 인가한 GitHub 계정이 연결한 계정과 다를 때(GITHUB_ACCOUNT_MISMATCH)
@@ -104,7 +108,7 @@ class SocialLinkService(
         gitHubAuthorization: GitHubAuthorization,
     ): List<GitHubRepositorySummary> {
         val gitHubAccountId = connectedGitHubAccountId(userId)
-        countImport(userId)
+        countRepositoryRequest(userId)
         return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization)
     }
 
@@ -112,9 +116,10 @@ class SocialLinkService(
         profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
             ?: throw ProfileErrors.socialLinkNotConnected(SocialLinkType.GITHUB, userId)
 
-    // 호출마다 우리 GitHub App으로 토큰 교환과 API 호출을 하므로 사용자마다 횟수를 센다(틀린 code로 반복 호출하는 것을 막는다).
+    // 저장소 목록·가져오기는 호출마다 우리 앱 자격으로 GitHub를 부르므로(공개 목록은 앱 전체가 시간당 5000번을 나눠 쓴다)
+    // 한 사용자의 반복 호출이 한도를 태우지 않게 두 경로를 합쳐 사용자마다 센다.
     // 메모리에만 세어 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다(지금은 하나다). 지난 창은 맵이 커졌을 때만 치운다
-    private fun countImport(userId: UserId) {
+    private fun countRepositoryRequest(userId: UserId) {
         val now = Instant.now()
         if (imports.size > IMPORT_WINDOWS_TO_KEEP) imports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
         val window = imports.compute(userId) { _, current ->
@@ -126,20 +131,21 @@ class SocialLinkService(
         }
         if (window != null && window.count > IMPORT_LIMIT) {
             throw TooManyRequestsException(
-                "GitHub 저장소 가져오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
-                "GitHub repository import rate limited: $userId",
-                GitHubRepositoryImporter.RATE_LIMITED,
+                "GitHub 저장소를 너무 자주 불러왔습니다. 잠시 뒤 다시 시도해 주세요",
+                "GitHub repositories rate limited: $userId",
+                REPOSITORIES_RATE_LIMITED,
             )
         }
     }
 
-    // 한 사용자의 가져오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
+    // 한 사용자의 저장소 목록·가져오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
     private data class ImportWindow(val startedAt: Instant, val count: Int)
 
     private companion object {
-        // 저장소 가져오기: 한 사용자가 10분에 10번까지
+        // 저장소 목록·가져오기: 한 사용자가 10분에 30번까지(목록 한 쪽이 GitHub 호출 두 번이다)
         val IMPORT_WINDOW: Duration = Duration.ofMinutes(10)
-        const val IMPORT_LIMIT = 10
+        const val IMPORT_LIMIT = 30
+        const val REPOSITORIES_RATE_LIMITED = "GITHUB_REPOSITORIES_RATE_LIMITED"
         const val IMPORT_WINDOWS_TO_KEEP = 10_000
     }
 }
