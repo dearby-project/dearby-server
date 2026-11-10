@@ -27,7 +27,6 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
@@ -77,43 +76,40 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         now: LocalDateTime,
     ): Map<ProgramId, ProgramActivityStats> {
         if (ids.isEmpty()) return emptyMap()
-        return dslContext.select(ACTIVITIES.PROGRAM_ID, *countFields(now), max(RecruitmentConditions.referenceDate))
+        val counts = CountFields(now)
+        val latest = max(RecruitmentConditions.referenceDate).`as`("latest")
+        return dslContext.select(ACTIVITIES.PROGRAM_ID, counts.open, counts.upcoming, counts.closed, latest)
             .from(ACTIVITIES)
             .where(ACTIVITIES.PROGRAM_ID.`in`(ids))
             .groupBy(ACTIVITIES.PROGRAM_ID)
             .fetch()
             .associate { record ->
-                record.get(ACTIVITIES.PROGRAM_ID)!! to ProgramActivityStats(
-                    counts(record, 1),
-                    record.get(COUNT_FIELDS + 1, LocalDate::class.java),
-                )
+                record.get(ACTIVITIES.PROGRAM_ID)!! to ProgramActivityStats(counts.of(record), record.get(latest))
             }
     }
 
-    override fun countActivities(organizationId: OrganizationId, now: LocalDateTime): ActivityCounts = counts(
-        dslContext.select(*countFields(now))
-            .from(ACTIVITIES)
-            .where(
-                ACTIVITIES.PROGRAM_ID.`in`(
-                    select(PROGRAMS.ID).from(PROGRAMS).where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)),
-                ),
-            )
-            .fetchSingle(),
-        0,
-    )
+    override fun countActivities(organizationId: OrganizationId, now: LocalDateTime): ActivityCounts {
+        val counts = CountFields(now)
+        return counts.of(
+            dslContext.select(counts.open, counts.upcoming, counts.closed)
+                .from(ACTIVITIES)
+                .where(
+                    ACTIVITIES.PROGRAM_ID.`in`(
+                        select(PROGRAMS.ID).from(PROGRAMS).where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)),
+                    ),
+                )
+                .fetchSingle(),
+        )
+    }
 
-    // 모집 중·모집 예정·그 밖(지난 3년 안)의 수. 차례가 counts와 맞아야 한다
-    private fun countFields(now: LocalDateTime): Array<Field<Int>> = arrayOf(
-        count().filterWhere(RecruitmentConditions.open(now)),
-        count().filterWhere(RecruitmentConditions.upcoming(now)),
-        count().filterWhere(RecruitmentConditions.closedListed(now)),
-    )
+    // 모집 중·모집 예정·그 밖(지난 3년 안)의 수를 세는 칸과 그 칸으로 읽기
+    private class CountFields(now: LocalDateTime) {
+        val open: Field<Int> = count().filterWhere(RecruitmentConditions.open(now)).`as`("open")
+        val upcoming: Field<Int> = count().filterWhere(RecruitmentConditions.upcoming(now)).`as`("upcoming")
+        val closed: Field<Int> = count().filterWhere(RecruitmentConditions.closedListed(now)).`as`("closed")
 
-    private fun counts(record: Record, from: Int) = ActivityCounts(
-        record.get(from, Int::class.java),
-        record.get(from + 1, Int::class.java),
-        record.get(from + 2, Int::class.java),
-    )
+        fun of(record: Record) = ActivityCounts(record.get(open), record.get(upcoming), record.get(closed))
+    }
 
     // 그 프로그램의 활동 기준일 가운데 가장 늦은 날(활동이 없으면 null). 조직별 목록의 순서에 쓴다
     private fun latestActivityDate() = field(
@@ -243,6 +239,5 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         const val TAG_KEY = "program_tags_tag_id_fkey"
         const val NAME_KEY = "programs_organization_name_key"
         const val ACTIVITY_KEY = "activities_program_id_fkey" // 활동이 프로그램을 가리키는 외래 키(V23)
-        const val COUNT_FIELDS = 3 // countFields의 칸 수
     }
 }

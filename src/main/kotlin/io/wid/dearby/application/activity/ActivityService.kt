@@ -55,11 +55,12 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
     fun browse(status: RecruitmentStatus?, programId: ProgramId?, page: Int, size: Int): ActivitySummaryPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
-        if (programId != null && programId !in programService.find(listOf(programId), now)) {
+        val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
+        // 쪽의 프로그램과 거르는 프로그램을 한 번에 읽는다. 거르는 프로그램이 없으면 쪽은 비어 있다
+        val programs = programService.find(summaries.map { it.programId } + listOfNotNull(programId), now)
+        if (programId != null && programId !in programs) {
             throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
         }
-        val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
-        val programs = programService.find(summaries.map { it.programId }, now)
         return ActivitySummaryPage(
             summaries.map {
                 ActivitySummaryView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
