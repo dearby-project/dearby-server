@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.programs
 
 import io.wid.dearby.application.program.ProgramService
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
@@ -20,7 +21,8 @@ import java.util.UUID
 
 // 프로그램(docs/api/program.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자만(@RolesAllowed ADMIN).
 // 관리자 역할은 DB에서 직접 준다(user_roles). 형식이 틀린 본문은 인가보다 먼저 400이다(@Valid가 핸들러 호출 전에 돈다).
-// 조직별 목록은 조직 주소 아래에 두지만(README "주소") program이 organization을 참조하는 방향이라 이 컨트롤러가 받는다
+// 조직별 목록은 조직 주소 아래에 두지만(README "주소") program이 organization을 참조하는 방향이라 이 컨트롤러가 받는다.
+// 만들기·고치기는 로그인한 관리자를 받는다: 커버·로고 업로드 id(#130)는 그 사용자가 올린 것이어야 붙는다
 @RestController
 @RequestMapping("/v1")
 class ProgramController(private val programService: ProgramService) {
@@ -51,14 +53,14 @@ class ProgramController(private val programService: ProgramService) {
     @RolesAllowed(UserRole.Name.ADMIN)
     @PostMapping("/programs")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@Valid @RequestBody request: ProgramRequest) =
-        ProgramResponse.from(programService.create(request.toDraft()))
+    fun create(@Valid @RequestBody request: ProgramRequest, user: User) =
+        ProgramResponse.from(programService.create(user.id, request.toDraft()))
 
     // 전체 바꾸기. 만들기의 오류에 더해 없는 프로그램 404
     @RolesAllowed(UserRole.Name.ADMIN)
     @PutMapping("/programs/{id}")
-    fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ProgramRequest) =
-        ProgramResponse.from(programService.update(id, request.toDraft()))
+    fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ProgramRequest, user: User) =
+        ProgramResponse.from(programService.update(user.id, id, request.toDraft()))
 
     // 없는 프로그램 404, 활동이 있는 프로그램 409 HAS_ACTIVITIES
     @RolesAllowed(UserRole.Name.ADMIN)
