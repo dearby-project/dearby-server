@@ -21,7 +21,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 조직(organizations). 외래 키(parent_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다(PostgreSQL 기본 이름)
+// 조직(organizations). 외래 키(parent_id, 프로그램의 organization_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다
 @Repository
 class JooqOrganizationRepository(private val dslContext: DSLContext) : OrganizationRepository {
 
@@ -92,6 +92,12 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
                 "HAS_CHILDREN",
             )
 
+            PROGRAM_KEY -> ConflictException(
+                "프로그램이 있는 조직은 지울 수 없습니다. 프로그램을 먼저 옮기거나 지워 주세요",
+                "Organization has programs: $id",
+                "HAS_PROGRAMS",
+            )
+
             else -> e
         }
     }
@@ -145,7 +151,8 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     )
 
     private companion object {
-        const val PARENT_KEY = "organizations_parent_id_fkey"
+        const val PARENT_KEY = "organizations_parent_id_fkey" // PostgreSQL 기본 이름
+        const val PROGRAM_KEY = "programs_organization_id_fkey" // 프로그램이 조직을 가리키는 외래 키(V22)
         const val HIERARCHY_LOCK = "organizations.parent_id"
     }
 }
