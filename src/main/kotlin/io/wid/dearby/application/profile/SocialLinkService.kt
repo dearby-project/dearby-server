@@ -6,6 +6,8 @@ import io.wid.dearby.application.profile.required.GitHubRepositoryImport
 import io.wid.dearby.application.profile.required.GitHubRepositoryImporter
 import io.wid.dearby.application.profile.required.GitHubRepositoryLister
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
+import io.wid.dearby.application.profile.required.GitHubRepositorySummary
+import io.wid.dearby.application.verification.VerifiedItemService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -17,6 +19,8 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.ProfileErrors
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.verification.VerifiedItem
+import io.wid.dearby.domain.verification.VerifiedSource
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
@@ -25,13 +29,15 @@ import java.util.concurrent.ConcurrentHashMap
 // GitHub 연결(docs/api/profile.md "GitHub 연결")의 순서만 잡는다: GitHub 계정 확인(네트워크)을 트랜잭션 밖에서 끝내고
 // ProfileService.connectSocialLink(프로필 행을 잠근 트랜잭션)로 넣는다. 여기에는 @Transactional을 붙이지 않는다:
 // 네트워크 호출 동안 프로필 행을 잠그지 않으려는 것이고, 같은 빈 안에서 부르면 트랜잭션 프록시를 거치지 않아 빈을 나눴다
-// (AuthService와 UserService도 같다). 끊기·공개 여부는 네트워크가 없어 ProfileService를 바로 부른다
+// (AuthService와 UserService도 같다). 끊기·공개 여부는 네트워크가 없어 ProfileService를 바로 부른다.
+// 저장소 목록·가져오기는 돌려주는 저장소를 확인 기록으로 남긴다(VerifiedItemService, #82): 프로젝트를 저장할 때 그 목록에 있던 저장소인지 본다
 @Service
 class SocialLinkService(
     private val gitHubAccountVerifier: GitHubAccountVerifier,
     private val gitHubRepositoryLister: GitHubRepositoryLister,
     private val gitHubRepositoryImporter: GitHubRepositoryImporter,
     private val profileService: ProfileService,
+    private val verifiedItemService: VerifiedItemService,
 ) {
 
     private val imports = ConcurrentHashMap<UserId, ImportWindow>()
@@ -62,6 +68,7 @@ class SocialLinkService(
 
     /**
      * 연결한 GitHub 계정의 공개 저장소 한 쪽(#77). 프로젝트 폼이 골라 넣는다. 프로필을 읽고(트랜잭션은 그 안에서 끝난다) GitHub를 부른다.
+     * 돌려주는 저장소는 확인 기록으로 남긴다(#82).
      * @throws InvalidInputException 쪽 번호가 1보다 작을 때
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED),
      * 연결한 GitHub 계정이 없어졌을 때(GITHUB_ACCOUNT_NOT_FOUND)
@@ -81,12 +88,12 @@ class SocialLinkService(
         if (page < 1) throw InvalidInputException("쪽 번호는 1부터입니다")
         val gitHubAccountId = connectedGitHubAccountId(userId)
         countRepositoryRequest(userId)
-        return gitHubRepositoryLister.list(gitHubAccountId, page)
+        return gitHubRepositoryLister.list(gitHubAccountId, page).also { record(userId, it.items) }
     }
 
     /**
-     * 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함)를 인가 code로 한 번에 읽는다(#77). 프로젝트 폼이 골라 넣고
-     * 서버는 목록을 저장하지 않는다. 인가한 GitHub 계정은 연결한 계정이어야 한다.
+     * 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함)를 인가 code로 한 번에 읽는다(#77). 프로젝트 폼이 골라 넣는다.
+     * 서버는 돌려주는 저장소의 이름과 owned만 확인 기록으로 남긴다(#82). 인가한 GitHub 계정은 연결한 계정이어야 한다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
      * @throws TooManyRequestsException 한 사용자가 너무 자주 불렀을 때(GITHUB_REPOSITORIES_RATE_LIMITED),
      * GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
@@ -106,8 +113,16 @@ class SocialLinkService(
     fun importGitHubRepositories(userId: UserId, gitHubAuthorization: GitHubAuthorization): GitHubRepositoryImport {
         val gitHubAccountId = connectedGitHubAccountId(userId)
         countRepositoryRequest(userId)
-        return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization)
+        return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization).also { record(userId, it.items) }
     }
+
+    // 사용자에게 돌려주는 저장소마다 (소유자/저장소, owned)를 남긴다. 클라이언트가 보낸 값이 아니라 GitHub가 준 목록이다
+    private fun record(userId: UserId, gitHubRepositorySummaries: List<GitHubRepositorySummary>) =
+        verifiedItemService.record(
+            userId,
+            VerifiedSource.GITHUB,
+            gitHubRepositorySummaries.map { VerifiedItem(it.fullName, it.owned) },
+        )
 
     private fun connectedGitHubAccountId(userId: UserId): String =
         profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId

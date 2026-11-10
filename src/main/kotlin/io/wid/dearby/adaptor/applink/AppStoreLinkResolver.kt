@@ -1,10 +1,12 @@
 package io.wid.dearby.adaptor.applink
 
 import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.ConsoleItem
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.AppListing
+import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.RelatedApp
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -57,6 +59,9 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
             firstReleasedAt = app.text("releaseDate")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() },
         )
     }
+
+    // App Store Connect 목록의 키는 앱 번호다. 나라가 붙은 주소도 같은 앱이다
+    override fun consoleItem(url: String) = ConsoleItem(AppSource.APP_STORE_CONNECT, appPath(URI(url)).appId)
 
     private fun appPath(uri: URI): AppPath {
         val match = APP_PATH.matchEntire(uri.path.orEmpty())

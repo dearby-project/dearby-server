@@ -144,6 +144,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
                 .set(PROJECT_GITHUB_REPOSITORIES.POSITION, position)
                 .set(PROJECT_GITHUB_REPOSITORIES.FULL_NAME, gitHubRepository.fullName)
                 .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole.name)
+                .set(PROJECT_GITHUB_REPOSITORIES.VERIFIED, gitHubRepository.verified)
                 .execute()
         }
     }
@@ -187,7 +188,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
     )
 
     private fun gitHubRepository(record: ProjectGithubRepositoriesRecord) =
-        GitHubRepository(record.fullName!!, RepositoryRole.valueOf(record.repositoryRole!!))
+        GitHubRepository(record.fullName!!, RepositoryRole.valueOf(record.repositoryRole!!), record.verified!!)
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 

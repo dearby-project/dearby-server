@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.applink
 
 import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.ConsoleItem
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.AppListing
+import io.wid.dearby.domain.project.AppSource
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
 import java.net.URI
@@ -26,6 +28,9 @@ class GooglePlayLinkResolver : AppLinkResolver {
     }
 
     override fun lookup(url: String): AppListing? = null
+
+    // Play Console 목록의 키는 패키지 이름이다(저장하는 주소의 id)
+    override fun consoleItem(url: String) = ConsoleItem(AppSource.PLAY_CONSOLE, url.substringAfter("$DETAILS_PATH?id="))
 
     companion object {
         private const val STORE_URL = "https://play.google.com"

@@ -3,8 +3,8 @@
 2026-11-09 결정: 프로젝트는 user·profile과 별개 도메인이다. 주인 사용자(user)만 참조하고 profile과는 서로 참조하지 않는다. 1단계(fixabley/dearby-server#10)는 내 프로젝트만 다룬다. 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
-* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다(넣은 뒤에는 링크로 넣은 앱과 같다). 콘솔(App Store Connect·Play Console)로 확인한 표시는 2단계다.
-* GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 확인 표시는 2단계다.
+* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다. 서버는 돌려준 목록을 기록해 두고, 저장할 때 그 목록에 있던 앱에만 `appSource`를 콘솔 값으로 붙인다(아래 "확인 기록", #82).
+* GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 서버가 돌려준 저장소 목록에 있던 저장소는 저장할 때 `verified`가 true가 된다(아래 "확인 기록", #82).
 
 ## 공통
 
@@ -46,12 +46,12 @@
   "to": null,
   "relatedApps": [
     {"appLinkType": "APP_STORE", "appPlatform": "IOS", "url": "https://apps.apple.com/kr/app/id362057947", "name": "카카오톡 KakaoTalk", "iconUrl": "https://is1-ssl.mzstatic.com/…/512x512bb.jpg", "developer": "Kakao Corp.", "released": true, "appSource": "LINK"},
-    {"appLinkType": "GOOGLE_PLAY", "appPlatform": "ANDROID", "url": "https://play.google.com/store/apps/details?id=com.example.moa", "name": "모아 가계부", "iconUrl": null, "developer": null, "released": null, "appSource": "LINK"},
+    {"appLinkType": "GOOGLE_PLAY", "appPlatform": "ANDROID", "url": "https://play.google.com/store/apps/details?id=com.example.moa", "name": "모아 가계부", "iconUrl": null, "developer": null, "released": null, "appSource": "PLAY_CONSOLE"},
     {"appLinkType": "WEB", "appPlatform": "WEB", "url": "https://moa.app", "name": "moa.app", "iconUrl": null, "developer": null, "released": null, "appSource": "LINK"}
   ],
   "gitHubRepositories": [
-    {"fullName": "doyun/moa-ios", "repositoryRole": "OWNER"},
-    {"fullName": "doyun/moa-android", "repositoryRole": "CONTRIBUTOR"}
+    {"fullName": "doyun/moa-ios", "repositoryRole": "OWNER", "verified": true},
+    {"fullName": "doyun/moa-android", "repositoryRole": "CONTRIBUTOR", "verified": false}
   ]
 }
 ```
@@ -65,8 +65,9 @@
 | `relatedApps[].url` | 저장하는 모양으로 바꾼 주소 |
 | `relatedApps[].iconUrl` | App Store가 준 아이콘의 원격 주소. 그 밖은 null(화면은 첫 글자) |
 | `relatedApps[].released` | App Store에서 조회되면 true(출시). Google Play·웹과 App Store에서 찾지 못한 앱은 알 수 없어 null |
-| `relatedApps[].appSource` | 어떻게 넣었는지. 1단계는 모두 `LINK`이고 화면에 직접 입력으로 표시한다. 2단계에서 콘솔로 불러온 앱의 값이 더해진다 |
-| `gitHubRepositories` | GitHub 저장소(넣은 순서). `repositoryRole`은 `OWNER`(소유자)·`CONTRIBUTOR`(기여자) |
+| `relatedApps[].appSource` | 어떻게 넣었는지: `LINK`(직접 입력)·`PLAY_CONSOLE`(Play Console에서 불러옴)·`APP_STORE_CONNECT`(App Store Connect에서 불러옴). 서버가 정한다(아래 "확인 기록") |
+| `gitHubRepositories` | GitHub 저장소(넣은 순서). `repositoryRole`은 `OWNER`(소유자)·`CONTRIBUTOR`(기여자)이고 사용자가 고른 값이다 |
+| `gitHubRepositories[].verified` | 서버가 GitHub에서 받아 이 사용자에게 돌려준 저장소 목록에 있던 저장소면 true. 서버가 정한다(아래 "확인 기록") |
 
 ### 만들기·고치기 본문
 
@@ -91,7 +92,7 @@
     * App Store 앱에도 이름을 함께 보내 두면 찾지 못했을 때 그 이름으로 저장한다.
 * `gitHubRepositories`: 10개까지. 아래 "GitHub 저장소".
 * `relatedApps`·`gitHubRepositories`를 빼면 빈 목록이다. 가장 작은 본문은 `{"name": "…", "from": "2025-03"}`이다.
-* 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released` 등)은 무시한다.
+* 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released`·`appSource`, 저장소의 `verified` 등)은 무시한다. `appSource`와 `verified`는 무엇을 보내도 서버가 확인 기록으로 다시 정한다.
 
 ## 관련 앱
 
@@ -156,10 +157,10 @@
         * 2026-11-10 다시 확인: 참조 문서도 같다("When `ux_mode: 'popup'` is used this parameter is ignored and `redirect_uri` defaults to the origin of the page that calls `initCodeClient`", [JS 참조](https://developers.google.com/identity/oauth2/web/reference/js-reference)). 옛 라이브러리에서 쓰던 `postmessage`라는 값은 구글의 지금 문서(위 두 페이지, [옮기기 안내](https://developers.google.com/identity/oauth2/web/guides/migration-to-gis), [옛 서버 흐름](https://developers.google.com/identity/sign-in/web/server-side-flow))에 없다. 실제 구글로 교환해 보지는 못했다. origin으로 교환이 거절되면 서버를 고치지 않고 `GOOGLE_PLAY_REDIRECT_URIS`에 `postmessage`를 더해 웹이 그 값을 `redirectUri`로 보내면 된다(서버는 받은 값을 그대로 구글에 넘긴다).
     * iOS: Info.plist의 `GIDServerClientID`에 웹 클라이언트 id를 두고 `addScopes`로 범위를 더한 결과의 `serverAuthCode`를 보낸다([iOS 서버 접근](https://developers.google.com/identity/sign-in/ios/offline-access)). Android: `AuthorizationRequest`에 범위와 `requestOfflineAccess(웹 클라이언트 id)`를 넣어 받은 `serverAuthCode`를 보낸다. 앱은 `redirectUri`를 보내지 않고 서버는 빈 `redirect_uri`로 바꾼다(위 iOS 안내의 예제: "If you don't have a web version of your app, you can specify an empty string").
 * 서버는 code를 `https://oauth2.googleapis.com/token`에서 client secret으로 access token으로 바꾸고, Play Developer Reporting API `GET https://playdeveloperreporting.googleapis.com/v1beta1/apps:search`("Searches for Apps accessible by the user", [참조](https://developers.google.com/play/developer/reporting/reference/rest/v1beta1/apps/search))를 `pageSize=1000`으로 끝 쪽(`nextPageToken`이 없을 때)까지 읽는다. 5쪽(5000개)에서 끊는다.
-* code를 받는 까닭(2026-11-10): access token을 받으면 그 토큰이 우리 OAuth 클라이언트의 동의에서 나왔는지 서버가 확인해야 하는데, 구글의 `tokeninfo`는 ID 토큰용으로만 문서에 있고 "not suitable for use in production code"라고 적혀 있다([OpenID Connect 참조](https://developers.google.com/identity/openid-connect/reference), [서버 인증](https://developers.google.com/identity/sign-in/web/backend-auth)). code는 발급받은 클라이언트의 secret으로만 바뀌므로 따로 확인할 것이 없다. 이 사실이 뒤에 콘솔 확인 표시를 붙일 근거가 된다.
-* code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다. 다시 불러오려면 인가를 다시 받는다. code를 주소에 싣지 않으려고 저장하지 않는 조회지만 POST다.
+* code를 받는 까닭(2026-11-10): access token을 받으면 그 토큰이 우리 OAuth 클라이언트의 동의에서 나왔는지 서버가 확인해야 하는데, 구글의 `tokeninfo`는 ID 토큰용으로만 문서에 있고 "not suitable for use in production code"라고 적혀 있다([OpenID Connect 참조](https://developers.google.com/identity/openid-connect/reference), [서버 인증](https://developers.google.com/identity/sign-in/web/backend-auth)). code는 발급받은 클라이언트의 secret으로만 바뀌므로 따로 확인할 것이 없다. 이 사실이 콘솔 값(`appSource: "PLAY_CONSOLE"`)을 붙이는 근거다.
+* code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다. 다시 불러오려면 인가를 다시 받는다. code를 주소에 싣지 않으려고 조회지만 POST다.
 * `items`는 구글이 준 순서다. `name`은 Play Console에 적힌 최신 제목(`displayName`, 200자까지)이고 비어 있으면 null이다. `url`은 저장하는 모양의 스토어 주소다. 아이콘·출시 여부는 이 API에 없다. 패키지 이름이 스토어 주소 규칙에 맞지 않는 앱은 뺀다. 접근할 수 있는 앱이 없으면 빈 목록이다.
-* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 지금은 다른 Google Play 앱과 똑같이 `appSource: "LINK"`로 저장된다. 콘솔로 불러온 앱이라는 표시는 클라이언트가 보낸 값을 믿을 수 없어 아직 두지 않았다(아래 "2단계로 미룬 것").
+* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 서버는 돌려주는 앱의 `packageName`을 확인 기록으로 남기고, 저장할 때 그 기록과 맞는 Google Play 앱을 `appSource: "PLAY_CONSOLE"`로 저장한다(아래 "확인 기록"). 본문에 표시를 따로 보낼 필요가 없고 보내도 읽지 않는다.
 * 구글 code·토큰·응답 본문은 로그에 남기지 않는다(상태 코드와 구글 오류 이름만).
 
 | 상태·`code` | 언제 | 화면 |
@@ -208,8 +209,8 @@
     * 실제 Apple이 이 `scope`와 요청을 맞는 것으로 보는지는 확인하지 못했다(가짜 서버로만 확인). 맞지 않으면 Apple이 401을 주어 `APP_STORE_CONNECT_TOKEN_REJECTED`가 된다.
 * 다음 쪽은 따라가지 않는다(`scope`가 위 요청 줄 하나만 허용한다). 첫 쪽 200개만 주고, Apple 응답에 `links.next`가 있으면 `truncated`가 true다.
 * `items`는 Apple이 준 순서다. `appId`는 앱 번호(Apple ID), `name`은 App Store Connect에 적힌 이름(200자까지)이고 비어 있으면 null이다. `bundleId`가 없으면 null이다. `url`은 저장하는 모양의 스토어 주소 `https://apps.apple.com/app/id{appId}`다(나라 없음). 앱 번호가 숫자가 아닌 항목은 뺀다. 볼 수 있는 앱이 없으면 빈 목록이다.
-* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 저장할 때는 다른 App Store 주소와 똑같이 공개 조회를 한다: 출시된 앱은 공개 조회한 이름·아이콘으로, 출시 전이라 조회되지 않는 앱은 함께 보낸 이름으로 저장된다(위 "App Store 공개 조회"). `appSource`는 `LINK`다. 콘솔로 불러온 앱이라는 표시는 아직 두지 않았다(아래 "2단계로 미룬 것").
-* JWT는 저장하지 않고 로그에도 남기지 않는다(상태 코드와 Apple 오류 이름, 거절한 까닭의 이름만). 요청 본문 타입의 `toString`에도 실리지 않게 했다.
+* 고른 앱은 `url`과 `name`을 만들기·고치기 본문의 `relatedApps`에 그대로 넣는다(`name`이 null이면 폼이 이름을 받는다). 저장할 때는 다른 App Store 주소와 똑같이 공개 조회를 한다: 출시된 앱은 공개 조회한 이름·아이콘으로, 출시 전이라 조회되지 않는 앱은 함께 보낸 이름으로 저장된다(위 "App Store 공개 조회"). 서버는 돌려주는 앱의 `appId`를 확인 기록으로 남기고, 저장할 때 주소의 앱 번호가 그 기록과 맞는 App Store 앱을 `appSource: "APP_STORE_CONNECT"`로 저장한다(아래 "확인 기록"). 나라가 붙은 주소(`/kr/app/id…`)도 같은 앱이다.
+* JWT는 저장하지 않고(남기는 것은 앱 번호뿐이다) 로그에도 남기지 않는다(상태 코드와 Apple 오류 이름, 거절한 까닭의 이름만). 요청 본문 타입의 `toString`에도 실리지 않게 했다.
 
 | 상태·`code` | 언제 | 화면 |
 | --- | --- | --- |
@@ -227,6 +228,41 @@
 * `fullName`은 `소유자/저장소`다. 소유자는 영문·숫자로 시작하고 영문·숫자·`_`·`-`로 39자까지, 저장소는 영문·숫자·`.`·`_`·`-`로 100자까지다(`.`과 `..`은 안 된다). 틀리면 400이고 `detail`에 칸 이름(`gitHubRepositories[0].fullName`)이 붙는다.
 * `repositoryRole`은 `OWNER`·`CONTRIBUTOR` 중 사용자가 고른 값이다. 다른 값이면 본문을 읽을 수 없어 400이다.
 * 한 프로젝트에 같은 저장소는 한 번만 넣는다. 대소문자를 무시하고 비교한다(`Doyun/Moa`와 `doyun/moa`는 같다).
+* `verified`는 응답에만 있다. 서버가 GitHub에서 받아 이 사용자에게 돌려준 저장소 목록([프로필 API](profile.md) "GitHub 저장소 목록·가져오기")에 있던 저장소면 true다(아래 "확인 기록"). 직접 입력한 저장소는 false다.
+
+## 확인 기록
+
+2026-11-10(#82): 목록에서 골라 넣은 항목이 정말 그 목록에 있었는지를 서버가 안다. 클라이언트가 보낸 표시나 출처는 믿지 않는다.
+
+* 서버가 바깥에서 목록을 받아 돌려주는 세 곳에서, 돌려주는 항목마다 (사용자, 출처, 항목 키, 확인 시각)을 남긴다. 같은 항목을 다시 받으면 시각(GitHub는 `owned`도)만 새로 한다. 이름·번들 ID 같은 다른 칸은 남기지 않는다.
+
+| 출처 | 남기는 곳 | 항목 키 | 붙는 값 |
+| --- | --- | --- | --- |
+| `PLAY_CONSOLE` | `POST /v1/related-apps/google-play` | `packageName` | 관련 앱의 `appSource: "PLAY_CONSOLE"` |
+| `APP_STORE_CONNECT` | `POST /v1/related-apps/app-store-connect` | `appId`(앱 번호) | 관련 앱의 `appSource: "APP_STORE_CONNECT"` |
+| `GITHUB` | `GET`·`POST /v1/social-links/github/repositories` | 소문자로 바꾼 `fullName`, 그리고 그 목록의 `owned` | 저장소의 `verified: true` |
+
+* 만들기·고치기에서 서버가 본문의 항목마다 그 사용자의 기록을 찾아 값을 정한다.
+    * Google Play 앱: 주소의 패키지 이름이 `PLAY_CONSOLE` 기록에 있으면 `PLAY_CONSOLE`, 없으면 `LINK`. 패키지 이름은 대소문자를 가린다.
+    * App Store 앱: 주소의 앱 번호가 `APP_STORE_CONNECT` 기록에 있으면 `APP_STORE_CONNECT`, 없으면 `LINK`. 나라는 보지 않는다.
+    * 웹 주소는 늘 `LINK`다.
+    * GitHub 저장소: `fullName`이 `GITHUB` 기록에 있으면(대소문자 무시) `verified`가 true다. 다만 `repositoryRole`이 `OWNER`인데 기록의 `owned`가 false면 false다. `repositoryRole`은 사용자가 고른 그대로 둔다.
+* 기록은 사용자마다 따로다. 다른 사용자가 받은 목록의 항목은 내 프로젝트에서 확인 값이 되지 않는다.
+* 목록을 먼저 받고 저장해야 값이 붙는다. 직접 입력으로 저장한 뒤에 목록을 받았다면 그 프로젝트를 다시 저장(고치기)할 때 붙는다. 저장해 둔 다른 프로젝트는 스스로 바뀌지 않는다.
+* 고치기: 이미 확인 값으로 저장한 항목이 본문에 그대로 있으면 값을 그대로 둔다(관련 앱은 같은 주소, 저장소는 같은 이름과 같은 역할). 저장소의 역할을 바꾸면 기록으로 다시 정한다. 본문에서 빼면 지워지고, 다시 넣으면 기록으로 다시 정한다.
+    * 그래서 저장한 뒤 GitHub에서 소유자가 바뀌어 다시 받은 목록의 `owned`가 false가 돼도, 이미 `OWNER`로 확인해 저장한 저장소는 true로 남는다. 새로 넣거나 역할을 바꾸면 지금 기록을 따른다.
+* 기록에 유효 기간은 없다(시점 증명). 사용자가 지울 수도 없다. 탈퇴 30일 뒤 프로젝트와 함께 파기한다([로그인 API](auth.md) "보관과 파기").
+* 미리 보기(`GET /v1/related-apps/preview`)의 `appSource`는 늘 `LINK`다(기록을 보지 않는다).
+
+### 증명 범위
+
+확인 값이 말하는 것은 "그 시점에 그 계정·키로 그 항목에 접근할 수 있었다"까지다. 그 앱·저장소를 만든 사람이라는 증명이 아니다.
+
+* `PLAY_CONSOLE`: 사용자가 인가한 구글 계정이 Play Console에서 그 앱에 접근할 수 있었다. 남의 개발자 계정에 초대받은 사람(마케팅·QA 권한 등)의 앱도 같은 값이다.
+* `APP_STORE_CONNECT`: 사용자가 보낸 JWT를 Apple이 받아들였고 그 키가 그 앱을 볼 수 있었다. 서버는 서명을 확인하지 못하고 Apple이 확인한다. 팀 키를 건네받은 사람도 같은 값이다.
+* `GITHUB`: 공개 목록(GET)은 연결한 GitHub 계정의 공개 저장소 목록에 있었다는 것, 가져오기(POST)는 연결한 계정과 Dearby GitHub App이 함께 접근할 수 있었다는 것이다. 포크도 포함된다. 기여(커밋)를 했는지는 보지 않는다. `OWNER`의 확인은 저장소 소유자가 연결한 계정이라는 것(조직 저장소는 false)까지다.
+* 지금도 접근할 수 있는지는 말하지 않는다. 권한을 잃거나 GitHub 연결을 끊거나 다른 GitHub 계정으로 다시 연결해도 옛 기록과 저장한 값은 남는다.
+* 사용자가 직접 입력한 주소·이름이 그 뒤에 받은 목록과 맞아도 값이 붙는다. 목록 화면에서 골랐는지는 서버가 알 수 없고 알 필요도 없다(목록에 있었다는 사실은 같다).
 
 ## 오류
 
@@ -245,20 +281,21 @@
 
 ## 저장
 
-`V5__project.sql`이 만들고 `V14__soft_delete.sql`이 `deleted_at`을 더했다. 이름은 snake_case로 쓴다.
+`V5__project.sql`이 만들고 `V14__soft_delete.sql`이 `deleted_at`을 더했다. `V19__verified_items.sql`이 확인 기록 표와 `app_source`의 콘솔 값, 저장소의 `verified`를 더했다(그 전에 저장한 앱은 `LINK`, 저장소는 false 그대로다). 이름은 snake_case로 쓴다.
 
 * `projects`: 주인(`user_id`, 사용자를 지우면 함께 지워진다), 이름, 작업 기간(`period_from`·`period_to`, 그달 1일의 date), 목록 순서(`position`), 만든·고친 시각, 지운 시각(`deleted_at`).
 * 탈퇴한 계정의 프로젝트는 그대로 두고(탈퇴하면 로그인 연결이 끊겨 그 계정으로 로그인하지 못한다) 탈퇴 30일 뒤 하루 한 번 작업이 지운다.
 * `project_related_apps`: 프로젝트 안 순서(`position`)가 키다. 링크 종류·플랫폼·주소·이름·아이콘 주소·개발자·출시·넣은 방법(`app_source`).
-* `project_github_repositories`: 프로젝트 안 순서(`position`)가 키다. `full_name`·`repository_role`.
+* `project_github_repositories`: 프로젝트 안 순서(`position`)가 키다. `full_name`·`repository_role`·`verified`.
+* `verified_items`: 확인 기록. (`user_id`, `verified_source`, `item_key`)가 키다. `verified_source`는 `PLAY_CONSOLE`·`APP_STORE_CONNECT`·`GITHUB`, `item_key`는 200자까지(넘는 키는 남기지 않는다), `owned`(GitHub만, 앱은 null), `verified_at`. 사용자를 지우면 함께 지워진다. 프로젝트와는 이어져 있지 않다(프로젝트를 지워도 기록은 남는다).
 * 고치기는 프로젝트 행을 잠근 뒤 관련 앱·저장소를 지우고 다시 넣는다. 그래서 관련 앱·저장소에는 따로 id가 없고 API에도 내지 않는다.
 
 ## 2단계로 미룬 것
 
-* App Store Connect로 불러온 앱의 확인 표시와 출시·미출시 확인(#39). 목록은 위 "App Store Connect에서 불러오기"로 한다(첫 쪽 200개까지, 다음 쪽 읽기는 없다)
-* Play Console로 불러온 앱의 확인 표시(`appSource`에 값 더하기). 목록은 위 "Play Console에서 불러오기"로 한다. 표시는 서버가 확인한 사실로만 저장해야 한다: 목록을 줄 때 서버가 (사용자, 패키지 이름)을 확인한 것으로 적어 두고 저장할 때 그 기록과 맞는 Google Play 앱에만 표시하는 방법이 후보다
+* App Store Connect로 불러온 앱의 출시·미출시 확인(#39), 첫 쪽(200개) 뒤의 앱 읽기. 불러온 앱이라는 값은 위 "확인 기록"으로 붙는다(#82)
+* 확인 값을 다시 확인하기(지금도 접근할 수 있는지), 기록 지우기·유효 기간, 작성자·기여 증명. 지금 값은 시점 증명이다(위 "증명 범위")
 * 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
 * 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)
 * Google Play 공개 정보 읽기
-* GitHub 연결로 저장소 확인 표시. 목록은 [프로필 API](profile.md) "GitHub 저장소 목록·가져오기"로 한다. 표시는 저장할 때 서버가 그 저장소의 소유자·협력자를 GitHub에 다시 물어 확인한 것만 붙여야 한다
+* 저장할 때 GitHub에 그 저장소의 소유자·협력자를 다시 물어 확인하기. 지금 `verified`는 목록에 있었다는 기록으로 붙인다(#82, 위 "확인 기록")
 * 다른 사람에게 보이기(명함에서 프로젝트를 켰을 때)
