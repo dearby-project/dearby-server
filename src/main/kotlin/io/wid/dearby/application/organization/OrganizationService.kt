@@ -1,11 +1,18 @@
 package io.wid.dearby.application.organization
 
 import io.wid.dearby.application.organization.required.OrganizationRepository
+import io.wid.dearby.application.upload.AttachedFile
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.upload.UploadId
+import io.wid.dearby.domain.upload.UploadPurpose
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -15,9 +22,14 @@ import java.util.UUID
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
 // 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
 // 상위 조직은 여러 단계일 수 있다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
-// 조회 결과의 로고는 보여 줄 로고다: 위쪽 조직들을 한 번에 읽어 넘기면 Organization.displayLogoUrl이 정한다
+// 조회 결과의 로고는 보여 줄 로고다: 위쪽 조직들을 한 번에 읽어 넘기면 Organization.displayLogoUrl이 정한다.
+// 올린 로고(#130)는 만들기·고치기가 UploadService.attachAndSave로 붙여 그 공개 주소를 logoUrl로 저장한다. 그래서 그 둘에는
+// @Transactional을 붙이지 않고 attachAndSave가 트랜잭션을 연다(로고 붙이기는 트랜잭션과 잠금 밖에서 한다)
 @Service
-class OrganizationService(private val organizationRepository: OrganizationRepository) {
+class OrganizationService(
+    private val organizationRepository: OrganizationRepository,
+    private val uploadService: UploadService,
+) {
 
     /**
      * id로 찾은 조직과 상위 조직 사슬.
@@ -65,40 +77,51 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
     }
 
     /**
-     * 조직을 만든다. id와 만든 시각은 서버가 정한다.
-     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때
+     * 조직을 만든다. id와 만든 시각은 서버가 정한다. logoUploadId가 있으면 그 로고(ORGANIZATION_LOGO, userId가 올린 것만)를 붙인다.
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
+     * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 로고를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
-    @Throws(InvalidInputException::class)
-    @Transactional
-    fun create(organizationDraft: OrganizationDraft): OrganizationDetail {
-        val organization = with(organizationDraft) {
-            Organization.create(UUID.randomUUID(), name, parentId, logoUrl, brandColor, initial)
+    @Throws(InvalidInputException::class, UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun create(userId: UserId, organizationDraft: OrganizationDraft): OrganizationDetail =
+        uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
+            val organization = with(organizationDraft) {
+                Organization.create(UUID.randomUUID(), name, parentId, logoUrl(attached), brandColor, initial)
+            }
+            organizationRepository.create(organization, OffsetDateTime.now(ZoneOffset.UTC))
+            detail(organization)
         }
-        organizationRepository.create(organization, OffsetDateTime.now(ZoneOffset.UTC))
-        return detail(organization)
-    }
 
     /**
      * 조직의 값을 모두 바꾼다. 조직 행을 잠그고 읽는다. 상위 조직을 고르면 먼저 다른 계층 바꾸기를 기다리게 한 뒤
      * 새 상위 조직의 위쪽 경로를 모아 넘기고, 순환인지는 Organization.moveUnder가 본다.
-     * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다.
+     * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다. logoUploadId가 있으면 그 로고를 붙인다(만들기와 같다).
+     * 바뀐 옛 로고의 공개 파일은 저장소에 남는다(삭제 권한이 없다).
      * @throws NotFoundException 없는 조직일 때
-     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
+     * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
+     * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 로고를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
-    @Throws(NotFoundException::class, InvalidInputException::class)
-    @Transactional
-    fun update(id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
-        if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
-        val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
-        val parentPath = organizationDraft.parentId?.let {
-            pathUpFrom(it, withAncestors(listOf(it)))
-        }.orEmpty().map { it.id }
-        val organization = with(organizationDraft) {
-            current.edit(name, logoUrl, brandColor, initial).moveUnder(parentId, parentPath)
+    @Throws(
+        NotFoundException::class,
+        InvalidInputException::class,
+        UpstreamFailedException::class,
+        ServiceUnavailableException::class,
+    )
+    fun update(userId: UserId, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail =
+        uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
+            if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
+            val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
+            val parentPath = organizationDraft.parentId?.let {
+                pathUpFrom(it, withAncestors(listOf(it)))
+            }.orEmpty().map { it.id }
+            val organization = with(organizationDraft) {
+                current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath)
+            }
+            organizationRepository.update(organization)
+            detail(organization)
         }
-        organizationRepository.update(organization)
-        return detail(organization)
-    }
 
     /**
      * 조직을 지운다.
@@ -156,6 +179,13 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
         return page.toLong() * size
     }
+
+    private fun uploads(organizationDraft: OrganizationDraft) =
+        listOfNotNull(organizationDraft.logoUploadId?.let { it to UploadPurpose.ORGANIZATION_LOGO })
+
+    // 올린 로고면 붙인 공개 주소, 아니면 보낸 주소
+    private fun OrganizationDraft.logoUrl(attached: Map<UploadId, AttachedFile>) =
+        logoUploadId?.let { attached.getValue(it).url } ?: logoUrl
 
     private fun notFound(id: OrganizationId) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $id")
 
