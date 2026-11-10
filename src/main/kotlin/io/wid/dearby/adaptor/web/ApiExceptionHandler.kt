@@ -6,6 +6,7 @@ import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -61,6 +62,9 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(ConflictException::class)
     fun conflict(e: ConflictException) = problem(HttpStatus.CONFLICT, e.detail, e, e.code)
+
+    @ExceptionHandler(TooManyRequestsException::class)
+    fun tooManyRequests(e: TooManyRequestsException) = problem(HttpStatus.TOO_MANY_REQUESTS, e.detail, e, e.code)
 
     @ExceptionHandler(UpstreamFailedException::class)
     fun upstreamFailed(e: UpstreamFailedException) = problem(HttpStatus.BAD_GATEWAY, e.detail, e)
