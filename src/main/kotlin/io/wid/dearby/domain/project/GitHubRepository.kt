@@ -3,13 +3,13 @@ package io.wid.dearby.domain.project
 import io.wid.dearby.domain.verification.VerifiedItem
 import java.time.OffsetDateTime
 
-// 프로젝트의 GitHub 저장소: 소유자/저장소와 사용자가 고른 내 역할, 서버가 GitHub에서 받은 저장소 목록에 있던 저장소인지(verified, #82),
+// 프로젝트의 GitHub 저장소: 소유자/저장소, 서버가 정한 내 역할(정하지 못하면 null), 서버가 역할을 확인했는지(verified),
 // 서버가 GitHub에서 센 그 사용자의 기여 수(커밋·이슈·PR)와 센 시각(#84).
-// verified는 그 시점에 연결한 GitHub 계정으로 그 저장소에 접근할 수 있었다는 것까지이고 작성자 증명이 아니다.
-// 기여 수는 verified와 따로다: 세지 않았거나 얻지 못한 칸은 null이고, 숫자가 있다고 verified가 되지 않는다
+// 역할도 숫자도 사용자가 보낸 값이 아니라 서버가 GitHub에서 받은 기록으로만 정한다.
+// verified는 "서버가 이 역할을 확인했다"이다. 2026-11-10 전에 사용자가 고른 역할로 저장한 저장소는 역할이 있어도 false일 수 있다
 data class GitHubRepository(
     val fullName: String,
-    val repositoryRole: RepositoryRole,
+    val repositoryRole: RepositoryRole? = null,
     val verified: Boolean = false,
     val commitCount: Int? = null,
     val issueCount: Int? = null,
@@ -17,11 +17,25 @@ data class GitHubRepository(
     val countedAt: OffsetDateTime? = null,
 ) {
 
-    // 확인 기록(그 사용자가 받은 저장소 목록에 있던 항목, 없으면 null)으로 확인 여부를 정한다. 역할은 사용자가 고른 대로 둔다.
-    // 소유자라고 골랐는데 목록에서는 소유자가 아니었으면(owned false) 확인으로 치지 않는다
-    fun verifiedBy(verifiedItem: VerifiedItem?) = copy(
-        verified = verifiedItem != null && (repositoryRole != RepositoryRole.OWNER || verifiedItem.owned == true),
-    )
+    // 역할과 확인 여부를 정한다. listed: 그 사용자가 받은 저장소 목록의 기록, counted: 그 저장소를 센 기록(둘 다 없으면 null),
+    // saved: 이미 저장한 저장소(만들기와 새로 넣은 저장소는 null).
+    // 소유자: 목록이나 세기 기록에서 저장소의 소유 계정이 연결한 GitHub 계정이었다(owned). 조직 저장소는 소유자가 되지 않는다.
+    // 기여자: 소유자가 아니고 센 기록의 커밋 수나 PR 수가 1 이상이다.
+    // 센 기록이 있으면 위 규칙으로 다시 정하고(둘 다 아니면 역할 없음), 정해진 역할만 확인된 것이다.
+    // 센 기록이 없으면 기여했는지 알 수 없다: 목록에서 소유자였으면 소유자, 아니면 저장한 역할과 확인 여부를 그대로 둔다
+    fun decidedBy(listed: VerifiedItem?, counted: VerifiedItem?, saved: GitHubRepository?): GitHubRepository {
+        val contributed = (counted?.commitCount ?: 0) > 0 || (counted?.pullRequestCount ?: 0) > 0
+        val decided = when {
+            listed?.owned == true || counted?.owned == true -> RepositoryRole.OWNER
+            contributed -> RepositoryRole.CONTRIBUTOR
+            else -> null
+        }
+        return if (decided != null || counted != null) {
+            copy(repositoryRole = decided, verified = decided != null)
+        } else {
+            copy(repositoryRole = saved?.repositoryRole, verified = saved?.verified == true)
+        }
+    }
 
     // 기여 수를 정한다: 서버가 센 기록(counted, 없으면 null)의 숫자를 칸마다 쓰고, 기록에 없는 칸(null)은 이미 저장한 저장소
     // (saved, 없으면 null)의 숫자를 그대로 둔다. null은 저장한 숫자를 덮지 않는다. 센 시각은 기록이 있으면 그 시각

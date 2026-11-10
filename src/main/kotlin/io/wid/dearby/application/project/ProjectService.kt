@@ -46,7 +46,8 @@ import java.util.concurrent.ConcurrentHashMap
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
 // 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다.
 // 확인 값(관련 앱의 appSource, 저장소의 verified)은 서버가 바깥에서 받아 돌려준 목록의 기록(VerifiedItemService, #82)으로만 정한다.
-// 본문에 실려 온 값은 읽지 않는다. 저장소의 기여 수(#84)도 서버가 GitHub에서 센 기록으로만 붙인다
+// 본문에 실려 온 값은 읽지 않는다. 저장소의 역할과 기여 수(#84)도 서버가 GitHub에서 받은 기록으로만 정한다
+// (GitHubRepository.decidedBy·countedBy)
 @Service
 class ProjectService(
     private val projectRepository: ProjectRepository,
@@ -103,7 +104,8 @@ class ProjectService(
      * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않는다:
      * 공개 조회로 채운 앱은 저장한 정보를 쓰고, 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
-     * 이미 확인 값으로 저장한 앱·저장소가 본문에 그대로 있으면 확인 값을 그대로 둔다.
+     * 이미 확인 값으로 저장한 앱이 본문에 그대로 있으면 확인 값을 그대로 둔다. 저장소의 역할과 확인 여부는 센 기록이 있으면
+     * 다시 정하고 없으면 저장한 값을 그대로 둔다.
      * 저장소의 기여 수는 새로 센 기록에 숫자가 있는 칸만 바꾸고 나머지는 저장한 숫자를 그대로 둔다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
@@ -270,8 +272,9 @@ class ProjectService(
             },
             gitHubRepositories = projectDraft.gitHubRepositories.map {
                 val savedRepository = savedRepositories[it.fullName.lowercase()]
-                gitHubRepository(it, savedRepository, verifiedRepositories[it.fullName])
-                    .countedBy(countedRepositories[it.fullName], savedRepository)
+                val counted = countedRepositories[it.fullName]
+                it.decidedBy(verifiedRepositories[it.fullName], counted, savedRepository)
+                    .countedBy(counted, savedRepository)
             },
         )
     }
@@ -309,19 +312,6 @@ class ProjectService(
             items.filter { it.itemKey in verifiedItems }
         }
         .toSet()
-
-    // 확인 여부: 이 사용자가 GitHub에서 받은 저장소 목록에 그 저장소가 있었는지(확인 기록)와 그 목록의 owned로 정한다(GitHubRepository.verifiedBy).
-    // 이미 확인으로 저장한 저장소는 역할이 그대로면 그대로 둔다(그 뒤 목록에서 owned가 바뀌었어도 저장할 때의 확인은 남는다)
-    private fun gitHubRepository(
-        gitHubRepository: GitHubRepository,
-        savedRepository: GitHubRepository?,
-        verifiedItem: VerifiedItem?,
-    ): GitHubRepository =
-        if (savedRepository?.verified == true && savedRepository.repositoryRole == gitHubRepository.repositoryRole) {
-            gitHubRepository.copy(verified = true)
-        } else {
-            gitHubRepository.verifiedBy(verifiedItem)
-        }
 
     // 사용자가 넣은 주소 → 종류(호스트)·저장할 주소·처리 구현. https만 받고 앞에 https://가 없으면 붙여 읽는다(moa.app → https://moa.app).
     // 사용자 정보가 든 주소(https://apps.apple.com@다른.호스트)는 보이는 곳과 실제 호스트가 달라 받지 않는다

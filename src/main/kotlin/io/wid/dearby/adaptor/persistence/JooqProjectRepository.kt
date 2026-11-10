@@ -142,7 +142,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
                 .set(PROJECT_GITHUB_REPOSITORIES.PROJECT_ID, project.id)
                 .set(PROJECT_GITHUB_REPOSITORIES.POSITION, position)
                 .set(PROJECT_GITHUB_REPOSITORIES.FULL_NAME, gitHubRepository.fullName)
-                .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole.name)
+                .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole?.name)
                 .set(PROJECT_GITHUB_REPOSITORIES.VERIFIED, gitHubRepository.verified)
                 .set(PROJECT_GITHUB_REPOSITORIES.COMMIT_COUNT, gitHubRepository.commitCount)
                 .set(PROJECT_GITHUB_REPOSITORIES.ISSUE_COUNT, gitHubRepository.issueCount)
@@ -192,7 +192,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
 
     private fun gitHubRepository(record: ProjectGithubRepositoriesRecord) = GitHubRepository(
         fullName = record.fullName!!,
-        repositoryRole = RepositoryRole.valueOf(record.repositoryRole!!),
+        repositoryRole = record.repositoryRole?.let(RepositoryRole::valueOf),
         verified = record.verified!!,
         commitCount = record.commitCount,
         issueCount = record.issueCount,
