@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴와 30일 복구 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -74,7 +74,7 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 - application은 순서만 잡는다: 불러오기 → 도메인 메서드 → 저장, 트랜잭션. 여러 객체·DB·외부가 필요한 확인(유일성, 위쪽 경로 모으기, App Store 조회 등)은 application이 모아 메서드에 넘긴다.
 - 시각과 id는 application이 만들어 넘긴다. 도메인은 저장소·시계·네트워크를 모른다.
 - 동시 수정은 같은 트랜잭션에서 행을 잠그고(select for update) 불러와 막는다. version 칸은 클라이언트가 옛 데이터로 덮는 것을 막아야 할 때만 둔다(지금은 없다).
-- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정). 복구와 보관 기간이 지난 것의 파기도 탈퇴 흐름이다(#22).
+- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정). 보관 기간이 지난 것의 파기도 탈퇴 흐름이다(#22).
 - 사용자 리소스는 바로 지우지 않는다(soft delete, #22): 계정·연결·프로젝트는 `deleted_at`을 찍고 조회에서 빼며, 보관 기간이 지나면 하루 한 번 작업이 파기한다. 로그인 토큰(refresh·애플 토큰)은 바로 지운다.
 
 ## 이름
