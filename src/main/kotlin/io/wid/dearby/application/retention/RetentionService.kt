@@ -7,6 +7,7 @@ import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.report.ReportService
 import io.wid.dearby.application.user.UserService
+import io.wid.dearby.application.verification.VerifiedItemService
 import org.springframework.stereotype.Service
 import java.time.OffsetDateTime
 
@@ -19,6 +20,7 @@ class RetentionService(
     private val userService: UserService,
     private val profileService: ProfileService,
     private val projectService: ProjectService,
+    private val verifiedItemService: VerifiedItemService,
     private val notificationService: NotificationService,
     private val reportService: ReportService,
     private val inquiryService: InquiryService,
@@ -30,6 +32,7 @@ class RetentionService(
         authService.finishWithdrawals()
         profileService.destroyWithdrawn(at)
         projectService.destroyDeleted(at)
+        verifiedItemService.destroyExpired(at)
         notificationService.removeWithdrawn()
         userService.destroyExpired(at)
         reportService.destroyExpired(at)

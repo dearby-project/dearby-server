@@ -3,10 +3,12 @@ package io.wid.dearby.application.project
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.application.project.required.AppStoreConnectAppLister
 import io.wid.dearby.application.project.required.AppStoreConnectApps
+import io.wid.dearby.application.project.required.ConsoleItem
 import io.wid.dearby.application.project.required.GooglePlayApp
 import io.wid.dearby.application.project.required.GooglePlayAppLister
 import io.wid.dearby.application.project.required.GooglePlayAuthorization
 import io.wid.dearby.application.project.required.ProjectRepository
+import io.wid.dearby.application.verification.VerifiedItemService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
@@ -19,9 +21,13 @@ import io.wid.dearby.domain.UnprocessableException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.AppLinkType
+import io.wid.dearby.domain.project.AppSource
+import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 import io.wid.dearby.domain.project.RelatedApp
+import io.wid.dearby.domain.verification.VerifiedItem
+import io.wid.dearby.domain.verification.VerifiedSource
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -38,13 +44,16 @@ import java.util.concurrent.ConcurrentHashMap
 // 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
 // 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 AppLinkResolvers 하나다.
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
-// 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다
+// 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다.
+// 확인 값(관련 앱의 appSource, 저장소의 verified)은 서버가 바깥에서 받아 돌려준 목록의 기록(VerifiedItemService, #82)으로만 정한다.
+// 본문에 실려 온 값은 읽지 않는다
 @Service
 class ProjectService(
     private val projectRepository: ProjectRepository,
     private val appLinkResolvers: AppLinkResolvers,
     private val googlePlayAppLister: GooglePlayAppLister,
     private val appStoreConnectAppLister: AppStoreConnectAppLister,
+    private val verifiedItemService: VerifiedItemService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -79,7 +88,7 @@ class ProjectService(
         AuthenticationFailedException::class,
     )
     fun create(userId: UserId, projectDraft: ProjectDraft): Project {
-        val project = project(UUID.randomUUID(), userId, projectDraft, emptyMap())
+        val project = project(UUID.randomUUID(), userId, projectDraft, null)
         if (!projectRepository.create(project, Project.MAX_COUNT_PER_USER)) {
             throw ConflictException(
                 "프로젝트는 ${Project.MAX_COUNT_PER_USER}개까지 만들 수 있습니다",
@@ -94,6 +103,7 @@ class ProjectService(
      * 통째로 바꾼다(폼에서 빠진 관련 앱·저장소는 지운다). 이미 저장한 주소의 App Store 앱은 다시 조회하지 않는다:
      * 공개 조회로 채운 앱은 저장한 정보를 쓰고, 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
+     * 이미 확인 값으로 저장한 앱·저장소가 본문에 그대로 있으면 확인 값을 그대로 둔다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
@@ -107,7 +117,7 @@ class ProjectService(
     )
     fun update(userId: UserId, projectId: ProjectId, projectDraft: ProjectDraft): Project {
         val savedProject = authorized(userId, projectId)
-        val project = project(projectId, userId, projectDraft, savedProject.relatedApps.associateBy { it.url })
+        val project = project(projectId, userId, projectDraft, savedProject)
         // 인가 뒤에 다른 요청이 지웠으면 false
         if (!projectRepository.replace(project)) throw notFound(projectId)
         return project
@@ -146,7 +156,8 @@ class ProjectService(
 
     /**
      * 폼의 앱 추가에서 Play Console의 내 앱을 불러온다(#39): 구글 인가 code로 그 사용자가 접근할 수 있는 앱의 패키지 이름·이름·저장할 주소.
-     * 저장하지 않는다. 고른 앱은 다른 Google Play 앱처럼 주소와 이름으로 프로젝트에 넣는다(직접 입력으로 저장된다).
+     * 목록은 저장하지 않고, 돌려주는 앱의 패키지 이름만 확인 기록으로 남긴다(#82). 고른 앱은 다른 Google Play 앱처럼 주소와 이름으로
+     * 프로젝트에 넣고, 저장할 때 이 기록과 맞으면 Play Console로 불러온 앱이 된다.
      * @throws ServiceUnavailableException 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws InvalidInputException 허용하지 않은 redirectUri, 틀린 code(GOOGLE_PLAY_CODE_INVALID), 허용하지 않은 범위(GOOGLE_PLAY_SCOPE_MISSING)
      * @throws ForbiddenException 그 구글 계정에 Play Console 접근 권한이 없을 때(GOOGLE_PLAY_ACCESS_DENIED)
@@ -168,12 +179,19 @@ class ProjectService(
                 GooglePlayAppLister.RATE_LIMITED,
             )
         }
-        return googlePlayAppLister.list(googlePlayAuthorization)
+        return googlePlayAppLister.list(googlePlayAuthorization).also { googlePlayApps ->
+            verifiedItemService.record(
+                userId,
+                VerifiedSource.PLAY_CONSOLE,
+                googlePlayApps.map { VerifiedItem(it.packageName) },
+            )
+        }
     }
 
     /**
      * 폼의 앱 추가에서 App Store Connect의 내 앱을 불러온다(#80): 사용자의 브라우저·기기가 .p8 키로 서명한 JWT로 그 키가 볼 수 있는 앱의
-     * 번호·번들 ID·이름·저장할 주소(첫 쪽만). 저장하지 않는다. 고른 앱은 다른 App Store 앱처럼 주소와 이름으로 프로젝트에 넣는다.
+     * 번호·번들 ID·이름·저장할 주소(첫 쪽만). 목록은 저장하지 않고, 돌려주는 앱의 번호만 확인 기록으로 남긴다(#82).
+     * 고른 앱은 다른 App Store 앱처럼 주소와 이름으로 프로젝트에 넣고, 저장할 때 이 기록과 맞으면 App Store Connect로 불러온 앱이 된다.
      * @throws InvalidInputException JWT가 받는 모양이 아닐 때(APP_STORE_CONNECT_TOKEN_INVALID)
      * @throws UnprocessableException Apple이 그 JWT를 받지 않았을 때(APP_STORE_CONNECT_TOKEN_REJECTED)
      * @throws TooManyRequestsException 한 사용자가 짧은 시간에 너무 자주 불렀을 때, Apple의 호출 한도에 걸렸을 때(APP_STORE_CONNECT_RATE_LIMITED)
@@ -193,7 +211,13 @@ class ProjectService(
                 AppStoreConnectAppLister.RATE_LIMITED,
             )
         }
-        return appStoreConnectAppLister.list(token)
+        return appStoreConnectAppLister.list(token).also { appStoreConnectApps ->
+            verifiedItemService.record(
+                userId,
+                VerifiedSource.APP_STORE_CONNECT,
+                appStoreConnectApps.items.map { VerifiedItem(it.appId) },
+            )
+        }
     }
 
     // 호출마다 바깥(구글 토큰 엔드포인트, Apple)을 치므로 불러오기 종류마다 사용자별 횟수를 센다(틀린 code·JWT로 반복 호출하는 것을 막는다).
@@ -219,36 +243,84 @@ class ProjectService(
         if (count > IMPORT_LIMIT) throw tooManyRequests()
     }
 
-    // savedApps: 고치기에서 이미 저장한 관련 앱(저장할 모양의 주소가 키)
+    // savedProject: 고치기에서 이미 저장한 프로젝트(만들기는 null). 관련 앱은 저장할 모양의 주소, 저장소는 소문자 이름으로 맞춰 본다.
+    // 확인 기록은 항목마다 묻지 않고 출처마다 한 번씩(콘솔 둘, GitHub) 모아 찾는다
     private fun project(
         projectId: ProjectId,
         userId: UserId,
         projectDraft: ProjectDraft,
-        savedApps: Map<String, RelatedApp>,
-    ) = Project(
-        id = projectId,
-        userId = userId,
-        name = projectDraft.name,
-        from = projectDraft.from,
-        to = projectDraft.to,
-        relatedApps = projectDraft.relatedAppLinks.map { relatedApp(it, savedApps) },
-        gitHubRepositories = projectDraft.gitHubRepositories,
-    )
+        savedProject: Project?,
+    ): Project {
+        val savedApps = savedProject?.relatedApps.orEmpty().associateBy { it.url }
+        val savedRepositories = savedProject?.gitHubRepositories.orEmpty().associateBy { it.fullName.lowercase() }
+        val appLinks = projectDraft.relatedAppLinks.map { it to appLink(it.url) }
+        val verifiedConsoleItems = verifiedConsoleItems(userId, appLinks.mapNotNull { it.second.consoleItem })
+        val verifiedRepositories = verifiedItemService.find(
+            userId,
+            VerifiedSource.GITHUB,
+            projectDraft.gitHubRepositories.map { it.fullName },
+        )
+        return Project(
+            id = projectId,
+            userId = userId,
+            name = projectDraft.name,
+            from = projectDraft.from,
+            to = projectDraft.to,
+            relatedApps = appLinks.map { (relatedAppLink, appLink) ->
+                relatedApp(relatedAppLink, appLink, savedApps[appLink.url], verifiedConsoleItems)
+            },
+            gitHubRepositories = projectDraft.gitHubRepositories.map {
+                gitHubRepository(it, savedRepositories[it.fullName.lowercase()], verifiedRepositories[it.fullName])
+            },
+        )
+    }
 
     // 공개 정보를 찾으면(App Store) 그 정보로, 아니면(Google Play·웹, App Store에서 찾지 못한 앱) 사용자가 넣은 이름으로 만든다(RelatedApp).
     // 이미 저장한 주소는 다시 조회하지 않는다. 공개 정보로 채운 앱(released가 있다)은 그 뒤 스토어에서 바뀌거나 내려가도 저장한 값 그대로이고,
-    // 찾지 못해 이름만 넣은 앱은 그 뒤 출시돼도 공개 정보 없이 보낸 이름만 쓴다(저장한 정보 새로고침은 2단계, #26)
-    private fun relatedApp(relatedAppLink: RelatedAppLink, savedApps: Map<String, RelatedApp>): RelatedApp {
-        val appLink = appLink(relatedAppLink.url)
-        val savedApp = savedApps[appLink.url]
-        savedApp?.takeIf { it.released != null }?.let { return it }
+    // 찾지 못해 이름만 넣은 앱은 그 뒤 출시돼도 공개 정보 없이 보낸 이름만 쓴다(저장한 정보 새로고침은 2단계, #26).
+    // 넣은 방법: 이미 콘솔 값으로 저장한 앱은 그대로 두고, 아니면 이 사용자가 콘솔에서 받은 목록에 그 앱이 있었을 때(확인 기록)만 그 콘솔,
+    // 없으면 직접 입력이다. 직접 입력으로 저장한 앱도 그 뒤 목록에서 받았으면 고칠 때 콘솔 값이 된다
+    private fun relatedApp(
+        relatedAppLink: RelatedAppLink,
+        appLink: AppLink,
+        savedApp: RelatedApp?,
+        verifiedConsoleItems: Set<ConsoleItem>,
+    ): RelatedApp {
+        val appSource = savedApp?.appSource?.takeIf { it != AppSource.LINK }
+            ?: appLink.consoleItem?.takeIf { it in verifiedConsoleItems }?.appSource
+            ?: AppSource.LINK
+        savedApp?.takeIf { it.released != null }?.let { return it.copy(appSource = appSource) }
         val appListing = if (savedApp == null) appLink.appLinkResolver.lookup(appLink.url) else null
         return if (appListing != null) {
-            RelatedApp.fromListing(appLink.appLinkType, appLink.url, appListing)
+            RelatedApp.fromListing(appLink.appLinkType, appLink.url, appListing, appSource)
         } else {
-            RelatedApp.fromName(appLink.appLinkType, appLink.url, relatedAppLink.name)
+            RelatedApp.fromName(appLink.appLinkType, appLink.url, relatedAppLink.name, appSource)
         }
     }
+
+    // 본문의 콘솔 항목 가운데 이 사용자의 확인 기록에 있는 것. 콘솔마다 조회 한 번이다
+    private fun verifiedConsoleItems(userId: UserId, consoleItems: List<ConsoleItem>): Set<ConsoleItem> = consoleItems
+        .groupBy { it.appSource }
+        .flatMap { (appSource, items) ->
+            val verifiedItems = appSource.verifiedSource
+                ?.let { verifiedItemService.find(userId, it, items.map(ConsoleItem::itemKey)) }
+                .orEmpty()
+            items.filter { it.itemKey in verifiedItems }
+        }
+        .toSet()
+
+    // 확인 여부: 이 사용자가 GitHub에서 받은 저장소 목록에 그 저장소가 있었는지(확인 기록)와 그 목록의 owned로 정한다(GitHubRepository.verifiedBy).
+    // 이미 확인으로 저장한 저장소는 역할이 그대로면 그대로 둔다(그 뒤 목록에서 owned가 바뀌었어도 저장할 때의 확인은 남는다)
+    private fun gitHubRepository(
+        gitHubRepository: GitHubRepository,
+        savedRepository: GitHubRepository?,
+        verifiedItem: VerifiedItem?,
+    ): GitHubRepository =
+        if (savedRepository?.verified == true && savedRepository.repositoryRole == gitHubRepository.repositoryRole) {
+            gitHubRepository.copy(verified = true)
+        } else {
+            gitHubRepository.verifiedBy(verifiedItem)
+        }
 
     // 사용자가 넣은 주소 → 종류(호스트)·저장할 주소·처리 구현. https만 받고 앞에 https://가 없으면 붙여 읽는다(moa.app → https://moa.app).
     // 사용자 정보가 든 주소(https://apps.apple.com@다른.호스트)는 보이는 곳과 실제 호스트가 달라 받지 않는다
@@ -265,7 +337,8 @@ class ProjectService(
         if (!acceptable || host.isNullOrBlank()) throw InvalidInputException(INVALID_URL + url)
         val appLinkType = AppLinkType.of(host)
         val appLinkResolver = appLinkResolvers[appLinkType]
-        return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
+        val normalized = appLinkResolver.normalize(uri)
+        return AppLink(appLinkType, normalized, appLinkResolver, appLinkResolver.consoleItem(normalized))
     }
 
     // 프로젝트 하나를 누가 다룰 수 있는지는 여기서만 정한다(docs/api/project.md "공통", 2026-11-09 사용자 결정).
@@ -287,7 +360,12 @@ class ProjectService(
     // 한 사용자의 불러오기(Play Console·App Store Connect 따로) 횟수 창: 시작 시각과 그 뒤 부른 횟수
     private data class ImportWindow(val startedAt: Instant, val count: Int)
 
-    private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)
+    private class AppLink(
+        val appLinkType: AppLinkType,
+        val url: String,
+        val appLinkResolver: AppLinkResolver,
+        val consoleItem: ConsoleItem?, // 콘솔 목록에서 이 앱을 가리키는 값(콘솔이 없는 종류는 null)
+    )
 
     private companion object {
         const val INVALID_URL = "올바른 https 주소가 아닙니다: "

@@ -1,7 +1,17 @@
 package io.wid.dearby.domain.project
 
-// 프로젝트의 GitHub 저장소: 소유자/저장소와 사용자가 고른 내 역할. 확인 표시(GitHub 연결)는 2단계다
-data class GitHubRepository(val fullName: String, val repositoryRole: RepositoryRole) {
+import io.wid.dearby.domain.verification.VerifiedItem
+
+// 프로젝트의 GitHub 저장소: 소유자/저장소와 사용자가 고른 내 역할, 서버가 GitHub에서 받은 저장소 목록에 있던 저장소인지(verified, #82).
+// verified는 그 시점에 연결한 GitHub 계정으로 그 저장소에 접근할 수 있었다는 것까지이고 작성자 증명이 아니다
+data class GitHubRepository(val fullName: String, val repositoryRole: RepositoryRole, val verified: Boolean = false) {
+
+    // 확인 기록(그 사용자가 받은 저장소 목록에 있던 항목, 없으면 null)으로 확인 여부를 정한다. 역할은 사용자가 고른 대로 둔다.
+    // 소유자라고 골랐는데 목록에서는 소유자가 아니었으면(owned false) 확인으로 치지 않는다
+    fun verifiedBy(verifiedItem: VerifiedItem?) = copy(
+        verified = verifiedItem != null && (repositoryRole != RepositoryRole.OWNER || verifiedItem.owned == true),
+    )
+
     companion object {
         // 소유자는 영문·숫자로 시작하고 영문·숫자·_·- 39자까지, 저장소는 영문·숫자·.·_·- 100자까지(. 과 .. 은 안 된다).
         // 같은 저장소인지는 대소문자를 무시하고 본다(GitHub 이름이 그렇다)

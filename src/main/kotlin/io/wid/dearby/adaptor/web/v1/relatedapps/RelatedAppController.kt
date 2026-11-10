@@ -38,8 +38,9 @@ class RelatedAppController(private val projectService: ProjectService) {
     fun preview(@RequestParam("url", defaultValue = "") url: String) =
         RelatedAppPreviewResponse.from(projectService.previewRelatedApp(url))
 
-    // Play Console의 내 앱 목록(docs/api/project.md "Play Console에서 불러오기", #39). 저장하지 않는 조회지만 인가 code를 주소에 싣지 않으려고
-    // POST 본문으로 받는다(주소는 기록에 남는다). code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다
+    // Play Console의 내 앱 목록(docs/api/project.md "Play Console에서 불러오기", #39). 조회지만 인가 code를 주소에 싣지 않으려고
+    // POST 본문으로 받는다(주소는 기록에 남는다). code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다.
+    // 돌려준 앱의 패키지 이름은 확인 기록으로 남는다(#82, App Store Connect는 앱 번호)
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/google-play")
     fun listGooglePlayApps(@Valid @RequestBody request: GooglePlayAppsRequest, user: User) = GooglePlayAppsResponse(
@@ -97,7 +98,8 @@ data class GooglePlayAppResponse(val packageName: String, val name: String?, val
     }
 }
 
-// 저장한 관련 앱(프로젝트 응답의 relatedApps). released: App Store에서 조회되면 true(출시), 알 수 없으면 null. appSource LINK는 화면의 직접 입력이다
+// 저장한 관련 앱(프로젝트 응답의 relatedApps). released: App Store에서 조회되면 true(출시), 알 수 없으면 null.
+// appSource LINK는 화면의 직접 입력이고 PLAY_CONSOLE·APP_STORE_CONNECT는 서버가 그 콘솔 목록에서 확인한 앱이다(#82)
 data class RelatedAppResponse(
     val appLinkType: AppLinkType,
     val appPlatform: AppPlatform,
