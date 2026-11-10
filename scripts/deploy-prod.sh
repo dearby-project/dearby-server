@@ -12,7 +12,14 @@ API=https://api.dearby.wid.io.kr
 BUILD_DB_PORT=15585 # 배포 빌드 전용. 담당들의 확인용 DB(55xx · 56xx)와 CI(55435)를 피한다
 
 cd "$DEPLOY"
-git fetch -q origin
+# 러너(launchd)에는 이 Mac 사용자의 Git 자격(키체인)이 없다. 워크플로가 넘긴 토큰(GH_TOKEN, 읽기 전용 · 그 실행 동안만 유효)이 있으면
+# 이번 fetch에만 쓴다(설정에 남기지 않는다). 손으로 부를 때는 토큰 없이 평소 자격으로 받는다
+if [ -n "${GH_TOKEN:-}" ]; then
+  auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64)"
+  git -c "http.https://github.com/.extraheader=$auth" fetch -q origin
+else
+  git fetch -q origin
+fi
 commit="$(git rev-parse --verify "${1:-origin/main}^{commit}")"
 # main에 들어간 커밋만 배포한다
 git merge-base --is-ancestor "$commit" origin/main || {

@@ -42,4 +42,6 @@ jobs:
           java-version: "25"
 
       - name: 운영 배포(백업 → 빌드 → 다시 띄우기 → 확인)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: scripts/deploy-prod.sh "$COMMIT"
