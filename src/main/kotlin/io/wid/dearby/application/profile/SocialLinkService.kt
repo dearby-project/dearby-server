@@ -2,13 +2,17 @@ package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubRepositoryLister
+import io.wid.dearby.application.profile.required.GitHubRepositoryPage
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.profile.ProfileErrors
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import org.springframework.stereotype.Service
@@ -20,6 +24,7 @@ import org.springframework.stereotype.Service
 @Service
 class SocialLinkService(
     private val gitHubAccountVerifier: GitHubAccountVerifier,
+    private val gitHubRepositoryLister: GitHubRepositoryLister,
     private val profileService: ProfileService,
 ) {
 
@@ -45,5 +50,28 @@ class SocialLinkService(
     fun connectGitHub(userId: UserId, gitHubAuthorization: GitHubAuthorization): SocialLink {
         val gitHubAccount = gitHubAccountVerifier.verify(gitHubAuthorization)
         return profileService.connectSocialLink(userId, SocialLinkType.GITHUB, gitHubAccount.login, gitHubAccount.id)
+    }
+
+    /**
+     * 연결한 GitHub 계정의 공개 저장소 한 쪽(#77). 프로젝트 폼이 골라 넣는다. 프로필을 읽고(트랜잭션은 그 안에서 끝난다) GitHub를 부른다.
+     * @throws InvalidInputException 쪽 번호가 1보다 작을 때
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED),
+     * 연결한 GitHub 계정이 없어졌을 때(GITHUB_ACCOUNT_NOT_FOUND)
+     * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
+     * @throws TooManyRequestsException GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
+     * @throws UpstreamFailedException GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
+     */
+    @Throws(
+        InvalidInputException::class,
+        NotFoundException::class,
+        ServiceUnavailableException::class,
+        TooManyRequestsException::class,
+        UpstreamFailedException::class,
+    )
+    fun listGitHubRepositories(userId: UserId, page: Int): GitHubRepositoryPage {
+        if (page < 1) throw InvalidInputException("쪽 번호는 1부터입니다")
+        val gitHubAccountId = profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
+            ?: throw ProfileErrors.socialLinkNotConnected(SocialLinkType.GITHUB, userId)
+        return gitHubRepositoryLister.list(gitHubAccountId, page)
     }
 }

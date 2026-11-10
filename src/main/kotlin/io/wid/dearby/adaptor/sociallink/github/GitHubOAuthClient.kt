@@ -3,15 +3,21 @@ package io.wid.dearby.adaptor.sociallink.github
 import io.wid.dearby.application.profile.required.GitHubAccount
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubPublicRepository
+import io.wid.dearby.application.profile.required.GitHubRepositoryLister
+import io.wid.dearby.application.profile.required.GitHubRepositoryPage
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
@@ -22,24 +28,21 @@ import tools.jackson.databind.JsonNode
 // GitHub 연결(docs/api/profile.md "GitHub 연결", 2026-11-09 사용자 결정 #20). 디스코드 로그인과 같은 구조다:
 // 앱·웹이 PKCE(S256)로 받은 인가 코드를 client secret과 code_verifier로 토큰으로 바꾸고 → GET /user로 사용자 id·login을 읽는다.
 // scope 없이 받은 토큰도 공개 정보(/user의 login·id)는 읽는다. state는 클라이언트가 확인하고 서버 상태는 없다.
-// GitHub 토큰은 저장하지 않고 버린다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 GitHub 오류 이름만)
+// GitHub 토큰은 저장하지 않고 버린다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 GitHub 오류 이름만).
+// 저장소 목록("GitHub 저장소 목록", #77)은 사용자 토큰이 없으므로 OAuth 앱의 client id·secret(Basic 인증)으로 공개 정보만 읽는다:
+// GitHub 문서 "OAuth apps can also use their client ID and client secret to fetch public data"(한도는 앱마다 시간당 5000번)
 @Component
 @EnableConfigurationProperties(GitHubProperties::class)
 class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClientBuilder: RestClient.Builder) :
-    GitHubAccountVerifier {
+    GitHubAccountVerifier,
+    GitHubRepositoryLister {
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
 
     // 꺼져 있으면 503, 허용하지 않은 redirectUri면 GitHub를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
     override fun verify(gitHubAuthorization: GitHubAuthorization): GitHubAccount {
-        if (!gitHubProperties.isConfigured()) {
-            throw ServiceUnavailableException(
-                "GitHub 연결을 지금 쓸 수 없습니다",
-                "dearby.github client-id·client-secret·redirect-uris(GITHUB_*) missing",
-                ServiceUnavailableException.PROVIDER_DISABLED,
-            )
-        }
+        requireConfigured()
         if (gitHubAuthorization.redirectUri !in gitHubProperties.allowedRedirectUris) {
             throw InvalidInputException("허용하지 않은 redirectUri입니다", "GitHub redirectUri not in GITHUB_REDIRECT_URIS")
         }
@@ -48,6 +51,74 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
         val login = user.text("login")
         if (id == null || login == null) throw unavailable("GitHub /user without id or login")
         return GitHubAccount(id, login)
+    }
+
+    // 저장한 사용자 이름(login)은 GitHub에서 바꿀 수 있고 옛 이름은 다른 사람이 가져갈 수 있어, 바뀌지 않는 id로 지금 이름을 먼저 찾는다
+    // (GET /user/{account_id}). 그 이름으로 공개 저장소를 읽는다(GET /users/{username}/repos, type=all: 소유한 것과 협력자로 들어간 것).
+    // 다음 쪽이 있는지는 Link 헤더의 rel="next"로 안다. 비공개 저장소는 앱 자격으로는 오지 않지만 와도 뺀다
+    override fun list(gitHubAccountId: String, page: Int): GitHubRepositoryPage {
+        requireConfigured()
+        val login = publicGet("/user/{id}", gitHubAccountId).body?.text("login")
+            ?: throw unavailable("GitHub /user/{id} without login")
+        val response =
+            publicGet("/users/{login}/repos?type=all&sort=pushed&per_page=$PAGE_SIZE&page={page}", login, page)
+        val repositories =
+            response.body?.takeIf { it.isArray } ?: throw unavailable("GitHub repos response not an array")
+        val items = repositories.filterNot { it.path("private").asBoolean(false) }.mapNotNull { repository ->
+            val fullName = repository.text("full_name") ?: return@mapNotNull null
+            GitHubPublicRepository(
+                fullName = fullName,
+                owned = repository.path("owner").path("id").asString("") == gitHubAccountId,
+                fork = repository.path("fork").asBoolean(false),
+                description = repository.text("description"),
+            )
+        }
+        val hasNext = response.headers[HttpHeaders.LINK].orEmpty().any { NEXT_LINK in it }
+        return GitHubRepositoryPage(items, if (hasNext) page + 1 else null)
+    }
+
+    // 한도에 걸리면 GitHub는 403이나 429를 주고 x-ratelimit-remaining이 0이거나(1차 한도) retry-after가 있다(2차 한도).
+    // 404는 그 계정이 없어진 것, 그 밖(401 = client secret이 틀린 설정 오류, 5xx, 네트워크)은 502
+    private fun publicGet(path: String, vararg variables: Any): ResponseEntity<JsonNode> = try {
+        http.get().uri(gitHubProperties.apiBaseUrl + path, *variables)
+            .headers { it.setBasicAuth(gitHubProperties.clientId.orEmpty(), gitHubProperties.clientSecret.orEmpty()) }
+            .header(API_VERSION_HEADER, API_VERSION)
+            .accept(GITHUB_JSON)
+            .retrieve().toEntity(JsonNode::class.java)
+    } catch (e: RestClientResponseException) {
+        val status = e.statusCode.value()
+        val headers = e.responseHeaders
+        val limited = status in RATE_LIMIT_STATUSES &&
+            (headers?.getFirst(RATE_LIMIT_REMAINING) == "0" || headers?.getFirst(HttpHeaders.RETRY_AFTER) != null)
+        log.warn("GitHub public API failed: status {} rate limited {}", status, limited)
+        throw when {
+            limited -> TooManyRequestsException(
+                "GitHub 요청이 많아 지금 불러올 수 없습니다. 잠시 뒤 다시 시도해 주세요",
+                "GitHub public API rate limited ($status)",
+                RATE_LIMITED,
+            )
+
+            status == HttpStatus.NOT_FOUND.value() -> NotFoundException(
+                "연결한 GitHub 계정을 찾을 수 없습니다. 다시 연결해 주세요",
+                "GitHub public API 404",
+                ACCOUNT_NOT_FOUND,
+            )
+
+            else -> unavailable("GitHub public API failed: $status", e)
+        }
+    } catch (e: RestClientException) {
+        log.warn("GitHub public API failed: {}", e.javaClass.simpleName)
+        throw unavailable("GitHub public API failed: ${e.javaClass.simpleName}", e)
+    }
+
+    private fun requireConfigured() {
+        if (!gitHubProperties.isConfigured()) {
+            throw ServiceUnavailableException(
+                "GitHub 연결을 지금 쓸 수 없습니다",
+                "dearby.github client-id·client-secret·redirect-uris(GITHUB_*) missing",
+                ServiceUnavailableException.PROVIDER_DISABLED,
+            )
+        }
     }
 
     // Accept: application/json이어야 JSON으로 준다(기본은 form 인코딩). 새로 만든 OAuth 앱은 refresh token도 함께 주지만 쓰지 않고 버린다
@@ -138,5 +209,12 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
 
         // 사용자의 GitHub 기본 이메일이 인증되지 않아 토큰을 주지 않는다
         const val UNVERIFIED_EMAIL = "unverified_user_email"
+
+        const val PAGE_SIZE = 100 // per_page의 최대값
+        const val NEXT_LINK = "rel=\"next\""
+        const val RATE_LIMIT_REMAINING = "x-ratelimit-remaining"
+        val RATE_LIMIT_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.TOO_MANY_REQUESTS.value())
+        const val RATE_LIMITED = "GITHUB_RATE_LIMITED"
+        const val ACCOUNT_NOT_FOUND = "GITHUB_ACCOUNT_NOT_FOUND"
     }
 }
