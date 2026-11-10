@@ -61,7 +61,13 @@ class UploadService(private val objectStorage: ObjectStorage) {
             objectStorage.delete(temporaryKey)
             throw e
         }
-        objectStorage.delete(temporaryKey)
+        // 공개 키로 복사까지 끝났으니 임시 파일 정리가 실패해도 붙이기는 성공이다(저장소 실패는 어댑터가 로그로 남기고, 임시 파일은 수명 규칙이 지운다)
+        @Suppress("SwallowedException")
+        try {
+            objectStorage.delete(temporaryKey)
+        } catch (e: UpstreamFailedException) {
+            // 위 설명대로 삼킨다
+        }
         return AttachedFile(publicKey, objectStorage.publicUrl(publicKey))
     }
 

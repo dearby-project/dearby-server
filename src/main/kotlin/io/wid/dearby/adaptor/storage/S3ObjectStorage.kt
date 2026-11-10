@@ -136,7 +136,7 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
     private fun disabled() = ServiceUnavailableException(
         "파일 업로드를 쓸 수 없습니다",
         "dearby.storage bucket·access-key·secret-key·public-base-url(STORAGE_*) missing",
-        "STORAGE_DISABLED",
+        ServiceUnavailableException.STORAGE_DISABLED,
     )
 
     private companion object {
