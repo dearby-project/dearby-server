@@ -55,7 +55,7 @@ class ApiExceptionHandler {
     fun authenticationFailed(e: AuthenticationFailedException) = problem(HttpStatus.UNAUTHORIZED, e.detail, e)
 
     @ExceptionHandler(ForbiddenException::class)
-    fun forbidden(e: ForbiddenException) = problem(HttpStatus.FORBIDDEN, e.detail, e)
+    fun forbidden(e: ForbiddenException) = problem(HttpStatus.FORBIDDEN, e.detail, e, e.code)
 
     @ExceptionHandler(NotFoundException::class)
     fun notFound(e: NotFoundException) = problem(HttpStatus.NOT_FOUND, e.detail, e, e.code)

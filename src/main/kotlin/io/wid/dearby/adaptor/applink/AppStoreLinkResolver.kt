@@ -16,6 +16,7 @@ import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
+import java.time.OffsetDateTime
 
 // App Store 링크(docs/api/project.md "관련 앱"). 주소의 앱 번호와 나라(스토어프런트)로 Apple의 공개 조회(iTunes lookup, 인증 없음)를 불러
 // 이름(trackName)·아이콘 주소(artworkUrl512, 없으면 artworkUrl100)·개발자(artistName)를 채운다. 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다.
@@ -52,6 +53,8 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
                 ?.takeIf { it.length <= RelatedApp.MAX_URL_LENGTH },
             developer = app.text("artistName")?.take(RelatedApp.MAX_NAME_LENGTH),
             released = true,
+            // releaseDate는 처음 출시한 시각이다(지금 버전의 출시일은 currentVersionReleaseDate로 따로 온다). 읽을 수 없으면 비운다
+            firstReleasedAt = app.text("releaseDate")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() },
         )
     }
 

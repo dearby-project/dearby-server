@@ -1,6 +1,9 @@
 package io.wid.dearby.application.project
 
 import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.GooglePlayApp
+import io.wid.dearby.application.project.required.GooglePlayAppLister
+import io.wid.dearby.application.project.required.GooglePlayAuthorization
 import io.wid.dearby.application.project.required.ProjectRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
@@ -8,6 +11,8 @@ import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.Retention
+import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.project.AppLinkType
@@ -19,9 +24,12 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.net.URI
 import java.net.URISyntaxException
+import java.time.Duration
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 // 프로젝트(docs/api/project.md): 내 목록·만들기·하나 보기·고치기(통째)·지우기와 관련 앱 미리 보기.
 // 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
@@ -32,9 +40,11 @@ import java.util.UUID
 class ProjectService(
     private val projectRepository: ProjectRepository,
     private val appLinkResolvers: AppLinkResolvers,
+    private val googlePlayAppLister: GooglePlayAppLister,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
+    private val googlePlayImports = ConcurrentHashMap<UserId, ImportWindow>()
 
     // 내 프로젝트(목록 순서는 만든 순서)
     @Transactional(readOnly = true)
@@ -129,6 +139,50 @@ class ProjectService(
         return RelatedAppPreview(appLink.appLinkType, appLink.url, appLink.appLinkResolver.lookup(appLink.url))
     }
 
+    /**
+     * 폼의 앱 추가에서 Play Console의 내 앱을 불러온다(#39): 구글 인가 code로 그 사용자가 접근할 수 있는 앱의 패키지 이름·이름·저장할 주소.
+     * 저장하지 않는다. 고른 앱은 다른 Google Play 앱처럼 주소와 이름으로 프로젝트에 넣는다(직접 입력으로 저장된다).
+     * @throws ServiceUnavailableException 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
+     * @throws InvalidInputException 허용하지 않은 redirectUri, 틀린 code(GOOGLE_PLAY_CODE_INVALID), 허용하지 않은 범위(GOOGLE_PLAY_SCOPE_MISSING)
+     * @throws ForbiddenException 그 구글 계정에 Play Console 접근 권한이 없을 때(GOOGLE_PLAY_ACCESS_DENIED)
+     * @throws TooManyRequestsException 한 사용자가 짧은 시간에 너무 자주 불렀을 때, 구글의 호출 한도에 걸렸을 때(GOOGLE_PLAY_RATE_LIMITED)
+     * @throws UpstreamFailedException 구글이 응답하지 않거나 예상하지 못한 오류를 냈을 때
+     */
+    @Throws(
+        ServiceUnavailableException::class,
+        InvalidInputException::class,
+        ForbiddenException::class,
+        TooManyRequestsException::class,
+        UpstreamFailedException::class,
+    )
+    fun listGooglePlayApps(userId: UserId, googlePlayAuthorization: GooglePlayAuthorization): List<GooglePlayApp> {
+        countGooglePlayImport(userId)
+        return googlePlayAppLister.list(googlePlayAuthorization)
+    }
+
+    // 호출마다 우리 OAuth 클라이언트로 구글 토큰 엔드포인트를 치므로 사용자마다 횟수를 센다(틀린 code로 반복 호출하는 것을 막는다).
+    // 메모리에만 세어 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다(지금은 하나다). 지난 창은 맵이 커졌을 때만 치운다
+    private fun countGooglePlayImport(userId: UserId) {
+        val now = Instant.now()
+        if (googlePlayImports.size > IMPORT_WINDOWS_TO_KEEP) {
+            googlePlayImports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
+        }
+        val window = googlePlayImports.compute(userId) { _, current ->
+            if (current == null || current.startedAt + IMPORT_WINDOW <= now) {
+                ImportWindow(now, 1)
+            } else {
+                current.copy(count = current.count + 1)
+            }
+        }
+        if (window != null && window.count > IMPORT_LIMIT) {
+            throw TooManyRequestsException(
+                "Play Console 불러오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
+                "Google Play import rate limited: $userId",
+                GooglePlayAppLister.RATE_LIMITED,
+            )
+        }
+    }
+
     // savedApps: 고치기에서 이미 저장한 관련 앱(저장할 모양의 주소가 키)
     private fun project(
         projectId: ProjectId,
@@ -194,10 +248,18 @@ class ProjectService(
     private fun notFound(projectId: ProjectId) = NotFoundException("프로젝트를 찾을 수 없습니다", "Project not found: $projectId")
 
     // 종류를 정하고 저장할 모양으로 바꾼 링크와 그 종류의 처리 구현
+    // 한 사용자의 Play Console 불러오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
+    private data class ImportWindow(val startedAt: Instant, val count: Int)
+
     private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)
 
     private companion object {
         const val INVALID_URL = "올바른 https 주소가 아닙니다: "
         const val PROJECT_LIMIT_REACHED = "PROJECT_LIMIT_REACHED"
+
+        // Play Console 불러오기: 한 사용자가 10분에 10번까지
+        val IMPORT_WINDOW: Duration = Duration.ofMinutes(10)
+        const val IMPORT_LIMIT = 10
+        const val IMPORT_WINDOWS_TO_KEEP = 10_000
     }
 }
