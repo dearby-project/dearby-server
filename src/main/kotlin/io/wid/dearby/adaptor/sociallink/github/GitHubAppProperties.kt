@@ -3,7 +3,7 @@ package io.wid.dearby.adaptor.sociallink.github
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 // GitHub 저장소 가져오기 설정(application.yaml dearby.github-app). GitHub 연결의 OAuth 앱과 다른 GitHub App이다
-// (권한: 저장소 Metadata 읽기만). 셋 중 하나라도 비어 있으면 가져오기 경로는 503(이 설정이 없어도 기동한다)
+// (권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는 없다). 셋 중 하나라도 비어 있으면 가져오기 경로는 503(이 설정이 없어도 기동한다)
 @ConfigurationProperties("dearby.github-app")
 data class GitHubAppProperties(
     val clientId: String? = null, // GitHub App의 Client ID

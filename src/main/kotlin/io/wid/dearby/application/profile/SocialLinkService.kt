@@ -2,6 +2,8 @@ package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubContribution
+import io.wid.dearby.application.profile.required.GitHubContributionCounter
 import io.wid.dearby.application.profile.required.GitHubRepositoryImport
 import io.wid.dearby.application.profile.required.GitHubRepositoryImporter
 import io.wid.dearby.application.profile.required.GitHubRepositoryLister
@@ -30,12 +32,14 @@ import java.util.concurrent.ConcurrentHashMap
 // ProfileService.connectSocialLink(프로필 행을 잠근 트랜잭션)로 넣는다. 여기에는 @Transactional을 붙이지 않는다:
 // 네트워크 호출 동안 프로필 행을 잠그지 않으려는 것이고, 같은 빈 안에서 부르면 트랜잭션 프록시를 거치지 않아 빈을 나눴다
 // (AuthService와 UserService도 같다). 끊기·공개 여부는 네트워크가 없어 ProfileService를 바로 부른다.
-// 저장소 목록·가져오기는 돌려주는 저장소를 확인 기록으로 남긴다(VerifiedItemService, #82): 프로젝트를 저장할 때 그 목록에 있던 저장소인지 본다
+// 저장소 목록·가져오기는 돌려주는 저장소를 확인 기록으로 남긴다(VerifiedItemService, #82): 프로젝트를 저장할 때 그 목록에 있던 저장소인지 본다.
+// 기여 수 세기(#84)도 GitHub에서 받은 숫자를 같은 방식으로 남기고, 프로젝트를 저장할 때 그 숫자가 저장소에 붙는다
 @Service
 class SocialLinkService(
     private val gitHubAccountVerifier: GitHubAccountVerifier,
     private val gitHubRepositoryLister: GitHubRepositoryLister,
     private val gitHubRepositoryImporter: GitHubRepositoryImporter,
+    private val gitHubContributionCounter: GitHubContributionCounter,
     private val profileService: ProfileService,
     private val verifiedItemService: VerifiedItemService,
 ) {
@@ -94,6 +98,7 @@ class SocialLinkService(
     /**
      * 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함)를 인가 code로 한 번에 읽는다(#77). 프로젝트 폼이 골라 넣는다.
      * 서버는 돌려주는 저장소의 이름과 owned만 확인 기록으로 남긴다(#82). 인가한 GitHub 계정은 연결한 계정이어야 한다.
+     * 목록을 읽은 GitHub 토큰은 기여 수 세기(countGitHubContributions)에 쓰도록 서버 메모리에 최대 10분 쥔다(#84).
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
      * @throws TooManyRequestsException 한 사용자가 너무 자주 불렀을 때(GITHUB_REPOSITORIES_RATE_LIMITED),
      * GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
@@ -113,7 +118,48 @@ class SocialLinkService(
     fun importGitHubRepositories(userId: UserId, gitHubAuthorization: GitHubAuthorization): GitHubRepositoryImport {
         val gitHubAccountId = connectedGitHubAccountId(userId)
         countRepositoryRequest(userId)
-        return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization).also { record(userId, it.items) }
+        return gitHubRepositoryImporter.list(userId, gitHubAccountId, gitHubAuthorization)
+            .also { record(userId, it.items) }
+    }
+
+    /**
+     * 고른 저장소마다 연결한 GitHub 계정이 한 커밋 수·이슈 수·PR 수를 GitHub에서 받아 돌려주고 기록한다(#84).
+     * 같은 저장소를 두 번 보내면(대소문자 무시) 한 번만 센다. 숫자를 얻지 못한 칸은 null이고 전체를 실패시키지 않는다.
+     * 숫자를 하나라도 얻은 저장소는 확인 기록과 같은 방식으로 남기고(출처 GITHUB_CONTRIBUTION), 프로젝트를 저장할 때 그 숫자가 붙는다.
+     * 형식(개수·이름 모양)은 요청 DTO가 먼저 확인한다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED),
+     * 연결한 GitHub 계정이 없어졌을 때(GITHUB_ACCOUNT_NOT_FOUND)
+     * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
+     * @throws TooManyRequestsException 한 사용자가 너무 자주 불렀을 때(GITHUB_REPOSITORIES_RATE_LIMITED),
+     * 계정 이름을 찾다가 GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
+     * @throws UpstreamFailedException 계정 이름을 찾는데 GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
+     */
+    @Throws(
+        NotFoundException::class,
+        ServiceUnavailableException::class,
+        TooManyRequestsException::class,
+        UpstreamFailedException::class,
+    )
+    fun countGitHubContributions(userId: UserId, fullNames: List<String>): List<GitHubContribution> {
+        val gitHubAccountId = connectedGitHubAccountId(userId)
+        countRepositoryRequest(userId)
+        return gitHubContributionCounter.count(userId, gitHubAccountId, fullNames.distinctBy { it.lowercase() })
+            .also { gitHubContributions ->
+                verifiedItemService.record(
+                    userId,
+                    VerifiedSource.GITHUB_CONTRIBUTION,
+                    gitHubContributions
+                        .filter { it.commitCount != null || it.issueCount != null || it.pullRequestCount != null }
+                        .map {
+                            VerifiedItem(
+                                itemKey = it.fullName,
+                                commitCount = it.commitCount,
+                                issueCount = it.issueCount,
+                                pullRequestCount = it.pullRequestCount,
+                            )
+                        },
+                )
+            }
     }
 
     // 사용자에게 돌려주는 저장소마다 (소유자/저장소, owned)를 남긴다. 클라이언트가 보낸 값이 아니라 GitHub가 준 목록이다
@@ -128,8 +174,8 @@ class SocialLinkService(
         profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
             ?: throw ProfileErrors.socialLinkNotConnected(SocialLinkType.GITHUB, userId)
 
-    // 저장소 목록·가져오기는 호출마다 우리 앱 자격으로 GitHub를 부르므로(공개 목록은 앱 전체가 시간당 5000번을 나눠 쓴다)
-    // 한 사용자의 반복 호출이 한도를 태우지 않게 두 경로를 합쳐 사용자마다 센다.
+    // 저장소 목록·가져오기·기여 수 세기는 호출마다 우리 앱 자격으로 GitHub를 부르므로(공개 목록은 앱 전체가 시간당 5000번을 나눠 쓴다)
+    // 한 사용자의 반복 호출이 한도를 태우지 않게 세 경로를 합쳐 사용자마다 센다.
     // 메모리에만 세어 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다(지금은 하나다). 지난 창은 맵이 커졌을 때만 치운다
     private fun countRepositoryRequest(userId: UserId) {
         val now = Instant.now()
@@ -152,11 +198,11 @@ class SocialLinkService(
         }
     }
 
-    // 한 사용자의 저장소 목록·가져오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
+    // 한 사용자의 저장소 목록·가져오기·기여 수 세기 횟수 창: 시작 시각과 그 뒤 부른 횟수
     private data class ImportWindow(val startedAt: Instant, val count: Int)
 
     private companion object {
-        // 저장소 목록·가져오기: 한 사용자가 10분에 30번까지(목록 한 쪽이 GitHub 호출 두 번이다)
+        // 저장소 목록·가져오기·기여 수 세기: 한 사용자가 10분에 30번까지(목록 한 쪽이 GitHub 호출 두 번이다)
         val IMPORT_WINDOW: Duration = Duration.ofMinutes(10)
         const val IMPORT_LIMIT = 30
         const val REPOSITORIES_RATE_LIMITED = "GITHUB_REPOSITORIES_RATE_LIMITED"

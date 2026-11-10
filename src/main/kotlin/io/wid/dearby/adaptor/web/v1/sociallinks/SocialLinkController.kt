@@ -4,10 +4,14 @@ import io.wid.dearby.adaptor.web.v1.profiles.SocialLinkBody
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.profile.SocialLinkService
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubContribution
 import io.wid.dearby.application.profile.required.GitHubRepositoryImport
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
 import io.wid.dearby.application.profile.required.GitHubRepositorySummary
+import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.project.GitHubRepository
+import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
@@ -70,6 +74,53 @@ class SocialLinkController(
     @PostMapping("/github/repositories")
     fun importGitHubRepositories(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
         GitHubRepositoriesResponse.from(socialLinkService.importGitHubRepositories(user.id, request.toAuthorization()))
+
+    // 고른 저장소마다 연결한 GitHub 계정이 한 커밋 수·이슈 수·PR 수(docs/api/profile.md "GitHub 기여 수", #84).
+    // 저장하지 않는 조회지만 저장소 이름을 주소에 싣지 않으려고 POST다. 서버는 돌려준 숫자를 기록해 두고 프로젝트를 저장할 때 붙인다.
+    // 숫자를 얻지 못한 칸은 null이고 전체는 200이다
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/github/contributions")
+    fun countGitHubContributions(@Valid @RequestBody request: GitHubContributionsRequest, user: User) =
+        GitHubContributionsResponse(
+            socialLinkService.countGitHubContributions(user.id, request.validFullNames())
+                .map(GitHubContributionItem::from),
+        )
+}
+
+// fullNames: 셀 저장소의 소유자/저장소. 프로젝트 하나에 넣을 수 있는 수(10개)까지이고 모양은 프로젝트 본문의 fullName과 같다
+data class GitHubContributionsRequest(
+    @field:Size(min = 1, max = Project.MAX_GITHUB_REPOSITORY_COUNT) val fullNames: List<String>,
+) {
+    // 모양이 틀린 이름이 있으면 400(칸 이름만 알린다)
+    fun validFullNames(): List<String> = fullNames.onEachIndexed { index, fullName ->
+        if (!FULL_NAME.matches(fullName)) throw InvalidInputException("요청 값이 올바르지 않습니다: fullNames[$index]")
+    }
+
+    private companion object {
+        val FULL_NAME = Regex(GitHubRepository.FULL_NAME_PATTERN)
+    }
+}
+
+data class GitHubContributionsResponse(val items: List<GitHubContributionItem>)
+
+// fullName은 보낸 그대로다. commitCount·issueCount·pullRequestCount는 얻지 못하면 null이다.
+// importRequired가 true면 공개로 보이지 않는 저장소라 가져오기(POST /github/repositories)를 다시 한 뒤 세어야 한다
+data class GitHubContributionItem(
+    val fullName: String,
+    val commitCount: Int?,
+    val issueCount: Int?,
+    val pullRequestCount: Int?,
+    val importRequired: Boolean,
+) {
+    companion object {
+        fun from(gitHubContribution: GitHubContribution) = GitHubContributionItem(
+            gitHubContribution.fullName,
+            gitHubContribution.commitCount,
+            gitHubContribution.issueCount,
+            gitHubContribution.pullRequestCount,
+            gitHubContribution.importRequired,
+        )
+    }
 }
 
 // nextPage: 공개 목록(GET)의 다음 쪽 번호(마지막 쪽이면 null, 한 쪽은 100개까지). 가져오기(POST)는 한 번에 모두 주어 늘 null이다.
