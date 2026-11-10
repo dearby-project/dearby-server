@@ -38,7 +38,7 @@ MyProfile:
 {"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -75,7 +75,7 @@ MyProfile:
 
 `jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
-`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram·line·whatsapp)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
@@ -94,7 +94,7 @@ MyProfile:
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
 | `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
-| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
+| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram·line·whatsapp)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -181,12 +181,16 @@ MyProfile:
 | `phone` | 전화 | 직접 입력 | 전화번호(받은 그대로) |
 | `instagram` | Instagram | 사용자 이름 입력 | 사용자 이름. 주소는 앱이 붙인다(`https://www.instagram.com/{value}`) |
 | `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름). 프로필 주소는 앱이 `externalId`로 붙인다(`https://discord.com/users/{externalId}`) |
+| `line` | LINE | LINE ID 입력 | LINE ID. 주소는 앱이 붙인다(`https://line.me/R/ti/p/~{value}`) |
+| `whatsapp` | WhatsApp | 전화번호 입력 | 국제 형식 전화번호의 숫자만. 주소는 앱이 붙인다(`https://wa.me/{value}`) |
 
-- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram)는 null이다. 요청의 `externalId`는 보지 않는다.
-- 응답에는 이 순서로 온다. 종류마다 하나라 넷까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정).
+- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram·line·whatsapp)는 null이다. 요청의 `externalId`는 보지 않는다.
+- 응답에는 이 순서로 온다. 종류마다 하나라 여섯까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정). LINE·WhatsApp은 메신저·통화가 주류인 서비스라 연락처로 더했다(#89, 2026-11-10 사용자 결정). 서버는 값만 저장하고 링크는 클라이언트가 붙인다.
 - 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
 - 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
-- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 대소문자는 보낸 그대로 둔다.
+- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 이메일·전화·Instagram은 대소문자를 보낸 그대로 둔다.
+- LINE은 앞의 `@` 하나, 이어서 `~` 하나도 떼고(둘 뒤의 공백도 지운다)(`@lineid` → `lineid`) 소문자로 바꿔 저장한다. LINE ID가 소문자만 쓰므로 정보를 잃지 않고, 모바일 키보드가 첫 글자를 대문자로 바꿔도 막지 않으려는 것이다.
+- WhatsApp은 `+`, 공백, 하이픈, 괄호를 모두 떼 숫자만 저장한다(`+82 10-1234-5678` → `821012345678`).
 
 #### 형식
 
@@ -197,10 +201,25 @@ MyProfile:
 | `email` | 공백 없는 글자 + `@` 하나 + 점이 든 도메인, 254자까지 | 길이는 RFC 5321의 주소 길이(경로 256자에서 꺾쇠 둘을 뺀 254자). 그 밖의 RFC 5322 문법(따옴표 든 이름 등)은 보지 않는다 |
 | `phone` | 숫자 7~15개, 맨 앞의 `+` 하나, 사이의 공백·하이픈·괄호. 25자까지 | 나라를 가리지 않는다(아래 "정한 것"). 15자리는 국제 번호(E.164)의 최대 길이다. `010-1234-5678`, `01012345678`, `+82 10-1234-5678`, `(02) 123-4567` 모두 받는다 |
 | `instagram` | 영문·숫자·마침표·밑줄 1~30자 | 공식 도움말을 확인하지 못했다(help.instagram.com이 본문을 내려주지 않았다, 2026-11-09). 비공식 안내 두 곳([HandleGrab](https://www.handlegrab.com/blog/instagram-username-rules), [InstaNamez](https://instanamez.com/instagram-username-rules/))이 함께 말하는 문자와 30자만 본다. 마침표를 처음·끝에 두거나 이어 쓸 수 없다는 규칙은 InstaNamez 본문이 공식 도움말에서 확인되지 않는다고 스스로 밝혀 막지 않는다. 두 곳 모두 대소문자를 가리지 않는다고 적는다 |
+| `line` | 영문 소문자·숫자·마침표·하이픈·밑줄 1~30자(대문자는 소문자로 바꾼 뒤 본다) | 문자는 LINE 고객센터 도움말이 말한다: "LINE IDs can only contain lowercase half-width alphanumeric characters, periods (.), hyphens (-), and underscores (_)."([About LINE IDs and how to set, check, and share them](https://help.line.me/line/?contentId=20000126), 2026-11-10 읽음). 길이는 이 도움말에 없다. 4~20자로 알려졌지만 공식으로 확인하지 못해 맞는 값을 막지 않도록 1~30자로 넉넉히 둔다 |
+| `whatsapp` | 숫자 7~15개, 맨 앞은 0이 아님(`[1-9][0-9]{6,14}`). 입력의 `+`·공백·하이픈·괄호는 뗀 뒤 본다 | WhatsApp 도움말(click to chat)이 말하는 `wa.me` 번호 꼴: 국제 형식이고 맨 앞의 0과 `+`, 괄호, 하이픈이 없다. 예로 한국 010-1234-5678은 `821012345678`이다. 길이는 국제 번호(E.164)의 7~15자리를 쓴다(7은 PHONE과 같은 하한이다) |
 | `discord` | 확인하지 않는다 | 디스코드가 준 `username`을 그대로 보여 준다 |
 
 - 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
+- WhatsApp 값이 0으로 시작하면 400이다(국제 형식이 아니다). 오류 문장이 나라 번호부터 넣으라고 안내한다. 서버는 나라 번호를 붙여 주지 않는다(`010-1234-5678`이 한국 번호인지 알 수 없다).
 - 형식을 좁히면 이미 저장한 값을 불러오지 못할 수 있다. 그때는 마이그레이션으로 행을 고친다.
+
+#### LINE·WhatsApp 주소
+
+서버는 값만 저장하고 링크는 클라이언트가 붙인다.
+
+| `type` | 주소 | 비고 |
+| --- | --- | --- |
+| `line` | `https://line.me/R/ti/p/~{LINE ID}` | `/R/` 경로는 LINE이 앱으로 바로 여는 주소로 등록해 둔 묶음이라 앱이 깔려 있으면 앱이 열린다(`line.me/.well-known/apple-app-site-association`과 LINE Developers "Using LINE features with the LINE URL scheme" 문서로 확인). 다만 개인 ID에 `~`를 붙인 꼴이 `/R/`에서 동작하는지는 실기기에서 확인하지 못했다 |
+| `whatsapp` | `https://wa.me/{숫자}` | WhatsApp 공식 도움말 click to chat. 한국 010-1234-5678은 `https://wa.me/821012345678` |
+
+- LINE ID는 사용자가 정한 영문 소문자 ID이고 설정하면 바꾸거나 지울 수 없다(위 도움말). 설정하지 않은 사람은 LINE ID가 없으니 `line` 연락처를 넣을 수 없다.
+- WhatsApp 값은 전화번호라 공개로 켜면 번호가 그대로 남에게 드러난다. 앱은 켜기 전에 안내한다. 이메일·전화와 마찬가지로 본인 확인은 없다.
 
 #### 디스코드
 
@@ -233,7 +252,7 @@ MyProfile:
 | 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
-| 연락처(이메일·전화·Instagram) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
+| 연락처(이메일·전화·Instagram·LINE·WhatsApp) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
 | 디스코드 연락처 | 항목의 `public` | `PATCH /v1/contacts/discord {public}` |
 
 - 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub와 디스코드도 `false`다.
@@ -589,14 +608,14 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`는 비우고 공개 여부는 끈다) |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
-| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
+| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
 - 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 탈퇴는 되돌릴 수 없어 다시 보이지 않는다(#71).
 - 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·직업·소개·공개 여부, 소셜 링크·링크·연락처 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
@@ -606,7 +625,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음, 연락처 공개 여부의 `public`이 빠짐 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |

@@ -154,8 +154,8 @@ data class ProfileLinkBody(val url: String, val title: String? = null, val publi
     fun toProfileLink() = ProfileLink.entered(url, title, public == true)
 }
 
-// 요청과 응답이 같은 모양이다. type은 소문자(email·phone·instagram·discord), value는 이메일 주소·전화번호·사용자 이름이다
-// (Instagram 주소는 클라이언트가 붙인다). externalId는 연결 종류의 그 계정 id(디스코드 사용자 id, 프로필 주소에 쓴다, #59)이고
+// 요청과 응답이 같은 모양이다. type은 소문자(email·phone·instagram·discord·line·whatsapp), value는 이메일 주소·전화번호·사용자 이름·LINE ID·
+// WhatsApp 번호(국제 형식의 숫자만)다 (Instagram·LINE·WhatsApp 주소는 클라이언트가 붙인다). externalId는 연결 종류의 그 계정 id(디스코드 사용자 id, 프로필 주소에 쓴다, #59)이고
 // 다른 종류는 null이다. 요청에서는 보지 않는다. public은 SocialLinkBody와 같다
 data class ContactBody(
     val type: String,
@@ -177,7 +177,7 @@ data class ContactBody(
 
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐
 // 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion),
-// links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord),
+// links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp),
 // joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
 data class MyProfileResponse(
     val handle: String,
