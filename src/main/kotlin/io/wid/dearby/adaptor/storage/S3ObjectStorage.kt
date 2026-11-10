@@ -17,6 +17,7 @@ import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.MetadataDirective
 import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.net.URI
@@ -84,16 +85,24 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
         }
     }
 
-    override fun readHead(key: String, length: Int): ByteArray = call("read") {
-        client().getObjectAsBytes { it.bucket(bucket()).key(key).range("bytes=0-${length - 1}") }.asByteArray()
+    override fun readHead(key: String, length: Int, eTag: String): ByteArray? = call("read") {
+        try {
+            client().getObjectAsBytes {
+                it.bucket(bucket()).key(key).ifMatch(eTag).range("bytes=0-${length - 1}")
+            }.asByteArray()
+        } catch (e: S3Exception) {
+            if (e.statusCode() != HttpStatus.PRECONDITION_FAILED.value()) throw e
+            null
+        }
     }
 
-    override fun copy(sourceKey: String, targetKey: String, eTag: String): Boolean = call("copy") {
+    override fun copy(sourceKey: String, targetKey: String, eTag: String, contentType: String): Boolean = call("copy") {
         try {
             client().copyObject {
                 it.sourceBucket(bucket()).sourceKey(sourceKey)
                     .destinationBucket(bucket()).destinationKey(targetKey)
                     .copySourceIfMatch(eTag)
+                    .metadataDirective(MetadataDirective.REPLACE).contentType(contentType)
             }
             true
         } catch (e: S3Exception) {

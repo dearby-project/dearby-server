@@ -76,7 +76,7 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
    서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. 2단계에서 바뀐 공개 파일을 지우게 되면 `public/*`에 DeleteObject를 더한다.
 7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`·`STORAGE_PATH_STYLE`은 두지 않는다(S3 호환 저장소를 쓸 때만 넣는다).
 
-나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 코드는 그대로다.
+나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 업로드 코드는 그대로다. 파일을 받는 도메인이 전체 주소가 아니라 공개 키(`AttachedFile.key`)만 저장하고 응답에서 주소를 조합해야 이 전환이 기존 행까지 따라간다(2단계 지침).
 
 예상 비용(서울, 2026-11-09 AWS 가격표): 저장 GB당 월 $0.025, PUT·COPY·LIST 1,000건당 $0.0045, GET 1,000건당 $0.00035, 인터넷으로 나가는 전송은 AWS 무료 한도를 넘으면 GB당 $0.126이다. 개발 버킷은 1GB를 두고 한 달에 1만 번 올리고 10만 번 읽어도 $0.1 안팎이다.
 

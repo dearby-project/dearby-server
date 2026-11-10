@@ -33,7 +33,9 @@ class UploadService(private val objectStorage: ObjectStorage) {
     /**
      * 그 사용자가 그 용도로 올린 파일을 자원에 붙인다. 파일을 받는 도메인이 자원을 저장하기 전에 부르고 돌려받은 키·주소를 저장한다.
      * 저장소의 실제 종류·크기·앞부분(시그니처)을 확인해 공개 접두어로 복사하고 임시 파일을 지운다. 맞지 않으면 임시 파일을 지운다.
-     * 붙인 업로드는 임시 파일이 없어 다시 붙일 수 없다.
+     * 공개 키는 업로드 id로 정해진다. 붙인 뒤에는 임시 파일이 없지만 올릴 때 받은 서명 주소가 살아 있는 동안(기본 5분) 같은 사용자가
+     * 같은 주소로 다시 올리면 임시 파일이 다시 생기고, 같은 업로드 id로 다시 붙이면 공개 파일을 덮어쓴다.
+     * 그래서 파일을 받는 도메인은 한 업로드 id를 한 번만 붙인다(이미 쓴 id는 받지 않는다).
      * @throws InvalidInputException 올린 파일이 없을 때(UPLOAD_NOT_FOUND: 올리지 않았거나, 다른 사람·다른 용도의 id거나, 이미 붙였거나,
      * 수명 규칙으로 지워졌을 때), 확인에 실패했을 때(UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 저장소 호출이 실패했을 때
@@ -49,26 +51,33 @@ class UploadService(private val objectStorage: ObjectStorage) {
                 UPLOAD_NOT_FOUND,
             )
         val publicKey = try {
-            val head = objectStorage.readHead(temporaryKey, FileType.SIGNATURE_LENGTH)
+            if (!purpose.fits(storedObject.size)) throw UploadPurpose.mismatch("Upload size mismatch: $temporaryKey")
+            // 확인과 복사가 모두 같은 판(eTag)이어야 한다: 확인하는 사이에 같은 주소로 다른 파일을 올려 바꿔치기하지 못하게
+            val head = objectStorage.readHead(temporaryKey, FileType.SIGNATURE_LENGTH, storedObject.eTag)
+                ?: throw UploadPurpose.mismatch("Upload changed while reading: $temporaryKey")
             val fileType = purpose.verify(storedObject.contentType, storedObject.size, head)
-            // 확인한 판(eTag)일 때만 복사한다: 확인하는 사이에 같은 주소로 다른 파일을 올려 바꿔치기하지 못하게
             purpose.publicKey(uploadId, fileType).also {
-                if (!objectStorage.copy(temporaryKey, it, storedObject.eTag)) {
+                if (!objectStorage.copy(temporaryKey, it, storedObject.eTag, fileType.mimeType)) {
                     throw UploadPurpose.mismatch("Upload changed while attaching: $temporaryKey")
                 }
             }
         } catch (e: InvalidInputException) {
-            objectStorage.delete(temporaryKey)
+            deleteQuietly(temporaryKey)
             throw e
         }
         // 공개 키로 복사까지 끝났으니 임시 파일 정리가 실패해도 붙이기는 성공이다(저장소 실패는 어댑터가 로그로 남기고, 임시 파일은 수명 규칙이 지운다)
-        @Suppress("SwallowedException")
+        deleteQuietly(temporaryKey)
+        return AttachedFile(publicKey, objectStorage.publicUrl(publicKey))
+    }
+
+    // 임시 파일 정리는 실패해도 원래 결과를 바꾸지 않는다: 저장소 실패는 어댑터가 로그로 남기고, 남은 임시 파일은 수명 규칙이 지운다
+    @Suppress("SwallowedException")
+    private fun deleteQuietly(temporaryKey: String) {
         try {
             objectStorage.delete(temporaryKey)
         } catch (e: UpstreamFailedException) {
             // 위 설명대로 삼킨다
         }
-        return AttachedFile(publicKey, objectStorage.publicUrl(publicKey))
     }
 
     private companion object {

@@ -40,11 +40,14 @@ enum class UploadPurpose(val pathName: String, val fileTypes: Set<FileType>, val
         return fileType
     }
 
+    // 붙일 때 저장소에 있는 파일의 크기가 이 용도에 맞는지(앞부분을 읽기 전에 거른다)
+    fun fits(size: Long) = size in 1..maxSize
+
     // 붙일 때: 저장소에 있는 파일의 종류(Content-Type)·크기·앞부분(head)이 이 용도에 맞고 앞부분이 그 종류의 시그니처면 그 종류.
     // 종류·크기는 서명에 넣었지만 저장소가 서명한 헤더를 지키는지에 기대지 않고 여기서 다시 본다
     fun verify(contentType: String?, size: Long, head: ByteArray): FileType {
         val fileType = contentType?.let(FileType::of)?.takeIf { it in fileTypes && it.matches(head) }
-        if (fileType == null || size !in 1..maxSize) {
+        if (fileType == null || !fits(size)) {
             throw mismatch("Upload mismatch: $name $contentType $size")
         }
         return fileType

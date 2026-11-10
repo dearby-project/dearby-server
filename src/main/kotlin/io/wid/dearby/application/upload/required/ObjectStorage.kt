@@ -23,20 +23,21 @@ interface ObjectStorage {
     fun find(key: String): StoredObject?
 
     /**
-     * 파일 앞 length 바이트(파일이 더 짧으면 전부).
+     * 그 판(eTag)인 파일의 앞 length 바이트(파일이 더 짧으면 전부). 그사이 바뀌었으면 null.
      * @throws UpstreamFailedException 저장소 호출이 실패했거나 파일이 없을 때
      * @throws ServiceUnavailableException 저장소 설정이 없을 때
      */
     @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
-    fun readHead(key: String, length: Int): ByteArray
+    fun readHead(key: String, length: Int, eTag: String): ByteArray?
 
     /**
-     * 원본이 그 판(eTag)일 때만 복사한다. 그사이 바뀌었으면 false.
+     * 원본이 그 판(eTag)일 때만 복사한다. 그사이 바뀌었으면 false. 사용자가 올릴 때 붙인 다른 헤더(Cache-Control 등)는 가져가지 않고
+     * 종류(Content-Type)만 contentType으로 새로 정한다.
      * @throws UpstreamFailedException 저장소 호출이 실패했을 때
      * @throws ServiceUnavailableException 저장소 설정이 없을 때
      */
     @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
-    fun copy(sourceKey: String, targetKey: String, eTag: String): Boolean
+    fun copy(sourceKey: String, targetKey: String, eTag: String, contentType: String): Boolean
 
     /**
      * 지운다. 없어도 실패하지 않는다.
