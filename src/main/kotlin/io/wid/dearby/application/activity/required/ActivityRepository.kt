@@ -6,6 +6,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.RecruitmentStatus
+import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.program.ProgramId
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -13,7 +14,15 @@ import java.time.OffsetDateTime
 // 활동 저장소(활동과 그 일정·상태 선택지, 구분 묶음·항목·항목 일정). 구현은 adaptor/persistence
 interface ActivityRepository {
 
-    fun findById(id: ActivityId): Activity?
+    // ids 가운데 있는 활동(한 건 조회, 내 활동 목록이 담은 활동을 한 번에 읽을 때). 순서는 정하지 않는다
+    fun findByIds(ids: Collection<ActivityId>): List<Activity>
+
+    // 사용자 기록(내 활동, #104)을 쓰기 전에 활동 행을 key share로 잠그고 읽는다. 트랜잭션이 끝날 때까지 그 활동의 고치기·지우기
+    // (활동 행을 for update로 잡는다)가 기다리므로, 읽은 일정·선택지·항목이 검증과 저장 사이에 지워지지 않는다. 사용자끼리는 막지 않는다
+    fun findForKeyShare(id: ActivityId): Activity?
+
+    // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
+    fun findIdBySchedule(scheduleId: ScheduleId): ActivityId?
 
     // 고치기 전에 활동 행을 잠그고(select for update) 읽는다. 트랜잭션이 끝날 때까지 같은 활동의 다른 고치기·지우기는 기다린다
     fun findForUpdate(id: ActivityId): Activity?
@@ -52,6 +61,10 @@ interface ActivityRepository {
     @Throws(InvalidInputException::class, ConflictException::class)
     fun update(activity: Activity, at: OffsetDateTime)
 
-    // 활동을 지운다(일정·상태 선택지·구분도 함께). 없는 활동이면 false
+    /**
+     * 활동을 지운다(일정·상태 선택지·구분도 함께). 없는 활동이면 false.
+     * @throws ConflictException 그 활동을 담은 사용자가 있을 때(HAS_MY_ACTIVITIES)
+     */
+    @Throws(ConflictException::class)
     fun delete(id: ActivityId): Boolean
 }

@@ -42,7 +42,33 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): ActivityView = view(activityRepository.findById(id) ?: throw notFound(id))
+    fun get(id: ActivityId): ActivityView =
+        view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+
+    // ids 가운데 있는 활동을 응답 모양(프로그램·모집 상태)으로 id로 찾게 둔다. 내 활동 목록(#104)이 담은 활동을 한 번에 읽는다.
+    // now는 내 활동의 상태를 정한 시각과 같게 부르는 쪽이 넘긴다(서울 시각, 분까지). 없는 id는 빠진다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun find(ids: Collection<ActivityId>, now: LocalDateTime): Map<ActivityId, ActivityView> {
+        val activities = activityRepository.findByIds(ids.distinct())
+        val programs = programService.find(activities.map { it.programId }, now)
+        return activities.associate {
+            it.id to ActivityView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+        }
+    }
+
+    /**
+     * 사용자 기록(내 활동, #104)을 쓰기 전에 부른다: 활동 행을 잠그고(key share) 읽는다. 부른 쪽의 트랜잭션이 끝날 때까지 이 활동의
+     * 고치기·지우기가 기다리므로 읽은 일정·선택지·항목으로 검증하고 저장해도 그 사이에 지워지지 않는다. 사용자끼리는 서로 막지 않는다.
+     * 관리자 고치기와 같은 순서(활동 행 먼저)로 잡아 서로 맞물리지 않게 한다.
+     * @throws NotFoundException 없는 활동일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForRecord(id: ActivityId): Activity = activityRepository.findForKeyShare(id) ?: throw notFound(id)
+
+    // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
+    @Transactional(readOnly = true)
+    fun findIdBySchedule(scheduleId: ScheduleId): ActivityId? = activityRepository.findIdBySchedule(scheduleId)
 
     /**
      * 공개 목록(#97, docs/api/activity.md "공개 목록"): 모집 상태가 status인 활동(null이면 OPEN → UPCOMING → CLOSED를 이어서)의
@@ -154,10 +180,11 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
     }
 
     /**
-     * 활동을 지운다. 일정과 상태 선택지도 함께 지워진다.
+     * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다.
      * @throws NotFoundException 없는 활동일 때
+     * @throws ConflictException 그 활동을 내 활동에 담은 사용자가 있을 때(HAS_MY_ACTIVITIES, #104)
      */
-    @Throws(NotFoundException::class)
+    @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: ActivityId) {
         if (!activityRepository.delete(id)) throw notFound(id)
