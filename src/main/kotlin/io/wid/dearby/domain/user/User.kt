@@ -12,6 +12,6 @@ data class User(val id: UserId, val roles: List<UserRole>, val deletedAt: Offset
     // 탈퇴한 계정. 로그인·refresh·연결에 쓰지 않는다
     val withdrawn: Boolean get() = deletedAt != null
 
-    // 탈퇴한 계정. 이미 탈퇴했으면 그대로다(탈퇴 시각을 바꾸지 않는다)
-    fun withdraw(at: OffsetDateTime): User = if (withdrawn) this else copy(deletedAt = at)
+    // 탈퇴한 계정. 이미 탈퇴한 계정에는 부르지 않는다(탈퇴 시각을 바꾸지 않게 UserService.withdraw가 거른다)
+    fun withdraw(at: OffsetDateTime): User = copy(deletedAt = at)
 }

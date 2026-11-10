@@ -228,7 +228,9 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 - 수단이 여럿인 계정도 모두 끊긴다. 어느 수단으로 로그인해도 새 계정이다.
 - 탈퇴 직후 남은 access token(USER, 1분): `GET /v1/users/me`와 연결(`POST /v1/identities/…`)은 401, 연결 목록은 비어 있고 해제는 404다. 그 밖의 경로에서 만든 것은 탈퇴한 계정의 것으로 남아 보이지 않고 30일 뒤 함께 파기된다.
-- 탈퇴와 겹쳐 진행 중이던 refresh가 넣은 새 refresh token 행은 탈퇴가 지우지 못하고 남을 수 있다(#69). 그 토큰으로 하는 다음 refresh는 401이고 그때 행도 지워진다. 그 refresh가 내준 access token은 1분 안에 끝난다.
+- 탈퇴와 겹쳐 진행 중이던 refresh가 넣은 새 refresh token 행은 탈퇴가 지우지 못하고 남을 수 있다(#69). 그 토큰으로 하는 refresh는 401이고 행은 계정 행이 지워질 때까지(2년) 남는다(쓸 수 없다. 401이면 폐기 표시도 되돌려진다). 그 refresh가 내준 access token은 1분 안에 끝난다.
+- 탈퇴와 겹친 로그인도 같다: 로그인이 잠금 없이 사용자를 읽은 직후 탈퇴가 끝나면 탈퇴한 계정의 access token(1분)과 refresh token 행이 새로 생긴다. 그 refresh는 401이고 행은 위와 같이 남는다.
+- 애플 연결(`POST /v1/identities/apple`)과 탈퇴가 수 밀리초 안에 겹치면, 탈퇴가 보관 토큰을 꺼낸 뒤에 저장된 애플 토큰은 폐기되지 않고 계정 행이 지워질 때까지 남을 수 있다.
 - ADMIN이 탈퇴해도 같다. 역할 행은 계정 행과 함께 2년 뒤 지워진다.
 
 ### #71 전에 탈퇴한 계정
@@ -238,6 +240,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 - 그 연결로 로그인하면 그 자리에서 그 계정의 연결을 모두 떼어 내고(refresh token 삭제, 보관한 애플 토큰 폐기) 새 계정을 만든다.
 - 하루 한 번 작업이 탈퇴했는데 연결이 남은 계정을 찾아 같은 식으로 떼어 낸다. 배포 뒤 첫 작업에서 모두 정리된다.
 - 그 계정의 refresh token(복구 화면까지 간 세션)으로 하는 refresh는 바로 401이다.
+- 연결은 이미 없는데(복구하지 않기로 모두 끊음) refresh token만 남은 탈퇴 계정은 하루 한 번 작업이 건너뛴다. 그 토큰은 쓸 수 없고 행은 계정 행과 함께 지워진다.
 - 첫 작업 전(최대 하루)에 다른 계정이 그 외부 계정을 연결하면 409 `IDENTITY_ALREADY_LINKED`다. 로그인은 그 자리에서 떼어 내므로 기다리지 않는다.
 - 복구는 더 할 수 없다. 내용은 탈퇴한 날부터 30일 뒤 파기된다(전과 같다).
 
