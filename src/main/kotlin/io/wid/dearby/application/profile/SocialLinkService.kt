@@ -2,10 +2,10 @@ package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubRepositoryImport
 import io.wid.dearby.application.profile.required.GitHubRepositoryImporter
 import io.wid.dearby.application.profile.required.GitHubRepositoryLister
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
-import io.wid.dearby.application.profile.required.GitHubRepositorySummary
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -103,10 +103,7 @@ class SocialLinkService(
         ConflictException::class,
         UpstreamFailedException::class,
     )
-    fun importGitHubRepositories(
-        userId: UserId,
-        gitHubAuthorization: GitHubAuthorization,
-    ): List<GitHubRepositorySummary> {
+    fun importGitHubRepositories(userId: UserId, gitHubAuthorization: GitHubAuthorization): GitHubRepositoryImport {
         val gitHubAccountId = connectedGitHubAccountId(userId)
         countRepositoryRequest(userId)
         return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization)
@@ -122,14 +119,16 @@ class SocialLinkService(
     private fun countRepositoryRequest(userId: UserId) {
         val now = Instant.now()
         if (imports.size > IMPORT_WINDOWS_TO_KEEP) imports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
-        val window = imports.compute(userId) { _, current ->
+        var count = 1
+        imports.compute(userId) { _, current ->
             if (current == null || current.startedAt + IMPORT_WINDOW <= now) {
                 ImportWindow(now, 1)
             } else {
-                current.copy(count = current.count + 1)
+                count = current.count + 1
+                current.copy(count = count)
             }
         }
-        if (window != null && window.count > IMPORT_LIMIT) {
+        if (count > IMPORT_LIMIT) {
             throw TooManyRequestsException(
                 "GitHub 저장소를 너무 자주 불러왔습니다. 잠시 뒤 다시 시도해 주세요",
                 "GitHub repositories rate limited: $userId",

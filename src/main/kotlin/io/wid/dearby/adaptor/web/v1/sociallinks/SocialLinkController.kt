@@ -4,6 +4,7 @@ import io.wid.dearby.adaptor.web.v1.profiles.SocialLinkBody
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.profile.SocialLinkService
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubRepositoryImport
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
 import io.wid.dearby.application.profile.required.GitHubRepositorySummary
 import io.wid.dearby.domain.profile.SocialLinkType
@@ -55,34 +56,40 @@ class SocialLinkController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun disconnectGitHub(user: User) = profileService.disconnectSocialLink(user.id, SocialLinkType.GITHUB)
 
-    // 연결한 GitHub 계정의 공개 저장소(docs/api/profile.md "GitHub 저장소 목록", #77). 프로젝트 폼이 골라 넣는다.
+    // 연결한 GitHub 계정의 공개 저장소(docs/api/profile.md "GitHub 저장소 목록·가져오기", #77). 프로젝트 폼이 골라 넣는다.
     // 연결돼 있지 않으면 404 SOCIAL_LINK_NOT_CONNECTED(프로필이 없으면 404 PROFILE_NOT_FOUND)
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/github/repositories")
     fun listGitHubRepositories(@RequestParam("page", defaultValue = "1") page: Int, user: User) =
         GitHubRepositoriesResponse.from(socialLinkService.listGitHubRepositories(user.id, page))
 
-    // 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함, docs/api/profile.md "GitHub 저장소 가져오기", #77).
+    // 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함, docs/api/profile.md "GitHub 저장소 목록·가져오기", #77).
     // 저장하지 않는 조회지만 인가 code를 본문으로 받으려고 POST다. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다.
     // 목록은 본인에게만 주고 서버에 남기지 않는다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/github/repositories")
     fun importGitHubRepositories(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
-        GitHubRepositoriesResponse(
-            socialLinkService.importGitHubRepositories(
-                user.id,
-                request.toAuthorization(),
-            ).map(GitHubRepositoryItem::from),
-            nextPage = null,
-        )
+        GitHubRepositoriesResponse.from(socialLinkService.importGitHubRepositories(user.id, request.toAuthorization()))
 }
 
-// nextPage: 다음 쪽 번호(마지막 쪽이면 null). 한 쪽은 100개까지다
-data class GitHubRepositoriesResponse(val items: List<GitHubRepositoryItem>, val nextPage: Int?) {
+// nextPage: 공개 목록(GET)의 다음 쪽 번호(마지막 쪽이면 null, 한 쪽은 100개까지). 가져오기(POST)는 한 번에 모두 주어 늘 null이다.
+// truncated: 가져오기가 상한이나 기한에 걸려 일부만 읽었으면 true. 공개 목록은 늘 false다
+data class GitHubRepositoriesResponse(
+    val items: List<GitHubRepositoryItem>,
+    val nextPage: Int?,
+    val truncated: Boolean,
+) {
     companion object {
         fun from(gitHubRepositoryPage: GitHubRepositoryPage) = GitHubRepositoriesResponse(
             gitHubRepositoryPage.items.map(GitHubRepositoryItem::from),
             gitHubRepositoryPage.nextPage,
+            truncated = false,
+        )
+
+        fun from(gitHubRepositoryImport: GitHubRepositoryImport) = GitHubRepositoriesResponse(
+            gitHubRepositoryImport.items.map(GitHubRepositoryItem::from),
+            nextPage = null,
+            truncated = gitHubRepositoryImport.truncated,
         )
     }
 }
@@ -110,7 +117,8 @@ data class GitHubRepositoryItem(
 }
 
 // GitHub 인가로 받은 값. 핸들러는 @Valid로 형식만 본다. codeVerifier는 RFC 7636 형식(영문·숫자와 - . _ ~ 로 된 43~128자),
-// redirectUri는 인가 요청에 쓴 주소 그대로(GITHUB_REDIRECT_URIS 중 하나)
+// redirectUri는 인가 요청에 쓴 주소 그대로(연결은 GITHUB_REDIRECT_URIS,
+// 저장소 가져오기는 GITHUB_APP_REDIRECT_URIS 중 하나)
 data class GitHubConnectRequest(
     @field:NotBlank @field:Size(max = 512) val code: String,
     @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,

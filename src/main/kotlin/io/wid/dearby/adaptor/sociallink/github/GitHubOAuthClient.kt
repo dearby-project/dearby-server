@@ -31,7 +31,7 @@ import java.time.OffsetDateTime
 // 앱·웹이 PKCE(S256)로 받은 인가 코드를 client secret과 code_verifier로 토큰으로 바꾸고 → GET /user로 사용자 id·login을 읽는다.
 // scope 없이 받은 토큰도 공개 정보(/user의 login·id)는 읽는다. state는 클라이언트가 확인하고 서버 상태는 없다.
 // GitHub 토큰은 저장하지 않고 버린다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 GitHub 오류 이름만).
-// 저장소 목록("GitHub 저장소 목록", #77)은 사용자 토큰이 없으므로 OAuth 앱의 client id·secret(Basic 인증)으로 공개 정보만 읽는다:
+// 저장소 목록("GitHub 저장소 목록·가져오기", #77)은 사용자 토큰이 없으므로 OAuth 앱의 client id·secret(Basic 인증)으로 공개 정보만 읽는다:
 // GitHub 문서 "OAuth apps can also use their client ID and client secret to fetch public data"(한도는 앱마다 시간당 5000번)
 @Component
 @EnableConfigurationProperties(GitHubProperties::class)
@@ -56,7 +56,8 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
     }
 
     // 저장한 사용자 이름(login)은 GitHub에서 바꿀 수 있고 옛 이름은 다른 사람이 가져갈 수 있어, 바뀌지 않는 id로 지금 이름을 먼저 찾는다
-    // (GET /user/{account_id}). 그 이름으로 공개 저장소를 읽는다(GET /users/{username}/repos, type=all: 소유한 것과 협력자로 들어간 것).
+    // (GET /user/{account_id}). 그 이름으로 공개 저장소를 읽는다(GET /users/{username}/repos, type=all. 소유한 것 말고 무엇이
+    // 더 오는지(협력자·조직 저장소)는 GitHub 문서에 없어 확인하지 못했다).
     // 다음 쪽이 있는지는 Link 헤더의 rel="next"로 안다. 비공개 저장소는 앱 자격으로는 오지 않지만 와도 뺀다
     override fun list(gitHubAccountId: String, page: Int): GitHubRepositoryPage {
         requireConfigured()

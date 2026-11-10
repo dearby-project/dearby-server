@@ -6,11 +6,11 @@ import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import java.time.OffsetDateTime
 
-// 연결한 GitHub 계정의 공개 저장소 목록(docs/api/profile.md "GitHub 저장소 목록", #77). 구현은 adaptor/sociallink/github
+// 연결한 GitHub 계정의 공개 저장소 목록(docs/api/profile.md "GitHub 저장소 목록·가져오기", #77). 구현은 adaptor/sociallink/github
 interface GitHubRepositoryLister {
 
     /**
-     * GitHub 사용자 id로 그 계정의 공개 저장소(소유한 것과 협력자로 들어간 것)를 최근에 push한 순서로 한 쪽 읽는다.
+     * GitHub 사용자 id로 그 계정의 공개 저장소를 최근에 push한 순서로 한 쪽 읽는다(소유하지 않은 저장소가 어디까지 오는지는 확인하지 못했다).
      * 사용자의 GitHub 토큰 없이 OAuth 앱 자격으로 공개 정보만 읽는다. 꺼져 있으면 GitHub를 부르기 전에 끝낸다.
      * @throws ServiceUnavailableException 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws NotFoundException 그 GitHub 계정이 없을 때(GITHUB_ACCOUNT_NOT_FOUND)
