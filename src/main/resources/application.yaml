@@ -19,7 +19,7 @@ spring:
           authority-prefix: ROLE_
   # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회와 저장소 목록·가져오기,
   # App Store 공개 조회와 Play Console 앱 목록의 토큰 교환·apps:search, App Store Connect 앱 목록(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
-  # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다
+  # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다. 파일 저장소(S3) 호출도 SDK가 자기 HTTP 클라이언트로 해서 이 제한 밖이고 SDK 기본 시간 제한을 쓴다
   http:
     clients:
       connect-timeout: 5s
@@ -73,3 +73,14 @@ dearby:
   # 지운 것 파기(docs/api/auth.md "보관과 파기", #22). 하루 한 번 서울 시각 4시(초 분 시 일 월 요일). 로컬 확인 때는 RETENTION_CRON으로 자주 돌린다
   retention:
     cron: ${RETENTION_CRON:0 0 4 * * *}
+  # 파일 저장소(docs/api/uploads.md). 개발·운영 모두 AWS S3이고 버킷을 나눈다(README "파일 저장소(AWS S3)"). S3 호환 저장소도 이 값만 바꿔 끼운다.
+  # 버킷·키·공개 주소 가운데 하나라도 비어 있으면 업로드 경로만 503 STORAGE_DISABLED이고 서버는 그대로 뜬다
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:} # S3 API 주소. 비우면 AWS S3 기본 주소. 서명한 업로드 주소의 호스트라 클라이언트가 닿는 주소여야 한다
+    region: ${STORAGE_REGION:ap-northeast-2} # 서울. R2는 auto
+    bucket: ${STORAGE_BUCKET:}
+    access-key: ${STORAGE_ACCESS_KEY:}
+    secret-key: ${STORAGE_SECRET_KEY:}
+    path-style: ${STORAGE_PATH_STYLE:false} # 주소에 버킷을 경로로 넣는다(AWS S3는 false)
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL:} # 공개 접두어(public/)를 누구나 읽는 주소. 이 뒤에 키를 붙인다
+    upload-url-ttl: ${STORAGE_UPLOAD_URL_TTL:5m} # 서명한 업로드 주소의 수명

@@ -50,6 +50,9 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin")
     // 저장소 구현이 유일 키 충돌의 제약 이름(PSQLException)을 읽어 도메인 충돌로 바꾼다
     implementation("org.postgresql:postgresql")
+    // 파일 저장소(S3 호환, docs/api/uploads.md): 업로드 주소 서명(S3Presigner)과 올린 파일 확인·옮기기(S3Client)
+    implementation(platform("software.amazon.awssdk:bom:2.57.11"))
+    implementation("software.amazon.awssdk:s3")
     flywayMigration("org.postgresql:postgresql")
     jooqCodegen("org.postgresql:postgresql")
 }
