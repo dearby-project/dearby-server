@@ -3,7 +3,7 @@ package io.wid.dearby.application.upload.required
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
 
-// 파일 저장소(S3 호환 버킷 하나). 구현은 adaptor/storage. 설정이 없으면 모든 메서드가 ServiceUnavailableException(STORAGE_DISABLED)을 던진다
+// 파일 저장소(S3 호환 버킷 하나). 구현은 adaptor/storage. 설정이 없으면 publicUrl 밖의 모든 메서드가 ServiceUnavailableException(STORAGE_DISABLED)을 던진다
 interface ObjectStorage {
 
     /**
@@ -47,10 +47,7 @@ interface ObjectStorage {
     @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
     fun delete(key: String)
 
-    /**
-     * 공개 접두어에 있는 key를 누구나 읽는 주소(dearby.storage.public-base-url 뒤에 key).
-     * @throws ServiceUnavailableException 저장소 설정이 없을 때
-     */
-    @Throws(ServiceUnavailableException::class)
-    fun publicUrl(key: String): String
+    // 공개 접두어에 있는 key를 누구나 읽는 주소(dearby.storage.public-base-url 뒤에 key). 공개 주소 설정이 없으면 null이다:
+    // 저장한 키를 응답의 주소로 바꿀 때도 쓰므로 저장소의 다른 설정이 없다고 503으로 만들지 않는다
+    fun publicUrl(key: String): String?
 }
