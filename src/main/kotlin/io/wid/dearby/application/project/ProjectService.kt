@@ -8,6 +8,9 @@ import io.wid.dearby.application.project.required.GooglePlayApp
 import io.wid.dearby.application.project.required.GooglePlayAppLister
 import io.wid.dearby.application.project.required.GooglePlayAuthorization
 import io.wid.dearby.application.project.required.ProjectRepository
+import io.wid.dearby.application.upload.AttachedFile
+import io.wid.dearby.application.upload.FileChange
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.application.verification.VerifiedItemService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
@@ -26,6 +29,8 @@ import io.wid.dearby.domain.project.GitHubRepository
 import io.wid.dearby.domain.project.Project
 import io.wid.dearby.domain.project.ProjectId
 import io.wid.dearby.domain.project.RelatedApp
+import io.wid.dearby.domain.upload.UploadId
+import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.verification.VerifiedItem
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.slf4j.LoggerFactory
@@ -44,7 +49,8 @@ import java.util.concurrent.ConcurrentHashMap
 // 2026-11-09 사용자 결정: 프로젝트는 user·profile과 별개 도메인이고 주인 사용자만 참조한다. 다른 사람에게 보이기는 명함 도메인 뒤에 붙인다.
 // 관련 앱 링크는 종류(주소의 호스트)마다 AppLinkResolver 구현 하나가 맡고, 종류로 고르는 곳은 AppLinkResolvers 하나다.
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
-// 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다.
+// 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다. 올린 앱 아이콘(#130)은
+// UploadService.attachAndSave가 트랜잭션 밖에서 붙이고 저장소 쓰기를 감싼다(조회와 기록 남기기는 그 밖에서 한 번만 한다).
 // 확인 값(관련 앱의 appSource, 저장소의 verified)은 서버가 바깥에서 받아 돌려준 목록의 기록(VerifiedItemService, #82)으로만 정한다.
 // 본문에 실려 온 값은 읽지 않는다. 저장소의 역할과 기여 수(#84)도 서버가 GitHub에서 받은 기록으로만 정한다
 // (GitHubRepository.decidedBy·countedBy)
@@ -55,6 +61,7 @@ class ProjectService(
     private val googlePlayAppLister: GooglePlayAppLister,
     private val appStoreConnectAppLister: AppStoreConnectAppLister,
     private val verifiedItemService: VerifiedItemService,
+    private val uploadService: UploadService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -77,27 +84,33 @@ class ProjectService(
     /**
      * 만들어 내 프로젝트 목록 맨 뒤에 둔다. 지우지 않은 프로젝트가 이미 Project.MAX_COUNT_PER_USER개면 만들지 않는다(#27).
      * @throws InvalidInputException 작업 기간의 끝이 시작보다 앞일 때, 관련 앱 주소가 틀렸을 때,
-     * Google Play·웹 앱이나 App Store에서 찾지 못한 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때
+     * Google Play·웹 앱이나 App Store에서 찾지 못한 앱에 이름이 없을 때, 같은 앱·저장소가 두 번 들어 있을 때,
+     * 두 앱에 같은 아이콘 업로드 id를 넣었을 때, 아이콘을 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws ConflictException 프로젝트가 이미 상한만큼 있을 때(PROJECT_LIMIT_REACHED)
-     * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때
+     * @throws UpstreamFailedException App Store 조회가 시간 초과·실패했을 때, 아이콘을 붙이다 저장소 호출이 실패했을 때
      * @throws AuthenticationFailedException 계정이 지워졌을 때
+     * @throws ServiceUnavailableException 아이콘 업로드 id를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
     @Throws(
         InvalidInputException::class,
         ConflictException::class,
         UpstreamFailedException::class,
         AuthenticationFailedException::class,
+        ServiceUnavailableException::class,
     )
     fun create(userId: UserId, projectDraft: ProjectDraft): Project {
         val project = project(UUID.randomUUID(), userId, projectDraft, null)
-        if (!projectRepository.create(project, Project.MAX_COUNT_PER_USER)) {
-            throw ConflictException(
-                "프로젝트는 ${Project.MAX_COUNT_PER_USER}개까지 만들 수 있습니다",
-                "Project limit reached: $userId",
-                PROJECT_LIMIT_REACHED,
-            )
+        return uploadService.attachAndSave(userId, iconUploads(projectDraft)) { attached ->
+            val withIcons = project.withUploadedIcons(projectDraft, attached)
+            if (!projectRepository.create(withIcons, Project.MAX_COUNT_PER_USER)) {
+                throw ConflictException(
+                    "프로젝트는 ${Project.MAX_COUNT_PER_USER}개까지 만들 수 있습니다",
+                    "Project limit reached: $userId",
+                    PROJECT_LIMIT_REACHED,
+                )
+            }
+            withIcons
         }
-        return project
     }
 
     /**
@@ -107,23 +120,30 @@ class ProjectService(
      * 이미 확인 값으로 저장한 앱이 본문에 그대로 있으면 확인 값을 그대로 둔다. 저장소의 역할과 확인 여부는 기록으로
      * 정해지면 바꾸고(센 커밋과 PR이 둘 다 0이면 없앤다) 알 수 없으면 저장한 값을 그대로 둔다.
      * 저장소의 기여 수는 새로 센 기록에 숫자가 있는 칸만 바꾸고 나머지는 저장한 숫자를 그대로 둔다.
+     * 관련 앱의 아이콘은 icon이 없으면 저장한 아이콘을 그대로 두고, 지우기면 떼고, 올린 아이콘이면 붙여 바꾼다(#130).
+     * 아이콘은 주인 확인(authorized) 뒤에만 붙인다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
-     * @throws UpstreamFailedException 새로 넣은 App Store 앱의 조회가 시간 초과·실패했을 때
+     * @throws UpstreamFailedException 새로 넣은 App Store 앱의 조회가 시간 초과·실패했을 때, 아이콘을 붙이다 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 아이콘 업로드 id를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
     @Throws(
         NotFoundException::class,
         ForbiddenException::class,
         InvalidInputException::class,
         UpstreamFailedException::class,
+        ServiceUnavailableException::class,
     )
     fun update(userId: UserId, projectId: ProjectId, projectDraft: ProjectDraft): Project {
         val savedProject = authorized(userId, projectId)
         val project = project(projectId, userId, projectDraft, savedProject)
-        // 인가 뒤에 다른 요청이 지웠으면 false
-        if (!projectRepository.replace(project)) throw notFound(projectId)
-        return project
+        return uploadService.attachAndSave(userId, iconUploads(projectDraft)) { attached ->
+            val withIcons = project.withUploadedIcons(projectDraft, attached)
+            // 인가 뒤에 다른 요청이 지웠으면 false
+            if (!projectRepository.replace(withIcons)) throw notFound(projectId)
+            withIcons
+        }
     }
 
     /**
@@ -293,14 +313,35 @@ class ProjectService(
         val appSource = savedApp?.appSource?.takeIf { it != AppSource.LINK }
             ?: appLink.consoleItem?.takeIf { it in verifiedConsoleItems }?.appSource
             ?: AppSource.LINK
-        savedApp?.takeIf { it.released != null }?.let { return it.copy(appSource = appSource) }
-        val appListing = if (savedApp == null) appLink.appLinkResolver.lookup(appLink.url) else null
-        return if (appListing != null) {
-            RelatedApp.fromListing(appLink.appLinkType, appLink.url, appListing, appSource)
-        } else {
-            RelatedApp.fromName(appLink.appLinkType, appLink.url, relatedAppLink.name, appSource)
+        val relatedApp = savedApp?.takeIf { it.released != null }?.copy(appSource = appSource) ?: run {
+            val appListing = if (savedApp == null) appLink.appLinkResolver.lookup(appLink.url) else null
+            if (appListing != null) {
+                RelatedApp.fromListing(appLink.appLinkType, appLink.url, appListing, appSource)
+            } else {
+                RelatedApp.fromName(appLink.appLinkType, appLink.url, relatedAppLink.name, appSource)
+            }
+        }
+        // 아이콘(#130): 지우기면 없음, 이미 저장한 앱이면 저장한 아이콘(올린 아이콘, App Store 아이콘, 없음 그대로), 새 앱이면 조회한 아이콘.
+        // 올린 아이콘은 붙인 뒤 withUploadedIcons가 넣는다
+        return when {
+            relatedAppLink.icon == FileChange.Remove -> relatedApp.withIcon(null)
+            savedApp != null -> relatedApp.withIcon(savedApp.iconUrl)
+            else -> relatedApp
         }
     }
+
+    // 관련 앱마다 올린 아이콘(APP_ICON)의 업로드 id. 같은 id가 두 앱에 있으면 attachAndSave가 400으로 막는다
+    private fun iconUploads(projectDraft: ProjectDraft) = projectDraft.relatedAppLinks.mapNotNull { link ->
+        (link.icon as? FileChange.Attach)?.let { it.uploadId to UploadPurpose.APP_ICON }
+    }
+
+    // 관련 앱(본문과 같은 순서)에 붙인 아이콘의 공개 주소를 넣는다. App Store 아이콘보다 먼저다
+    private fun Project.withUploadedIcons(projectDraft: ProjectDraft, attached: Map<UploadId, AttachedFile>) = copy(
+        relatedApps = relatedApps.zip(projectDraft.relatedAppLinks) { relatedApp, link ->
+            (link.icon as? FileChange.Attach)?.let { relatedApp.withIcon(attached.getValue(it.uploadId).url) }
+                ?: relatedApp
+        },
+    )
 
     // 본문의 콘솔 항목 가운데 이 사용자의 확인 기록에 있는 것. 콘솔마다 조회 한 번이다
     private fun verifiedConsoleItems(userId: UserId, consoleItems: List<ConsoleItem>): Set<ConsoleItem> = consoleItems

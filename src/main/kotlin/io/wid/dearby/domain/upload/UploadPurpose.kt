@@ -6,7 +6,7 @@ import io.wid.dearby.domain.UserId
 // 올리는 용도와 그 허용 목록(docs/api/uploads.md "용도"). 요청·JSON에는 이름 그대로, 저장소 키에는 pathName을 쓴다.
 // 용도는 메인 시안에서 이미지를 받는 칸이고(#37) 모두 누구나 보는 이미지라 공개 접두어로 붙인다. 관리자만 보는 증빙 파일은 비공개 접두어와
 // 읽기용 서명 주소가 필요해 그 도메인을 만들 때 더한다. 용도를 더하면 여기에 값 하나와 문서의 표 한 줄을 더하고,
-// 그 파일을 받는 도메인이 UploadService.attach에 이 용도를 넘긴다
+// 그 파일을 받는 도메인이 UploadService.attachAndSave에 이 용도를 넘긴다
 enum class UploadPurpose(val pathName: String, val fileTypes: Set<FileType>, val maxSize: Long) {
     PROFILE_IMAGE("profile-images", IMAGES, PHOTO_MAX_SIZE), // 프로필 사진(㉗-b 사진 바꾸기)
     PROGRAM_COVER("program-covers", IMAGES, PHOTO_MAX_SIZE), // 프로그램 커버(공식 프로그램, ㉙-b2 직접 개설의 커버 추가)

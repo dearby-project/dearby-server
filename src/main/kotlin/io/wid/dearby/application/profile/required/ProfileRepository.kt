@@ -37,7 +37,7 @@ interface ProfileRepository {
     @Throws(ConflictException::class)
     fun update(profile: Profile, updatedAt: OffsetDateTime)
 
-    // before 전에 탈퇴한 계정의 프로필 내용(이름·직업·소개·소셜 링크·링크·연락처)을 파기하고 파기 시각(at)을 찍는다. 행은 핸들을 쥔 채 남는다.
+    // before 전에 탈퇴한 계정의 프로필 내용(이름·직업·소개·사진 키·소셜 링크·링크·연락처)을 파기하고 파기 시각(at)을 찍는다. 행은 핸들을 쥔 채 남는다.
     // 파기한 프로필 수를 돌려준다(이미 파기한 프로필은 빠진다)
     fun destroyWithdrawnBefore(before: OffsetDateTime, at: OffsetDateTime): Int
 }

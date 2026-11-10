@@ -15,7 +15,9 @@ import java.time.OffsetDateTime
 // socialLinks는 종류 순서이고 연결 종류(GitHub)도 함께 담는다. links는 넣은 순서다.
 // contacts는 종류 순서이고 연결 종류(디스코드)도 함께 담는다. 디스코드는 저장소가 연결된 디스코드 계정에서 읽어 채우고(#49)
 // 여기서는 공개 여부만 바꾼다.
-// jobPublic·bioPublic과 항목의 isPublic은 교환 전 프로필에 보일지다(#33). createdAt은 프로필을 만든 시각이고 가입 시각(joinedAt)으로 보인다(#25)
+// jobPublic·bioPublic과 항목의 isPublic은 교환 전 프로필에 보일지다(#33). createdAt은 프로필을 만든 시각이고 가입 시각(joinedAt)으로 보인다(#25).
+// imageKey는 프로필 사진의 공개 키(UploadService.attach가 준 키, #130)다. 주소가 아니라 키라서 응답에서 공개 주소와 합친다.
+// 사진은 이름처럼 늘 공개다(공개 여부 없음). 로그인 제공자의 아바타(user_identities.avatar_url)와는 따로다
 data class Profile(
     val userId: UserId,
     val handle: String,
@@ -28,6 +30,7 @@ data class Profile(
     val links: List<ProfileLink>,
     val contacts: List<Contact>,
     val createdAt: OffsetDateTime,
+    val imageKey: String? = null,
 ) {
     init {
         if (HandleRules.problemOf(handle) == HandleProblem.INVALID) {
@@ -55,7 +58,8 @@ data class Profile(
     /**
      * 보낸 칸만 바꾼 프로필(ProfileEdit에서 null인 칸은 그대로 둔다). 선택 칸(job·bio)은 빈 문자열이면 비우고 소개의 \r\n은 \n으로 바꾼다.
      * 값이 없는 직업·소개는 공개 여부도 끈다: 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(#33).
-     * socialLinks·contacts는 입력 종류를 통째로 바꾸고 연결 종류(GitHub·디스코드)는 그대로 둔다. links는 통째로 바꾼다(빈 목록이면 모두 지운다)
+     * socialLinks·contacts는 입력 종류를 통째로 바꾸고 연결 종류(GitHub·디스코드)는 그대로 둔다. links는 통째로 바꾼다(빈 목록이면 모두 지운다).
+     * imageKey는 job·bio처럼 빈 문자열이면 사진을 지운다
      * @throws InvalidInputException 합친 결과가 규칙에 맞지 않을 때
      */
     @Throws(InvalidInputException::class)
@@ -75,6 +79,7 @@ data class Profile(
             contacts = profileEdit.contacts
                 ?.let { entered -> (contacts.filter { it.type.connected } + entered).sortedBy { it.type } }
                 ?: contacts,
+            imageKey = if (profileEdit.imageKey == null) imageKey else profileEdit.imageKey.ifEmpty { null },
         )
     }
 
@@ -143,10 +148,11 @@ data class Profile(
     // 그 종류의 연락처(없으면 null)
     fun contact(type: ContactType): Contact? = contacts.firstOrNull { it.type == type }
 
-    // 교환 전에 보이는 모습(GET /v1/profiles/{handle}, #33): 핸들·이름과 공개로 켠 항목만
+    // 교환 전에 보이는 모습(GET /v1/profiles/{handle}, #33): 핸들·이름·사진과 공개로 켠 항목만
     fun publicView() = PublicProfile(
         handle = handle,
         name = name,
+        imageKey = imageKey,
         job = job.takeIf { jobPublic },
         bio = bio.takeIf { bioPublic },
         socialLinks = socialLinks.filter { it.isPublic },
@@ -205,7 +211,7 @@ data class Profile(
 
 // 만들기·고치기에서 보낸 칸(Profile.create·edit). null인 칸은 보내지 않은 것이라 그대로 둔다. 선택 칸(job·bio)에 빈 문자열을 주면 비운다.
 // socialLinks·contacts(입력 종류만)·links는 SocialLink.entered·Contact.entered·ProfileLink.entered로 만든 값이고 주면 통째로 바꾼다.
-// 항목의 공개 여부도 보낸 대로 바뀐다
+// 항목의 공개 여부도 보낸 대로 바뀐다. imageKey는 사용자가 보내는 값이 아니라 application이 붙인 사진의 공개 키(빈 문자열이면 지운다)다
 data class ProfileEdit(
     val name: String? = null,
     val job: String? = null,
@@ -215,12 +221,14 @@ data class ProfileEdit(
     val socialLinks: List<SocialLink>? = null,
     val links: List<ProfileLink>? = null,
     val contacts: List<Contact>? = null,
+    val imageKey: String? = null,
 )
 
-// 교환 전에 보이는 프로필(#33): Profile.publicView가 핸들·이름과 공개로 켠 항목만 골라 만든다. 켜지 않은 직업·소개는 null이다
+// 교환 전에 보이는 프로필(#33): Profile.publicView가 핸들·이름·사진과 공개로 켠 항목만 골라 만든다. 켜지 않은 직업·소개는 null이다
 data class PublicProfile(
     val handle: String,
     val name: String,
+    val imageKey: String?,
     val job: String?,
     val bio: String?,
     val socialLinks: List<SocialLink>,

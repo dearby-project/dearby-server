@@ -93,7 +93,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         insertItems(profile)
     }
 
-    // 파기할 프로필(before 전에 탈퇴했고 아직 파기하지 않은 것)의 소셜 링크·링크·연락처 행을 지우고 프로필 행의 내용을 비운다.
+    // 파기할 프로필(before 전에 탈퇴했고 아직 파기하지 않은 것)의 소셜 링크·링크·연락처 행을 지우고 프로필 행의 내용(사진 키 포함)을 비운다.
+    // 저장소의 공개 파일은 지우지 않는다(삭제 권한이 없다, docs/api/uploads.md "나중에")
     // 딸린 행을 먼저 지운다(프로필 행에 파기 시각을 찍으면 대상에서 빠진다). 한 트랜잭션은 ProfileService가 연다
     override fun destroyWithdrawnBefore(before: OffsetDateTime, at: OffsetDateTime): Int {
         val targets = DSL.select(PROFILES.USER_ID).from(PROFILES).where(
@@ -109,6 +110,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .setNull(PROFILES.BIO)
             .set(PROFILES.JOB_PUBLIC, false)
             .set(PROFILES.BIO_PUBLIC, false)
+            .setNull(PROFILES.IMAGE_KEY)
             .set(PROFILES.DELETED_AT, at)
             .where(PROFILES.USER_ID.`in`(targets))
             .execute()
@@ -122,6 +124,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         PROFILES.JOB_PUBLIC to profile.jobPublic,
         PROFILES.BIO to profile.bio,
         PROFILES.BIO_PUBLIC to profile.bioPublic,
+        PROFILES.IMAGE_KEY to profile.imageKey,
     )
 
     // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께), 링크(넣은 순서가 position, 0부터),
@@ -194,6 +197,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             contacts = (enteredContacts + listOfNotNull(discordContact(userId, storedContacts[ContactType.DISCORD])))
                 .sortedBy { it.type },
             createdAt = record.createdAt!!,
+            imageKey = record.imageKey,
         )
     }
 

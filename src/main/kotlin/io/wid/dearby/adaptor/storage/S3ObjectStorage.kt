@@ -116,10 +116,8 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
         Unit
     }
 
-    override fun publicUrl(key: String): String {
-        if (!storageProperties.isConfigured()) throw disabled()
-        return "${storageProperties.publicBaseUrl!!.trimEnd('/')}/$key"
-    }
+    override fun publicUrl(key: String): String? =
+        storageProperties.publicBaseUrl?.takeIf(String::isNotBlank)?.let { "${it.trimEnd('/')}/$key" }
 
     override fun close() {
         s3Client?.close()
