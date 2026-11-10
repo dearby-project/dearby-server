@@ -31,7 +31,7 @@ class JwtTokenService(
             provider,
             jwtProperties.refreshTokenTtl,
         ),
-        user = AuthenticatedUser(user.id, user.grantedRoles),
+        user = AuthenticatedUser(user.id, user.roles),
         provider = provider?.apiName,
     )
 
@@ -45,7 +45,7 @@ class JwtTokenService(
         val claims = JwtClaimsSet.builder()
             .issuer(jwtProperties.issuer)
             .subject(user.id.toString())
-            .claim(TokenClaims.ROLES, user.grantedRoles.map { it.name })
+            .claim(TokenClaims.ROLES, user.roles.map { it.name })
             .issuedAt(now)
             .expiresAt(now + jwtProperties.accessTokenTtl)
             .build()

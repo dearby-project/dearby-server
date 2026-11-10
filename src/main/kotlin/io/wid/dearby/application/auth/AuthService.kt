@@ -58,11 +58,10 @@ class AuthService(
     )
     fun signIn(credential: ProviderCredential): TokenPair {
         val identity = loginProviders.verify(credential)
-        val now = now()
-        var owner = userService.refreshIdentity(identity, now)
-        // 복구 기간이 지난 탈퇴 계정이면 그 계정의 연결을 떼어 내고 새 계정을 만든다(하루 한 번 작업을 기다리지 않는다)
-        if (owner != null && owner.expired(now)) {
-            detach(owner.id, now)
+        var owner = userService.refreshIdentity(identity)
+        // 탈퇴한 계정에 남아 있던 연결이면(#71 전에 탈퇴한 계정) 탈퇴를 마저 해 연결을 끊고 새 계정을 만든다(하루 한 번 작업을 기다리지 않는다)
+        if (owner != null && owner.withdrawn) {
+            withdraw(owner.id)
             owner = null
         }
         val user = owner ?: try {
@@ -70,7 +69,7 @@ class AuthService(
         } catch (e: ConflictException) {
             // 같은 외부 계정으로 동시에 처음 로그인했다: 만들기 트랜잭션이 끝난 뒤 먼저 만든 사용자를 찾아 로그인한다
             if (e.code != IdentityConflicts.IDENTITY_ALREADY_LINKED) throw e
-            userService.refreshIdentity(identity, now)
+            userService.refreshIdentity(identity)
                 ?: throw AuthenticationFailedException(
                     "로그인하지 못했습니다. 다시 시도해 주세요",
                     "No owner after duplicate ${identity.provider} identity",
@@ -102,7 +101,7 @@ class AuthService(
     }
 
     /**
-     * 연결을 끊는다(끊은 연결은 보관만 하고 30일 뒤 지운다). 탈퇴한 계정은 마지막 연결도 끊는다(복구하지 않기).
+     * 연결을 끊는다(끊은 연결은 보관만 하고 30일 뒤 지운다).
      * 제공자가 보관한 토큰은 끊기 전에 꺼내 두고 끊은 뒤 트랜잭션 밖에서 폐기한다(실패해도 해제는 되돌리지 않는다). 해제가 거절되면 폐기하지 않는다.
      * @throws ConflictException 마지막 로그인 수단일 때(LAST_SIGN_IN_METHOD)
      * @throws NotFoundException 그 제공자의 계정이 연결돼 있지 않을 때
@@ -115,9 +114,9 @@ class AuthService(
         revoke(userId, tokens)
     }
 
-    // 탈퇴(2026-11-09 사용자 결정, #22): 계정에 탈퇴 시각을 찍고(30일 동안 복구할 수 있다) refresh token을 지우고 제공자 토큰을 폐기한다.
-    // 연결·프로필·프로젝트는 그대로 두고 30일 뒤 하루 한 번 작업이 파기한다. 이미 발급한 access token은 수명(1분)이 지나면 끝난다.
-    // 없는 사용자이거나 이미 탈퇴했어도 그대로 끝낸다
+    // 탈퇴(2026-11-10 사용자 결정, #71): 계정에 탈퇴 시각을 찍고 로그인 연결을 모두 끊고 refresh token을 지우고 제공자 토큰을 폐기한다.
+    // 되돌릴 수 없다: 같은 외부 계정으로 다시 로그인하면 새 계정이다. 프로필·프로젝트는 감춘 채 두고 30일 뒤 하루 한 번 작업이 파기한다.
+    // 이미 발급한 access token은 수명(1분)이 지나면 끝난다. 없는 사용자여도 그대로 끝낸다. 이미 탈퇴한 계정이면 남은 것만 마저 정리한다
     fun withdraw(userId: UserId) {
         val tokens = providerTokens(userId)
         userService.withdraw(userId, now())
@@ -125,22 +124,14 @@ class AuthService(
         revoke(userId, tokens)
     }
 
-    // 하루 한 번 작업(#22): 복구 기간이 지났는데 아직 연결이 붙은 탈퇴 계정의 연결을 떼어 낸다. 탈퇴한 뒤 다시 로그인해 받아 둔
-    // 제공자 토큰(애플)도 이때 폐기한다
-    fun detachExpired(at: OffsetDateTime) {
-        val userIds = userService.expiredWithIdentities(at)
-        userIds.forEach { detach(it, at) }
+    // 하루 한 번 작업: 탈퇴했는데 연결이 남은 계정(#71 전에 탈퇴한 계정)의 탈퇴를 마저 한다(연결·refresh token·제공자 토큰)
+    fun finishWithdrawals() {
+        val userIds = userService.withdrawnWithIdentities()
+        userIds.forEach(::withdraw)
         log.info("Retention identities: detached identities of {} users", userIds.size)
     }
 
-    // 그 계정의 연결을 모두 떼어 내고 보관한 제공자 토큰을 폐기한다
-    private fun detach(userId: UserId, at: OffsetDateTime) {
-        val tokens = providerTokens(userId)
-        userService.detachIdentities(userId, at)
-        revoke(userId, tokens)
-    }
-
-    // 살아 있는 연결마다 보관한 제공자 토큰. 연결을 끊거나 떼어 내면 찾지 못하므로 그 전에 꺼낸다
+    // 살아 있는 연결마다 보관한 제공자 토큰. 연결을 끊으면 찾지 못하므로 그 전에 꺼낸다
     private fun providerTokens(userId: UserId): List<StoredProviderToken> = userService.identities(userId).map {
         val loginProvider = loginProviders[it.provider]
         StoredProviderToken(loginProvider, loginProvider.storedToken(it))
