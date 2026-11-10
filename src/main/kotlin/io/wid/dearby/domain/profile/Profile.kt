@@ -53,7 +53,6 @@ data class Profile(
         if (contacts.distinctBy { it.type }.size != contacts.size) {
             throw InvalidInputException("연락처는 종류마다 하나만 넣을 수 있습니다")
         }
-        check(imageKey == null || imageKey.isNotEmpty()) { "Empty image key: $userId" }
     }
 
     /**

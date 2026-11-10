@@ -2,6 +2,7 @@ package io.wid.dearby.application.upload
 
 import io.wid.dearby.application.upload.required.AttachedUploadRepository
 import io.wid.dearby.application.upload.required.ObjectStorage
+import io.wid.dearby.application.upload.required.StoredObject
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.TooManyRequestsException
@@ -11,6 +12,7 @@ import io.wid.dearby.domain.upload.FileType
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
@@ -52,7 +54,7 @@ class UploadService(
     /**
      * 올린 파일을 붙여 자원을 저장한다(#130). 파일을 받는 서비스는 만들기·고치기를 save로 넘기고 트랜잭션을 열지 않는다.
      * uploads가 비면 save(빈 맵)를 트랜잭션 하나로 돌린다(지금까지와 같다). 있으면:
-     * 1. 같은 업로드 id가 두 칸에 있으면 400이다.
+     * 1. 같은 업로드 id가 두 칸에 있으면 400이다. 올린 파일이 모두 있는지 먼저 본다(없으면 UPLOAD_NOT_FOUND, 아무것도 붙이지 않는다).
      * 2. save를 자리표시 파일(PENDING)로 한 트랜잭션에서 해 보고 되돌린다. 형식·이름 충돌·없는 조직이나 태그·상한 같은 실패를
      *    붙이기 전에 그대로 알아내 공개 파일만 남는 일을 줄인다. 그래서 save는 DB 쓰기 밖의 부작용(네트워크·기록 남기기)을 하지 않는다.
      * 3. 트랜잭션과 행 잠금 밖에서 차례로 붙인다(attach). 저장소 호출 동안 DB 연결과 잠금을 쥐지 않는다.
@@ -69,16 +71,24 @@ class UploadService(
         uploads: List<Pair<UploadId, UploadPurpose>>,
         save: (attached: Map<UploadId, AttachedFile>) -> T,
     ): T {
+        // 붙이기를 트랜잭션 밖에서 하고 미리 저장을 되돌리려면 바깥 트랜잭션이 없어야 한다(있으면 바깥 전체가 되돌려진다)
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) { "attachAndSave inside a transaction" }
         if (uploads.isNotEmpty()) {
             if (uploads.distinctBy { it.first }.size != uploads.size) {
                 throw InvalidInputException("같은 업로드를 두 칸에 넣을 수 없습니다", "Upload used twice: $uploads")
             }
+        }
+        // 올린 파일이 모두 있는지 먼저 본다: 하나가 없으면 미리 저장도, 다른 업로드의 붙이기도 하지 않는다
+        val found = uploads.map { (uploadId, purpose) -> find(userId, uploadId, purpose) }
+        if (uploads.isNotEmpty()) {
+            // 자리표시는 실제 공개 주소와 같은 기준 주소로 만든다(주소 규칙·길이를 실제 값과 같게 본다)
+            val pending = AttachedFile(PENDING_KEY, checkNotNull(objectStorage.publicUrl(PENDING_KEY)))
             transactionTemplate.executeWithoutResult { status ->
-                save(uploads.associate { it.first to PENDING })
+                save(uploads.associate { it.first to pending })
                 status.setRollbackOnly()
             }
         }
-        val attached = uploads.associate { (uploadId, purpose) -> uploadId to attach(userId, uploadId, purpose) }
+        val attached = found.associate { it.uploadId to attach(it) }
         return checkNotNull(transactionTemplate.execute { save(attached) })
     }
 
@@ -86,7 +96,7 @@ class UploadService(
     fun publicUrl(key: String?): String? = key?.let(objectStorage::publicUrl)
 
     /**
-     * 그 사용자가 그 용도로 올린 파일을 붙인다. attachAndSave가 트랜잭션 밖에서 부른다.
+     * 찾아 둔 임시 파일을 붙인다. attachAndSave가 트랜잭션 밖에서 부른다.
      * 저장소의 실제 종류·크기·앞부분(시그니처)을 확인해 공개 접두어로 복사하고 임시 파일을 지운다. 맞지 않으면 임시 파일을 지운다.
      * 공개 키는 업로드 id로 정해진다. 한 업로드 id는 한 번만 붙는다: 임시 파일을 찾은 뒤 붙인 기록(attached_uploads)에 그 id를 넣고,
      * 이미 있으면 붙이지 않는다. 그래서 올릴 주소가 살아 있는 동안 같은 사용자가 다시 올려 임시 파일이 다시 생겨도, 두 요청이 같은 id를
@@ -95,12 +105,8 @@ class UploadService(
      * @throws InvalidInputException 올린 파일이 없을 때(UPLOAD_NOT_FOUND: 올리지 않았거나, 다른 사람·다른 용도의 id거나, 이미 붙였거나,
      * 수명 규칙으로 지워졌을 때), 확인에 실패했을 때(UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 저장소 호출이 실패했을 때
-     * @throws ServiceUnavailableException 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
-    @Throws(InvalidInputException::class, UpstreamFailedException::class, ServiceUnavailableException::class)
-    private fun attach(userId: UserId, uploadId: UploadId, purpose: UploadPurpose): AttachedFile {
-        val temporaryKey = purpose.temporaryKey(userId, uploadId)
-        val storedObject = objectStorage.find(temporaryKey) ?: throw notFound("Upload not found: $temporaryKey")
+    private fun attach(foundUpload: FoundUpload): AttachedFile = with(foundUpload) {
         if (!attachedUploadRepository.claim(uploadId, OffsetDateTime.now(ZoneOffset.UTC))) {
             throw notFound("Upload already attached: $temporaryKey")
         }
@@ -125,7 +131,14 @@ class UploadService(
         // 공개 키로 복사까지 끝났으니 임시 파일 정리가 실패해도 붙이기는 성공이다(저장소 실패는 어댑터가 로그로 남기고, 임시 파일은 수명 규칙이 지운다.
         // 다시 붙는 것은 붙인 기록이 막는다)
         deleteQuietly(temporaryKey)
-        return AttachedFile(publicKey, checkNotNull(objectStorage.publicUrl(publicKey)) { "Public base URL missing" })
+        AttachedFile(publicKey, checkNotNull(objectStorage.publicUrl(publicKey)) { "Public base URL missing" })
+    }
+
+    // 그 사용자가 그 용도로 올린 임시 파일. 다른 사람·다른 용도의 id면 그런 키가 없다(UPLOAD_NOT_FOUND)
+    private fun find(userId: UserId, uploadId: UploadId, purpose: UploadPurpose): FoundUpload {
+        val temporaryKey = purpose.temporaryKey(userId, uploadId)
+        val storedObject = objectStorage.find(temporaryKey) ?: throw notFound("Upload not found: $temporaryKey")
+        return FoundUpload(uploadId, purpose, temporaryKey, storedObject)
     }
 
     // 사용자마다 10분 고정 창으로 센다(SocialLinkService·ProjectService와 같은 방식). 서버 메모리에만 세어 다시 띄우면 비워지고
@@ -164,6 +177,14 @@ class UploadService(
         }
     }
 
+    // 찾아 둔 임시 파일과 그 판(StoredObject)
+    private data class FoundUpload(
+        val uploadId: UploadId,
+        val purpose: UploadPurpose,
+        val temporaryKey: String,
+        val storedObject: StoredObject,
+    )
+
     // 한 사용자의 올릴 주소 받기 횟수 창: 시작 시각과 그 뒤 받은 횟수
     private data class IssueWindow(val startedAt: Instant, val count: Int)
 
@@ -176,7 +197,7 @@ class UploadService(
         const val ISSUE_LIMIT = 30
         const val WINDOWS_TO_KEEP = 10_000
 
-        // 미리 저장해 볼 때 붙인 파일 대신 넣는 값. 받는 칸의 형식(https 주소, 키 길이)을 통과하고 눈에 띄게 둔다. 커밋되지 않는다
-        val PENDING = AttachedFile("public/pending-upload", "https://upload.invalid/pending-upload")
+        // 미리 저장해 볼 때 붙인 파일 대신 넣는 키(주소는 공개 기준 주소와 합친다). 되돌리는 트랜잭션에서만 쓰여 커밋되지 않는다
+        const val PENDING_KEY = "public/pending-upload/00000000-0000-0000-0000-000000000000.webp"
     }
 }
