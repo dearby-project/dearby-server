@@ -19,9 +19,7 @@ import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
-import org.springframework.web.util.UriComponentsBuilder
 import tools.jackson.databind.JsonNode
-import java.util.Optional
 
 // Play Console 앱 목록(docs/api/project.md "Play Console에서 불러오기", 2026-11-10 사용자 결정 #39: OAuth 2.0 사용자 동의).
 // 클라이언트가 범위 playdeveloperreporting으로 받은 인가 code를 client secret으로 토큰으로 바꾸고 →
@@ -69,8 +67,11 @@ class GooglePlayConsoleClient(
     }
 
     // 앱의 서버 인가 code는 redirect_uri를 빈 값으로 바꾼다(구글 iOS 서버 접근 안내의 예제). 웹 팝업 방식은 인가를 연 페이지의 origin이다.
-    // 400 invalid_grant(code가 틀렸거나 만료됐거나 이미 썼다, redirect_uri가 인가 요청과 다르다)는 사용자가 다시 인가할 일(400),
-    // 그 밖(401 invalid_client = 설정 오류, 5xx, 네트워크)은 502. 응답의 scope에 Play Console 범위가 없으면 사용자가 그 권한을 끈 것이다
+    // 구글 토큰 엔드포인트의 오류 표(OpenID Connect 참조): invalid_grant 400은 code가 틀렸거나 만료·폐기됐거나 인가 요청의 redirect URI와
+    // 맞지 않는 것이고, invalid_request 400은 값이 틀린 요청이다(우리는 칸을 모두 보내므로 클라이언트가 보낸 code·redirectUri 탓이다).
+    // 둘은 사용자가 다시 인가할 일(400). redirect_uri_mismatch는 표에 인가 단계 오류로만 있지만 교환에서 400으로 와도 같은 뜻이라 함께 받는다.
+    // 그 밖(401 invalid_client, 400 unauthorized_client·unsupported_grant_type·invalid_scope = 설정 오류, 5xx, 네트워크)은 502.
+    // 응답의 scope에 Play Console 범위가 없으면 사용자가 그 권한을 끈 것이다
     private fun exchange(code: String, redirectUri: String?): String {
         val form = LinkedMultiValueMap<String, String>().apply {
             add("client_id", googlePlayProperties.clientId)
@@ -85,7 +86,7 @@ class GooglePlayConsoleClient(
                 .body(form).retrieve().body(JsonNode::class.java) ?: throw unavailable("Google token response empty")
         } catch (e: RestClientResponseException) {
             val error = runCatching { e.getResponseBodyAs(JsonNode::class.java)?.text("error") }.getOrNull()
-            if (error == INVALID_GRANT) {
+            if (e.statusCode.value() == HttpStatus.BAD_REQUEST.value() && error in CODE_ERRORS) {
                 throw InvalidInputException(
                     "구글 인가를 확인하지 못했습니다. 다시 시도해 주세요",
                     "Google token exchange rejected: $error (${e.statusCode.value()})",
@@ -107,11 +108,14 @@ class GooglePlayConsoleClient(
     // 한 쪽에 최대 크기(1000)로 받는다. 403은 구글 오류의 이름으로 가른다: 우리 구글 클라우드 프로젝트에서 API가 꺼져 있으면(SERVICE_DISABLED)
     // 설정 오류라 502, 범위가 모자라면(ACCESS_TOKEN_SCOPE_INSUFFICIENT) 400, 그 밖은 그 계정에 Play Console 권한이 없는 것(403). 429는 한도
     private fun search(accessToken: String, pageToken: String?): JsonNode = try {
-        val uri = UriComponentsBuilder.fromUriString("${googlePlayProperties.apiBaseUrl}/v1beta1/apps:search")
-            .queryParam("pageSize", PAGE_SIZE)
-            .queryParamIfPresent("pageToken", Optional.ofNullable(pageToken))
-            .build().encode().toUri()
-        http.get().uri(uri)
+        // pageToken은 템플릿 변수로 넣어 +·/·= 같은 글자까지 인코딩한다(그냥 붙이면 +가 그대로 나가 공백으로 읽힌다)
+        val search = "${googlePlayProperties.apiBaseUrl}/v1beta1/apps:search?pageSize=$PAGE_SIZE"
+        val request = if (pageToken == null) {
+            http.get().uri(search)
+        } else {
+            http.get().uri("$search&pageToken={pageToken}", pageToken)
+        }
+        request
             .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
             .accept(MediaType.APPLICATION_JSON)
             .retrieve().body(JsonNode::class.java) ?: throw unavailable("Google Play apps:search empty")
@@ -124,7 +128,7 @@ class GooglePlayConsoleClient(
             status == HttpStatus.TOO_MANY_REQUESTS.value() -> TooManyRequestsException(
                 "구글 요청이 많아 지금 불러올 수 없습니다. 잠시 뒤 다시 시도해 주세요",
                 "Google Play apps:search 429",
-                RATE_LIMITED,
+                GooglePlayAppLister.RATE_LIMITED,
             )
 
             status != HttpStatus.FORBIDDEN.value() || SERVICE_DISABLED in reasons ->
@@ -167,13 +171,12 @@ class GooglePlayConsoleClient(
         const val PAGE_SIZE = 1000 // apps:search의 최대값
         const val MAX_PAGES = 5 // 한 계정의 앱이 5000개를 넘지는 않는다고 보고 끊는다
 
-        const val INVALID_GRANT = "invalid_grant"
+        val CODE_ERRORS = setOf("invalid_grant", "invalid_request", "redirect_uri_mismatch")
         const val SERVICE_DISABLED = "SERVICE_DISABLED"
         const val SCOPE_INSUFFICIENT = "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
 
         const val CODE_INVALID = "GOOGLE_PLAY_CODE_INVALID"
         const val SCOPE_MISSING = "GOOGLE_PLAY_SCOPE_MISSING"
         const val ACCESS_DENIED = "GOOGLE_PLAY_ACCESS_DENIED"
-        const val RATE_LIMITED = "GOOGLE_PLAY_RATE_LIMITED"
     }
 }
