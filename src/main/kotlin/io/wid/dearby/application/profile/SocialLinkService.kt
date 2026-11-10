@@ -31,7 +31,8 @@ import java.util.concurrent.ConcurrentHashMap
 // GitHub 연결(docs/api/profile.md "GitHub 연결")의 순서만 잡는다: GitHub 계정 확인(네트워크)을 트랜잭션 밖에서 끝내고
 // ProfileService.connectSocialLink(프로필 행을 잠근 트랜잭션)로 넣는다. 여기에는 @Transactional을 붙이지 않는다:
 // 네트워크 호출 동안 프로필 행을 잠그지 않으려는 것이고, 같은 빈 안에서 부르면 트랜잭션 프록시를 거치지 않아 빈을 나눴다
-// (AuthService와 UserService도 같다). 끊기·공개 여부는 네트워크가 없어 ProfileService를 바로 부른다.
+// (AuthService와 UserService도 같다). 공개 여부는 네트워크가 없어 ProfileService를 바로 부른다.
+// 끊기는 ProfileService로 끊은 뒤 가져오기에서 쥔 GitHub 토큰을 폐기한다(#84).
 // 저장소 목록·가져오기는 돌려주는 저장소를 확인 기록으로 남긴다(VerifiedItemService, #82): 프로젝트를 저장할 때 그 목록에 있던 저장소인지 본다.
 // 기여 수 세기(#84)도 GitHub에서 받은 숫자를 같은 방식으로 남기고, 프로젝트를 저장할 때 그 숫자가 저장소에 붙는다
 @Service
@@ -68,6 +69,16 @@ class SocialLinkService(
     fun connectGitHub(userId: UserId, gitHubAuthorization: GitHubAuthorization): SocialLink {
         val gitHubAccount = gitHubAccountVerifier.verify(gitHubAuthorization)
         return profileService.connectSocialLink(userId, SocialLinkType.GITHUB, gitHubAccount.login, gitHubAccount.id)
+    }
+
+    /**
+     * GitHub 연결을 끊고, 가져오기에서 쥔 그 사용자의 GitHub 토큰이 있으면 바로 폐기한다(#84).
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
+     */
+    @Throws(NotFoundException::class)
+    fun disconnectGitHub(userId: UserId) {
+        profileService.disconnectSocialLink(userId, SocialLinkType.GITHUB)
+        gitHubRepositoryImporter.revokeHeldToken(userId)
     }
 
     /**
@@ -126,6 +137,7 @@ class SocialLinkService(
      * 고른 저장소마다 연결한 GitHub 계정이 한 커밋 수·이슈 수·PR 수를 GitHub에서 받아 돌려주고 기록한다(#84).
      * 같은 저장소를 두 번 보내면(대소문자 무시) 한 번만 센다. 숫자를 얻지 못한 칸은 null이고 전체를 실패시키지 않는다.
      * 숫자를 하나라도 얻은 저장소는 확인 기록과 같은 방식으로 남기고(출처 GITHUB_CONTRIBUTION), 프로젝트를 저장할 때 그 숫자가 붙는다.
+     * 다시 센 결과에서 얻지 못한 칸은 앞서 기록한 숫자를 덮지 않는다.
      * 형식(개수·이름 모양)은 요청 DTO가 먼저 확인한다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED),
      * 연결한 GitHub 계정이 없어졌을 때(GITHUB_ACCOUNT_NOT_FOUND)

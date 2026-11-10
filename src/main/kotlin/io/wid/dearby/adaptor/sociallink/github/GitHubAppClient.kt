@@ -84,6 +84,8 @@ class GitHubAppClient(
         }
     }
 
+    override fun revokeHeldToken(userId: UserId) = gitHubUserTokens.revokeHeld(userId)
+
     // 한 요청이 오래 붙잡히지 않게 끊는다: 설치는 앞에서 MAX_INSTALLATIONS곳, 설치마다 MAX_PAGES쪽, 모두 합쳐 MAX_REPOSITORIES개,
     // 목록 읽기를 시작한 지 DEADLINE까지. 걸리면 그때까지 모은 것을 주고 잘렸다고 알린다(code가 1회용이라 실패로 돌리지 않는다).
     // 정지되거나 지워진 설치(저장소 호출이 403·404)는 건너뛰고 나머지를 준다

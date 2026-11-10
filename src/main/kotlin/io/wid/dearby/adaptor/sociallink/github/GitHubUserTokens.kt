@@ -18,8 +18,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 // 가져오기(GitHubAppClient)가 받은 GitHub App 사용자 토큰을 기여 수 세기(GitHubContributionClient, #84)까지 잠깐 쥐는 곳
 // (docs/api/profile.md "쥔 토큰"). 서버 메모리에만 두고 DB·로그에 넣지 않는다. 사용자마다 하나다.
-// 폐기 요청(DELETE /applications/{client_id}/token)을 보내는 때: 세기가 토큰을 꺼내 쓰고 나서, 쥔 지 HOLD가 지났을 때(SWEEP마다 점검),
-// 같은 사용자가 새로 가져왔을 때(옛 것), 서버가 내려갈 때(정상 종료만. 죽으면 폐기하지 못하고 GitHub에서 8시간 뒤 만료된다).
+// 쥐고 있는 동안은 세기가 여러 번 쓴다(비공개 저장소를 하나 센 뒤 더 골라도 다시 인가받지 않게, 2026-11-10 결정).
+// 폐기 요청(DELETE /applications/{client_id}/token)을 보내는 때: 쥔 지 HOLD가 지났을 때(SWEEP마다 점검),
+// 같은 사용자가 새로 가져왔을 때(옛 것), 연결한 GitHub 계정이 달라졌을 때, GitHub 연결을 끊을 때,
+// 서버가 내려갈 때(정상 종료만. 죽으면 폐기하지 못하고 GitHub에서 8시간 뒤 만료된다).
 // 인스턴스가 여럿이면 가져오기를 받은 인스턴스만 쥔다(지금은 하나다)
 @Component
 class GitHubUserTokens(private val gitHubAppProperties: GitHubAppProperties, restClientBuilder: RestClient.Builder) {
@@ -34,15 +36,20 @@ class GitHubUserTokens(private val gitHubAppProperties: GitHubAppProperties, res
         held.put(userId, HeldToken(accessToken, gitHubAccountId, Instant.now() + HOLD))?.let { revoke(it.accessToken) }
     }
 
-    // 그 사용자의 쥔 토큰을 꺼낸다(더는 쥐고 있지 않다. 꺼낸 쪽이 쓰고 나서 revoke를 부른다). 없으면 null.
+    // 그 사용자의 쥔 토큰(계속 쥐고 있다). 없으면 null.
     // 기한이 지났거나 지금 연결한 GitHub 계정의 것이 아니면(끊고 다른 계정을 연결했다) 폐기하고 null
-    fun take(userId: UserId, gitHubAccountId: String): String? {
-        val heldToken = held.remove(userId) ?: return null
+    fun find(userId: UserId, gitHubAccountId: String): String? {
+        val heldToken = held[userId] ?: return null
         if (heldToken.expiresAt > Instant.now() && heldToken.gitHubAccountId == gitHubAccountId) {
             return heldToken.accessToken
         }
-        revoke(heldToken.accessToken)
+        if (held.remove(userId, heldToken)) revoke(heldToken.accessToken)
         return null
+    }
+
+    // 그 사용자의 쥔 토큰이 있으면 폐기한다(GitHub 연결을 끊을 때)
+    fun revokeHeld(userId: UserId) {
+        held.remove(userId)?.let { revoke(it.accessToken) }
     }
 
     // 쥔 지 HOLD가 지난 토큰을 폐기한다. 지난 토큰은 take도 주지 않으므로 쓰이는 일은 HOLD까지다

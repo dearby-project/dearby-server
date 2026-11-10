@@ -284,7 +284,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 - GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
 - 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
 - 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다.
-- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). GitHub 쪽 앱 승인은 그대로 남는다(연결의 토큰은 서버에 없다). 저장소 가져오기에서 쥔 GitHub App 사용자 토큰이 있으면 끊을 때 바로 폐기한다(아래 "쥔 토큰"). 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
 - 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
 
 ### GitHub OAuth 앱 만들기
@@ -402,9 +402,9 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 2026-11-10 사용자 결정(#84): 가져오기(POST)가 받은 GitHub App 사용자 토큰을 요청 안에서 바로 폐기하지 않고, 비공개·조직 저장소의 기여 수를 셀 수 있게 잠깐 쥔다. #77에서는 요청 안에서 폐기했다.
 
 - 서버 메모리에만 둔다. DB와 로그에 넣지 않는다. 사용자마다 하나다.
-- 쥐는 시간은 가져온 때부터 최대 10분이다. 10분이 지난 토큰은 세기에 쓰지 않고, 10초마다 도는 점검이 GitHub에 폐기를 요청한다(`DELETE /applications/{client_id}/token`, [OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications). 승인은 지우지 않아 다음 인가는 바로 된다).
-- 그 전에 폐기하는 때: 기여 수 세기가 그 토큰을 쓰고 난 뒤(그 요청 끝에. 공개 저장소만 센 요청은 토큰을 꺼내지 않아 그대로 쥐고 있다), 같은 사용자가 새로 가져왔을 때(옛 것), 서버가 정상으로 내려갈 때.
-- 쥔 토큰은 가져온 때 연결돼 있던 GitHub 계정의 것으로만 쓴다. 그 사이 GitHub 연결을 끊고 다른 계정을 연결했으면 쓰지 않고 폐기한다. 연결을 끊는 것만으로는 바로 폐기하지 않는다(10분 안에 폐기된다).
+- 쥐는 시간은 가져온 때부터 최대 10분이다. 그동안 기여 수 세기가 여러 번 쓴다. 비공개 저장소를 하나 센 뒤 더 골라도 다시 인가받지 않게 하려는 것이다(세고 나서 폐기하지 않는다). 10분이 지난 토큰은 세기에 쓰지 않고, 10초마다 도는 점검이 GitHub에 폐기를 요청한다(`DELETE /applications/{client_id}/token`, [OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications). 승인은 지우지 않아 다음 인가는 바로 된다).
+- 그 전에 폐기하는 때: 같은 사용자가 새로 가져왔을 때(옛 것), GitHub 연결을 끊을 때(`DELETE /v1/social-links/github`), 연결한 GitHub 계정이 달라졌을 때(아래), 서버가 정상으로 내려갈 때.
+- 쥔 토큰은 가져온 때 연결돼 있던 GitHub 계정의 것으로만 쓴다. 쥔 토큰의 계정이 지금 연결한 계정과 다르면 세기가 쓰지 않고 폐기한다(연결을 끊을 때 이미 폐기하므로 안전망이다).
 - 폐기 요청이 실패해도 다시 시도하지 않는다(상태 코드만 로그에 남는다). 서버가 죽어서 내려가면 폐기하지 못한다. 어느 쪽이든 GitHub App 사용자 토큰은 8시간 뒤 만료된다.
 - 서버를 다시 띄우면 쥔 토큰은 없다. 인스턴스가 여럿이면 가져오기를 받은 인스턴스만 쥐고 있어 다른 인스턴스로 간 세기는 토큰이 없는 것으로 본다(지금은 하나다).
 - 이 토큰으로 서버가 하는 일은 기여자 목록과 이슈·PR 검색의 개수 읽기뿐이다. 앱에 Contents 권한이 없어 코드는 읽지 못한다. Issues·Pull requests 읽기 권한으로 이슈·PR의 내용도 읽을 수 있지만 서버는 `total_count`만 읽고 본문은 읽지도 남기지도 않는다.
@@ -431,10 +431,10 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 | `items[].fullName` | 보낸 그대로(보낸 순서) |
 | `items[].commitCount` | 그 저장소의 기여자 목록에서 연결한 계정의 커밋 수. 목록에 없으면 0, 빈 저장소도 0. 얻지 못하면 null |
 | `items[].issueCount`·`pullRequestCount` | 그 저장소에서 연결한 계정이 작성한 이슈 수·PR 수(열린 것과 닫힌 것 모두). 얻지 못하면 null |
-| `items[].importRequired` | 공개로 보이지 않는 저장소인데 쥔 토큰이 없거나 그 토큰으로도 보이지 않았으면 true(숫자 셋은 null). 가져오기(`POST …/repositories`)를 하고 10분 안에 다시 세면 된다. 없는 저장소나 GitHub App에 내어 주지 않은 저장소도 true로 온다(서버는 비공개와 없음을 가를 수 없다) |
+| `items[].importRequired` | 공개로 보이지 않는 저장소인데 쥔 토큰이 없거나 그 토큰으로도 보이지 않았으면 true(숫자 셋은 null). 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소나 GitHub App에 내어 주지 않은 저장소도 true로 온다(서버는 비공개와 없음을 가를 수 없다) |
 
 - 숫자를 얻지 못한 칸은 null이고 전체는 200이다. null이 되는 때: 그 저장소를 볼 수 없다(`importRequired`), GitHub가 그 호출에 실패나 한도로 답했다, 기여자 목록이 5쪽(500명) 안에 끝나지 않았다, 요청이 GitHub를 부르기 시작한 지 20초가 지났다. 한 요청에서 한도에 걸린 종류(기여자 목록, 검색)는 그 요청의 남은 저장소에서도 부르지 않고 null로 둔다.
-- 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋)으로 7일 동안 기록한다. 다시 세면 그 저장소의 기록을 통째로 새로 한다. 셋 다 얻지 못한 저장소는 기록하지 않는다(앞서 센 기록이 있으면 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
+- 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋)으로 7일 동안 기록한다. 다시 세면 얻은 칸만 새 숫자로 바꾸고 센 시각을 새로 한다. 얻지 못한 칸(null)은 앞서 기록한 숫자를 덮지 않는다(응답에는 그 칸이 null로 나가지만 기록에는 앞의 숫자가 남아 저장할 때 붙는다). 셋 다 얻지 못한 저장소는 기록을 건드리지 않는다(앞서 센 기록과 시각이 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
 - 서버가 하는 일(저장소마다 차례로, 동시에 부르지 않는다):
     1. 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾는다(`GET /user/{account_id}`, 공개 목록과 같다. 요청마다 한 번).
     2. 커밋 수: `GET /repos/{owner}/{repo}/contributors?per_page=100&page=`를 넘기며 `id`가 연결한 계정인 항목의 `contributions`를 읽는다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repository-contributors): "sorts them by the number of commits per contributor in descending order"). 5쪽까지 본다(문서: 앞 500개 작성자 이메일만 계정으로 이어진다). 권한은 Metadata 읽기다([Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) "Repository permissions for Metadata"). Contents 권한이 필요한 커밋 목록(`GET /repos/{owner}/{repo}/commits`)은 쓰지 않는다.
@@ -447,7 +447,7 @@ GitHub 한도(2026-11-10, docs.github.com)와 서버가 막는 것:
 - 검색: "For authenticated requests, you can make up to 30 requests per minute for all search endpoints except for the Search code endpoint", 인증 없는 요청은 분당 10번([Search](https://docs.github.com/en/rest/search/search#rate-limit)). 기여자 목록과 사용자 조회는 일반 한도다: OAuth 앱 자격은 앱마다 시간당 5000번, GitHub App 사용자 토큰은 그 사용자의 한도([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)).
 - 요청 하나의 GitHub 호출은 사용자 조회 1번, 저장소마다 기여자 목록 1~5번(공개로 보이지 않으면 한 번 더)과 검색 2번이다. 저장소 10개면 검색이 20번이다.
 - OAuth 앱 자격의 검색은 이 서버의 모든 사용자가 한도 하나를 나눠 쓴다. 그래서 서버가 최근 1분의 횟수를 세어 30번을 넘겨 보내지 않고, 넘는 칸은 GitHub를 부르지 않고 null로 둔다. 화면은 잠시 뒤 다시 세게 한다. 서버 메모리에 세므로 인스턴스가 여럿이면 인스턴스마다 따로 센다.
-- 쥔 토큰의 검색은 그 사용자의 한도다. 토큰 하나는 세기 요청 하나(검색 20번까지)에만 쓰고 폐기한다.
+- 쥔 토큰의 검색은 그 사용자의 한도(분당 30번)다. 서버는 따로 세지 않는다. 1분 안에 저장소를 여럿 거듭 세어 넘으면 GitHub가 한도로 답하고 그 칸이 null이다.
 - 사용자마다의 횟수 제한은 저장소 목록·가져오기와 합쳐 센다(아래 "오류"의 `GITHUB_REPOSITORIES_RATE_LIMITED`).
 - 확인하지 못한 것(실제 GitHub를 부르지 않았다. 가짜 서버로만 확인): OAuth 앱 자격(Basic)의 검색이 "인증한 요청"(분당 30번)으로 세어지는지, 검색에 필요한 GitHub App 권한(문서는 "have access to the repositories in your search queries"라고만 적고 권한 표에 `GET /search/issues`가 없다. 비공개 저장소의 이슈·PR 검색에 Issues·Pull requests 읽기가 쓰인다고 보고 권한을 더했다), GitHub App 사용자 토큰으로 앱을 설치하지 않은 공개 저장소를 읽을 수 있는지(그래서 공개 저장소는 OAuth 앱 자격으로 부른다), 기여자 목록이 기본 브랜치 기준이라는 문장. 권한이 모자라 검색이 실패하면 그 칸만 null이다.
 

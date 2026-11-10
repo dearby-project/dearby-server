@@ -25,7 +25,7 @@ import java.time.Instant
 // 이슈·PR 수: GET /search/issues?q=repo:… author:… is:issue(와 is:pull-request)의 total_count. GitHub App 사용자 토큰은 둘을 한 쿼리에
 // 섞지 못해 따로 부른다. Contents 권한이 필요한 커밋 목록 API는 쓰지 않는다.
 // 인증: 먼저 공개 목록과 같은 OAuth 앱 자격(Basic)으로 부르고, 공개로 보이지 않으면(404) 그 사용자가 가져오기에서 쥐여 둔
-// GitHub App 사용자 토큰(GitHubUserTokens)으로 다시 부른다. 꺼낸 토큰은 이 호출 끝에 폐기한다.
+// GitHub App 사용자 토큰(GitHubUserTokens)으로 다시 부른다. 토큰은 쓰고도 폐기하지 않는다(쥐는 시간 동안 여러 번 쓴다).
 // 숫자를 얻지 못한 칸은 null로 두고 전체를 실패시키지 않는다. 토큰·저장소 이름·응답 본문은 로그에 남기지 않는다(상태 코드와 개수만)
 @Component
 class GitHubContributionClient(
@@ -50,23 +50,15 @@ class GitHubContributionClient(
             )
         }
         val counting = Counting(userId, gitHubAccountId, login(gitHubAccountId))
-        try {
-            return fullNames.map(counting::count).also { gitHubContributions ->
-                log.info(
-                    "GitHub contributions: {} repositories, {} import required, {} values missing, user token {}",
-                    gitHubContributions.size,
-                    gitHubContributions.count { it.importRequired },
-                    gitHubContributions.sumOf {
-                        listOf(it.commitCount, it.issueCount, it.pullRequestCount).count { n ->
-                            n ==
-                                null
-                        }
-                    },
-                    if (counting.userToken != null) "used" else "not used",
-                )
-            }
-        } finally {
-            counting.userToken?.let(gitHubUserTokens::revoke)
+        return fullNames.map(counting::count).also { gitHubContributions ->
+            log.info(
+                "GitHub contributions: {} repositories, {} import required, {} values missing, user token {}",
+                gitHubContributions.size,
+                gitHubContributions.count { it.importRequired },
+                gitHubContributions.sumOf { listOfNotNull(it.commitCount, it.issueCount, it.pullRequestCount).size }
+                    .let { COUNTS_PER_REPOSITORY * gitHubContributions.size - it },
+                if (counting.userTokenUsed) "used" else "not used",
+            )
         }
     }
 
@@ -94,16 +86,21 @@ class GitHubContributionClient(
             Response.Failed -> throw unavailable("GitHub /user/{id} failed")
         }
 
-    // 요청 하나의 세기. 쥔 토큰은 공개로 보이지 않는 저장소를 처음 만났을 때 한 번만 꺼낸다(공개 저장소만 세면 토큰은 그대로 쥐고 있다).
+    // 요청 하나의 세기. 쥔 토큰은 공개로 보이지 않는 저장소를 처음 만났을 때 한 번만 찾는다.
     // 한도에 걸린 (자격, 종류)는 이 요청에서 더 부르지 않고 그 칸을 null로 둔다. DEADLINE이 지나면 남은 칸도 부르지 않는다
     private inner class Counting(
         private val userId: UserId,
         private val gitHubAccountId: String,
         private val login: String,
     ) {
-        var userToken: String? = null
+        // 쥔 토큰의 자격. 공개로 보이지 않는 저장소를 처음 만났을 때 찾고, 쥔 토큰이 없으면 null이다
+        private val userCredential: Credential? by lazy {
+            gitHubUserTokens.find(userId, gitHubAccountId)
+                ?.let { token -> Credential(gitHubAppProperties.apiBaseUrl) { it.setBearerAuth(token) } }
+                .also { userTokenUsed = it != null }
+        }
+        var userTokenUsed = false
             private set
-        private var userTokenTaken = false
         private val limited = HashSet<Pair<Credential, String>>()
         private val deadline = Instant.now() + DEADLINE
 
@@ -111,7 +108,7 @@ class GitHubContributionClient(
             var credential = appCredential
             var commitCount = commitCount(credential, fullName)
             if (commitCount == NOT_VISIBLE) {
-                credential = userCredential()
+                credential = userCredential
                     ?: return GitHubContribution(fullName, null, null, null, importRequired = true)
                 commitCount = commitCount(credential, fullName)
                 if (commitCount == NOT_VISIBLE) {
@@ -125,14 +122,6 @@ class GitHubContributionClient(
                 pullRequestCount = searchCount(credential, fullName, "is:pull-request"),
                 importRequired = false,
             )
-        }
-
-        private fun userCredential(): Credential? {
-            if (!userTokenTaken) {
-                userTokenTaken = true
-                userToken = gitHubUserTokens.take(userId, gitHubAccountId)
-            }
-            return userToken?.let { token -> Credential(gitHubAppProperties.apiBaseUrl) { it.setBearerAuth(token) } }
         }
 
         // 기여자 목록은 커밋 수가 많은 순서다. 그 계정이 나오면 그 수, 끝까지 없으면 0, 빈 저장소(204)도 0.
@@ -237,6 +226,7 @@ class GitHubContributionClient(
         const val ACCOUNT_NOT_FOUND = "GITHUB_ACCOUNT_NOT_FOUND"
 
         const val PAGE_SIZE = 100 // per_page의 최대값
+        const val COUNTS_PER_REPOSITORY = 3 // 커밋·이슈·PR
         const val CONTRIBUTORS_PATH = "/repos/{owner}/{repo}/contributors?per_page=$PAGE_SIZE&page={page}"
 
         // 기여자 목록은 앞 500개 이메일까지만 GitHub 계정으로 이어 준다(GitHub 문서). 그 뒤는 계정 없는 기여자라 찾을 수 없다
@@ -250,7 +240,7 @@ class GitHubContributionClient(
         const val SEARCH = "search"
 
         // 검색 한도는 인증한 요청이 분당 30번이다(GitHub 문서). OAuth 앱 자격의 검색은 서버 전체에서 이 수를 넘겨 보내지 않는다.
-        // 사용자 토큰은 요청 하나가 저장소 10개 × 2번까지만 쓰고 폐기하므로 따로 세지 않는다
+        // 사용자 토큰의 검색은 그 사용자의 한도라 따로 세지 않는다(넘으면 GitHub가 한도로 답하고 그 칸이 null이다)
         val SEARCH_WINDOW: Duration = Duration.ofMinutes(1)
         const val APP_SEARCHES_PER_WINDOW = 30
 

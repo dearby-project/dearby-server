@@ -33,7 +33,7 @@ import java.time.OffsetDateTime
 
 // 연결 종류의 소셜 링크(docs/api/profile.md "GitHub 연결"). 주소의 종류 이름(github)이 토큰 사용자의 그 소셜 링크를 가리킨다
 // (/v1/identities/{provider}와 같은 방식). 사용자 이름을 입력하는 종류는 PATCH /v1/profiles/me의 socialLinks로 고친다.
-// 연결은 GitHub 확인(네트워크)이 있어 SocialLinkService가, 공개 여부·끊기는 ProfileService가 맡는다. 로그인 필요(@RolesAllowed USER)
+// 연결·끊기는 GitHub 호출(네트워크)이 있어 SocialLinkService가, 공개 여부는 ProfileService가 맡는다. 로그인 필요(@RolesAllowed USER)
 @RestController
 @RequestMapping("/v1/social-links")
 class SocialLinkController(
@@ -58,7 +58,7 @@ class SocialLinkController(
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/github")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun disconnectGitHub(user: User) = profileService.disconnectSocialLink(user.id, SocialLinkType.GITHUB)
+    fun disconnectGitHub(user: User) = socialLinkService.disconnectGitHub(user.id)
 
     // 연결한 GitHub 계정의 공개 저장소(docs/api/profile.md "GitHub 저장소 목록·가져오기", #77). 프로젝트 폼이 골라 넣는다.
     // 연결돼 있지 않으면 404 SOCIAL_LINK_NOT_CONNECTED(프로필이 없으면 404 PROFILE_NOT_FOUND)

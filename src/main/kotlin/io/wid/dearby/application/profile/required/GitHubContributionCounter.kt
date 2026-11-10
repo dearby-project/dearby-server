@@ -12,7 +12,7 @@ interface GitHubContributionCounter {
     /**
      * 저장소마다 그 GitHub 계정의 커밋 수(기본 브랜치의 기여자 목록)·작성한 이슈 수·작성한 PR 수를 GitHub에서 받는다(넘긴 순서대로).
      * 공개 저장소는 OAuth 앱 자격으로, 공개로 보이지 않는 저장소는 그 사용자가 가져오기에서 쥐여 둔 GitHub App 사용자 토큰으로 센다.
-     * 쥔 토큰은 쓰면 이 호출 끝에 폐기한다. 숫자를 얻지 못한 칸(권한 없음·없는 저장소·한도·실패)은 null이고 전체를 실패시키지 않는다.
+     * 쥔 토큰은 쓰고도 폐기하지 않는다(쥐는 시간 동안 여러 번 쓴다). 숫자를 얻지 못한 칸(권한 없음·없는 저장소·한도·실패)은 null이고 전체를 실패시키지 않는다.
      * 실패로 돌리는 것은 세기 전에 계정의 지금 이름을 찾지 못했을 때뿐이다. 꺼져 있으면 GitHub를 부르기 전에 끝낸다.
      * @throws ServiceUnavailableException GitHub 연결 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
      * @throws NotFoundException 그 GitHub 계정이 없을 때(GITHUB_ACCOUNT_NOT_FOUND)

@@ -33,6 +33,9 @@ interface GitHubRepositoryImporter {
     )
     fun list(userId: UserId, gitHubAccountId: String, gitHubAuthorization: GitHubAuthorization): GitHubRepositoryImport
 
+    // 그 사용자의 쥔 토큰이 있으면 폐기한다(GitHub 연결을 끊을 때). 폐기가 실패해도 예외를 내지 않는다
+    fun revokeHeldToken(userId: UserId)
+
     companion object {
         // GitHub의 호출 한도에 걸렸을 때의 code(공개 목록과 가져오기가 함께 쓴다)
         const val RATE_LIMITED = "GITHUB_RATE_LIMITED"
