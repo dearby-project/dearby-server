@@ -3,7 +3,7 @@
 2026-11-09 결정: 프로젝트는 user·profile과 별개 도메인이다. 주인 사용자(user)만 참조하고 profile과는 서로 참조하지 않는다. 1단계(fixabley/dearby-server#10)는 내 프로젝트만 다룬다. 다른 사람에게 보이기는 명함 도메인이 생긴 뒤에 붙인다.
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
-* 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다. 서버는 돌려준 목록을 7일 동안 기록해 두고(키의 해시만), 저장할 때 그 목록에 있던 앱에만 `appSource`를 콘솔 값으로 붙인다(아래 "확인 기록", #82).
+* 관련 앱은 링크로만 넣는다. 아이콘은 사용자가 올린 파일로 바꿀 수 있다(아래 "아이콘 바꾸기", #130). App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다. 서버는 돌려준 목록을 7일 동안 기록해 두고(키의 해시만), 저장할 때 그 목록에 있던 앱에만 `appSource`를 콘솔 값으로 붙인다(아래 "확인 기록", #82).
 * GitHub 저장소는 `소유자/저장소`를 사용자가 골라 넣는다. 내 역할(소유자·기여자)은 사용자가 고르지 않고 서버가 GitHub에서 받은 기록으로 정한다(아래 "저장소의 역할", 2026-11-10 사용자 결정). GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 서버가 역할을 확인한 저장소는 `verified`가 true다. 서버가 GitHub에서 센 내 커밋 수·이슈 수·PR 수가 있으면 저장할 때 저장소에 붙는다(아래 "기여 수", #84).
 
 ## 공통
@@ -64,7 +64,7 @@
 | `relatedApps[].appLinkType` | 링크 종류: `APP_STORE`·`GOOGLE_PLAY`·`WEB`. 화면의 App Store·Google Play·서비스 |
 | `relatedApps[].appPlatform` | 플랫폼: `IOS`·`ANDROID`·`WEB`. 링크 종류가 정한다 |
 | `relatedApps[].url` | 저장하는 모양으로 바꾼 주소 |
-| `relatedApps[].iconUrl` | App Store가 준 아이콘의 원격 주소. 그 밖은 null(화면은 첫 글자) |
+| `relatedApps[].iconUrl` | 아이콘 주소: 사용자가 올린 아이콘의 공개 주소, 아니면 App Store가 준 아이콘의 원격 주소, 둘 다 없으면 null(화면은 첫 글자). 아래 "아이콘 바꾸기" |
 | `relatedApps[].released` | App Store에서 조회되면 true(출시). Google Play·웹과 App Store에서 찾지 못한 앱은 알 수 없어 null |
 | `relatedApps[].appSource` | 어떻게 넣었는지: `LINK`(직접 입력)·`PLAY_CONSOLE`(Play Console에서 불러옴)·`APP_STORE_CONNECT`(App Store Connect에서 불러옴). 서버가 정한다(아래 "확인 기록") |
 | `gitHubRepositories` | GitHub 저장소(넣은 순서) |
@@ -83,7 +83,7 @@
   "relatedApps": [
     {"url": "https://apps.apple.com/kr/app/%EC%B9%B4%EC%B9%B4%EC%98%A4%ED%86%A1-kakaotalk/id362057947"},
     {"url": "https://play.google.com/store/apps/details?id=com.example.moa&hl=ko", "name": "모아 가계부"},
-    {"url": "moa.app", "name": "moa.app"}
+    {"url": "moa.app", "name": "moa.app", "iconUploadId": "22e233da-3c61-487e-93d6-ae7a85d61f62"}
   ],
   "gitHubRepositories": [{"fullName": "doyun/moa-ios"}]
 }
@@ -94,6 +94,7 @@
 * `relatedApps`: 10개까지. `url`은 1000자까지이고, `name`은 200자까지다.
     * `name`은 Google Play·웹과 App Store에서 찾지 못한 앱에 필수다. App Store에서 찾은 앱은 공개 조회한 이름을 쓰므로 `name`을 보지 않는다.
     * App Store 앱에도 이름을 함께 보내 두면 찾지 못했을 때 그 이름으로 저장한다.
+    * `iconUploadId`: 빼면 아이콘을 그대로, `null`이면 지우고, 업로드 id면 그 아이콘으로 바꾼다(아래 "아이콘 바꾸기").
 * `gitHubRepositories`: 10개까지. 아래 "GitHub 저장소".
 * `relatedApps`·`gitHubRepositories`를 빼면 빈 목록이다. 가장 작은 본문은 `{"name": "…", "from": "2025-03"}`이다.
 * 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released`·`appSource`, 저장소의 `repositoryRole`·`verified`·`commitCount`·`issueCount`·`pullRequestCount`·`countedAt` 등)은 무시한다. `appSource`와 저장소의 역할·`verified`·기여 수는 무엇을 보내도 서버가 기록으로 다시 정한다.
@@ -119,7 +120,7 @@
 
 * Apple의 공개 조회 `https://itunes.apple.com/lookup?id={번호}&country={나라}`를 인증 없이 부른다.
 * 나라는 주소의 스토어프런트(`/kr/`)이고 없으면 `kr`이다. 나라를 넘기지 않으면 미국 스토어 기준이라 한국에만 낸 앱을 찾지 못한다.
-* `trackName`을 이름으로, `artworkUrl512`(512px, 없으면 `artworkUrl100`)을 아이콘으로, `artistName`을 개발자로 쓴다. 아이콘은 지금은 원격 주소를 그대로 둔다(서버에 복사해 두는 일은 #37 2단계에서 한다. 파일 저장 위치는 정했다: [업로드 API](uploads.md), 용도 `APP_ICON`).
+* `trackName`을 이름으로, `artworkUrl512`(512px, 없으면 `artworkUrl100`)을 아이콘으로, `artistName`을 개발자로 쓴다. 아이콘은 원격 주소를 그대로 둔다(서버에 복사해 두지 않는다). 사용자가 아이콘을 올리면 그것이 먼저다(위 "아이콘 바꾸기").
     * 아이콘 크기는 2026-11-09 사용자 결정(#26)으로 100px에서 512px로 바꿨다. 저장한 앱은 다시 조회하지 않으므로 그 전에 저장한 앱의 아이콘은 100px 그대로다.
 * 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다. iOS 앱(`kind`가 `software`)만 찾고 Mac 앱(`mac-software`)은 찾지 못한 것으로 본다.
 * 찾지 못한 앱(출시 전·다른 나라 전용)도 사용자가 이름을 넣으면 저장한다(2026-11-09 사용자 결정, #26). 이름은 사용자가 넣은 값이고 `iconUrl`·`developer`·`released`는 null이다. 이름이 없으면 400이다. 미리 보기는 200이고 Google Play·웹처럼 종류와 주소만 준다.
@@ -127,6 +128,27 @@
 * 고치기에서 이미 저장한 주소의 App Store 앱은 다시 조회하지 않는다. 새로 넣은 주소만 조회한다. 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
     * 공개 조회로 채운 앱은 저장한 이름·아이콘·개발자를 그대로 쓴다. 대신 저장한 뒤 스토어에서 바뀐 이름·아이콘은 반영되지 않는다.
     * 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓰고(이름이 없으면 400), 그 뒤 출시돼도 공개 정보가 채워지지 않는다. 채우려면 그 앱을 빼고 저장한 뒤 다시 넣는다.
+
+### 아이콘 바꾸기
+
+2026-11-10(#130): 시안 ㉙-u9의 "아이콘 바꾸기(직접 올림)". Google Play 앱은 공식 아이콘을 받을 길이 없어 첫 글자로 보이는데, 사용자가 아이콘을 올려 바꾼다. 웹·App Store 앱도 같은 칸으로 바꿀 수 있다.
+
+* 파일은 [업로드 API](uploads.md)로 `purpose` `APP_ICON`(png·jpeg·webp, 2MB까지)으로 올리고 관련 앱 본문의 `iconUploadId`로 보낸다. 그 프로젝트의 주인이 올린 업로드만 붙는다(남의 프로젝트는 붙이기 전에 403).
+* `iconUploadId` 칸의 뜻:
+
+| 보낸 값 | 이미 저장한 앱(같은 저장 주소) | 새로 넣는 앱 |
+| --- | --- | --- |
+| 칸을 빼면 | 저장한 아이콘 그대로(올린 아이콘, App Store 아이콘, 없음) | App Store에서 찾은 앱은 그 아이콘, 나머지는 없음 |
+| `null` | 아이콘을 지운다 | 아이콘 없이 넣는다 |
+| 업로드 id | 올린 아이콘으로 바꾼다 | 올린 아이콘으로 넣는다 |
+
+* 올린 아이콘이 App Store 공개 조회의 아이콘보다 먼저다. App Store 앱에 올리면 이름·개발자·출시는 공개 조회 값 그대로이고 아이콘만 바뀐다.
+* 응답의 `iconUrl`은 본문에서 읽지 않는다(아무 주소나 넣을 수 없다). 받은 프로젝트를 그대로 되돌려 보내면 `iconUploadId`가 없으므로 모든 아이콘이 그대로다.
+* 지운 아이콘을 App Store 아이콘으로 되돌리려면 저장을 두 번 한다: 그 앱을 빼고 저장한 뒤, 다시 넣어 저장한다(다시 넣으면 새 앱이라 공개 조회를 한다). 한 번의 고치기 안에서는 같은 주소의 앱이 저장한 앱으로 보여 되돌아가지 않는다.
+* 앱 주소의 모양이 바뀌면(App Store 주소의 나라 `/kr/` 유무 등) 다른 앱으로 보아 아이콘을 이어받지 않는다(이름·확인 값과 같다).
+* 같은 요청의 두 앱에 같은 업로드 id를 넣으면 400이다. 한 업로드 id는 한 번만 붙는다.
+* 아이콘은 `project_related_apps.icon_url`에 공개 주소 전체로 저장한다(App Store 아이콘과 같은 칸, 까닭은 [업로드 API](uploads.md) "키와 주소 가운데 무엇을 저장하나"). 바뀌거나 지운 옛 아이콘과 지운 프로젝트의 아이콘 파일은 저장소에 남는다.
+* 이 기능 전에는 Google Play·웹·찾지 못한 App Store 앱의 아이콘이 고칠 때마다 null로 다시 정해졌다. 지금은 저장한 아이콘을 이어받는다. 그 전에 저장한 그런 앱은 모두 null이라 바뀌는 것은 없다.
 
 ### 미리 보기: GET /v1/related-apps/preview?url=
 
@@ -324,15 +346,17 @@
 | 상태 | 언제 |
 | --- | --- |
 | 400 | Play Console 불러오기의 `GOOGLE_PLAY_CODE_INVALID`·`GOOGLE_PLAY_SCOPE_MISSING`(위 "Play Console에서 불러오기"), App Store Connect 불러오기의 `APP_STORE_CONNECT_TOKEN_INVALID`(위 "App Store Connect에서 불러오기") |
-| 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱과 App Store에서 찾지 못한 앱, 같은 앱·저장소를 두 번 넣음, UUID가 아닌 `projectId` |
+| 400 | 읽을 수 없는 본문(틀린 연·월, 모르는 열거 값, UUID가 아닌 `iconUploadId`), 형식이 틀린 칸(`detail`에 칸 이름), 끝이 시작보다 앞선 기간, 틀린 관련 앱 주소, 이름이 없는 Google Play·웹 앱과 App Store에서 찾지 못한 앱, 같은 앱·저장소를 두 번 넣음, 두 앱에 같은 `iconUploadId`, UUID가 아닌 `projectId` |
+| 400 | `UPLOAD_NOT_FOUND`·`UPLOAD_MISMATCH`: 아이콘 업로드를 붙이지 못함([업로드 API](uploads.md) "붙이기 실패") |
 | 401 | access token 없음·잘못됨·만료, 지워진 계정으로 만들기 |
 | 403 | 역할(USER)이 없는 토큰, 다른 사용자의 프로젝트 보기·고치기·지우기, `GOOGLE_PLAY_ACCESS_DENIED` |
 | 404 | 없는 프로젝트 |
 | 409 | `PROJECT_LIMIT_REACHED`: 지우지 않은 프로젝트가 이미 20개인데 만들기 |
 | 422 | `APP_STORE_CONNECT_TOKEN_REJECTED`: Apple이 JWT를 받지 않음 |
 | 429 | `GOOGLE_PLAY_RATE_LIMITED`, `APP_STORE_CONNECT_RATE_LIMITED` |
-| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음, Play Console 불러오기에서 구글 실패, App Store Connect 불러오기에서 Apple 실패 |
+| 502 | App Store 공개 조회가 2xx가 아닌 응답을 주거나 응답하지 않음, Play Console 불러오기에서 구글 실패, App Store Connect 불러오기에서 Apple 실패, 아이콘을 붙이다 저장소 호출 실패(같은 `iconUploadId`로 다시 보내도 된다) |
 | 503 | `PROVIDER_DISABLED`: Play Console 불러오기 설정이 비어 있음 |
+| 503 | `STORAGE_DISABLED`: `iconUploadId`를 보냈는데 이 서버에 파일 저장소 설정이 없음 |
 
 ## 저장
 
@@ -351,7 +375,7 @@
 
 * V20 뒤에 역할이 null인 저장소가 저장된 상태에서 앱만 V20 전 버전으로 되돌리면 그 버전이 null 역할을 읽지 못해 그 프로젝트의 조회가 실패한다. 되돌리기 전에 `update project_github_repositories set repository_role = 'CONTRIBUTOR' where repository_role is null;`처럼 값을 채운다. 옛 버전은 새 칸과 `GITHUB_CONTRIBUTION` 행을 읽지 않고, 옛 버전으로 프로젝트를 고치면 저장소 행을 다시 넣으면서 그 프로젝트의 기여 수가 null이 된다.
 
-* 고치기는 프로젝트 행을 잠근 뒤 관련 앱·저장소를 지우고 다시 넣는다. 그래서 관련 앱·저장소에는 따로 id가 없고 API에도 내지 않는다.
+* 고치기는 프로젝트 행을 잠근 뒤 관련 앱·저장소를 지우고 다시 넣는다. 아이콘 업로드가 있으면 그 저장을 먼저 해 보고 되돌린 뒤(상한·지워진 프로젝트를 미리 안다) 트랜잭션 밖에서 붙이고 다시 저장한다([업로드 API](uploads.md) "붙이기"). App Store 조회와 확인 기록 찾기는 그 앞에서 한 번만 한다. 그래서 관련 앱·저장소에는 따로 id가 없고 API에도 내지 않는다.
 
 ## 2단계로 미룬 것
 
@@ -359,7 +383,7 @@
 * 확인 값을 다시 확인하기(지금도 접근할 수 있는지), 작성자 증명. 지금 값은 시점 증명이다(위 "증명 범위")
 * 저장한 기여 수 스스로 새로 하기, 기본 브랜치 밖의 커밋·리뷰·댓글 세기. 지금 숫자는 센 시점의 값이다(위 "기여 수")
 * 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
-* 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)
+* App Store 아이콘의 서버 저장(지금은 원격 주소). 직접 올리는 아이콘 바꾸기는 #130에서 했다
 * Google Play 공개 정보 읽기
 * 조직 저장소의 관리자 권한 보기(지금 조직 저장소는 `OWNER`가 되지 않는다), 저장할 때 GitHub에 다시 물어 확인하기. 지금 역할은 7일 안의 목록·세기 기록으로 정한다(위 "저장소의 역할")
 * 다른 사람에게 보이기(명함에서 프로젝트를 켰을 때)
