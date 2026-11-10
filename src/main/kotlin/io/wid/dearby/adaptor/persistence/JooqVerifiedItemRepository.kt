@@ -85,6 +85,14 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
                 VerifiedItem(it.itemKey!!, it.owned, it.commitCount, it.issueCount, it.pullRequestCount, it.verifiedAt)
         }
 
+    override fun delete(userId: UserId, verifiedSources: Collection<VerifiedSource>): Int =
+        dslContext.deleteFrom(VERIFIED_ITEMS)
+            .where(
+                VERIFIED_ITEMS.USER_ID.eq(userId),
+                VERIFIED_ITEMS.VERIFIED_SOURCE.`in`(verifiedSources.map { it.name }),
+            )
+            .execute()
+
     override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
         dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
 

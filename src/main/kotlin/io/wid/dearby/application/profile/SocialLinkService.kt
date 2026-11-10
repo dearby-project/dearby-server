@@ -74,13 +74,16 @@ class SocialLinkService(
     }
 
     /**
-     * GitHub 연결을 끊고, 가져오기에서 쥔 그 사용자의 GitHub 토큰이 있으면 바로 폐기한다(#84).
+     * GitHub 연결을 끊고, 가져오기에서 쥔 그 사용자의 GitHub 토큰이 있으면 바로 폐기하고,
+     * 그 계정으로 받은 저장소 목록과 기여 수의 기록을 지운다(#84). 다른 계정으로 다시 연결한 뒤 프로젝트를 저장할 때
+     * 옛 계정의 숫자와 소유 여부가 섞이지 않게 하려는 것이다. 프로젝트에 이미 저장된 값은 그대로다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
      */
     @Throws(NotFoundException::class)
     fun disconnectGitHub(userId: UserId) {
         profileService.disconnectSocialLink(userId, SocialLinkType.GITHUB)
         gitHubRepositoryImporter.revokeHeldToken(userId)
+        verifiedItemService.forget(userId, VerifiedSource.GITHUB, VerifiedSource.GITHUB_CONTRIBUTION)
     }
 
     // 가져오기에서 쥔 그 사용자의 GitHub 토큰이 있으면 폐기한다(탈퇴할 때 컨트롤러가 부른다. 없으면 아무 일도 없다)

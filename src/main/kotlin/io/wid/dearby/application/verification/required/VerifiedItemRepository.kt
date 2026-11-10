@@ -33,6 +33,9 @@ interface VerifiedItemRepository {
         verifiedSince: OffsetDateTime,
     ): Map<String, VerifiedItem>
 
+    // 그 사용자의 그 출처들 기록을 모두 지우고 그 수를 돌려준다
+    fun delete(userId: UserId, verifiedSources: Collection<VerifiedSource>): Int
+
     // verifiedBefore 전에 확인한 기록을 지우고 그 수를 돌려준다
     fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int
 }

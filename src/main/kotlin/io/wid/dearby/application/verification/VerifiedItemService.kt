@@ -70,6 +70,16 @@ class VerifiedItemService(
             .toMap()
     }
 
+    // 그 사용자의 그 출처들 기록을 지운다(바깥 계정의 연결을 끊을 때: 다른 계정으로 다시 연결한 뒤 옛 계정의 기록이 섞이지 않게 한다).
+    // 지우지 못해도(DB 오류) 실패로 돌리지 않는다: 부른 쪽의 일(끊기)은 이미 끝났고 남은 기록은 7일 뒤 지워진다
+    fun forget(userId: UserId, vararg verifiedSources: VerifiedSource) {
+        try {
+            verifiedItemRepository.delete(userId, verifiedSources.toList())
+        } catch (e: DataAccessException) {
+            log.warn("Verified items not forgotten: {}, {}", verifiedSources.toList(), e.javaClass.simpleName)
+        }
+    }
+
     // 하루 한 번 파기: 확인한 지 Retention.VERIFIED_ITEM이 지난 기록. 탈퇴한 계정의 기록도 이 기간 안에 지워진다
     @Transactional
     fun destroyExpired(at: OffsetDateTime) {
