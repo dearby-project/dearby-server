@@ -7,6 +7,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOption
@@ -19,26 +20,53 @@ import io.wid.dearby.domain.program.ProgramId
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-// 활동(docs/api/activity.md, #95): 조회(한 건·프로그램별 목록)와 관리자의 만들기·고치기·지우기. program을 한 방향으로 부르고
-// (프로그램별 목록의 프로그램 확인) program은 activity를 모른다. 바꾸는 규칙은 Activity·Schedule에 있고 여기서는
+// 활동(docs/api/activity.md, #95): 조회(한 건·프로그램별 목록·공개 목록 #97)와 관리자의 만들기·고치기·지우기. program을 한 방향으로
+// 부르고(응답에 붙이는 프로그램 요약, 프로그램 확인) program은 activity를 모른다. 바꾸는 규칙은 Activity·Schedule에 있고 여기서는
 // 불러오기·잠금, 본문의 id가 가리키는 일정·구분 찾기, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
 // 없는 프로그램과 같은 이름은 DB 제약이 막는다(저장소가 400·409로 바꾼다).
-// 조회는 활동, 일정, 상태 선택지를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
+// 조회는 활동, 일정, 상태 선택지, 프로그램·조직·태그·개수를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
 // 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다
 @Service
 class ActivityService(private val activityRepository: ActivityRepository, private val programService: ProgramService) {
 
     /**
-     * id로 찾은 활동.
+     * id로 찾은 활동과 그 프로그램, 지금의 모집 상태.
      * @throws NotFoundException 없는 활동일 때
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): Activity = activityRepository.findById(id) ?: throw notFound(id)
+    fun get(id: ActivityId): ActivityView = view(activityRepository.findById(id) ?: throw notFound(id))
+
+    /**
+     * 공개 목록(#97, docs/api/activity.md "공개 목록"): 모집 상태가 status인 활동(null이면 OPEN → UPCOMING → CLOSED를 이어서)의
+     * 한 쪽과 전체 수. programId가 있으면 그 프로그램의 것만. CLOSED는 지난 3년 안의 것만.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * @throws NotFoundException programId가 없는 프로그램일 때
+     */
+    @Throws(InvalidInputException::class, NotFoundException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun browse(status: RecruitmentStatus?, programId: ProgramId?, page: Int, size: Int): ActivitySummaryPage {
+        val offset = offsetOf(page, size)
+        val now = seoulNow()
+        if (programId != null && programId !in programService.find(listOf(programId), now)) {
+            throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
+        }
+        val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
+        val programs = programService.find(summaries.map { it.programId }, now)
+        return ActivitySummaryPage(
+            summaries.map {
+                ActivitySummaryView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+            },
+            activityRepository.countSummaries(status, programId, now),
+        )
+    }
 
     /**
      * 그 프로그램에 딸린 활동을 최근에 만든 순으로 한 쪽(page는 0부터)과 전체 수.
@@ -48,11 +76,14 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun listByProgram(programId: ProgramId, page: Int, size: Int): ActivityPage {
-        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
-        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
-        programService.get(programId)
+        val offset = offsetOf(page, size)
+        val now = seoulNow()
+        val program = programService.find(listOf(programId), now)[programId]
+            ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
         return ActivityPage(
-            activityRepository.findPage(programId, page.toLong() * size, size),
+            activityRepository.findPage(programId, offset, size).map {
+                ActivityView(it, program, RecruitmentStatus.of(it.recruitment, now))
+            },
             activityRepository.count(programId),
         )
     }
@@ -65,7 +96,7 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun create(activityDraft: ActivityDraft): Activity {
+    fun create(activityDraft: ActivityDraft): ActivityView {
         val baseSchedules = schedules(activityDraft.schedules, emptyList())
         val activity = with(activityDraft) {
             Activity.create(
@@ -85,7 +116,7 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
             )
         }
         activityRepository.create(activity, now())
-        return activity
+        return view(activity)
     }
 
     /**
@@ -98,7 +129,7 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      */
     @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun update(id: ActivityId, activityDraft: ActivityDraft): Activity {
+    fun update(id: ActivityId, activityDraft: ActivityDraft): ActivityView {
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         val baseSchedules = schedules(activityDraft.schedules, current.schedules)
         val activity = with(activityDraft) {
@@ -118,7 +149,7 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
             )
         }
         activityRepository.update(activity, now())
-        return activity
+        return view(activity)
     }
 
     /**
@@ -211,13 +242,32 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
         )
     }
 
+    // 응답 모양: 프로그램(조직 사슬·활동 개수)과 지금의 모집 상태를 붙인다. 프로그램은 외래 키가 있어 늘 찾는다
+    // (만들기·고치기는 방금 쓴 행의 외래 키가 그 프로그램을 잡고 있다)
+    private fun view(activity: Activity): ActivityView {
+        val now = seoulNow()
+        val program = programService.find(listOf(activity.programId), now).getValue(activity.programId)
+        return ActivityView(activity, program, RecruitmentStatus.of(activity.recruitment, now))
+    }
+
+    // 쪽 번호·크기를 확인하고 그 쪽 첫 활동의 위치를 돌려준다
+    private fun offsetOf(page: Int, size: Int): Long {
+        if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
+        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
+        return page.toLong() * size
+    }
+
     private fun unknownId(field: String) = InvalidInputException("요청 값이 올바르지 않습니다: $field")
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
+
+    // 모집 상태의 기준 시각: 서울 벽시계 시각을 분까지(docs/api/activity.md "모집 상태"). 서버의 시간대와 상관없다
+    private fun seoulNow() = LocalDateTime.now(SEOUL).truncatedTo(ChronoUnit.MINUTES)
 
     private fun notFound(id: ActivityId) = NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $id")
 
     private companion object {
         const val MAX_PAGE_SIZE = 100
+        val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }

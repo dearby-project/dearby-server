@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
@@ -24,6 +25,17 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1")
 class ActivityController(private val activityService: ActivityService) {
+
+    // 공개 목록(#97): 모집 상태(OPEN 마감순·UPCOMING 시작순·CLOSED 지난 3년 최근순, 빼면 셋을 이어서)와 프로그램으로 거른다.
+    // page·size는 다른 목록과 같다. 모르는 상태·UUID가 아닌 programId는 400, 없는 프로그램 404
+    @PermitAll
+    @GetMapping("/activities")
+    fun browse(
+        @RequestParam("recruitmentStatus", required = false) recruitmentStatus: RecruitmentStatus?,
+        @RequestParam("programId", required = false) programId: UUID?,
+        @RequestParam("page", defaultValue = "0") page: Int,
+        @RequestParam("size", defaultValue = "20") size: Int,
+    ) = ActivitySummaryListResponse.from(activityService.browse(recruitmentStatus, programId, page, size))
 
     // 없으면 404, id가 UUID 모양이 아니면 400
     @PermitAll

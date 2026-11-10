@@ -1,10 +1,13 @@
 package io.wid.dearby.application.activity.required
 
+import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.program.ProgramId
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
 // 활동 저장소(활동과 그 일정·상태 선택지, 구분 묶음·항목·항목 일정). 구현은 adaptor/persistence
@@ -19,6 +22,18 @@ interface ActivityRepository {
     fun findPage(programId: ProgramId, offset: Long, limit: Int): List<Activity>
 
     fun count(programId: ProgramId): Int
+
+    // 공개 목록(#97): 모집 상태가 status인 활동(null이면 OPEN → UPCOMING → CLOSED 순으로 모두)을 그 상태의 순서대로
+    // offset번째부터 limit개. programId가 있으면 그 프로그램의 것만. CLOSED는 지난 3년 안의 것만. now는 서울 시각(분까지)
+    fun findSummaries(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        offset: Long,
+        limit: Int,
+    ): List<ActivitySummary>
+
+    fun countSummaries(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Int
 
     /**
      * 활동과 일정·상태 선택지를 저장한다. 시각은 application이 정해 넘긴다.

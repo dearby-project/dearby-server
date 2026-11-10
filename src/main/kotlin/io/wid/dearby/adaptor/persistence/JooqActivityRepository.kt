@@ -9,6 +9,9 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDUL
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_STATUS_OPTIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
+import io.wid.dearby.application.activity.ActivitySummary
+import io.wid.dearby.application.activity.TrackGroupSummary
+import io.wid.dearby.application.activity.TrackSummary
 import io.wid.dearby.application.activity.required.ActivityRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -17,6 +20,7 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
@@ -25,6 +29,7 @@ import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
+import io.wid.dearby.domain.activity.TrackGroupId
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackOverrides
@@ -34,9 +39,12 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.TableField
+import org.jooq.impl.DSL.case_
+import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.select
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -69,6 +77,84 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     override fun count(programId: ProgramId): Int =
         dslContext.fetchCount(ACTIVITIES, ACTIVITIES.PROGRAM_ID.eq(programId))
 
+    // 공개 목록(#97). 묶음 순서 OPEN → UPCOMING → CLOSED. 묶음 안에서 OPEN은 마감 날짜, UPCOMING은 시작 날짜 오름차순, CLOSED는
+    // 기준일 내림차순(날짜가 없으면 끝)이다. 같은 날짜 안에서는 프로그램끼리 붙이고(시안 ① "같은 날짜 안에서는 프로그램끼리 붙습니다")
+    // 그다음 시각(모르면 23:59·00:00), 마지막으로 id라 쪽을 넘겨도 순서가 흔들리지 않는다
+    override fun findSummaries(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        offset: Long,
+        limit: Int,
+    ): List<ActivitySummary> {
+        val open = RecruitmentConditions.open(now)
+        val upcoming = RecruitmentConditions.upcoming(now)
+        val records = dslContext.selectFrom(ACTIVITIES)
+            .where(summaryCondition(status, programId, now))
+            .orderBy(
+                case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2)),
+                case_().`when`(open, ACTIVITIES.RECRUIT_TO_DATE).`when`(upcoming, ACTIVITIES.RECRUIT_FROM_DATE).asc(),
+                case_().`when`(
+                    RecruitmentConditions.closed(now),
+                    RecruitmentConditions.referenceDate,
+                ).desc().nullsLast(),
+                ACTIVITIES.PROGRAM_ID,
+                case_().`when`(open, RecruitmentConditions.endTime).`when`(upcoming, RecruitmentConditions.startTime),
+                ACTIVITIES.ID,
+            )
+            .limit(limit)
+            .offset(offset)
+            .fetch()
+        return summaries(records)
+    }
+
+    override fun countSummaries(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Int =
+        dslContext.fetchCount(ACTIVITIES, summaryCondition(status, programId, now))
+
+    // status가 null이면 세 묶음 모두(CLOSED는 지난 3년 안만)
+    private fun summaryCondition(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Condition {
+        val byStatus = status?.let { RecruitmentConditions.of(it, now) }
+            ?: RecruitmentConditions.open(now)
+                .or(RecruitmentConditions.upcoming(now))
+                .or(RecruitmentConditions.closedListed(now))
+        return programId?.let { byStatus.and(ACTIVITIES.PROGRAM_ID.eq(it)) } ?: byStatus
+    }
+
+    // 목록 행에 쓰는 활동의 일부: 활동 행, 구분 묶음, 항목(이름과 덮어쓴 장소)만 읽는다. 일정·선택지는 읽지 않는다.
+    // 딸린 표는 activities()처럼 활동 id만 바인드한다. 읽기 모양이라 Activity의 규칙을 다시 보지 않는다
+    private fun summaries(records: List<ActivitiesRecord>): List<ActivitySummary> {
+        if (records.isEmpty()) return emptyList()
+        val activityIds = records.map { it.id!! }
+        val tracks: Map<TrackGroupId, List<TrackSummary>> = dslContext.selectFrom(ACTIVITY_TRACKS)
+            .where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityIds)))
+            .orderBy(ACTIVITY_TRACKS.POSITION)
+            .fetchGroups({ it.groupId!! }, { TrackSummary(it.id!!, it.name!!, it.place()) })
+        val groups = dslContext.selectFrom(ACTIVITY_TRACK_GROUPS)
+            .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.`in`(activityIds))
+            .orderBy(ACTIVITY_TRACK_GROUPS.POSITION)
+            .fetch()
+            .groupBy({ it.activityId!! }) {
+                TrackGroupSummary(
+                    it.id!!,
+                    TrackGroupLabel.valueOf(it.label!!),
+                    it.name!!,
+                    it.icon?.let(TrackGroupIcon::valueOf),
+                    tracks[it.id].orEmpty(),
+                )
+            }
+        return records.map {
+            ActivitySummary(
+                it.id!!,
+                it.programId!!,
+                it.name!!,
+                it.recruitment(),
+                it.period(),
+                it.place(),
+                groups[it.id].orEmpty(),
+            )
+        }
+    }
+
     override fun create(activity: Activity, at: OffsetDateTime) {
         translated(activity) {
             dslContext.insertInto(ACTIVITIES)
@@ -98,7 +184,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             dslContext.deleteFrom(ACTIVITY_SCHEDULE_STATUS_OPTIONS)
                 .where(
                     ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.`in`(
-                        select(ACTIVITY_SCHEDULES.ID).from(ACTIVITY_SCHEDULES).where(schedulesOf(activity.id)),
+                        select(ACTIVITY_SCHEDULES.ID).from(ACTIVITY_SCHEDULES).where(schedulesOf(listOf(activity.id))),
                     ),
                     ACTIVITY_SCHEDULE_STATUS_OPTIONS.ID.notIn(
                         (activity.schedules + trackSchedules).flatMap { schedule ->
@@ -111,13 +197,13 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             saveTrackGroups(activity)
             dslContext.deleteFrom(ACTIVITY_SCHEDULES)
                 .where(
-                    ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(activity.id)),
+                    ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(listOf(activity.id))),
                     ACTIVITY_SCHEDULES.ID.notIn(trackSchedules.map { it.id }),
                 )
                 .execute()
             dslContext.deleteFrom(ACTIVITY_TRACKS)
                 .where(
-                    ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activity.id)),
+                    ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(listOf(activity.id))),
                     ACTIVITY_TRACKS.ID.notIn(tracks.map { it.id }),
                 )
                 .execute()
@@ -139,7 +225,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     override fun delete(id: ActivityId): Boolean =
         dslContext.deleteFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).execute() == 1
 
-    // 활동 행들의 묶음·항목·일정·선택지를 표마다 한 번씩 읽어 보낸 순서(position)대로 얹는다. 활동 행의 순서는 그대로 둔다
+    // 활동 행들의 묶음·항목·일정·선택지를 표마다 한 번씩 읽어 보낸 순서(position)대로 얹는다. 활동 행의 순서는 그대로 둔다.
+    // 딸린 표는 활동 id만 바인드하고 그 아래(묶음 → 항목 → 일정 → 선택지)는 하위 질의로 찾는다: 앞 표에서 읽은 id 목록을 다음 표의
+    // in (…)에 넣으면 쪽 크기 100에 구분이 꽉 찬 활동이 모일 때 바인드 변수가 드라이버 한도(32767)를 넘는다
     private fun activities(records: List<ActivitiesRecord>): List<Activity> {
         if (records.isEmpty()) return emptyList()
         val activityIds = records.map { it.id!! }
@@ -148,18 +236,19 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             .orderBy(ACTIVITY_TRACK_GROUPS.POSITION)
             .fetch()
         val trackRecords = dslContext.selectFrom(ACTIVITY_TRACKS)
-            .where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupRecords.map { it.id }))
+            .where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityIds)))
             .orderBy(ACTIVITY_TRACKS.POSITION)
             .fetch()
         val scheduleRecords = dslContext.selectFrom(ACTIVITY_SCHEDULES)
-            .where(
-                ACTIVITY_SCHEDULES.ACTIVITY_ID.`in`(activityIds)
-                    .or(ACTIVITY_SCHEDULES.TRACK_ID.`in`(trackRecords.map { it.id })),
-            )
+            .where(schedulesOf(activityIds))
             .orderBy(ACTIVITY_SCHEDULES.POSITION)
             .fetch()
         val options: Map<ScheduleId, List<StatusOption>> = dslContext.selectFrom(ACTIVITY_SCHEDULE_STATUS_OPTIONS)
-            .where(ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.`in`(scheduleRecords.map { it.id }))
+            .where(
+                ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.`in`(
+                    select(ACTIVITY_SCHEDULES.ID).from(ACTIVITY_SCHEDULES).where(schedulesOf(activityIds)),
+                ),
+            )
             .orderBy(ACTIVITY_SCHEDULE_STATUS_OPTIONS.POSITION)
             .fetchGroups({ it.scheduleId!! }, { StatusOption(it.id!!, StatusKind.valueOf(it.kind!!), it.label!!) })
         val (baseRecords, trackScheduleRecords) = scheduleRecords.partition { it.activityId != null }
@@ -267,16 +356,16 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         }
     }
 
-    // 이 활동의 묶음·항목·일정(기본과 항목)을 고르는 조건
-    private fun groupsOf(activityId: ActivityId) = select(ACTIVITY_TRACK_GROUPS.ID)
+    // 이 활동들의 묶음·항목·일정(기본과 항목)을 고르는 조건
+    private fun groupsOf(activityIds: Collection<ActivityId>) = select(ACTIVITY_TRACK_GROUPS.ID)
         .from(ACTIVITY_TRACK_GROUPS)
-        .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(activityId))
+        .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.`in`(activityIds))
 
-    private fun tracksOf(activityId: ActivityId) =
-        select(ACTIVITY_TRACKS.ID).from(ACTIVITY_TRACKS).where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityId)))
+    private fun tracksOf(activityIds: Collection<ActivityId>) =
+        select(ACTIVITY_TRACKS.ID).from(ACTIVITY_TRACKS).where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityIds)))
 
-    private fun schedulesOf(activityId: ActivityId): Condition =
-        ACTIVITY_SCHEDULES.ACTIVITY_ID.eq(activityId).or(ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(activityId)))
+    private fun schedulesOf(activityIds: Collection<ActivityId>): Condition =
+        ACTIVITY_SCHEDULES.ACTIVITY_ID.`in`(activityIds).or(ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(activityIds)))
 
     // 만들기·고치기가 함께 쓰는 값(id·시각 밖의 모든 칸). 날짜·시각은 두 칸에 나눠 넣고 장소가 없으면 다섯 칸을 모두 비운다
     private fun values(activity: Activity): Map<Field<*>, Any?> = mapOf(
@@ -357,15 +446,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         id = id!!,
         programId = programId!!,
         name = name!!,
-        recruitment = MomentRange(
-            recruitFromDate?.let { Moment(it, recruitFromTime) },
-            recruitToDate?.let { Moment(it, recruitToTime) },
-        ),
-        period = MomentRange(
-            periodFromDate?.let { Moment(it, periodFromTime) },
-            periodToDate?.let { Moment(it, periodToTime) },
-        ),
-        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
+        recruitment = recruitment(),
+        period = period(),
+        place = place(),
         applyUrl = applyUrl,
         officialUrl = officialUrl,
         eligibility = eligibility!!.map { it!! },
@@ -393,11 +476,26 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         tracks = tracks,
     )
 
+    private fun ActivitiesRecord.recruitment() = MomentRange(
+        recruitFromDate?.let { Moment(it, recruitFromTime) },
+        recruitToDate?.let { Moment(it, recruitToTime) },
+    )
+
+    private fun ActivitiesRecord.period() = MomentRange(
+        periodFromDate?.let { Moment(it, periodFromTime) },
+        periodToDate?.let { Moment(it, periodToTime) },
+    )
+
+    private fun ActivitiesRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+
+    // 항목이 덮어쓴 장소(덮어쓰지 않으면 다섯 칸이 모두 null이라 null)
+    private fun ActivityTracksRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+
     private fun ActivityTracksRecord.toTrack(schedules: List<TrackSchedule>) = Track(
         id = id!!,
         name = name!!,
         overrides = TrackOverrides(
-            place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
+            place = place(),
             eligibility = eligibility?.map { it!! },
             fee = fee,
             benefits = benefits?.map { it!! },

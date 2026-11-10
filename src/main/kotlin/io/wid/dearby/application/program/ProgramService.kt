@@ -17,8 +17,11 @@ import io.wid.dearby.domain.upload.UploadPurpose
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 // 프로그램(docs/api/program.md, #94): 공개 조회와 관리자의 만들기·고치기·지우기. organization(여는 조직의 요약)과
@@ -45,27 +48,38 @@ class ProgramService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun get(id: ProgramId): ProgramView = view(programRepository.findById(id) ?: throw notFound(id))
 
+    // ids 가운데 있는 프로그램을 응답 모양(조직 사슬·태그·활동 개수)으로 id로 찾게 둔다. 활동 목록·상세가 쪽마다 한 번 부른다.
+    // now는 활동의 모집 상태를 정한 시각과 같게 부르는 쪽이 넘긴다. 없는 id는 빠진다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun find(ids: Collection<ProgramId>, now: LocalDateTime): Map<ProgramId, ProgramView> =
+        views(programRepository.findByIds(ids.distinct()), now).associateBy { it.program.id }
+
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 프로그램 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun list(page: Int, size: Int): ProgramPage = page(null, offsetOf(page, size), size)
+    fun list(page: Int, size: Int): ProgramPage = page(null, offsetOf(page, size), size, seoulNow())
 
     /**
-     * 그 조직에 바로 딸린 프로그램의 이름 순 목록 한 쪽과 전체 수. 하위 조직의 프로그램은 넣지 않는다.
+     * 그 조직에 바로 딸린 프로그램의 최근 활동 순 목록 한 쪽과 전체 수, 그 조직의 모든 프로그램의 활동 개수 합.
+     * 하위 조직의 프로그램은 넣지 않는다.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
      * @throws NotFoundException 없는 조직일 때
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun listByOrganization(organizationId: OrganizationId, page: Int, size: Int): ProgramPage {
+    fun listByOrganization(organizationId: OrganizationId, page: Int, size: Int): OrganizationProgramPage {
         val offset = offsetOf(page, size)
         if (organizationId !in organizationService.find(listOf(organizationId))) {
             throw NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $organizationId")
         }
-        return page(organizationId, offset, size)
+        val now = seoulNow()
+        return OrganizationProgramPage(
+            page(organizationId, offset, size, now),
+            programRepository.countActivities(organizationId, now),
+        )
     }
 
     /**
@@ -155,23 +169,26 @@ class ProgramService(
         programDraft.logo?.uploadId?.let { it to UploadPurpose.PROGRAM_LOGO },
     )
 
-    private fun page(organizationId: OrganizationId?, offset: Long, size: Int) = ProgramPage(
-        views(programRepository.findPage(organizationId, offset, size)),
+    private fun page(organizationId: OrganizationId?, offset: Long, size: Int, now: LocalDateTime) = ProgramPage(
+        views(programRepository.findPage(organizationId, offset, size), now),
         programRepository.count(organizationId),
     )
 
-    private fun view(program: Program) = views(listOf(program)).single()
+    private fun view(program: Program) = views(listOf(program), seoulNow()).single()
 
-    // 목록의 프로그램마다 조직 요약과 태그 이름을 한 번씩 읽어 붙인다. 조직과 태그는 외래 키가 있어 늘 찾는다
+    // 목록의 프로그램마다 조직(상위 조직 사슬 포함), 태그 이름, 활동 개수를 한 번씩 읽어 붙인다. 조직과 태그는 외래 키가 있어 늘 찾는다
     // (만들기·고치기는 방금 쓴 행의 외래 키가 그 조직·태그를 잡고 있다)
-    private fun views(programs: List<Program>): List<ProgramView> {
-        val organizations = organizationService.find(programs.map { it.organizationId })
+    private fun views(programs: List<Program>, now: LocalDateTime): List<ProgramView> {
+        if (programs.isEmpty()) return emptyList()
+        val organizations = organizationService.findDetails(programs.map { it.organizationId })
         val tags = tagService.find(programs.flatMap { it.tagIds })
+        val stats = programRepository.findActivityStats(programs.map { it.id }, now)
         return programs.map { program ->
             ProgramView(
                 program,
                 organizations.getValue(program.organizationId),
                 program.tagIds.map(tags::getValue),
+                stats[program.id] ?: ProgramActivityStats.NONE,
             )
         }
     }
@@ -185,9 +202,13 @@ class ProgramService(
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
+    // 활동 개수의 기준 시각: 서울 벽시계 시각을 분까지(docs/api/activity.md "모집 상태")
+    private fun seoulNow() = LocalDateTime.now(SEOUL).truncatedTo(ChronoUnit.MINUTES)
+
     private fun notFound(id: ProgramId) = NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $id")
 
     private companion object {
         const val MAX_PAGE_SIZE = 100
+        val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }
