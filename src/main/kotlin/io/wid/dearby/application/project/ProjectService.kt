@@ -46,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
 // 만들기·고치기에는 @Transactional을 붙이지 않는다: App Store 조회는 네트워크라 트랜잭션 밖에서 끝내고,
 // 프로젝트와 딸린 행은 저장소(ProjectRepository.create·replace)가 한 트랜잭션으로 쓴다.
 // 확인 값(관련 앱의 appSource, 저장소의 verified)은 서버가 바깥에서 받아 돌려준 목록의 기록(VerifiedItemService, #82)으로만 정한다.
-// 본문에 실려 온 값은 읽지 않는다
+// 본문에 실려 온 값은 읽지 않는다. 저장소의 기여 수(#84)도 서버가 GitHub에서 센 기록으로만 붙인다
 @Service
 class ProjectService(
     private val projectRepository: ProjectRepository,
@@ -104,6 +104,7 @@ class ProjectService(
      * 공개 조회로 채운 앱은 저장한 정보를 쓰고, 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
      * 이미 확인 값으로 저장한 앱·저장소가 본문에 그대로 있으면 확인 값을 그대로 둔다.
+     * 저장소의 기여 수는 새로 센 기록이 있으면 그 숫자로 바꾸고 없으면 저장한 숫자를 그대로 둔다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
@@ -244,7 +245,7 @@ class ProjectService(
     }
 
     // savedProject: 고치기에서 이미 저장한 프로젝트(만들기는 null). 관련 앱은 저장할 모양의 주소, 저장소는 소문자 이름으로 맞춰 본다.
-    // 확인 기록은 항목마다 묻지 않고 출처마다 한 번씩(콘솔 둘, GitHub) 모아 찾는다
+    // 확인 기록은 항목마다 묻지 않고 출처마다 한 번씩(콘솔 둘, GitHub 목록, GitHub 기여 수) 모아 찾는다
     private fun project(
         projectId: ProjectId,
         userId: UserId,
@@ -255,11 +256,9 @@ class ProjectService(
         val savedRepositories = savedProject?.gitHubRepositories.orEmpty().associateBy { it.fullName.lowercase() }
         val appLinks = projectDraft.relatedAppLinks.map { it to appLink(it.url) }
         val verifiedConsoleItems = verifiedConsoleItems(userId, appLinks.mapNotNull { it.second.consoleItem })
-        val verifiedRepositories = verifiedItemService.find(
-            userId,
-            VerifiedSource.GITHUB,
-            projectDraft.gitHubRepositories.map { it.fullName },
-        )
+        val fullNames = projectDraft.gitHubRepositories.map { it.fullName }
+        val verifiedRepositories = verifiedItemService.find(userId, VerifiedSource.GITHUB, fullNames)
+        val countedRepositories = verifiedItemService.find(userId, VerifiedSource.GITHUB_CONTRIBUTION, fullNames)
         return Project(
             id = projectId,
             userId = userId,
@@ -270,7 +269,9 @@ class ProjectService(
                 relatedApp(relatedAppLink, appLink, savedApps[appLink.url], verifiedConsoleItems)
             },
             gitHubRepositories = projectDraft.gitHubRepositories.map {
-                gitHubRepository(it, savedRepositories[it.fullName.lowercase()], verifiedRepositories[it.fullName])
+                val savedRepository = savedRepositories[it.fullName.lowercase()]
+                gitHubRepository(it, savedRepository, verifiedRepositories[it.fullName])
+                    .countedBy(countedRepositories[it.fullName], savedRepository)
             },
         )
     }

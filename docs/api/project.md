@@ -4,7 +4,7 @@
 
 * 프로젝트는 이름, 작업 기간(시작 연·월은 필수, 끝 연·월이 없으면 진행 중), 관련 앱 여러 개, GitHub 저장소 여러 개로 이루어진다.
 * 관련 앱은 링크로만 넣는다. App Store 주소는 Apple의 공개 조회로 이름·아이콘·개발자를 채우고, 찾지 못한 앱(출시 전·다른 나라 전용)은 사용자가 넣은 이름으로 둔다. Play Console(#39)과 App Store Connect(#80)의 내 앱은 목록으로 불러와 골라 넣을 수 있다. 서버는 돌려준 목록을 7일 동안 기록해 두고(키의 해시만), 저장할 때 그 목록에 있던 앱에만 `appSource`를 콘솔 값으로 붙인다(아래 "확인 기록", #82).
-* GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 서버가 돌려준 저장소 목록에 있던 저장소는 저장할 때 `verified`가 true가 된다(아래 "확인 기록", #82).
+* GitHub 저장소는 `소유자/저장소`와 내 역할을 사용자가 골라 넣는다. GitHub를 연결했으면 저장소 목록에서 고를 수 있다(공개 저장소는 `GET`, 비공개·조직 저장소는 `POST /v1/social-links/github/repositories`, [프로필 API](profile.md) "GitHub 저장소 목록·가져오기", #77). 목록의 `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때의 근거일 뿐이고 서버는 계산하지 않는다. 서버가 돌려준 저장소 목록에 있던 저장소는 저장할 때 `verified`가 true가 된다(아래 "확인 기록", #82). 서버가 GitHub에서 센 내 커밋 수·이슈 수·PR 수가 있으면 저장할 때 저장소에 붙는다(아래 "기여 수", #84).
 
 ## 공통
 
@@ -50,8 +50,8 @@
     {"appLinkType": "WEB", "appPlatform": "WEB", "url": "https://moa.app", "name": "moa.app", "iconUrl": null, "developer": null, "released": null, "appSource": "LINK"}
   ],
   "gitHubRepositories": [
-    {"fullName": "doyun/moa-ios", "repositoryRole": "OWNER", "verified": true},
-    {"fullName": "doyun/moa-android", "repositoryRole": "CONTRIBUTOR", "verified": false}
+    {"fullName": "doyun/moa-ios", "repositoryRole": "OWNER", "verified": true, "commitCount": 214, "issueCount": 12, "pullRequestCount": 31, "countedAt": "2026-11-10T14:40:07.010846+09:00"},
+    {"fullName": "doyun/moa-android", "repositoryRole": "CONTRIBUTOR", "verified": false, "commitCount": null, "issueCount": null, "pullRequestCount": null, "countedAt": null}
   ]
 }
 ```
@@ -68,6 +68,8 @@
 | `relatedApps[].appSource` | 어떻게 넣었는지: `LINK`(직접 입력)·`PLAY_CONSOLE`(Play Console에서 불러옴)·`APP_STORE_CONNECT`(App Store Connect에서 불러옴). 서버가 정한다(아래 "확인 기록") |
 | `gitHubRepositories` | GitHub 저장소(넣은 순서). `repositoryRole`은 `OWNER`(소유자)·`CONTRIBUTOR`(기여자)이고 사용자가 고른 값이다 |
 | `gitHubRepositories[].verified` | 서버가 GitHub에서 받아 이 사용자에게 돌려준 저장소 목록에 있던 저장소면 true. 서버가 정한다(아래 "확인 기록") |
+| `gitHubRepositories[].commitCount`·`issueCount`·`pullRequestCount` | 그 저장소에서 주인이 연결한 GitHub 계정이 한 커밋 수, 작성한 이슈 수, 작성한 PR 수(저장소 전체의 수가 아니다). 세지 않았거나 얻지 못한 칸은 null. 서버가 정한다(아래 "기여 수") |
+| `gitHubRepositories[].countedAt` | 그 숫자를 GitHub에서 센 시각. 숫자가 없으면 null |
 
 ### 만들기·고치기 본문
 
@@ -92,7 +94,7 @@
     * App Store 앱에도 이름을 함께 보내 두면 찾지 못했을 때 그 이름으로 저장한다.
 * `gitHubRepositories`: 10개까지. 아래 "GitHub 저장소".
 * `relatedApps`·`gitHubRepositories`를 빼면 빈 목록이다. 가장 작은 본문은 `{"name": "…", "from": "2025-03"}`이다.
-* 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released`·`appSource`, 저장소의 `verified` 등)은 무시한다. `appSource`와 `verified`는 무엇을 보내도 서버가 확인 기록으로 다시 정한다.
+* 받은 프로젝트를 고쳐 그대로 보내도 된다. 본문이 모르는 칸(`id`, 관련 앱의 `appLinkType`·`iconUrl`·`released`·`appSource`, 저장소의 `verified`·`commitCount`·`issueCount`·`pullRequestCount`·`countedAt` 등)은 무시한다. `appSource`와 `verified`, 기여 수는 무엇을 보내도 서버가 기록으로 다시 정한다.
 
 ## 관련 앱
 
@@ -229,6 +231,7 @@
 * `repositoryRole`은 `OWNER`·`CONTRIBUTOR` 중 사용자가 고른 값이다. 다른 값이면 본문을 읽을 수 없어 400이다.
 * 한 프로젝트에 같은 저장소는 한 번만 넣는다. 대소문자를 무시하고 비교한다(`Doyun/Moa`와 `doyun/moa`는 같다).
 * `verified`는 응답에만 있다. 서버가 GitHub에서 받아 이 사용자에게 돌려준 저장소 목록([프로필 API](profile.md) "GitHub 저장소 목록·가져오기")에 있던 저장소면 true다(아래 "확인 기록"). 직접 입력한 저장소는 false다.
+* `commitCount`·`issueCount`·`pullRequestCount`·`countedAt`도 응답에만 있다. 서버가 GitHub에서 센 기록이 있으면 붙고 없으면 null이다(아래 "기여 수"). `verified`와 따로 정한다.
 
 ## 확인 기록
 
@@ -264,11 +267,32 @@
 
 * `PLAY_CONSOLE`: 사용자가 인가한 구글 계정이 Play Console에서 그 앱에 접근할 수 있었다. 남의 개발자 계정에 초대받은 사람(마케팅·QA 권한 등)의 앱도 같은 값이다.
 * `APP_STORE_CONNECT`: 사용자가 보낸 JWT를 Apple이 받아들였고 그 키가 그 앱을 볼 수 있었다. 서버는 서명을 확인하지 못하고 Apple이 확인한다. 팀 키를 건네받은 사람도 같은 값이다.
-* `GITHUB`: 공개 목록(GET)은 연결한 GitHub 계정의 공개 저장소 목록에 있었다는 것, 가져오기(POST)는 연결한 계정과 Dearby GitHub App이 함께 접근할 수 있었다는 것이다. 포크도 포함된다. 기여(커밋)를 했는지는 보지 않는다. `OWNER`의 확인은 저장소 소유자가 연결한 계정이라는 것(조직 저장소는 false)까지다.
+* `GITHUB`: 공개 목록(GET)은 연결한 GitHub 계정의 공개 저장소 목록에 있었다는 것, 가져오기(POST)는 연결한 계정과 Dearby GitHub App이 함께 접근할 수 있었다는 것이다. 포크도 포함된다. `verified`는 기여(커밋)를 했는지 보지 않는다(기여 수는 따로 센다, 아래 "기여 수"). `OWNER`의 확인은 저장소 소유자가 연결한 계정이라는 것(조직 저장소는 false)까지다.
 * 확인 값은 주소(패키지 이름·앱 번호)와 저장소 이름에 묶이고 앱 이름에는 묶이지 않는다. Google Play 앱과 공개 조회되지 않는 App Store 앱의 `name`은 사용자가 넣은 값 그대로다(콘솔 목록의 이름과 같은지 보지 않는다).
 * `verified`는 "목록에 있었다"까지다. 작성자 증명도 기여 증명도 아니다.
 * 지금도 접근할 수 있는지는 말하지 않는다. 권한을 잃거나 GitHub 연결을 끊거나 다른 GitHub 계정으로 다시 연결해도 저장한 값은 남는다. 옛 기록은 받은 지 7일까지만 새 저장에 쓰인다(연결을 끊을 때 바로 지우지는 않는다).
 * 사용자가 직접 입력한 주소·이름이 그 뒤에 받은 목록과 맞아도 값이 붙는다. 목록 화면에서 골랐는지는 서버가 알 수 없고 알 필요도 없다(목록에 있었다는 사실은 같다).
+
+## 기여 수
+
+2026-11-10 사용자 결정(#84): 프로젝트의 GitHub 저장소마다 주인이 한 커밋 수·이슈 수·PR 수를 둔다. 저장소 전체의 수가 아니라 주인이 연결한 GitHub 계정의 수다. 클라이언트가 보낸 숫자는 받지 않는다.
+
+* 숫자는 `POST /v1/social-links/github/contributions`가 GitHub에서 받아 돌려주면서 서버에 기록한다([프로필 API](profile.md) "GitHub 기여 수"). 기록은 확인 기록과 같은 방식이다: `verified_items`에 (사용자, 출처 `GITHUB_CONTRIBUTION`, 소문자로 바꾼 `fullName`의 해시, 센 시각)과 숫자 셋을 두고 7일 뒤 지운다. 저장소 목록의 기록(`GITHUB`)과 출처를 나눠서, 센 기록이 `verified`를 만들지 않는다.
+* 만들기·고치기에서 서버가 본문의 저장소마다 그 사용자의 7일 안 기록을 찾아(대소문자 무시) 숫자 셋과 `countedAt`(센 시각)을 붙인다. 기록이 없으면 null이다. 다른 사용자가 센 기록은 쓰이지 않는다.
+* `verified`와 따로다. 목록에 없던 공개 저장소도 셀 수 있어 `verified`가 false인데 숫자가 있을 수 있고, 숫자가 붙었다고 `verified`가 true가 되지 않는다. `repositoryRole`도 보지 않는다.
+* 고치기: 본문에 그대로 있는 저장소(같은 이름)는 새 기록이 없으면 저장한 숫자와 `countedAt`을 그대로 둔다. 7일 안에 다시 센 기록이 있으면 그 기록으로 통째로 바꾼다(다시 센 기록에서 얻지 못한 칸은 null이 된다. 칸마다 섞지 않아 `countedAt` 하나가 세 숫자의 시각이다). 본문에서 빼면 지워지고, 다시 넣으면 기록으로 다시 정한다.
+* 세고 7일 안에 저장해야 붙는다. 저장해 둔 다른 프로젝트는 스스로 바뀌지 않는다. 숫자를 새로 하려면 다시 세고 그 프로젝트를 다시 저장한다.
+* V20 전에 저장한 저장소와 세지 않은 저장소는 넷 다 null이다.
+* `countedAt`은 다른 시각 칸처럼 서버 시간대의 offset이 붙은 ISO 8601이다.
+
+숫자가 말하는 것과 한계:
+
+* 시점 값이다. 센 시각의 숫자이고 그 뒤 GitHub에서 늘거나 줄어도 스스로 바뀌지 않는다. GitHub의 기여자 목록 자체도 몇 시간 전 값일 수 있다("This endpoint may return information that is a few hours old", [Repositories](https://docs.github.com/en/rest/repos/repos#list-repository-contributors)).
+* 커밋 수는 GitHub 기여자 목록(`GET /repos/{owner}/{repo}/contributors`)의 값이다. 기본 브랜치에 들어간 커밋만 세고, 다른 브랜치에만 있는 커밋은 빠진다(GitHub 화면의 Contributors와 같은 기준으로 보이지만 이 문장은 위 문서에 없어 실제 GitHub로 확인하지 못했다).
+* GitHub는 커밋을 작성자 이메일로 계정에 잇는다("GitHub identifies contributors by author email address"). 커밋의 이메일이 그 GitHub 계정에 연결돼 있지 않으면 그 커밋은 빠진다. 저장소의 작성자 이메일이 500개를 넘으면 앞 500개만 계정으로 이어져 그 뒤의 기여자는 0으로 나올 수 있다("only the first 500 author email addresses in the repository link to GitHub users").
+* 이슈 수·PR 수는 그 계정이 작성자인 것의 개수다(열린 것과 닫힌 것 모두). 댓글·리뷰·병합한 수가 아니다. PR이 병합됐는지도 보지 않는다.
+* 연결한 GitHub 계정 기준이다. 세고 나서 다른 GitHub 계정으로 다시 연결해도 저장한 숫자와 7일 안의 옛 기록은 남는다(확인 기록과 같다).
+* 0은 "세어 보니 없다"이고 null은 "세지 않았거나 얻지 못했다"이다.
 
 ## 오류
 
@@ -287,25 +311,28 @@
 
 ## 저장
 
-`V5__project.sql`이 만들고 `V14__soft_delete.sql`이 `deleted_at`을 더했다. `V19__verified_items.sql`이 확인 기록 표와 `app_source`의 콘솔 값, 저장소의 `verified`를 더했다(그 전에 저장한 앱은 `LINK`, 저장소는 false 그대로다). 이름은 snake_case로 쓴다.
+`V5__project.sql`이 만들고 `V14__soft_delete.sql`이 `deleted_at`을 더했다. `V19__verified_items.sql`이 확인 기록 표와 `app_source`의 콘솔 값, 저장소의 `verified`를 더했다(그 전에 저장한 앱은 `LINK`, 저장소는 false 그대로다). `V20__github_contributions.sql`이 확인 기록 표와 저장소에 기여 수 칸을 더했다(그 전에 저장한 저장소는 null 그대로다). 이름은 snake_case로 쓴다.
 
 * `projects`: 주인(`user_id`, 사용자를 지우면 함께 지워진다), 이름, 작업 기간(`period_from`·`period_to`, 그달 1일의 date), 목록 순서(`position`), 만든·고친 시각, 지운 시각(`deleted_at`).
 * 탈퇴한 계정의 프로젝트는 그대로 두고(탈퇴하면 로그인 연결이 끊겨 그 계정으로 로그인하지 못한다) 탈퇴 30일 뒤 하루 한 번 작업이 지운다.
 * `project_related_apps`: 프로젝트 안 순서(`position`)가 키다. 링크 종류·플랫폼·주소·이름·아이콘 주소·개발자·출시·넣은 방법(`app_source`).
-* `project_github_repositories`: 프로젝트 안 순서(`position`)가 키다. `full_name`·`repository_role`·`verified`.
-* `verified_items`: 확인 기록. (`user_id`, `verified_source`, `item_key`)가 키다. `verified_source`는 `PLAY_CONSOLE`·`APP_STORE_CONNECT`·`GITHUB`, `item_key`는 키의 해시(hex 64자)이고 평문은 없다, `owned`(GitHub만, 앱은 null), `verified_at`. 확인 시각에서 7일 뒤 지우고 사용자를 지우면 함께 지워진다. 프로젝트와는 이어져 있지 않다(프로젝트를 지워도 기록은 남는다).
+* `project_github_repositories`: 프로젝트 안 순서(`position`)가 키다. `full_name`·`repository_role`·`verified`, 기여 수 `commit_count`·`issue_count`·`pull_request_count`와 센 시각 `counted_at`(넷 다 null일 수 있다).
+* `verified_items`: 확인 기록. (`user_id`, `verified_source`, `item_key`)가 키다. `verified_source`는 `PLAY_CONSOLE`·`APP_STORE_CONNECT`·`GITHUB`·`GITHUB_CONTRIBUTION`, `item_key`는 키의 해시(hex 64자)이고 평문은 없다, `owned`(`GITHUB`만, 나머지는 null), `commit_count`·`issue_count`·`pull_request_count`(`GITHUB_CONTRIBUTION`만, 얻지 못한 칸과 나머지 출처는 null), `verified_at`(`GITHUB_CONTRIBUTION`은 센 시각). 확인 시각에서 7일 뒤 지우고 사용자를 지우면 함께 지워진다. 프로젝트와는 이어져 있지 않다(프로젝트를 지워도 기록은 남는다).
 * 배포 메모: V19 뒤에 콘솔 값이 저장된 상태에서 앱만 V19 전 버전으로 되돌리면 그 버전이 `PLAY_CONSOLE`·`APP_STORE_CONNECT`를 읽지 못해 그 프로젝트의 조회가 실패한다. 되돌리기 전에 값을 `LINK`로 돌린다(확인 값은 사라지고, 다시 올린 뒤 목록을 받아 저장하면 붙는다. `verified` 칸과 `verified_items` 표는 옛 버전이 읽지 않아 그대로 둬도 된다).
 
     ```sql
     update project_related_apps set app_source = 'LINK' where app_source <> 'LINK';
     ```
 
+* V20 뒤에 앱만 V20 전 버전으로 되돌려도 읽기는 된다(옛 버전은 새 칸과 `GITHUB_CONTRIBUTION` 행을 읽지 않는다). 다만 옛 버전으로 프로젝트를 고치면 저장소 행을 다시 넣으면서 그 프로젝트의 기여 수가 null이 된다.
+
 * 고치기는 프로젝트 행을 잠근 뒤 관련 앱·저장소를 지우고 다시 넣는다. 그래서 관련 앱·저장소에는 따로 id가 없고 API에도 내지 않는다.
 
 ## 2단계로 미룬 것
 
 * App Store Connect로 불러온 앱의 출시·미출시 확인(#39), 첫 쪽(200개) 뒤의 앱 읽기. 불러온 앱이라는 값은 위 "확인 기록"으로 붙는다(#82)
-* 확인 값을 다시 확인하기(지금도 접근할 수 있는지), 연결을 끊을 때 기록 바로 지우기, 작성자·기여 증명. 지금 값은 시점 증명이다(위 "증명 범위")
+* 확인 값을 다시 확인하기(지금도 접근할 수 있는지), 연결을 끊을 때 기록 바로 지우기, 작성자 증명. 지금 값은 시점 증명이다(위 "증명 범위")
+* 저장한 기여 수 스스로 새로 하기, 기본 브랜치 밖의 커밋·리뷰·댓글 세기. 지금 숫자는 센 시점의 값이다(위 "기여 수")
 * 저장한 App Store 정보 새로고침(이름만 넣어 저장한 앱이 나중에 출시된 경우 포함)
 * 아이콘 서버 저장, Google Play 앱 아이콘 바꾸기(직접 올림)
 * Google Play 공개 정보 읽기

@@ -4,6 +4,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.VERIFIED_ITEMS
 import io.wid.dearby.application.verification.required.VerifiedItemRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.verification.VerifiedItem
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
@@ -11,7 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 확인 기록(verified_items). item_key에는 키의 해시(hex 64자)만 온다. (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned와 시각만 새로 한다
+// 확인 기록(verified_items). item_key에는 키의 해시(hex 64자)만 온다. (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned·기여 수와 시각을 새로 한다
 @Repository
 class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedItemRepository {
 
@@ -21,23 +22,40 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
     override fun save(
         userId: UserId,
         verifiedSource: VerifiedSource,
-        ownedByKeyHash: Map<String, Boolean?>,
+        verifiedItemsByKeyHash: Map<String, VerifiedItem>,
         at: OffsetDateTime,
     ) {
         try {
-            ownedByKeyHash.entries.sortedBy { it.key }.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
+            verifiedItemsByKeyHash.entries.sortedBy { it.key }.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
                 val insert = dslContext.insertInto(
                     VERIFIED_ITEMS,
                     VERIFIED_ITEMS.USER_ID,
                     VERIFIED_ITEMS.VERIFIED_SOURCE,
                     VERIFIED_ITEMS.ITEM_KEY,
                     VERIFIED_ITEMS.OWNED,
+                    VERIFIED_ITEMS.COMMIT_COUNT,
+                    VERIFIED_ITEMS.ISSUE_COUNT,
+                    VERIFIED_ITEMS.PULL_REQUEST_COUNT,
                     VERIFIED_ITEMS.VERIFIED_AT,
                 )
-                chunk.forEach { (keyHash, owned) -> insert.values(userId, verifiedSource.name, keyHash, owned, at) }
+                chunk.forEach { (keyHash, item) ->
+                    insert.values(
+                        userId,
+                        verifiedSource.name,
+                        keyHash,
+                        item.owned,
+                        item.commitCount,
+                        item.issueCount,
+                        item.pullRequestCount,
+                        at,
+                    )
+                }
                 insert.onConflict(VERIFIED_ITEMS.USER_ID, VERIFIED_ITEMS.VERIFIED_SOURCE, VERIFIED_ITEMS.ITEM_KEY)
                     .doUpdate()
                     .set(VERIFIED_ITEMS.OWNED, DSL.excluded(VERIFIED_ITEMS.OWNED))
+                    .set(VERIFIED_ITEMS.COMMIT_COUNT, DSL.excluded(VERIFIED_ITEMS.COMMIT_COUNT))
+                    .set(VERIFIED_ITEMS.ISSUE_COUNT, DSL.excluded(VERIFIED_ITEMS.ISSUE_COUNT))
+                    .set(VERIFIED_ITEMS.PULL_REQUEST_COUNT, DSL.excluded(VERIFIED_ITEMS.PULL_REQUEST_COUNT))
                     .set(VERIFIED_ITEMS.VERIFIED_AT, DSL.excluded(VERIFIED_ITEMS.VERIFIED_AT))
                     .execute()
             }
@@ -52,8 +70,7 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
         verifiedSource: VerifiedSource,
         keyHashes: Collection<String>,
         verifiedSince: OffsetDateTime,
-    ): Map<String, Boolean?> = dslContext.select(VERIFIED_ITEMS.ITEM_KEY, VERIFIED_ITEMS.OWNED)
-        .from(VERIFIED_ITEMS)
+    ): Map<String, VerifiedItem> = dslContext.selectFrom(VERIFIED_ITEMS)
         .where(
             VERIFIED_ITEMS.USER_ID.eq(userId),
             VERIFIED_ITEMS.VERIFIED_SOURCE.eq(verifiedSource.name),
@@ -61,7 +78,10 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
             VERIFIED_ITEMS.VERIFIED_AT.ge(verifiedSince),
         )
         .fetch()
-        .associate { it.value1()!! to it.value2() }
+        .associate {
+            it.itemKey!! to
+                VerifiedItem(it.itemKey!!, it.owned, it.commitCount, it.issueCount, it.pullRequestCount, it.verifiedAt)
+        }
 
     override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
         dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
