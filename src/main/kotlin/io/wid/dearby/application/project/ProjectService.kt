@@ -3,6 +3,7 @@ package io.wid.dearby.application.project
 import io.wid.dearby.application.project.required.AppLinkResolver
 import io.wid.dearby.application.project.required.AppStoreConnectAppLister
 import io.wid.dearby.application.project.required.AppStoreConnectApps
+import io.wid.dearby.application.project.required.ConsoleItem
 import io.wid.dearby.application.project.required.GooglePlayApp
 import io.wid.dearby.application.project.required.GooglePlayAppLister
 import io.wid.dearby.application.project.required.GooglePlayAuthorization
@@ -242,7 +243,8 @@ class ProjectService(
         if (count > IMPORT_LIMIT) throw tooManyRequests()
     }
 
-    // savedProject: 고치기에서 이미 저장한 프로젝트(만들기는 null). 관련 앱은 저장할 모양의 주소, 저장소는 소문자 이름으로 맞춰 본다
+    // savedProject: 고치기에서 이미 저장한 프로젝트(만들기는 null). 관련 앱은 저장할 모양의 주소, 저장소는 소문자 이름으로 맞춰 본다.
+    // 확인 기록은 항목마다 묻지 않고 출처마다 한 번씩(콘솔 둘, GitHub) 모아 찾는다
     private fun project(
         projectId: ProjectId,
         userId: UserId,
@@ -251,30 +253,42 @@ class ProjectService(
     ): Project {
         val savedApps = savedProject?.relatedApps.orEmpty().associateBy { it.url }
         val savedRepositories = savedProject?.gitHubRepositories.orEmpty().associateBy { it.fullName.lowercase() }
+        val appLinks = projectDraft.relatedAppLinks.map { it to appLink(it.url) }
+        val verifiedConsoleItems = verifiedConsoleItems(userId, appLinks.mapNotNull { it.second.consoleItem })
+        val verifiedRepositories = verifiedItemService.find(
+            userId,
+            VerifiedSource.GITHUB,
+            projectDraft.gitHubRepositories.map { it.fullName },
+        )
         return Project(
             id = projectId,
             userId = userId,
             name = projectDraft.name,
             from = projectDraft.from,
             to = projectDraft.to,
-            relatedApps = projectDraft.relatedAppLinks.map { relatedApp(userId, it, savedApps) },
+            relatedApps = appLinks.map { (relatedAppLink, appLink) ->
+                relatedApp(relatedAppLink, appLink, savedApps[appLink.url], verifiedConsoleItems)
+            },
             gitHubRepositories = projectDraft.gitHubRepositories.map {
-                gitHubRepository(userId, it, savedRepositories)
+                gitHubRepository(it, savedRepositories[it.fullName.lowercase()], verifiedRepositories[it.fullName])
             },
         )
     }
 
     // 공개 정보를 찾으면(App Store) 그 정보로, 아니면(Google Play·웹, App Store에서 찾지 못한 앱) 사용자가 넣은 이름으로 만든다(RelatedApp).
     // 이미 저장한 주소는 다시 조회하지 않는다. 공개 정보로 채운 앱(released가 있다)은 그 뒤 스토어에서 바뀌거나 내려가도 저장한 값 그대로이고,
-    // 찾지 못해 이름만 넣은 앱은 그 뒤 출시돼도 공개 정보 없이 보낸 이름만 쓴다(저장한 정보 새로고침은 2단계, #26)
+    // 찾지 못해 이름만 넣은 앱은 그 뒤 출시돼도 공개 정보 없이 보낸 이름만 쓴다(저장한 정보 새로고침은 2단계, #26).
+    // 넣은 방법: 이미 콘솔 값으로 저장한 앱은 그대로 두고, 아니면 이 사용자가 콘솔에서 받은 목록에 그 앱이 있었을 때(확인 기록)만 그 콘솔,
+    // 없으면 직접 입력이다. 직접 입력으로 저장한 앱도 그 뒤 목록에서 받았으면 고칠 때 콘솔 값이 된다
     private fun relatedApp(
-        userId: UserId,
         relatedAppLink: RelatedAppLink,
-        savedApps: Map<String, RelatedApp>,
+        appLink: AppLink,
+        savedApp: RelatedApp?,
+        verifiedConsoleItems: Set<ConsoleItem>,
     ): RelatedApp {
-        val appLink = appLink(relatedAppLink.url)
-        val savedApp = savedApps[appLink.url]
-        val appSource = appSource(userId, appLink, savedApp)
+        val appSource = savedApp?.appSource?.takeIf { it != AppSource.LINK }
+            ?: appLink.consoleItem?.takeIf { it in verifiedConsoleItems }?.appSource
+            ?: AppSource.LINK
         savedApp?.takeIf { it.released != null }?.let { return it.copy(appSource = appSource) }
         val appListing = if (savedApp == null) appLink.appLinkResolver.lookup(appLink.url) else null
         return if (appListing != null) {
@@ -284,32 +298,29 @@ class ProjectService(
         }
     }
 
-    // 넣은 방법: 이 사용자가 콘솔에서 받은 목록에 그 앱이 있었으면(확인 기록) 그 콘솔, 아니면 직접 입력이다.
-    // 이미 콘솔 값으로 저장한 앱은 그대로 둔다. 직접 입력으로 저장한 앱도 그 뒤 목록에서 받았으면 고칠 때 콘솔 값이 된다
-    private fun appSource(userId: UserId, appLink: AppLink, savedApp: RelatedApp?): AppSource {
-        savedApp?.appSource?.takeIf { it != AppSource.LINK }?.let { return it }
-        val consoleItem = appLink.appLinkResolver.consoleItem(appLink.url)
-        val verifiedItem = consoleItem?.appSource?.verifiedSource?.let {
-            verifiedItemService.find(userId, it, consoleItem.itemKey)
+    // 본문의 콘솔 항목 가운데 이 사용자의 확인 기록에 있는 것. 콘솔마다 조회 한 번이다
+    private fun verifiedConsoleItems(userId: UserId, consoleItems: List<ConsoleItem>): Set<ConsoleItem> = consoleItems
+        .groupBy { it.appSource }
+        .flatMap { (appSource, items) ->
+            val verifiedItems = appSource.verifiedSource
+                ?.let { verifiedItemService.find(userId, it, items.map(ConsoleItem::itemKey)) }
+                .orEmpty()
+            items.filter { it.itemKey in verifiedItems }
         }
-        return if (consoleItem != null && verifiedItem != null) consoleItem.appSource else AppSource.LINK
-    }
+        .toSet()
 
     // 확인 여부: 이 사용자가 GitHub에서 받은 저장소 목록에 그 저장소가 있었는지(확인 기록)와 그 목록의 owned로 정한다(GitHubRepository.verifiedBy).
     // 이미 확인으로 저장한 저장소는 역할이 그대로면 그대로 둔다(그 뒤 목록에서 owned가 바뀌었어도 저장할 때의 확인은 남는다)
     private fun gitHubRepository(
-        userId: UserId,
         gitHubRepository: GitHubRepository,
-        savedRepositories: Map<String, GitHubRepository>,
-    ): GitHubRepository {
-        val savedRepository = savedRepositories[gitHubRepository.fullName.lowercase()]
+        savedRepository: GitHubRepository?,
+        verifiedItem: VerifiedItem?,
+    ): GitHubRepository =
         if (savedRepository?.verified == true && savedRepository.repositoryRole == gitHubRepository.repositoryRole) {
-            return gitHubRepository.copy(verified = true)
+            gitHubRepository.copy(verified = true)
+        } else {
+            gitHubRepository.verifiedBy(verifiedItem)
         }
-        return gitHubRepository.verifiedBy(
-            verifiedItemService.find(userId, VerifiedSource.GITHUB, gitHubRepository.fullName),
-        )
-    }
 
     // 사용자가 넣은 주소 → 종류(호스트)·저장할 주소·처리 구현. https만 받고 앞에 https://가 없으면 붙여 읽는다(moa.app → https://moa.app).
     // 사용자 정보가 든 주소(https://apps.apple.com@다른.호스트)는 보이는 곳과 실제 호스트가 달라 받지 않는다
@@ -326,7 +337,8 @@ class ProjectService(
         if (!acceptable || host.isNullOrBlank()) throw InvalidInputException(INVALID_URL + url)
         val appLinkType = AppLinkType.of(host)
         val appLinkResolver = appLinkResolvers[appLinkType]
-        return AppLink(appLinkType, appLinkResolver.normalize(uri), appLinkResolver)
+        val normalized = appLinkResolver.normalize(uri)
+        return AppLink(appLinkType, normalized, appLinkResolver, appLinkResolver.consoleItem(normalized))
     }
 
     // 프로젝트 하나를 누가 다룰 수 있는지는 여기서만 정한다(docs/api/project.md "공통", 2026-11-09 사용자 결정).
@@ -348,7 +360,12 @@ class ProjectService(
     // 한 사용자의 불러오기(Play Console·App Store Connect 따로) 횟수 창: 시작 시각과 그 뒤 부른 횟수
     private data class ImportWindow(val startedAt: Instant, val count: Int)
 
-    private class AppLink(val appLinkType: AppLinkType, val url: String, val appLinkResolver: AppLinkResolver)
+    private class AppLink(
+        val appLinkType: AppLinkType,
+        val url: String,
+        val appLinkResolver: AppLinkResolver,
+        val consoleItem: ConsoleItem?, // 콘솔 목록에서 이 앱을 가리키는 값(콘솔이 없는 종류는 null)
+    )
 
     private companion object {
         const val INVALID_URL = "올바른 https 주소가 아닙니다: "

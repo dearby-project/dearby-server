@@ -22,7 +22,6 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Result
 import org.jooq.impl.DSL
-import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -191,13 +190,6 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
         GitHubRepository(record.fullName!!, RepositoryRole.valueOf(record.repositoryRole!!), record.verified!!)
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
-
-    // 제약 이름으로 어떤 위반인지 가린다(JooqUserIdentityRepository와 같은 방식)
-    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
-        .filterIsInstance<PSQLException>()
-        .firstOrNull()
-        ?.serverErrorMessage
-        ?.constraint
 
     private companion object {
         const val USER_FOREIGN_KEY = "projects_user_id_fkey" // PostgreSQL 기본 이름

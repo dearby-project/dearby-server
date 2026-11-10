@@ -15,10 +15,10 @@ import javax.crypto.spec.SecretKeySpec
 @Component
 class HmacItemKeyHasher(rsaKey: RSAKey) : ItemKeyHasher {
 
-    private val key = SecretKeySpec(hmac(rsaKey.toRSAPrivateKey().encoded, PURPOSE.toByteArray()), ALGORITHM)
+    private val key: ByteArray = hmac(rsaKey.toRSAPrivateKey().encoded, PURPOSE.toByteArray())
 
     override fun hash(userId: UserId, verifiedSource: VerifiedSource, itemKey: String): String =
-        HexFormat.of().formatHex(hmac(key.encoded, "$userId|${verifiedSource.name}|$itemKey".toByteArray()))
+        HexFormat.of().formatHex(hmac(key, "$userId|${verifiedSource.name}|$itemKey".toByteArray()))
 
     private fun hmac(key: ByteArray, message: ByteArray): ByteArray =
         Mac.getInstance(ALGORITHM).apply { init(SecretKeySpec(key, ALGORITHM)) }.doFinal(message)

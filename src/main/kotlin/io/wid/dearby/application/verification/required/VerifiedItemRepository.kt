@@ -10,22 +10,20 @@ interface VerifiedItemRepository {
 
     /**
      * 그 사용자가 그 출처에서 받은 항목을 남긴다(키 해시 → owned). 이미 있는 항목은 owned와 확인 시각만 새로 한다.
+     * 트랜잭션으로 묶지 않는다: 도중에 실패하면 그때까지 넣은 것은 남는다(항목마다 따로인 기록이다).
      * @throws AuthenticationFailedException 사용자가 없을 때(토큰은 맞지만 계정이 지워졌다)
      */
     @Throws(AuthenticationFailedException::class)
     fun save(userId: UserId, verifiedSource: VerifiedSource, ownedByKeyHash: Map<String, Boolean?>, at: OffsetDateTime)
 
-    // 그 사용자가 그 출처에서 verifiedSince부터 받은 적이 있는 항목. 없으면 null
+    // 키 해시 가운데 그 사용자가 그 출처에서 verifiedSince부터 받은 적이 있는 것(키 해시 → owned). 조회 한 번이다
     fun find(
         userId: UserId,
         verifiedSource: VerifiedSource,
-        keyHash: String,
+        keyHashes: Collection<String>,
         verifiedSince: OffsetDateTime,
-    ): StoredVerifiedItem?
+    ): Map<String, Boolean?>
 
     // verifiedBefore 전에 확인한 기록을 지우고 그 수를 돌려준다
     fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int
 }
-
-// 찾은 기록에서 읽는 것: 그 목록의 owned(GitHub만, 앱은 null)
-data class StoredVerifiedItem(val owned: Boolean?)

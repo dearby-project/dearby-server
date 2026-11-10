@@ -1,14 +1,12 @@
 package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.VERIFIED_ITEMS
-import io.wid.dearby.application.verification.required.StoredVerifiedItem
 import io.wid.dearby.application.verification.required.VerifiedItemRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
-import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
@@ -18,6 +16,7 @@ import java.time.OffsetDateTime
 class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedItemRepository {
 
     // 목록 하나가 수천 개일 수 있어(Play Console 5000개까지) 여러 행을 한 문장으로 넣되 문장 하나가 너무 커지지 않게 나눈다.
+    // 키 해시 순으로 넣는다: 같은 사용자의 두 목록(공개 저장소·가져오기)이 겹치는 행을 동시에 새로 해도 행을 잠그는 순서가 같아 교착이 나지 않는다.
     // 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
     override fun save(
         userId: UserId,
@@ -26,7 +25,7 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
         at: OffsetDateTime,
     ) {
         try {
-            ownedByKeyHash.entries.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
+            ownedByKeyHash.entries.sortedBy { it.key }.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
                 val insert = dslContext.insertInto(
                     VERIFIED_ITEMS,
                     VERIFIED_ITEMS.USER_ID,
@@ -51,27 +50,21 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
     override fun find(
         userId: UserId,
         verifiedSource: VerifiedSource,
-        keyHash: String,
+        keyHashes: Collection<String>,
         verifiedSince: OffsetDateTime,
-    ): StoredVerifiedItem? = dslContext.select(VERIFIED_ITEMS.OWNED)
+    ): Map<String, Boolean?> = dslContext.select(VERIFIED_ITEMS.ITEM_KEY, VERIFIED_ITEMS.OWNED)
         .from(VERIFIED_ITEMS)
         .where(
             VERIFIED_ITEMS.USER_ID.eq(userId),
             VERIFIED_ITEMS.VERIFIED_SOURCE.eq(verifiedSource.name),
-            VERIFIED_ITEMS.ITEM_KEY.eq(keyHash),
+            VERIFIED_ITEMS.ITEM_KEY.`in`(keyHashes),
             VERIFIED_ITEMS.VERIFIED_AT.ge(verifiedSince),
         )
-        .fetchOne { StoredVerifiedItem(it.value1()) }
+        .fetch()
+        .associate { it.value1()!! to it.value2() }
 
     override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
         dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
-
-    // 제약 이름으로 어떤 위반인지 가린다(JooqProjectRepository와 같은 방식)
-    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
-        .filterIsInstance<PSQLException>()
-        .firstOrNull()
-        ?.serverErrorMessage
-        ?.constraint
 
     private companion object {
         const val USER_FOREIGN_KEY = "verified_items_user_id_fkey"

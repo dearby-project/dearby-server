@@ -8,6 +8,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.verification.VerifiedItem
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -27,20 +28,37 @@ class VerifiedItemService(
 
     /**
      * 그 사용자가 그 출처에서 방금 받은 목록의 항목을 남긴다. 같은 항목을 다시 받으면 owned와 확인 시각만 새로 한다.
+     * 남기지 못해도(DB 오류) 실패로 돌리지 않는다: 목록은 이미 받았고 1회용 인가 code는 쓰였으므로 부른 쪽이 목록을 그대로 돌려주게 한다.
+     * 남기지 못한 항목은 저장할 때 확인 값이 붙지 않을 뿐이다. 건수와 예외 종류만 로그에 남긴다(키는 남기지 않는다).
+     * 트랜잭션을 열지 않는다(문장마다 따로 끝난다). 부르는 쪽(목록 조회)도 트랜잭션 밖이라 실패가 다른 쓰기를 되돌리지 않는다.
      * @throws AuthenticationFailedException 계정이 지워졌을 때
      */
     @Throws(AuthenticationFailedException::class)
-    @Transactional
     fun record(userId: UserId, verifiedSource: VerifiedSource, verifiedItems: List<VerifiedItem>) {
         val ownedByKeyHash = verifiedItems.associate { keyHash(userId, verifiedSource, it.itemKey) to it.owned }
-        if (ownedByKeyHash.isNotEmpty()) verifiedItemRepository.save(userId, verifiedSource, ownedByKeyHash, now())
+        if (ownedByKeyHash.isEmpty()) return
+        try {
+            verifiedItemRepository.save(userId, verifiedSource, ownedByKeyHash, now())
+        } catch (e: DataAccessException) {
+            log.warn(
+                "Verified items not recorded: {} {} items, {}",
+                verifiedSource,
+                ownedByKeyHash.size,
+                e.javaClass.simpleName,
+            )
+        }
     }
 
-    // 그 사용자가 그 출처의 목록에서 최근(Retention.VERIFIED_ITEM 안)에 받은 항목. 없으면 null
-    @Transactional(readOnly = true)
-    fun find(userId: UserId, verifiedSource: VerifiedSource, itemKey: String): VerifiedItem? = verifiedItemRepository
-        .find(userId, verifiedSource, keyHash(userId, verifiedSource, itemKey), now() - Retention.VERIFIED_ITEM)
-        ?.let { VerifiedItem(itemKey, it.owned) }
+    // 넘긴 키 가운데 그 사용자가 그 출처의 목록에서 최근(Retention.VERIFIED_ITEM 안)에 받은 항목(넘긴 키 → 항목). 조회 한 번이다
+    fun find(userId: UserId, verifiedSource: VerifiedSource, itemKeys: Collection<String>): Map<String, VerifiedItem> {
+        if (itemKeys.isEmpty()) return emptyMap()
+        val keyHashes = itemKeys.associateWith { keyHash(userId, verifiedSource, it) }
+        val ownedByKeyHash =
+            verifiedItemRepository.find(userId, verifiedSource, keyHashes.values, now() - Retention.VERIFIED_ITEM)
+        return keyHashes.filterValues { it in ownedByKeyHash }.mapValues { (itemKey, keyHash) ->
+            VerifiedItem(itemKey, ownedByKeyHash[keyHash])
+        }
+    }
 
     // 하루 한 번 파기: 확인한 지 Retention.VERIFIED_ITEM이 지난 기록. 탈퇴한 계정의 기록도 이 기간 안에 지워진다
     @Transactional
