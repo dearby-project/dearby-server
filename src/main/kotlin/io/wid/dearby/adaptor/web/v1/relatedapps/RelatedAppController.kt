@@ -2,6 +2,8 @@ package io.wid.dearby.adaptor.web.v1.relatedapps
 
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.project.RelatedAppPreview
+import io.wid.dearby.application.project.required.AppStoreConnectApp
+import io.wid.dearby.application.project.required.AppStoreConnectApps
 import io.wid.dearby.application.project.required.GooglePlayApp
 import io.wid.dearby.application.project.required.GooglePlayAuthorization
 import io.wid.dearby.domain.project.AppLinkType
@@ -43,6 +45,38 @@ class RelatedAppController(private val projectService: ProjectService) {
     fun listGooglePlayApps(@Valid @RequestBody request: GooglePlayAppsRequest, user: User) = GooglePlayAppsResponse(
         projectService.listGooglePlayApps(user.id, request.toAuthorization()).map(GooglePlayAppResponse::from),
     )
+
+    // App Store Connect의 내 앱 목록(docs/api/project.md "App Store Connect에서 불러오기", #80). 사용자의 브라우저·기기가 .p8 키로 서명한
+    // JWT를 본문으로 받아 Apple을 한 번 부른다(첫 쪽만). 키는 서버에 오지 않고 JWT는 저장하지 않는다
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/app-store-connect")
+    fun listAppStoreConnectApps(@Valid @RequestBody request: AppStoreConnectAppsRequest, user: User) =
+        AppStoreConnectAppsResponse.from(projectService.listAppStoreConnectApps(user.id, request.token))
+}
+
+// App Store Connect용 ES256 JWT(scope를 앱 목록 조회로 좁힌 것). data class가 아니다: toString에 JWT가 실리지 않게 한다
+class AppStoreConnectAppsRequest(@field:NotBlank @field:Size(max = 4096) val token: String)
+
+// truncated: Apple에 다음 쪽이 더 있다(첫 쪽 200개만 준다)
+data class AppStoreConnectAppsResponse(val items: List<AppStoreConnectAppResponse>, val truncated: Boolean) {
+    companion object {
+        fun from(appStoreConnectApps: AppStoreConnectApps) = AppStoreConnectAppsResponse(
+            appStoreConnectApps.items.map(AppStoreConnectAppResponse::from),
+            appStoreConnectApps.truncated,
+        )
+    }
+}
+
+// url과 name을 프로젝트 본문의 relatedApps에 그대로 넣는다. 출시 전이라 공개 조회되지 않는 앱은 그 name으로 저장된다
+data class AppStoreConnectAppResponse(val appId: String, val bundleId: String?, val name: String?, val url: String) {
+    companion object {
+        fun from(appStoreConnectApp: AppStoreConnectApp) = AppStoreConnectAppResponse(
+            appStoreConnectApp.appId,
+            appStoreConnectApp.bundleId,
+            appStoreConnectApp.name,
+            appStoreConnectApp.url,
+        )
+    }
 }
 
 // 구글 인가(범위 playdeveloperreporting)로 받은 code. redirectUri는 웹만 보낸다: 인가 팝업을 연 페이지의 origin(GOOGLE_PLAY_REDIRECT_URIS 중 하나)
