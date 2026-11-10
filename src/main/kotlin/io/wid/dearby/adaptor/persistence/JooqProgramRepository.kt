@@ -1,0 +1,160 @@
+package io.wid.dearby.adaptor.persistence
+
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
+import io.wid.dearby.application.program.required.ProgramRepository
+import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.program.Program
+import io.wid.dearby.domain.program.ProgramId
+import io.wid.dearby.domain.program.ProgramImage
+import io.wid.dearby.domain.program.ProgramKind
+import io.wid.dearby.domain.tag.TagId
+import org.jooq.Condition
+import org.jooq.DSLContext
+import org.jooq.Field
+import org.jooq.impl.DSL.noCondition
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Repository
+import java.time.OffsetDateTime
+
+// 프로그램과 붙인 태그(programs·program_tags). 외래 키(조직·태그)와 같은 조직 안 같은 이름(유일 색인) 위반은 제약 이름으로 가려
+// 도메인 오류로 바꾼다.
+// 고치기는 통째 저장이라 붙인 태그는 지우고 다시 넣는다. 여러 테이블에 쓰는 일은 ProgramService의 트랜잭션 안에서 돈다.
+// 조회는 프로그램 행과 붙인 태그를 두 번에 읽으므로 부르는 쪽이 한 시점의 DB를 보게 한다(ProgramService)
+@Repository
+class JooqProgramRepository(private val dslContext: DSLContext) : ProgramRepository {
+
+    override fun findById(id: ProgramId): Program? =
+        programs(dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.eq(id)).fetch()).singleOrNull()
+
+    override fun findForUpdate(id: ProgramId): Program? =
+        programs(dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.eq(id)).forUpdate().fetch()).singleOrNull()
+
+    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
+    override fun findPage(organizationId: OrganizationId?, offset: Long, limit: Int): List<Program> = programs(
+        dslContext.selectFrom(PROGRAMS)
+            .where(of(organizationId))
+            .orderBy(PROGRAMS.NAME, PROGRAMS.ID)
+            .limit(limit)
+            .offset(offset)
+            .fetch(),
+    )
+
+    override fun count(organizationId: OrganizationId?): Int = dslContext.fetchCount(PROGRAMS, of(organizationId))
+
+    override fun create(program: Program, at: OffsetDateTime) {
+        translated(program) {
+            dslContext.insertInto(PROGRAMS)
+                .set(PROGRAMS.ID, program.id)
+                .set(values(program))
+                .set(PROGRAMS.CREATED_AT, at)
+                .set(PROGRAMS.UPDATED_AT, at)
+                .execute()
+            insertTags(program)
+        }
+    }
+
+    override fun update(program: Program, at: OffsetDateTime) {
+        translated(program) {
+            dslContext.update(PROGRAMS)
+                .set(values(program))
+                .set(PROGRAMS.UPDATED_AT, at)
+                .where(PROGRAMS.ID.eq(program.id))
+                .execute()
+            // 붙일 태그 행을 먼저 잡아 둔다(for key share). 잡지 않으면 계속 붙여 둘 태그를 다른 요청이 지우려 할 때 서로를 기다린다:
+            // 태그 지우기는 태그 행을 잡은 채 지워지는 중인 program_tags 행을 기다리고, 이쪽은 다시 넣으며 그 태그 행을 기다린다
+            // (교착, 확인함). 먼저 잡으면 태그 지우기가 이 고치기를 기다렸다가 409로 끝난다
+            dslContext.select(TAGS.ID).from(TAGS).where(TAGS.ID.`in`(program.tagIds)).forKeyShare().fetch()
+            dslContext.deleteFrom(PROGRAM_TAGS).where(PROGRAM_TAGS.PROGRAM_ID.eq(program.id)).execute()
+            insertTags(program)
+        }
+    }
+
+    override fun delete(id: ProgramId): Boolean =
+        dslContext.deleteFrom(PROGRAMS).where(PROGRAMS.ID.eq(id)).execute() == 1
+
+    private fun of(organizationId: OrganizationId?): Condition =
+        organizationId?.let(PROGRAMS.ORGANIZATION_ID::eq) ?: noCondition()
+
+    // 프로그램 행들에 붙인 태그를 한 번에 읽어 붙인 순서(position)대로 얹는다. 행의 순서는 그대로 둔다
+    private fun programs(records: List<ProgramsRecord>): List<Program> {
+        if (records.isEmpty()) return emptyList()
+        val tagIds: Map<ProgramId, List<TagId>> = dslContext
+            .select(PROGRAM_TAGS.PROGRAM_ID, PROGRAM_TAGS.TAG_ID)
+            .from(PROGRAM_TAGS)
+            .where(PROGRAM_TAGS.PROGRAM_ID.`in`(records.map { it.id }))
+            .orderBy(PROGRAM_TAGS.POSITION)
+            .fetchGroups({ it.value1()!! }, { it.value2()!! })
+        return records.map { it.toProgram(tagIds[it.id].orEmpty()) }
+    }
+
+    // 붙인 순서가 position(0부터)이다
+    private fun insertTags(program: Program) {
+        program.tagIds.forEachIndexed { position, tagId ->
+            dslContext.insertInto(PROGRAM_TAGS)
+                .set(PROGRAM_TAGS.PROGRAM_ID, program.id)
+                .set(PROGRAM_TAGS.TAG_ID, tagId)
+                .set(PROGRAM_TAGS.POSITION, position)
+                .execute()
+        }
+    }
+
+    // 만들기·고치기가 함께 쓰는 값(id·시각 밖의 모든 칸). 커버·로고는 주소와 크기 세 칸을 함께 채우거나 함께 비운다
+    private fun values(program: Program): Map<Field<*>, Any?> = mapOf(
+        PROGRAMS.ORGANIZATION_ID to program.organizationId,
+        PROGRAMS.NAME to program.name,
+        PROGRAMS.KIND to program.kind.name,
+        PROGRAMS.DESCRIPTION to program.description,
+        PROGRAMS.BRAND_COLOR to program.brandColor,
+        PROGRAMS.COVER_URL to program.cover?.url,
+        PROGRAMS.COVER_WIDTH to program.cover?.width,
+        PROGRAMS.COVER_HEIGHT to program.cover?.height,
+        PROGRAMS.LOGO_URL to program.logo?.url,
+        PROGRAMS.LOGO_WIDTH to program.logo?.width,
+        PROGRAMS.LOGO_HEIGHT to program.logo?.height,
+    )
+
+    private fun translated(program: Program, write: () -> Unit) = try {
+        write()
+    } catch (e: DataIntegrityViolationException) {
+        throw when (constraintOf(e)) {
+            ORGANIZATION_KEY -> InvalidInputException(
+                "조직을 찾을 수 없습니다",
+                "Organization not found: ${program.organizationId}",
+                cause = e,
+            )
+
+            TAG_KEY -> InvalidInputException("태그를 찾을 수 없습니다", "Tag not found in ${program.tagIds}", cause = e)
+
+            NAME_KEY -> ConflictException(
+                "이 조직에 같은 이름의 프로그램이 이미 있습니다",
+                "Program name taken: ${program.organizationId} ${program.name}",
+                "PROGRAM_NAME_TAKEN",
+            )
+
+            else -> e
+        }
+    }
+
+    private fun ProgramsRecord.toProgram(tagIds: List<TagId>) = Program(
+        id = id!!,
+        organizationId = organizationId!!,
+        name = name!!,
+        kind = ProgramKind.valueOf(kind!!),
+        description = description,
+        brandColor = brandColor,
+        cover = coverUrl?.let { ProgramImage(it, coverWidth!!, coverHeight!!) },
+        logo = logoUrl?.let { ProgramImage(it, logoWidth!!, logoHeight!!) },
+        tagIds = tagIds,
+    )
+
+    private companion object {
+        const val ORGANIZATION_KEY = "programs_organization_id_fkey"
+        const val TAG_KEY = "program_tags_tag_id_fkey"
+        const val NAME_KEY = "programs_organization_name_key"
+    }
+}

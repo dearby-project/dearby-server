@@ -30,6 +30,15 @@ class OrganizationService(private val organizationRepository: OrganizationReposi
         return detail(rows[id] ?: throw notFound(id), rows)
     }
 
+    // ids 가운데 있는 조직을 보여 줄 로고와 함께 id로 찾게 둔다(조직에 딸린 것을 가진 도메인이 조직 요약을 채울 때 쓴다).
+    // 위쪽 조직까지 한 번에 읽는다. 없는 id는 빠진다
+    @Transactional(readOnly = true)
+    fun find(ids: Collection<OrganizationId>): Map<OrganizationId, OrganizationView> {
+        if (ids.isEmpty()) return emptyMap()
+        val rows = withAncestors(ids)
+        return ids.mapNotNull(rows::get).associate { it.id to view(it, pathUpFrom(it.parentId, rows)) }
+    }
+
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
