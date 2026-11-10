@@ -7,12 +7,13 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.verification.VerifiedItem
 import io.wid.dearby.domain.verification.VerifiedSource
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 확인 기록(verified_items). item_key에는 키의 해시(hex 64자)만 온다. (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned·기여 수와 시각을 새로 한다
+// 확인 기록(verified_items). item_key에는 키의 해시(hex 64자)만 온다. (사용자, 출처, 항목 키)가 키라 다시 받은 항목은 insert … on conflict로 owned·기여 수(얻은 칸만)와 시각을 새로 한다
 @Repository
 class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedItemRepository {
 
@@ -53,9 +54,9 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
                 insert.onConflict(VERIFIED_ITEMS.USER_ID, VERIFIED_ITEMS.VERIFIED_SOURCE, VERIFIED_ITEMS.ITEM_KEY)
                     .doUpdate()
                     .set(VERIFIED_ITEMS.OWNED, DSL.excluded(VERIFIED_ITEMS.OWNED))
-                    .set(VERIFIED_ITEMS.COMMIT_COUNT, DSL.excluded(VERIFIED_ITEMS.COMMIT_COUNT))
-                    .set(VERIFIED_ITEMS.ISSUE_COUNT, DSL.excluded(VERIFIED_ITEMS.ISSUE_COUNT))
-                    .set(VERIFIED_ITEMS.PULL_REQUEST_COUNT, DSL.excluded(VERIFIED_ITEMS.PULL_REQUEST_COUNT))
+                    .set(VERIFIED_ITEMS.COMMIT_COUNT, kept(VERIFIED_ITEMS.COMMIT_COUNT))
+                    .set(VERIFIED_ITEMS.ISSUE_COUNT, kept(VERIFIED_ITEMS.ISSUE_COUNT))
+                    .set(VERIFIED_ITEMS.PULL_REQUEST_COUNT, kept(VERIFIED_ITEMS.PULL_REQUEST_COUNT))
                     .set(VERIFIED_ITEMS.VERIFIED_AT, DSL.excluded(VERIFIED_ITEMS.VERIFIED_AT))
                     .execute()
             }
@@ -85,6 +86,9 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
 
     override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
         dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
+
+    // 기여 수: 새 값이 null인 칸(이번에 얻지 못했다)은 이미 있는 숫자를 덮지 않는다
+    private fun kept(count: Field<Int?>): Field<Int?> = DSL.coalesce(DSL.excluded(count), count)
 
     private companion object {
         const val USER_FOREIGN_KEY = "verified_items_user_id_fkey"

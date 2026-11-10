@@ -23,25 +23,15 @@ data class GitHubRepository(
         verified = verifiedItem != null && (repositoryRole != RepositoryRole.OWNER || verifiedItem.owned == true),
     )
 
-    // 기여 수를 정한다: 서버가 센 기록(counted, 없으면 null)이 있으면 그 숫자와 센 시각으로 통째로 바꾸고,
-    // 없으면 이미 저장한 저장소(saved, 없으면 null)의 숫자를 그대로 둔다. 둘 다 없으면 숫자가 없다
-    fun countedBy(counted: VerifiedItem?, saved: GitHubRepository?) = when {
-        counted != null -> copy(
-            commitCount = counted.commitCount,
-            issueCount = counted.issueCount,
-            pullRequestCount = counted.pullRequestCount,
-            countedAt = counted.verifiedAt,
-        )
-
-        saved != null -> copy(
-            commitCount = saved.commitCount,
-            issueCount = saved.issueCount,
-            pullRequestCount = saved.pullRequestCount,
-            countedAt = saved.countedAt,
-        )
-
-        else -> this
-    }
+    // 기여 수를 정한다: 서버가 센 기록(counted, 없으면 null)의 숫자를 칸마다 쓰고, 기록에 없는 칸(null)은 이미 저장한 저장소
+    // (saved, 없으면 null)의 숫자를 그대로 둔다. null은 저장한 숫자를 덮지 않는다. 센 시각은 기록이 있으면 그 시각
+    // (기록은 숫자를 하나라도 얻었을 때만 남는다), 없으면 저장한 시각이다
+    fun countedBy(counted: VerifiedItem?, saved: GitHubRepository?) = copy(
+        commitCount = counted?.commitCount ?: saved?.commitCount,
+        issueCount = counted?.issueCount ?: saved?.issueCount,
+        pullRequestCount = counted?.pullRequestCount ?: saved?.pullRequestCount,
+        countedAt = counted?.verifiedAt ?: saved?.countedAt,
+    )
 
     companion object {
         // 소유자는 영문·숫자로 시작하고 영문·숫자·_·- 39자까지, 저장소는 영문·숫자·.·_·- 100자까지(. 과 .. 은 안 된다).

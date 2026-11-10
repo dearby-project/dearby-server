@@ -104,7 +104,7 @@ class ProjectService(
      * 공개 조회로 채운 앱은 저장한 정보를 쓰고, 찾지 못해 이름만 넣은 앱은 Google Play·웹처럼 보낸 이름을 쓴다.
      * 스토어에서 내려간 앱이나 Apple 장애가 다른 칸을 고치는 일을 막지 않게 하려는 것이다.
      * 이미 확인 값으로 저장한 앱·저장소가 본문에 그대로 있으면 확인 값을 그대로 둔다.
-     * 저장소의 기여 수는 새로 센 기록이 있으면 그 숫자로 바꾸고 없으면 저장한 숫자를 그대로 둔다.
+     * 저장소의 기여 수는 새로 센 기록에 숫자가 있는 칸만 바꾸고 나머지는 저장한 숫자를 그대로 둔다.
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
