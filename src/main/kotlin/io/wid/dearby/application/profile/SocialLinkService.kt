@@ -2,8 +2,10 @@ package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubRepositoryImporter
 import io.wid.dearby.application.profile.required.GitHubRepositoryLister
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
+import io.wid.dearby.application.profile.required.GitHubRepositorySummary
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -16,6 +18,9 @@ import io.wid.dearby.domain.profile.ProfileErrors
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkType
 import org.springframework.stereotype.Service
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 // GitHub 연결(docs/api/profile.md "GitHub 연결")의 순서만 잡는다: GitHub 계정 확인(네트워크)을 트랜잭션 밖에서 끝내고
 // ProfileService.connectSocialLink(프로필 행을 잠근 트랜잭션)로 넣는다. 여기에는 @Transactional을 붙이지 않는다:
@@ -25,8 +30,11 @@ import org.springframework.stereotype.Service
 class SocialLinkService(
     private val gitHubAccountVerifier: GitHubAccountVerifier,
     private val gitHubRepositoryLister: GitHubRepositoryLister,
+    private val gitHubRepositoryImporter: GitHubRepositoryImporter,
     private val profileService: ProfileService,
 ) {
+
+    private val imports = ConcurrentHashMap<UserId, ImportWindow>()
 
     /**
      * GitHub 계정을 연결한다: 인가 code를 GitHub 계정으로 바꾸고 사용자 이름(login)과 GitHub 사용자 id를 프로필에 넣는다(Profile.connect).
@@ -70,8 +78,68 @@ class SocialLinkService(
     )
     fun listGitHubRepositories(userId: UserId, page: Int): GitHubRepositoryPage {
         if (page < 1) throw InvalidInputException("쪽 번호는 1부터입니다")
-        val gitHubAccountId = profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
+        return gitHubRepositoryLister.list(connectedGitHubAccountId(userId), page)
+    }
+
+    /**
+     * 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함)를 인가 code로 한 번에 읽는다(#77). 프로젝트 폼이 골라 넣고
+     * 서버는 목록을 저장하지 않는다. 인가한 GitHub 계정은 연결한 계정이어야 한다. 한 사용자가 10분에 10번까지 부를 수 있다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), GitHub가 연결돼 있지 않을 때(SOCIAL_LINK_NOT_CONNECTED)
+     * @throws TooManyRequestsException 너무 자주 불렀을 때, GitHub의 호출 한도에 걸렸을 때(GITHUB_RATE_LIMITED)
+     * @throws ServiceUnavailableException 가져오기 설정이 비어 꺼져 있을 때(PROVIDER_DISABLED)
+     * @throws InvalidInputException 허용하지 않은 redirectUri일 때, code가 틀렸거나 만료됐을 때(GITHUB_CODE_INVALID)
+     * @throws ConflictException 인가한 GitHub 계정이 연결한 계정과 다를 때(GITHUB_ACCOUNT_MISMATCH)
+     * @throws UpstreamFailedException GitHub가 응답하지 않거나 예상하지 못한 오류를 냈을 때
+     */
+    @Throws(
+        NotFoundException::class,
+        TooManyRequestsException::class,
+        ServiceUnavailableException::class,
+        InvalidInputException::class,
+        ConflictException::class,
+        UpstreamFailedException::class,
+    )
+    fun importGitHubRepositories(
+        userId: UserId,
+        gitHubAuthorization: GitHubAuthorization,
+    ): List<GitHubRepositorySummary> {
+        val gitHubAccountId = connectedGitHubAccountId(userId)
+        countImport(userId)
+        return gitHubRepositoryImporter.list(gitHubAccountId, gitHubAuthorization)
+    }
+
+    private fun connectedGitHubAccountId(userId: UserId): String =
+        profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
             ?: throw ProfileErrors.socialLinkNotConnected(SocialLinkType.GITHUB, userId)
-        return gitHubRepositoryLister.list(gitHubAccountId, page)
+
+    // 호출마다 우리 GitHub App으로 토큰 교환과 API 호출을 하므로 사용자마다 횟수를 센다(틀린 code로 반복 호출하는 것을 막는다).
+    // 메모리에만 세어 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다(지금은 하나다). 지난 창은 맵이 커졌을 때만 치운다
+    private fun countImport(userId: UserId) {
+        val now = Instant.now()
+        if (imports.size > IMPORT_WINDOWS_TO_KEEP) imports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
+        val window = imports.compute(userId) { _, current ->
+            if (current == null || current.startedAt + IMPORT_WINDOW <= now) {
+                ImportWindow(now, 1)
+            } else {
+                current.copy(count = current.count + 1)
+            }
+        }
+        if (window != null && window.count > IMPORT_LIMIT) {
+            throw TooManyRequestsException(
+                "GitHub 저장소 가져오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
+                "GitHub repository import rate limited: $userId",
+                GitHubRepositoryImporter.RATE_LIMITED,
+            )
+        }
+    }
+
+    // 한 사용자의 가져오기 횟수 창: 시작 시각과 그 뒤 부른 횟수
+    private data class ImportWindow(val startedAt: Instant, val count: Int)
+
+    private companion object {
+        // 저장소 가져오기: 한 사용자가 10분에 10번까지
+        val IMPORT_WINDOW: Duration = Duration.ofMinutes(10)
+        const val IMPORT_LIMIT = 10
+        const val IMPORT_WINDOWS_TO_KEEP = 10_000
     }
 }

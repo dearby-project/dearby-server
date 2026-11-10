@@ -4,6 +4,7 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
+import java.time.OffsetDateTime
 
 // 연결한 GitHub 계정의 공개 저장소 목록(docs/api/profile.md "GitHub 저장소 목록", #77). 구현은 adaptor/sociallink/github
 interface GitHubRepositoryLister {
@@ -26,12 +27,15 @@ interface GitHubRepositoryLister {
 }
 
 // 저장소 한 쪽. nextPage는 다음 쪽 번호이고 마지막 쪽이면 null이다
-data class GitHubRepositoryPage(val items: List<GitHubPublicRepository>, val nextPage: Int?)
+data class GitHubRepositoryPage(val items: List<GitHubRepositorySummary>, val nextPage: Int?)
 
-// 공개 저장소 하나: 소유자/저장소, 연결한 계정이 소유자인지(조직 저장소·남의 저장소면 false), 포크인지, 설명
-data class GitHubPublicRepository(
+// 저장소 하나에서 프로젝트 폼에 필요한 것만(#77 "민감정보 제외"): 소유자/저장소, 비공개인지, 연결한 계정이 소유자인지(조직 저장소·남의 저장소면 false),
+// 포크인지, 만든 시각(포크는 포크한 시각), 마지막 push 시각(빈 저장소는 null). 설명·주제·언어·기본 브랜치·주소는 읽지 않는다
+data class GitHubRepositorySummary(
     val fullName: String,
+    val private: Boolean,
     val owned: Boolean,
     val fork: Boolean,
-    val description: String?,
+    val createdAt: OffsetDateTime?,
+    val pushedAt: OffsetDateTime?,
 )

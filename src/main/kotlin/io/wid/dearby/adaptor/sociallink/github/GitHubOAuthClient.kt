@@ -3,9 +3,10 @@ package io.wid.dearby.adaptor.sociallink.github
 import io.wid.dearby.application.profile.required.GitHubAccount
 import io.wid.dearby.application.profile.required.GitHubAccountVerifier
 import io.wid.dearby.application.profile.required.GitHubAuthorization
-import io.wid.dearby.application.profile.required.GitHubPublicRepository
+import io.wid.dearby.application.profile.required.GitHubRepositoryImporter
 import io.wid.dearby.application.profile.required.GitHubRepositoryLister
 import io.wid.dearby.application.profile.required.GitHubRepositoryPage
+import io.wid.dearby.application.profile.required.GitHubRepositorySummary
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
@@ -24,6 +25,7 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import tools.jackson.databind.JsonNode
+import java.time.OffsetDateTime
 
 // GitHub 연결(docs/api/profile.md "GitHub 연결", 2026-11-09 사용자 결정 #20). 디스코드 로그인과 같은 구조다:
 // 앱·웹이 PKCE(S256)로 받은 인가 코드를 client secret과 code_verifier로 토큰으로 바꾸고 → GET /user로 사용자 id·login을 읽는다.
@@ -64,15 +66,7 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
             publicGet("/users/{login}/repos?type=all&sort=pushed&per_page=$PAGE_SIZE&page={page}", login, page)
         val repositories =
             response.body?.takeIf { it.isArray } ?: throw unavailable("GitHub repos response not an array")
-        val items = repositories.filterNot { it.path("private").asBoolean(false) }.mapNotNull { repository ->
-            val fullName = repository.text("full_name") ?: return@mapNotNull null
-            GitHubPublicRepository(
-                fullName = fullName,
-                owned = repository.path("owner").path("id").asString("") == gitHubAccountId,
-                fork = repository.path("fork").asBoolean(false),
-                description = repository.text("description"),
-            )
-        }
+        val items = repositories.mapNotNull { it.toRepositorySummary(gitHubAccountId) }.filterNot { it.private }
         val hasNext = response.headers[HttpHeaders.LINK].orEmpty().any { NEXT_LINK in it }
         return GitHubRepositoryPage(items, if (hasNext) page + 1 else null)
     }
@@ -95,7 +89,7 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
             limited -> TooManyRequestsException(
                 "GitHub 요청이 많아 지금 불러올 수 없습니다. 잠시 뒤 다시 시도해 주세요",
                 "GitHub public API rate limited ($status)",
-                RATE_LIMITED,
+                GitHubRepositoryImporter.RATE_LIMITED,
             )
 
             status == HttpStatus.NOT_FOUND.value() -> NotFoundException(
@@ -214,7 +208,22 @@ class GitHubOAuthClient(private val gitHubProperties: GitHubProperties, restClie
         const val NEXT_LINK = "rel=\"next\""
         const val RATE_LIMIT_REMAINING = "x-ratelimit-remaining"
         val RATE_LIMIT_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.TOO_MANY_REQUESTS.value())
-        const val RATE_LIMITED = "GITHUB_RATE_LIMITED"
         const val ACCOUNT_NOT_FOUND = "GITHUB_ACCOUNT_NOT_FOUND"
     }
 }
+
+// GitHub 저장소 응답에서 프로젝트 폼에 필요한 칸만 읽는다(이름이 없으면 null). 공개 목록(GitHubOAuthClient)과 GitHub App 목록(GitHubAppClient)이 함께 쓴다
+internal fun JsonNode.toRepositorySummary(gitHubAccountId: String): GitHubRepositorySummary? {
+    val fullName = path("full_name").takeIf { it.isString }?.stringValue()?.takeIf { it.isNotBlank() } ?: return null
+    return GitHubRepositorySummary(
+        fullName = fullName,
+        private = path("private").asBoolean(false),
+        owned = path("owner").path("id").asString("") == gitHubAccountId,
+        fork = path("fork").asBoolean(false),
+        createdAt = time("created_at"),
+        pushedAt = time("pushed_at"),
+    )
+}
+
+private fun JsonNode.time(field: String): OffsetDateTime? =
+    path(field).takeIf { it.isString }?.stringValue()?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
