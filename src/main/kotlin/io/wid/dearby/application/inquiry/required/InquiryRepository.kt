@@ -16,9 +16,6 @@ interface InquiryRepository {
     // since 뒤에 받은 문의 수: 그 사용자가 보낸 것(senderId가 null이면 비로그인으로 보낸 것 모두)
     fun countBySenderSince(senderId: UserId?, since: OffsetDateTime): Int
 
-    // since 뒤에 그 이메일(대소문자를 가리지 않는다)로 받은 문의 수
-    fun countByEmailSince(email: String, since: OffsetDateTime): Int
-
     /**
      * 문의를 저장하고 저장한 행을 돌려준다(시각은 DB에 저장된 값이라 목록과 같다).
      * @throws AuthenticationFailedException 보낸 사람의 계정이 없을 때(토큰은 맞지만 계정이 지워졌다)

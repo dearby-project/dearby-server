@@ -23,7 +23,8 @@ class InquiryService(private val inquiryRepository: InquiryRepository) {
 
     /**
      * 문의를 받는다. senderId는 로그인한 요청이면 그 사용자, 비로그인이면 null이다. 내용 규칙은 Inquiry가 본다.
-     * 횟수 제한(최근 한 시간, 저장된 문의를 센다): 로그인 사용자는 한 사람에 5건, 비로그인은 모두 합쳐 30건, 답장 이메일 하나에 5건.
+     * 횟수 제한(최근 한 시간, 저장된 문의를 센다): 로그인 사용자는 한 사람에 5건, 비로그인은 모두 합쳐 30건.
+     * 답장 이메일로는 세지 않는다: 확인되지 않은 주소라 남의 주소로 보내 그 주인을 막을 수 있다.
      * 운영에서는 서버가 실제 클라이언트 주소를 알 수 없어(docs/api/inquiry.md "횟수 제한") 주소 단위 대신 비로그인 전체를 센다.
      * 받기를 잠가 세므로 동시에 보내도 넘지 않는다.
      * @throws InvalidInputException 이메일·내용이 규칙에 맞지 않을 때
@@ -44,10 +45,6 @@ class InquiryService(private val inquiryRepository: InquiryRepository) {
         val senderLimit = if (senderId == null) ANONYMOUS_LIMIT else USER_LIMIT
         if (inquiryRepository.countBySenderSince(senderId, since) >= senderLimit) {
             throw rateLimited("sender ${senderId ?: "anonymous"}")
-        }
-        // 이메일은 기록에 남기지 않는다
-        if (inquiryRepository.countByEmailSince(inquiry.email, since) >= EMAIL_LIMIT) {
-            throw rateLimited("email")
         }
         return inquiryRepository.create(inquiry)
     }
@@ -98,7 +95,6 @@ class InquiryService(private val inquiryRepository: InquiryRepository) {
         val RATE_WINDOW: Duration = Duration.ofHours(1)
         const val USER_LIMIT = 5 // 로그인 사용자 한 사람
         const val ANONYMOUS_LIMIT = 30 // 비로그인 모두 합쳐
-        const val EMAIL_LIMIT = 5 // 답장 이메일 하나
         const val MAX_PAGE_SIZE = 100
     }
 }

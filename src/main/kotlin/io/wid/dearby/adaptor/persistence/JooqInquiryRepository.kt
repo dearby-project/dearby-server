@@ -32,12 +32,6 @@ class JooqInquiryRepository(private val dslContext: DSLContext) : InquiryReposit
         if (senderId == null) INQUIRIES.SENDER_ID.isNull else INQUIRIES.SENDER_ID.eq(senderId),
     )
 
-    override fun countByEmailSince(email: String, since: OffsetDateTime): Int = dslContext.fetchCount(
-        INQUIRIES,
-        INQUIRIES.CREATED_AT.gt(since),
-        DSL.lower(INQUIRIES.EMAIL).eq(email.lowercase()),
-    )
-
     override fun create(inquiry: Inquiry): Inquiry = try {
         dslContext.insertInto(INQUIRIES)
             .set(INQUIRIES.ID, inquiry.id)
