@@ -145,7 +145,8 @@ data class GitHubRepositoriesResponse(
     }
 }
 
-// fullName은 프로젝트 본문 gitHubRepositories[].fullName에 그대로 넣는다. owned가 true면 폼이 역할을 소유자로, 아니면 기여자로 채워 둔다.
+// fullName은 프로젝트 본문 gitHubRepositories[].fullName에 그대로 넣는다. owned는 저장소의 소유 계정이 연결한 계정인지다
+// (역할은 프로젝트를 저장할 때 서버가 정한다).
 // createdAt(포크는 포크한 시각)·pushedAt(빈 저장소는 null)은 폼이 작업 기간을 제안할 때의 근거다
 data class GitHubRepositoryItem(
     val fullName: String,

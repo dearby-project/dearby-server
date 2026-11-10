@@ -284,7 +284,7 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 - GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
 - 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
 - 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다.
-- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). GitHub 쪽 앱 승인은 그대로 남는다(연결의 토큰은 서버에 없다). 저장소 가져오기에서 쥔 GitHub App 사용자 토큰이 있으면 끊을 때 바로 폐기한다(아래 "쥔 토큰"). 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). GitHub 쪽 앱 승인은 그대로 남는다(연결의 토큰은 서버에 없다). 저장소 가져오기에서 쥔 GitHub App 사용자 토큰이 있으면 끊을 때 바로 폐기한다(아래 "쥔 토큰"). 그 계정으로 받은 저장소 목록과 기여 수의 확인 기록도 끊을 때 지운다(프로젝트에 저장된 값은 그대로다). 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
 - 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
 
 ### GitHub OAuth 앱 만들기
@@ -364,7 +364,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 - 민감정보 제외: 서버는 GitHub 응답에서 위 여섯 칸만 읽어 준다. 설명·주제·언어·기본 브랜치·주소·별 수는 싣지 않는다. 목록은 본인에게만 준다(다른 사용자·공개용 프로필 응답에 섞이지 않는다). 저장소 이름은 서버에 글자로 저장하지 않는다. 서버는 돌려준 저장소마다 이름의 해시(서버 비밀로 만든 HMAC)와 `owned`, 확인 시각만 확인 기록으로 7일 동안 남긴다(#82, [프로젝트 API](project.md) "확인 기록"). 사용자가 고르지 않은 저장소도 해시로는 남는다. 기록은 응답으로 나가지 않고 그 사용자의 프로젝트를 저장할 때 서버만 읽는다. 사용자가 고른 것만 프로젝트 저장 본문으로 들어온다. 저장소 이름과 GitHub 토큰은 로그에 남기지 않는다(상태 코드·오류 이름·개수만). 가져오기(POST)가 받은 GitHub 토큰은 DB에 넣지 않고 서버 메모리에만 최대 10분 쥔다(아래 "쥔 토큰").
 - `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때 쓰는 근거일 뿐이고 확인된 작업 기간이 아니다. 시각은 ISO 8601이고 GitHub가 준 그대로 UTC(`Z`)다.
-- 프로젝트를 저장할 때 서버는 최근 7일 안에 이 사용자에게 돌려준 목록(GET·POST 어느 쪽이든)의 `owned`와 기여 수 세기의 기록으로 저장소의 역할과 `verified`를 정한다([프로젝트 API](project.md) "저장소의 역할"). 목록에 있었다는 것만으로는 `verified`가 되지 않는다: 내 계정의 저장소면 `OWNER`, 남의 저장소·조직 저장소는 세어서 커밋이나 PR이 있어야 `CONTRIBUTOR`다. GitHub 연결을 끊거나 다른 계정으로 다시 연결해도 옛 기록은 받은 지 7일까지 남고, 프로젝트에 저장된 값은 스스로 내려가지 않는다.
+- 프로젝트를 저장할 때 서버는 최근 7일 안에 이 사용자에게 돌려준 목록(GET·POST 어느 쪽이든)의 `owned`와 기여 수 세기의 기록으로 저장소의 역할과 `verified`를 정한다([프로젝트 API](project.md) "저장소의 역할"). 목록에 있었다는 것만으로는 `verified`가 되지 않는다: 내 계정의 저장소면 `OWNER`, 남의 저장소·조직 저장소는 세어서 커밋이나 PR이 있어야 `CONTRIBUTOR`다. GitHub 연결을 끊으면 그 계정으로 받은 목록과 기여 수의 기록은 바로 지운다(다른 계정으로 다시 연결한 뒤 옛 계정의 숫자와 소유 여부가 섞이지 않게). 프로젝트에 저장된 값은 스스로 내려가지 않는다.
 - 비공개 저장소의 이름은 프로젝트에 넣으면 프로젝트의 일부로 저장된다. 지금 프로젝트는 주인만 본다. 다른 사람에게 보이기를 붙일 때 비공개 저장소를 어떻게 보일지 정해야 한다(#77 보고의 선택지).
 
 #### 공개 저장소: GET /v1/social-links/github/repositories?page=
@@ -447,8 +447,10 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 | `items[].fullName` | 보낸 그대로(보낸 순서) |
 | `items[].commitCount` | 그 저장소의 기여자 목록에서 연결한 계정의 커밋 수. 목록에 없으면 0, 빈 저장소도 0. 얻지 못하면 null |
 | `items[].issueCount`·`pullRequestCount` | 그 저장소에서 연결한 계정이 작성한 이슈 수·PR 수(열린 것과 닫힌 것 모두). 얻지 못하면 null |
-| `items[].importRequired` | 쥔 토큰으로도(없으면 건너뛴다) OAuth 앱 자격으로도 보이지 않는 저장소면 true. 다만 쥔 토큰이 한도나 403으로 막혀 앱 자격으로 넘어간 저장소는 앱 자격에 보이지 않아도 false다(비공개 저장소일 수 있어 다시 가져오라고 하지 않는다. 커밋 수는 null이고 검색은 쥔 토큰으로 해 본다)(숫자 셋은 null). 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소나 GitHub App에 내어 주지 않은 저장소도 true로 온다(서버는 비공개와 없음을 가를 수 없다) |
+| `items[].importRequired` | 쥔 토큰으로도(없으면 건너뛴다) OAuth 앱 자격으로도 보이지 않는 저장소면 true이고 숫자 셋은 null이다. 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소, GitHub App에 내어 주지 않은 저장소, 넘겼거나 이름을 바꾼 저장소의 옛 이름도 true로 온다(서버는 비공개와 없음을 가를 수 없다). 다만 쥔 토큰이 한도나 403으로 막혀 앱 자격으로 넘어간 저장소는 앱 자격에 보이지 않아도 false다(비공개 저장소일 수 있어 다시 가져오라고 하지 않는다). 이때는 커밋 수만 null이고, 이슈·PR 수는 쥔 토큰의 검색으로 올 수 있다 |
 
+- `importRequired`는 보낸 저장소의 순서에 따라 달라질 수 있다: 앞 저장소에서 쥔 토큰이 한도나 403으로 막히면 뒤 저장소는 그 토큰으로 부르지 않으므로, 뒤에 있는 비공개 저장소는 false에 커밋 수 null로 온다(막히지 않았다면 세어졌을 저장소다. 잠시 뒤 다시 세면 된다).
+- 서버는 세기에서 리디렉션을 따라가지 않는다. 넘겼거나 이름을 바꾼 저장소의 옛 이름(GitHub가 301로 새 주소에 잇는다)은 없는 저장소로 본다. 새 이름으로 넣어야 한다([프로젝트 API](project.md) "저장소의 역할"의 한계).
 - 숫자를 얻지 못한 칸은 null이고 전체는 200이다. null이 되는 때: 그 저장소를 볼 수 없다(`importRequired`), GitHub가 그 호출에 실패나 한도로 답했다, 기여자 목록이 3쪽(300명) 안에 끝나지 않았다, 검색 응답의 `incomplete_results`가 true였다(GitHub가 시간 안에 다 세지 못해 `total_count`가 실제보다 작을 수 있다), 서버 전체 예산이 다 찼다(아래), 저장소를 세기 시작한 지 20초가 지났다(1번의 사용자 조회에 걸린 시간은 이 20초에 들지 않고 따로다. 그래서 응답은 사용자 조회 시간과 하고 있던 호출 하나의 시간 제한만큼 더 걸릴 수 있다). 한 요청에서 한 자격이 한도에 걸리거나 403을 받은 종류(기여자 목록, 검색)는 그 요청의 남은 저장소에서 그 자격으로 더 부르지 않는다(403은 한도 헤더가 없어도 그렇다. 권한이 모자라거나 GitHub가 막은 것이라 다시 불러도 같다). 앱 자격이 그렇게 막히면 그 칸은 null이다.
 - 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋, 그 저장소의 소유 계정이 연결한 계정인지)로 7일 동안 기록한다. 소유 계정인지는 저장소가 보였고 `fullName`의 소유자 부분이 연결한 계정의 지금 이름과 같은지로 정하고(응답에는 싣지 않는다), 프로젝트를 저장할 때 역할을 정하는 데 쓴다([프로젝트 API](project.md) "저장소의 역할"). 다시 세면 얻은 칸만 새 숫자로 바꾸고 센 시각을 새로 한다. 얻지 못한 칸(null)은 앞서 기록한 숫자를 덮지 않는다(응답에는 그 칸이 null로 나가지만 기록에는 앞의 숫자가 남아 저장할 때 붙는다). 다만 앞선 기록이 7일을 지났으면(아직 지워지지 않았을 뿐이다) 그 숫자는 버리고 얻지 못한 칸을 null로 둔다. 옛 숫자의 수명이 새 시각으로 늘어나지 않게 하려는 것이다. 셋 다 얻지 못한 저장소는 기록을 건드리지 않는다(앞서 센 기록과 시각이 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
 - 서버가 하는 일(저장소마다 차례로, 동시에 부르지 않는다):
