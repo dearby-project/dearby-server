@@ -68,11 +68,11 @@ class SocialLinkController(
         GitHubRepositoriesResponse.from(socialLinkService.listGitHubRepositories(user.id, page))
 
     // 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함, docs/api/profile.md "GitHub 저장소 목록·가져오기", #77).
-    // 조회지만 인가 code를 본문으로 받으려고 POST다. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다.
+    // 조회지만 인가 code를 본문으로 받으려고 POST다. GitHub App 설치 화면에서 돌아온 code는 codeVerifier 없이 보낸다. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다.
     // 목록은 본인에게만 주고, 서버에는 돌려준 저장소의 이름과 owned만 확인 기록으로 남는다(#82, GET도 같다)
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/github/repositories")
-    fun importGitHubRepositories(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
+    fun importGitHubRepositories(@Valid @RequestBody request: GitHubImportRequest, user: User) =
         GitHubRepositoriesResponse.from(socialLinkService.importGitHubRepositories(user.id, request.toAuthorization()))
 
     // 고른 저장소마다 연결한 GitHub 계정이 한 커밋 수·이슈 수·PR 수(docs/api/profile.md "GitHub 기여 수", #84).
@@ -173,6 +173,16 @@ data class GitHubRepositoryItem(
 data class GitHubConnectRequest(
     @field:NotBlank @field:Size(max = 512) val code: String,
     @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
+    @field:NotBlank val redirectUri: String,
+) {
+    fun toAuthorization() = GitHubAuthorization(code, codeVerifier, redirectUri)
+}
+
+// 저장소 가져오기 본문. GitHub 연결과 같은 모양이지만 codeVerifier가 선택 칸이다: GitHub App 설치 화면에서 돌아온 code는
+// 우리가 연 인가 요청이 아니라 PKCE 없이 온다(docs/api/profile.md "설치 화면에서 돌아온 code"). 값이 있을 때만 형식을 본다
+data class GitHubImportRequest(
+    @field:NotBlank @field:Size(max = 512) val code: String,
+    @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String? = null,
     @field:NotBlank val redirectUri: String,
 ) {
     fun toAuthorization() = GitHubAuthorization(code, codeVerifier, redirectUri)

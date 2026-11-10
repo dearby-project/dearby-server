@@ -26,7 +26,7 @@
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
 | GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, private, owned, fork, createdAt, pushedAt}], nextPage}`(공개 저장소) |
-| POST /v1/social-links/github/repositories | USER | `{code, codeVerifier, redirectUri}` | 200 같은 모양(GitHub App에 내어 준 저장소, 비공개·조직 포함) |
+| POST /v1/social-links/github/repositories | USER | `{code, codeVerifier?, redirectUri}` | 200 같은 모양(GitHub App에 내어 준 저장소, 비공개·조직 포함) |
 | POST /v1/social-links/github/contributions | USER | `{fullNames}` | 200 `{items: [{fullName, commitCount, issueCount, pullRequestCount, importRequired}]}`(저장소마다 내 기여 수) |
 | PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
@@ -340,7 +340,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | 경로 | 무엇을 주나 | 사용자가 하는 일 |
 | --- | --- | --- |
 | `GET /v1/social-links/github/repositories?page=` | 연결한 계정의 공개 저장소 | 없음(연결만 돼 있으면 된다) |
-| `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}` | 사용자가 Dearby GitHub App에 내어 준 저장소(비공개·조직 저장소 포함) | GitHub App을 설치하며 저장소를 고르고 인가한다 |
+| `POST /v1/social-links/github/repositories {code, codeVerifier?, redirectUri}` | 사용자가 Dearby GitHub App에 내어 준 저장소(비공개·조직 저장소 포함) | GitHub App을 설치하며 저장소를 고르고 인가한다 |
 
 응답은 같은 모양이다.
 
@@ -355,7 +355,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | --- | --- |
 | `fullName` | `소유자/저장소`. 프로젝트 본문의 `gitHubRepositories[].fullName`에 그대로 넣는다([프로젝트 API](project.md)) |
 | `private` | 비공개 저장소인지. 공개 목록(GET)에서는 늘 false다 |
-| `owned` | 저장소 소유자가 연결한 계정인지(조직 저장소·남의 저장소면 false). 폼은 true면 역할을 `OWNER`로, 아니면 `CONTRIBUTOR`로 채워 두고 사용자가 바꿀 수 있게 한다 |
+| `owned` | 저장소 소유자가 연결한 계정인지(조직 저장소·남의 저장소면 false). 역할은 사용자가 고르지 않는다. 프로젝트를 저장할 때 서버가 이 값의 기록과 세기 기록으로 정한다([프로젝트 API](project.md) "저장소의 역할") |
 | `fork` | 포크한 저장소인지 |
 | `createdAt` | 저장소를 만든 시각(GitHub `created_at`). 포크는 포크한 시각이지 원본을 만든 시각이 아니다 |
 | `pushedAt` | 마지막 push 시각(GitHub `pushed_at`). 아직 push가 없으면 null |
@@ -364,7 +364,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 - 민감정보 제외: 서버는 GitHub 응답에서 위 여섯 칸만 읽어 준다. 설명·주제·언어·기본 브랜치·주소·별 수는 싣지 않는다. 목록은 본인에게만 준다(다른 사용자·공개용 프로필 응답에 섞이지 않는다). 저장소 이름은 서버에 글자로 저장하지 않는다. 서버는 돌려준 저장소마다 이름의 해시(서버 비밀로 만든 HMAC)와 `owned`, 확인 시각만 확인 기록으로 7일 동안 남긴다(#82, [프로젝트 API](project.md) "확인 기록"). 사용자가 고르지 않은 저장소도 해시로는 남는다. 기록은 응답으로 나가지 않고 그 사용자의 프로젝트를 저장할 때 서버만 읽는다. 사용자가 고른 것만 프로젝트 저장 본문으로 들어온다. 저장소 이름과 GitHub 토큰은 로그에 남기지 않는다(상태 코드·오류 이름·개수만). 가져오기(POST)가 받은 GitHub 토큰은 DB에 넣지 않고 서버 메모리에만 최대 10분 쥔다(아래 "쥔 토큰").
 - `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때 쓰는 근거일 뿐이고 확인된 작업 기간이 아니다. 시각은 ISO 8601이고 GitHub가 준 그대로 UTC(`Z`)다.
-- 프로젝트를 저장할 때 서버는 그 저장소가 최근 7일 안에 이 사용자에게 돌려준 목록(GET·POST 어느 쪽이든)에 있었는지 확인 기록으로 보고 `verified`를 붙인다. `verified`는 목록에 있었다는 것까지이고 작성자·기여 증명이 아니다. 역할이 `OWNER`인데 목록의 `owned`가 false였으면 붙이지 않는다([프로젝트 API](project.md) "확인 기록"). GitHub 연결을 끊거나 다른 계정으로 다시 연결해도 옛 기록은 받은 지 7일까지 남고, 프로젝트에 저장된 `verified`는 스스로 내려가지 않는다.
+- 프로젝트를 저장할 때 서버는 최근 7일 안에 이 사용자에게 돌려준 목록(GET·POST 어느 쪽이든)의 `owned`와 기여 수 세기의 기록으로 저장소의 역할과 `verified`를 정한다([프로젝트 API](project.md) "저장소의 역할"). 목록에 있었다는 것만으로는 `verified`가 되지 않는다: 내 계정의 저장소면 `OWNER`, 남의 저장소·조직 저장소는 세어서 커밋이나 PR이 있어야 `CONTRIBUTOR`다. GitHub 연결을 끊거나 다른 계정으로 다시 연결해도 옛 기록은 받은 지 7일까지 남고, 프로젝트에 저장된 값은 스스로 내려가지 않는다.
 - 비공개 저장소의 이름은 프로젝트에 넣으면 프로젝트의 일부로 저장된다. 지금 프로젝트는 주인만 본다. 다른 사람에게 보이기를 붙일 때 비공개 저장소를 어떻게 보일지 정해야 한다(#77 보고의 선택지).
 
 #### 공개 저장소: GET /v1/social-links/github/repositories?page=
@@ -387,7 +387,7 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 
 1. 사용자가 Dearby GitHub App을 설치한다(`https://github.com/apps/<앱 이름>/installations/new`). 계정(개인·조직)을 고르고 "All repositories" 또는 "Only select repositories"로 저장소를 고른다. 조직은 소유자가 설치하고, 멤버가 고르면 소유자에게 설치 요청이 간다([Installing a GitHub App from a third party](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party)). 앱에서 "Request user authorization (OAuth) during installation"을 켜 두면 설치 직후 2번으로 이어진다.
 2. 앱·웹이 GitHub 연결과 같은 PKCE 흐름으로 인가 code를 받는다. 주소는 같고 `client_id`만 GitHub App의 것(`GITHUB_APP_CLIENT_ID`)이다. GitHub App은 scope를 쓰지 않는다. 이미 인가한 사용자는 화면 없이 바로 돌아온다.
-3. `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}`를 부른다. 본문은 GitHub 연결과 같은 모양이고 `redirectUri`는 `GITHUB_APP_REDIRECT_URIS` 중 하나다.
+3. `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}`를 부른다. 본문은 GitHub 연결과 같은 모양이고 `redirectUri`는 `GITHUB_APP_REDIRECT_URIS` 중 하나다. 설치 화면에서 바로 돌아온 code는 `codeVerifier` 없이 보낸다(아래 "설치 화면에서 돌아온 code").
 4. 서버: code를 사용자 토큰으로 바꾼다 → `GET /user`의 id가 연결한 GitHub 계정과 같은지 본다 → `GET /user/installations` → 설치마다 `GET /user/installations/{installation_id}/repositories`([Installations](https://docs.github.com/en/rest/apps/installations)) → 목록을 읽은 토큰을 서버 메모리에 쥔다(아래 "쥔 토큰". 목록을 읽지 못해 실패로 돌리면 쥐지 않고 바로 폐기한다).
 5. 200과 목록. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다(`nextPage`는 늘 null). 설치한 곳이 없으면 빈 목록이다(화면은 1번의 설치 주소로 안내한다).
 
@@ -396,6 +396,20 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 
 - 토큰은 DB에 저장하지 않는다. 다시 가져오려면 2번부터 다시 한다. GitHub 쪽 설치와 승인은 사용자가 GitHub Settings > Applications에서 지운다.
 - 저장소를 더 고르거나 빼는 것도 GitHub의 설치 설정에서 한다. 사용자가 GitHub App에 내어 주지 않은 저장소는 이 목록에 오지 않는다.
+
+#### 설치 화면에서 돌아온 code
+
+2026-11-10 사용자 결정(#84): GitHub App에 "Request user authorization (OAuth) during installation"을 켜 두었으므로, 사용자가 설치 화면(`https://github.com/apps/<앱 이름>/installations/new`)을 마치면 GitHub가 곧바로 인가를 시작하고 콜백 주소로 `code`를 돌려준다("GitHub will start the web application flow immediately after a user installs your app", "GitHub will redirect the user to the first callback URL in your app settings, and provide a `code` query parameter", [Generating a user access token for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)). 이 code로 바로 가져오면 사용자가 인가를 한 번 더 거치지 않는다.
+
+- 이 인가는 우리가 연 인가 요청(`login/oauth/authorize`)이 아니라 GitHub가 시작한다. 그래서 `code_challenge`를 실을 수 없고 PKCE가 없다. `codeVerifier`는 선택 칸이다: 없으면 서버가 토큰 교환에 `code_verifier`를 넣지 않고, 있으면 지금처럼 넣는다. 형식 검사(43~128자)는 값이 있을 때만 한다. GitHub 문서에서 `code_verifier`는 필수가 아니다("Strongly recommended", 인가 요청에 `code_challenge`를 보냈을 때만 필요하다. 같은 문서).
+- `redirectUri`는 그대로 필수다. GitHub가 돌려보낸 콜백 주소(앱 설정의 첫 번째 Callback URL)를 보내고 `GITHUB_APP_REDIRECT_URIS`에 있어야 한다. 교환의 `redirect_uri`는 문서에서 선택 칸이고, 설치에서 시작한 인가의 code와 맞지 않을 때 GitHub가 어떻게 답하는지는 확인하지 못했다(거절하면 400 `GITHUB_CODE_INVALID`다).
+- 나머지는 같다: 인가한 계정이 연결한 계정과 다르면 409 `GITHUB_ACCOUNT_MISMATCH`, 목록을 읽은 토큰을 쥐고, 돌려준 저장소를 기록한다.
+- 위험과 막는 법: PKCE가 없으면 code를 가로챈 쪽이나 남이 자기 code를 끼워 넣는 요청(로그인 CSRF)을 `code_verifier`로 걸러 낼 수 없다.
+    * 웹은 `state`로 자기가 시작한 설치인지 확인해야 한다. 설치 주소에 `state`를 실을 수 있다("you can include a `state` query parameter in the installation URL to preserve the state of the application page", 예: `https://github.com/apps/<app name>/installations/new?state=AB12t`, [Sharing your GitHub App](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app)). 웹은 무작위 `state`를 만들어 두고 콜백의 `state`가 같을 때만 code를 서버에 보낸다. 같지 않거나 없으면 버리고 2번의 PKCE 인가로 다시 받는다.
+    * 다만 그 `state`가 설치 뒤 인가를 거친 콜백에 그대로 실려 오는지는 문서에 직접 문장이 없다(문서는 "return people back to that state after they install, authenticate, or accept updates"라고만 적는다). 실제 GitHub App으로 확인해야 하고, 실려 오지 않으면 이 경로는 쓰지 말고 지금처럼 PKCE 인가로 다시 받는다.
+    * 서버는 code의 계정이 로그인한 사용자가 연결한 GitHub 계정과 다르면 409로 거절한다. 남의 GitHub 계정의 code를 끼워 넣어도 목록이 나가거나 토큰이 쥐어지지 않는다. 같은 GitHub 계정의 code를 끼워 넣는 경우는 서버가 가를 수 없다(결과는 본인 저장소 목록이다).
+    * `codeVerifier`를 빼도 되는 것은 이 경로뿐이다. GitHub 연결(`POST /v1/social-links/github`)과 로그인은 그대로 PKCE가 필수다.
+- 콜백에는 `installation_id`·`setup_action`도 함께 올 수 있다. 서버는 받지 않는다. `installation_id`는 꾸며 보낼 수 있는 값이라("Bad actors can hit this URL with a spoofed `installation_id`", [About the setup URL](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)) 서버는 늘 사용자 토큰으로 설치 목록을 다시 읽는다.
 
 #### 쥔 토큰
 
@@ -433,10 +447,10 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
 | `items[].fullName` | 보낸 그대로(보낸 순서) |
 | `items[].commitCount` | 그 저장소의 기여자 목록에서 연결한 계정의 커밋 수. 목록에 없으면 0, 빈 저장소도 0. 얻지 못하면 null |
 | `items[].issueCount`·`pullRequestCount` | 그 저장소에서 연결한 계정이 작성한 이슈 수·PR 수(열린 것과 닫힌 것 모두). 얻지 못하면 null |
-| `items[].importRequired` | 쥔 토큰으로도(없으면 건너뛴다) OAuth 앱 자격으로도 보이지 않는 저장소면 true(숫자 셋은 null). 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소나 GitHub App에 내어 주지 않은 저장소도 true로 온다(서버는 비공개와 없음을 가를 수 없다) |
+| `items[].importRequired` | 쥔 토큰으로도(없으면 건너뛴다) OAuth 앱 자격으로도 보이지 않는 저장소면 true. 다만 쥔 토큰이 한도나 403으로 막혀 앱 자격으로 넘어간 저장소는 앱 자격에 보이지 않아도 false다(비공개 저장소일 수 있어 다시 가져오라고 하지 않는다. 커밋 수는 null이고 검색은 쥔 토큰으로 해 본다)(숫자 셋은 null). 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소나 GitHub App에 내어 주지 않은 저장소도 true로 온다(서버는 비공개와 없음을 가를 수 없다) |
 
 - 숫자를 얻지 못한 칸은 null이고 전체는 200이다. null이 되는 때: 그 저장소를 볼 수 없다(`importRequired`), GitHub가 그 호출에 실패나 한도로 답했다, 기여자 목록이 3쪽(300명) 안에 끝나지 않았다, 검색 응답의 `incomplete_results`가 true였다(GitHub가 시간 안에 다 세지 못해 `total_count`가 실제보다 작을 수 있다), 서버 전체 예산이 다 찼다(아래), 저장소를 세기 시작한 지 20초가 지났다(1번의 사용자 조회에 걸린 시간은 이 20초에 들지 않고 따로다. 그래서 응답은 사용자 조회 시간과 하고 있던 호출 하나의 시간 제한만큼 더 걸릴 수 있다). 한 요청에서 한 자격이 한도에 걸리거나 403을 받은 종류(기여자 목록, 검색)는 그 요청의 남은 저장소에서 그 자격으로 더 부르지 않는다(403은 한도 헤더가 없어도 그렇다. 권한이 모자라거나 GitHub가 막은 것이라 다시 불러도 같다). 앱 자격이 그렇게 막히면 그 칸은 null이다.
-- 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋)으로 7일 동안 기록한다. 다시 세면 얻은 칸만 새 숫자로 바꾸고 센 시각을 새로 한다. 얻지 못한 칸(null)은 앞서 기록한 숫자를 덮지 않는다(응답에는 그 칸이 null로 나가지만 기록에는 앞의 숫자가 남아 저장할 때 붙는다). 다만 앞선 기록이 7일을 지났으면(아직 지워지지 않았을 뿐이다) 그 숫자는 버리고 얻지 못한 칸을 null로 둔다. 옛 숫자의 수명이 새 시각으로 늘어나지 않게 하려는 것이다. 셋 다 얻지 못한 저장소는 기록을 건드리지 않는다(앞서 센 기록과 시각이 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
+- 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋, 그 저장소의 소유 계정이 연결한 계정인지)로 7일 동안 기록한다. 소유 계정인지는 저장소가 보였고 `fullName`의 소유자 부분이 연결한 계정의 지금 이름과 같은지로 정하고(응답에는 싣지 않는다), 프로젝트를 저장할 때 역할을 정하는 데 쓴다([프로젝트 API](project.md) "저장소의 역할"). 다시 세면 얻은 칸만 새 숫자로 바꾸고 센 시각을 새로 한다. 얻지 못한 칸(null)은 앞서 기록한 숫자를 덮지 않는다(응답에는 그 칸이 null로 나가지만 기록에는 앞의 숫자가 남아 저장할 때 붙는다). 다만 앞선 기록이 7일을 지났으면(아직 지워지지 않았을 뿐이다) 그 숫자는 버리고 얻지 못한 칸을 null로 둔다. 옛 숫자의 수명이 새 시각으로 늘어나지 않게 하려는 것이다. 셋 다 얻지 못한 저장소는 기록을 건드리지 않는다(앞서 센 기록과 시각이 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
 - 서버가 하는 일(저장소마다 차례로, 동시에 부르지 않는다):
     1. 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾는다(`GET /user/{account_id}`, 공개 목록과 같다. 요청마다 한 번).
     2. 커밋 수: `GET /repos/{owner}/{repo}/contributors?per_page=100&page=`를 넘기며 `id`가 연결한 계정인 항목의 `contributions`를 읽는다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repository-contributors): "sorts them by the number of commits per contributor in descending order"). 3쪽(300명)까지 본다. 커밋이 많은 순서라 그 안에 없으면 수를 모르는 것으로 둔다(null). 요청 하나가 앱 자격의 한도를 너무 많이 쓰지 않게 하려는 것이다(GitHub가 계정으로 이어 주는 것은 앞 500개 작성자 이메일까지다). 권한은 Metadata 읽기다([Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) "Repository permissions for Metadata"). Contents 권한이 필요한 커밋 목록(`GET /repos/{owner}/{repo}/commits`)은 쓰지 않는다.
@@ -446,7 +460,7 @@ GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는
     * 그 토큰으로 얻을 수 없으면 그 저장소(그 칸)만 공개 목록(GET)과 같은 OAuth 앱 자격(client id·client secret의 Basic 인증)으로 다시 부른다. 얻을 수 없는 때: 보이지 않는다(404·422), 인증이 거절됐다(401·403), 그 사용자의 한도에 걸렸다. 5xx와 시간 초과는 다시 부르지 않고 null이다.
     * 쥔 토큰이 없으면 앱 자격으로만 센다. GitHub App을 설치하지 않아도 공개 저장소는 센다.
     * 앱 자격으로도 기여자 목록이 404면 `importRequired`다.
-    * 응답은 어느 자격으로 셌는지 알리지 않는다. 서버 로그에 요청마다 사용자 토큰으로 센 저장소 수와 앱 자격으로 센 저장소 수만 남는다.
+    * 응답은 어느 자격으로 셌는지 알리지 않는다. 서버 로그에 요청마다 사용자 토큰으로 센 저장소 수, 앱 자격으로 센 저장소 수, 앱 자격으로 되돌아간 횟수만 남는다(되돌아가기로 이어진 404·422·403 응답 하나하나는 debug다).
     * GitHub App 사용자 토큰으로 앱을 설치하지 않은 공개 저장소를 읽을 수 있는지는 실제 GitHub에서 확인하기 전이다. 안 되면 앱 자격으로 되돌아가므로 결과는 같고, 그 저장소마다 호출이 한 번(검색은 두 번) 더 든다.
 - 한계는 [프로젝트 API](project.md) "기여 수"에 있다: 기본 브랜치의 커밋만, 이메일이 GitHub 계정에 연결되지 않은 커밋은 빠짐, 센 시점의 값.
 
@@ -464,7 +478,7 @@ GitHub 한도(2026-11-10, docs.github.com)와 서버가 막는 것:
 | 400 | `fullNames`가 없거나 비었거나 10개를 넘음, 모양이 틀린 이름(`detail`에 `fullNames[0]`) | |
 | 404 `PROFILE_NOT_FOUND`·`SOCIAL_LINK_NOT_CONNECTED` | 프로필이 없다, GitHub가 연결돼 있지 않다 | 연결하고 세기 |
 | 404 `GITHUB_ACCOUNT_NOT_FOUND` | 연결한 GitHub 계정이 없어졌다(사용자 조회가 404) | 다시 연결 |
-| 429 `GITHUB_CONTRIBUTIONS_RATE_LIMITED` | 한 사용자가 세기를 10분에 5번 넘게 불렀다(목록·가져오기와 따로 센다). GitHub를 부르지 않는다 | 잠시 뒤 다시 |
+| 429 `GITHUB_CONTRIBUTIONS_RATE_LIMITED` | 한 사용자가 세기를 10분에 5번 넘게 불렀다(목록·가져오기와 따로 센다). GitHub를 부르지 않는다. `detail`은 "GitHub 기여 수를 너무 자주 세었습니다. 잠시 뒤 다시 시도해 주세요" | 잠시 뒤 다시 |
 | 429 `GITHUB_RATE_LIMITED` | 사용자 조회가 GitHub 한도나 서버의 앱 자격 예산에 걸렸다(저장소마다의 한도는 그 칸만 null이다) | 잠시 뒤 다시 |
 | 502 | 사용자 조회에서 GitHub가 응답하지 않거나 그 밖의 오류 | 잠시 뒤 다시 |
 | 503 `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있다(GitHub App 설정만 비어 있으면 세기는 되고 비공개 저장소가 `importRequired`다) | 버튼을 숨긴다 |
@@ -475,7 +489,7 @@ GitHub 한도(2026-11-10, docs.github.com)와 서버가 막는 것:
 
 | 상태·`code` | 언제 | 화면 |
 | --- | --- | --- |
-| 400 | GET의 `page`가 1보다 작거나 숫자가 아님, POST 본문 형식이 틀림, `redirectUri`가 허용 목록에 없음 | |
+| 400 | GET의 `page`가 1보다 작거나 숫자가 아님, POST 본문 형식이 틀림(`codeVerifier`는 없어도 되고 있으면 43~128자), `redirectUri`가 허용 목록에 없음 | |
 | 400 `GITHUB_CODE_INVALID` | POST: GitHub가 code를 거절(`bad_verification_code`·`redirect_uri_mismatch`·`invalid_grant`) | 인가를 다시 받는다 |
 | 404 `PROFILE_NOT_FOUND` | 프로필이 없다 | |
 | 404 `SOCIAL_LINK_NOT_CONNECTED` | GitHub가 연결돼 있지 않다. POST: 목록을 읽는 사이 연결을 끊었거나 다른 계정으로 바꿨다 | 연결하고 가져오기 |

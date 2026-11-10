@@ -148,7 +148,8 @@ class GitHubAppClient(
             add("client_secret", gitHubAppProperties.clientSecret)
             add("code", gitHubAuthorization.code)
             add("redirect_uri", gitHubAuthorization.redirectUri)
-            add("code_verifier", gitHubAuthorization.codeVerifier)
+            // 설치 화면에서 돌아온 code는 PKCE 없이 받은 것이라 code_verifier를 넣지 않는다
+            gitHubAuthorization.codeVerifier?.let { add("code_verifier", it) }
         }
         val token = try {
             http.post().uri(gitHubAppProperties.tokenUri).contentType(MediaType.APPLICATION_FORM_URLENCODED)
