@@ -9,6 +9,9 @@ import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
 import org.slf4j.LoggerFactory
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder
+import org.springframework.boot.http.client.HttpClientSettings
+import org.springframework.boot.http.client.HttpRedirects
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
@@ -34,10 +37,21 @@ class GitHubContributionClient(
     private val gitHubAppProperties: GitHubAppProperties,
     private val gitHubUserTokens: GitHubUserTokens,
     restClientBuilder: RestClient.Builder,
+    clientHttpRequestFactoryBuilder: ClientHttpRequestFactoryBuilder<*>,
+    httpClientSettings: HttpClientSettings,
 ) : GitHubContributionCounter {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, GitHubApi.USER_AGENT).build()
+
+    // 리디렉션을 따라가지 않는다(이 클라이언트만. 시간 제한 등 나머지는 spring.http.clients 그대로다).
+    // GitHub는 넘겼거나 이름을 바꾼 저장소의 옛 주소를 301로 새 주소에 잇는다. 따라가면 옛 이름으로 지금 남의 저장소를 세게 되고
+    // 소유 여부(이름 비교)도 틀린다
+    private val http = restClientBuilder
+        .requestFactory(
+            clientHttpRequestFactoryBuilder.build(httpClientSettings.withRedirects(HttpRedirects.DONT_FOLLOW)),
+        )
+        .defaultHeader(HttpHeaders.USER_AGENT, GitHubApi.USER_AGENT)
+        .build()
 
     private val appCredential = Credential(gitHubProperties.apiBaseUrl, fallsBack = false) {
         it.setBasicAuth(gitHubProperties.clientId.orEmpty(), gitHubProperties.clientSecret.orEmpty())
@@ -215,7 +229,7 @@ class GitHubContributionClient(
         private fun fallsBack(access: Access, response: Response) = access.credential.fallsBack && response in ELSEWHERE
     }
 
-    // 한도에 걸린 응답(GitHubApi.rateLimited)은 Limited, 그 밖의 403은 Forbidden, 404는 NotFound, 401·422는 Rejected.
+    // 한도에 걸린 응답(GitHubApi.rateLimited)은 Limited, 그 밖의 403은 Forbidden, 404와 3xx는 NotFound, 401·422는 Rejected.
     // 204(빈 저장소)는 본문 없는 Ok다. 나머지 실패(5xx·네트워크)는 Failed.
     // 한도·403·401·422는 warn으로 남기되 되돌아가기로 이어지는 것(사용자 토큰)은 debug다
     private fun get(credential: Credential, path: String, vararg variables: Any): Response = try {
@@ -224,7 +238,8 @@ class GitHubContributionClient(
             .header(GitHubApi.VERSION_HEADER, GitHubApi.VERSION)
             .accept(GitHubApi.JSON)
             .retrieve().toEntity(JsonNode::class.java)
-        Response.Ok(entity.body)
+        // 3xx(넘겼거나 이름을 바꾼 저장소의 옛 주소)는 그 이름의 저장소가 없는 것으로 본다
+        if (entity.statusCode.is3xxRedirection) Response.NotFound else Response.Ok(entity.body)
     } catch (e: RestClientResponseException) {
         val status = e.statusCode.value()
         val limited = GitHubApi.rateLimited(e)

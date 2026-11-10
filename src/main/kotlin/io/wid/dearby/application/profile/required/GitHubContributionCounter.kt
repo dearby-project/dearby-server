@@ -31,7 +31,9 @@ interface GitHubContributionCounter {
 
 // 저장소 하나에서 센 기여 수. 얻지 못한 칸은 null이다.
 // owned: 저장소가 보였고 소유자가 연결한 GitHub 계정이다(fullName의 소유자 부분이 그 계정의 지금 이름). 조직 저장소·남의 저장소는 false.
-// importRequired: 공개로 보이지 않는 저장소인데 쥔 토큰이 없거나 그 토큰으로도 보이지 않았다(가져오기를 다시 하면 셀 수 있다. 없는 저장소도 이렇게 온다)
+// importRequired: 쥔 토큰으로도(없으면 건너뛴다) 앱 자격으로도 보이지 않았다(가져오기를 다시 하면 셀 수 있다. 없는 저장소와
+// 넘겼거나 이름을 바꾼 저장소의 옛 이름도 이렇게 온다). 숫자 셋은 null이다. 다만 쥔 토큰이 한도나 403으로 막혀 앱 자격으로 넘어간
+// 저장소는 앱 자격에 보이지 않아도 false다: 커밋 수는 null이고 이슈·PR 수는 쥔 토큰의 검색으로 올 수 있다
 data class GitHubContribution(
     val fullName: String,
     val commitCount: Int?,
