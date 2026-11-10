@@ -167,14 +167,16 @@ class ProjectService(
         if (googlePlayImports.size > IMPORT_WINDOWS_TO_KEEP) {
             googlePlayImports.values.removeIf { it.startedAt + IMPORT_WINDOW <= now }
         }
-        val window = googlePlayImports.compute(userId) { _, current ->
+        var count = 1
+        googlePlayImports.compute(userId) { _, current ->
             if (current == null || current.startedAt + IMPORT_WINDOW <= now) {
                 ImportWindow(now, 1)
             } else {
-                current.copy(count = current.count + 1)
+                count = current.count + 1
+                current.copy(count = count)
             }
         }
-        if (window != null && window.count > IMPORT_LIMIT) {
+        if (count > IMPORT_LIMIT) {
             throw TooManyRequestsException(
                 "Play Console 불러오기를 너무 자주 시도했습니다. 잠시 뒤 다시 시도해 주세요",
                 "Google Play import rate limited: $userId",

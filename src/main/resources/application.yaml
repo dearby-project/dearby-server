@@ -17,7 +17,7 @@ spring:
         jwt:
           authorities-claim-name: roles
           authority-prefix: ROLE_
-  # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회,
+  # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회와 저장소 목록·가져오기,
   # App Store 공개 조회와 Play Console 앱 목록의 토큰 교환·apps:search(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
   # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다
   http:
@@ -60,6 +60,12 @@ dearby:
     client-id: ${GITHUB_CLIENT_ID:} # GitHub OAuth 앱의 Client ID
     client-secret: ${GITHUB_CLIENT_SECRET:}
     redirect-uris: ${GITHUB_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소 규칙에 맞아야 한다
+  # GitHub 저장소 가져오기(docs/api/profile.md "GitHub 저장소 목록·가져오기"). 위 OAuth 앱과 다른 GitHub App(권한: 저장소 Metadata 읽기만).
+  # 셋 중 하나라도 비어 있으면 가져오기 경로(POST /v1/social-links/github/repositories)는 503
+  github-app:
+    client-id: ${GITHUB_APP_CLIENT_ID:}
+    client-secret: ${GITHUB_APP_CLIENT_SECRET:}
+    redirect-uris: ${GITHUB_APP_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). GitHub App의 Callback URL에도 등록한다
   # 알림 보내기(docs/api/notification.md, FCM). 서비스 계정 키가 비었거나 읽지 못하면 기기 토큰 등록·시험 알림 경로는 503
   fcm:
     service-account-path: ${FCM_SERVICE_ACCOUNT_PATH:} # Firebase 서비스 계정 키(JSON) 파일 경로. 보낼 프로젝트도 이 키가 정한다

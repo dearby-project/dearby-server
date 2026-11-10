@@ -4,6 +4,9 @@ import io.wid.dearby.adaptor.web.v1.profiles.SocialLinkBody
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.profile.SocialLinkService
 import io.wid.dearby.application.profile.required.GitHubAuthorization
+import io.wid.dearby.application.profile.required.GitHubRepositoryImport
+import io.wid.dearby.application.profile.required.GitHubRepositoryPage
+import io.wid.dearby.application.profile.required.GitHubRepositorySummary
 import io.wid.dearby.domain.profile.SocialLinkType
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -14,12 +17,15 @@ import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import java.time.OffsetDateTime
 
 // 연결 종류의 소셜 링크(docs/api/profile.md "GitHub 연결"). 주소의 종류 이름(github)이 토큰 사용자의 그 소셜 링크를 가리킨다
 // (/v1/identities/{provider}와 같은 방식). 사용자 이름을 입력하는 종류는 PATCH /v1/profiles/me의 socialLinks로 고친다.
@@ -49,10 +55,70 @@ class SocialLinkController(
     @DeleteMapping("/github")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun disconnectGitHub(user: User) = profileService.disconnectSocialLink(user.id, SocialLinkType.GITHUB)
+
+    // 연결한 GitHub 계정의 공개 저장소(docs/api/profile.md "GitHub 저장소 목록·가져오기", #77). 프로젝트 폼이 골라 넣는다.
+    // 연결돼 있지 않으면 404 SOCIAL_LINK_NOT_CONNECTED(프로필이 없으면 404 PROFILE_NOT_FOUND)
+    @RolesAllowed(UserRole.Name.USER)
+    @GetMapping("/github/repositories")
+    fun listGitHubRepositories(@RequestParam("page", defaultValue = "1") page: Int, user: User) =
+        GitHubRepositoriesResponse.from(socialLinkService.listGitHubRepositories(user.id, page))
+
+    // 사용자가 GitHub App에 내어 준 저장소(비공개·조직 저장소 포함, docs/api/profile.md "GitHub 저장소 목록·가져오기", #77).
+    // 저장하지 않는 조회지만 인가 code를 본문으로 받으려고 POST다. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다.
+    // 목록은 본인에게만 주고 서버에 남기지 않는다
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/github/repositories")
+    fun importGitHubRepositories(@Valid @RequestBody request: GitHubConnectRequest, user: User) =
+        GitHubRepositoriesResponse.from(socialLinkService.importGitHubRepositories(user.id, request.toAuthorization()))
+}
+
+// nextPage: 공개 목록(GET)의 다음 쪽 번호(마지막 쪽이면 null, 한 쪽은 100개까지). 가져오기(POST)는 한 번에 모두 주어 늘 null이다.
+// truncated: 가져오기가 상한이나 기한에 걸려 일부만 읽었으면 true. 공개 목록은 늘 false다
+data class GitHubRepositoriesResponse(
+    val items: List<GitHubRepositoryItem>,
+    val nextPage: Int?,
+    val truncated: Boolean,
+) {
+    companion object {
+        fun from(gitHubRepositoryPage: GitHubRepositoryPage) = GitHubRepositoriesResponse(
+            gitHubRepositoryPage.items.map(GitHubRepositoryItem::from),
+            gitHubRepositoryPage.nextPage,
+            truncated = false,
+        )
+
+        fun from(gitHubRepositoryImport: GitHubRepositoryImport) = GitHubRepositoriesResponse(
+            gitHubRepositoryImport.items.map(GitHubRepositoryItem::from),
+            nextPage = null,
+            truncated = gitHubRepositoryImport.truncated,
+        )
+    }
+}
+
+// fullName은 프로젝트 본문 gitHubRepositories[].fullName에 그대로 넣는다. owned가 true면 폼이 역할을 소유자로, 아니면 기여자로 채워 둔다.
+// createdAt(포크는 포크한 시각)·pushedAt(빈 저장소는 null)은 폼이 작업 기간을 제안할 때의 근거다
+data class GitHubRepositoryItem(
+    val fullName: String,
+    val private: Boolean,
+    val owned: Boolean,
+    val fork: Boolean,
+    val createdAt: OffsetDateTime?,
+    val pushedAt: OffsetDateTime?,
+) {
+    companion object {
+        fun from(gitHubRepositorySummary: GitHubRepositorySummary) = GitHubRepositoryItem(
+            gitHubRepositorySummary.fullName,
+            gitHubRepositorySummary.private,
+            gitHubRepositorySummary.owned,
+            gitHubRepositorySummary.fork,
+            gitHubRepositorySummary.createdAt,
+            gitHubRepositorySummary.pushedAt,
+        )
+    }
 }
 
 // GitHub 인가로 받은 값. 핸들러는 @Valid로 형식만 본다. codeVerifier는 RFC 7636 형식(영문·숫자와 - . _ ~ 로 된 43~128자),
-// redirectUri는 인가 요청에 쓴 주소 그대로(GITHUB_REDIRECT_URIS 중 하나)
+// redirectUri는 인가 요청에 쓴 주소 그대로(연결은 GITHUB_REDIRECT_URIS,
+// 저장소 가져오기는 GITHUB_APP_REDIRECT_URIS 중 하나)
 data class GitHubConnectRequest(
     @field:NotBlank @field:Size(max = 512) val code: String,
     @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
