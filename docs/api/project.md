@@ -280,7 +280,7 @@
 * 숫자는 `POST /v1/social-links/github/contributions`가 GitHub에서 받아 돌려주면서 서버에 기록한다([프로필 API](profile.md) "GitHub 기여 수"). 기록은 확인 기록과 같은 방식이다: `verified_items`에 (사용자, 출처 `GITHUB_CONTRIBUTION`, 소문자로 바꾼 `fullName`의 해시, 센 시각)과 숫자 셋을 두고 7일 뒤 지운다. 저장소 목록의 기록(`GITHUB`)과 출처를 나눠서, 센 기록이 `verified`를 만들지 않는다.
 * 만들기·고치기에서 서버가 본문의 저장소마다 그 사용자의 7일 안 기록을 찾아(대소문자 무시) 숫자 셋과 `countedAt`(센 시각)을 붙인다. 기록이 없으면 null이다. 다른 사용자가 센 기록은 쓰이지 않는다.
 * `verified`와 따로다. 목록에 없던 공개 저장소도 셀 수 있어 `verified`가 false인데 숫자가 있을 수 있고, 숫자가 붙었다고 `verified`가 true가 되지 않는다. `repositoryRole`도 보지 않는다.
-* 고치기: 본문에 그대로 있는 저장소(같은 이름)는 새 기록이 없으면 저장한 숫자와 `countedAt`을 그대로 둔다. 7일 안에 다시 센 기록이 있으면 기록에 숫자가 있는 칸만 그 숫자로 바꾸고 `countedAt`을 기록의 센 시각으로 바꾼다. null은 이전 숫자를 덮지 않는다: 기록에 없는 칸은 저장한 숫자를 그대로 둔다. 기록도 같은 규칙이라(다시 셀 때 얻지 못한 칸은 앞서 기록한 숫자가 남는다) 세 칸이 서로 다른 때에 센 숫자일 수 있고, `countedAt`은 그 가운데 가장 늦게 숫자가 들어온 시각이다. 세 칸을 모두 얻지 못한 세기는 기록도 저장한 숫자도 `countedAt`도 바꾸지 않는다. 본문에서 빼면 지워지고, 다시 넣으면 기록으로 다시 정한다.
+* 고치기: 본문에 그대로 있는 저장소(같은 이름)는 새 기록이 없으면 저장한 숫자와 `countedAt`을 그대로 둔다. 7일 안에 다시 센 기록이 있으면 기록에 숫자가 있는 칸만 그 숫자로 바꾸고 `countedAt`을 기록의 센 시각으로 바꾼다. null은 이전 숫자를 덮지 않는다: 기록에 없는 칸은 저장한 숫자를 그대로 둔다. 기록도 같은 규칙이라(다시 셀 때 얻지 못한 칸은 앞서 기록한 숫자가 남는다. 다만 앞선 기록이 7일을 지났으면 그 숫자는 버리고 null로 둔다. 프로젝트에 이미 저장된 숫자는 기록의 나이와 관계없이 유지한다) 세 칸이 서로 다른 때에 센 숫자일 수 있고, `countedAt`은 그 가운데 가장 늦게 숫자가 들어온 시각이다. 세 칸을 모두 얻지 못한 세기는 기록도 저장한 숫자도 `countedAt`도 바꾸지 않는다. 본문에서 빼면 지워지고, 다시 넣으면 기록으로 다시 정한다.
 * 세고 7일 안에 저장해야 붙는다. 저장해 둔 다른 프로젝트는 스스로 바뀌지 않는다. 숫자를 새로 하려면 다시 세고 그 프로젝트를 다시 저장한다.
 * V20 전에 저장한 저장소와 세지 않은 저장소는 넷 다 null이다.
 * `countedAt`은 다른 시각 칸처럼 서버 시간대의 offset이 붙은 ISO 8601이다.
@@ -289,7 +289,7 @@
 
 * 시점 값이다. 센 시각의 숫자이고 그 뒤 GitHub에서 늘거나 줄어도 스스로 바뀌지 않는다. GitHub의 기여자 목록 자체도 몇 시간 전 값일 수 있다("This endpoint may return information that is a few hours old", [Repositories](https://docs.github.com/en/rest/repos/repos#list-repository-contributors)).
 * 커밋 수는 GitHub 기여자 목록(`GET /repos/{owner}/{repo}/contributors`)의 값이다. 기본 브랜치에 들어간 커밋만 세고, 다른 브랜치에만 있는 커밋은 빠진다(GitHub 화면의 Contributors와 같은 기준으로 보이지만 이 문장은 위 문서에 없어 실제 GitHub로 확인하지 못했다).
-* GitHub는 커밋을 작성자 이메일로 계정에 잇는다("GitHub identifies contributors by author email address"). 커밋의 이메일이 그 GitHub 계정에 연결돼 있지 않으면 그 커밋은 빠진다. 저장소의 작성자 이메일이 500개를 넘으면 앞 500개만 계정으로 이어져 그 뒤의 기여자는 0으로 나올 수 있다("only the first 500 author email addresses in the repository link to GitHub users").
+* GitHub는 커밋을 작성자 이메일로 계정에 잇는다("GitHub identifies contributors by author email address"). 커밋의 이메일이 그 GitHub 계정에 연결돼 있지 않으면 그 커밋은 빠진다. 서버는 기여자 목록을 커밋이 많은 순서로 앞 300명까지만 보고 그 안에 없으면 수를 모르는 것으로 둔다(null). 저장소의 작성자 이메일이 500개를 넘으면 GitHub가 앞 500개만 계정으로 이어 준다("only the first 500 author email addresses in the repository link to GitHub users").
 * 이슈 수·PR 수는 그 계정이 작성자인 것의 개수다(열린 것과 닫힌 것 모두). 댓글·리뷰·병합한 수가 아니다. PR이 병합됐는지도 보지 않는다.
 * 연결한 GitHub 계정 기준이다. 세고 나서 다른 GitHub 계정으로 다시 연결해도 저장한 숫자와 7일 안의 옛 기록은 남는다(확인 기록과 같다).
 * 0은 "세어 보니 없다"이고 null은 "세지 않았거나 얻지 못했다"이다.

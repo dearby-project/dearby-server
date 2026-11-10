@@ -25,6 +25,7 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
         verifiedSource: VerifiedSource,
         verifiedItemsByKeyHash: Map<String, VerifiedItem>,
         at: OffsetDateTime,
+        countsKeptSince: OffsetDateTime,
     ) {
         try {
             verifiedItemsByKeyHash.entries.sortedBy { it.key }.chunked(ROWS_PER_STATEMENT).forEach { chunk ->
@@ -54,9 +55,9 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
                 insert.onConflict(VERIFIED_ITEMS.USER_ID, VERIFIED_ITEMS.VERIFIED_SOURCE, VERIFIED_ITEMS.ITEM_KEY)
                     .doUpdate()
                     .set(VERIFIED_ITEMS.OWNED, DSL.excluded(VERIFIED_ITEMS.OWNED))
-                    .set(VERIFIED_ITEMS.COMMIT_COUNT, kept(VERIFIED_ITEMS.COMMIT_COUNT))
-                    .set(VERIFIED_ITEMS.ISSUE_COUNT, kept(VERIFIED_ITEMS.ISSUE_COUNT))
-                    .set(VERIFIED_ITEMS.PULL_REQUEST_COUNT, kept(VERIFIED_ITEMS.PULL_REQUEST_COUNT))
+                    .set(VERIFIED_ITEMS.COMMIT_COUNT, kept(VERIFIED_ITEMS.COMMIT_COUNT, countsKeptSince))
+                    .set(VERIFIED_ITEMS.ISSUE_COUNT, kept(VERIFIED_ITEMS.ISSUE_COUNT, countsKeptSince))
+                    .set(VERIFIED_ITEMS.PULL_REQUEST_COUNT, kept(VERIFIED_ITEMS.PULL_REQUEST_COUNT, countsKeptSince))
                     .set(VERIFIED_ITEMS.VERIFIED_AT, DSL.excluded(VERIFIED_ITEMS.VERIFIED_AT))
                     .execute()
             }
@@ -87,8 +88,10 @@ class JooqVerifiedItemRepository(private val dslContext: DSLContext) : VerifiedI
     override fun destroyVerifiedBefore(verifiedBefore: OffsetDateTime): Int =
         dslContext.deleteFrom(VERIFIED_ITEMS).where(VERIFIED_ITEMS.VERIFIED_AT.lt(verifiedBefore)).execute()
 
-    // 기여 수: 새 값이 null인 칸(이번에 얻지 못했다)은 이미 있는 숫자를 덮지 않는다
-    private fun kept(count: Field<Int?>): Field<Int?> = DSL.coalesce(DSL.excluded(count), count)
+    // 기여 수: 새 값이 null인 칸(이번에 얻지 못했다)은 이미 있는 숫자를 덮지 않는다. 다만 있던 기록이 since 전의 것이면
+    // (인정 기간이 지났는데 아직 지워지지 않았다) 옛 숫자를 버리고 null로 둔다: 옛 숫자의 수명이 새 시각으로 늘어나지 않게 한다
+    private fun kept(count: Field<Int?>, since: OffsetDateTime): Field<Int?> =
+        DSL.coalesce(DSL.excluded(count), DSL.`when`(VERIFIED_ITEMS.VERIFIED_AT.ge(since), count))
 
     private companion object {
         const val USER_FOREIGN_KEY = "verified_items_user_id_fkey"
