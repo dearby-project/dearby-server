@@ -41,7 +41,7 @@ class GitHubAppClient(
 ) : GitHubRepositoryImporter {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT).build()
+    private val http = restClientBuilder.defaultHeader(HttpHeaders.USER_AGENT, GitHubApi.USER_AGENT).build()
 
     // 꺼져 있으면 503, 허용하지 않은 redirectUri면 GitHub를 부르지 않고 400(형식 검사는 요청 DTO가 먼저 한다)
     override fun list(
@@ -188,14 +188,12 @@ class GitHubAppClient(
         try {
             http.get().uri(gitHubAppProperties.apiBaseUrl + path, *variables)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
-                .header(API_VERSION_HEADER, API_VERSION)
-                .accept(GITHUB_JSON)
+                .header(GitHubApi.VERSION_HEADER, GitHubApi.VERSION)
+                .accept(GitHubApi.JSON)
                 .retrieve().body(JsonNode::class.java) ?: throw unavailable("GitHub App API response empty")
         } catch (e: RestClientResponseException) {
             val status = e.statusCode.value()
-            val headers = e.responseHeaders
-            val limited = status in RATE_LIMIT_STATUSES &&
-                (headers?.getFirst(RATE_LIMIT_REMAINING) == "0" || headers?.getFirst(HttpHeaders.RETRY_AFTER) != null)
+            val limited = GitHubApi.rateLimited(e)
             log.warn("GitHub App API failed: status {} rate limited {}", status, limited)
             when {
                 limited -> throw TooManyRequestsException(
@@ -220,10 +218,6 @@ class GitHubAppClient(
         path(field).takeIf { it.isString }?.stringValue()?.takeIf { it.isNotBlank() }
 
     private companion object {
-        const val USER_AGENT = "dearby-server"
-        const val API_VERSION_HEADER = "X-GitHub-Api-Version"
-        const val API_VERSION = "2026-03-10"
-        val GITHUB_JSON = MediaType.parseMediaType("application/vnd.github+json")
 
         const val PAGE_SIZE = 100 // per_page의 최대값
         const val MAX_INSTALLATIONS = 20
@@ -235,8 +229,6 @@ class GitHubAppClient(
         val SKIPPED_INSTALLATION_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.NOT_FOUND.value())
 
         val CODE_ERRORS = setOf("bad_verification_code", "redirect_uri_mismatch", "invalid_grant")
-        const val RATE_LIMIT_REMAINING = "x-ratelimit-remaining"
-        val RATE_LIMIT_STATUSES = setOf(HttpStatus.FORBIDDEN.value(), HttpStatus.TOO_MANY_REQUESTS.value())
 
         const val CODE_INVALID = "GITHUB_CODE_INVALID"
         const val ACCOUNT_MISMATCH = "GITHUB_ACCOUNT_MISMATCH"
