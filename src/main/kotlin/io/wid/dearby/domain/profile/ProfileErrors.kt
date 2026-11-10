@@ -11,6 +11,7 @@ object ProfileErrors {
     const val PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
     const val PROFILE_ALREADY_EXISTS = "PROFILE_ALREADY_EXISTS"
     const val SOCIAL_LINK_ALREADY_CONNECTED = "SOCIAL_LINK_ALREADY_CONNECTED"
+    const val SOCIAL_LINK_NOT_CONNECTED = "SOCIAL_LINK_NOT_CONNECTED"
 
     // 내 프로필을 아직 만들지 않았거나 그 핸들의 프로필이 없다(404)
     fun notFound(logMessage: String) = NotFoundException("프로필을 찾을 수 없습니다", logMessage, PROFILE_NOT_FOUND)
@@ -25,9 +26,12 @@ object ProfileErrors {
         SOCIAL_LINK_ALREADY_CONNECTED,
     )
 
-    // 끊거나 공개 여부를 바꾸려는 종류가 연결돼 있지 않다(404)
-    fun socialLinkNotConnected(type: SocialLinkType, userId: UserId) =
-        NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type social link for user $userId")
+    // 끊거나 공개 여부를 바꾸거나 저장소를 불러오려는 종류가 연결돼 있지 않다(404). 앱은 이 code를 받으면 연결부터 시킨다
+    fun socialLinkNotConnected(type: SocialLinkType, userId: UserId) = NotFoundException(
+        "연결된 ${type.label} 계정이 없습니다",
+        "No $type social link for user $userId",
+        SOCIAL_LINK_NOT_CONNECTED,
+    )
 
     // 공개 여부를 바꾸려는 연결 종류의 연락처(디스코드)가 없다(404): 연결돼 있지 않거나 사용자 이름을 아직 받지 못했다
     fun contactNotConnected(type: ContactType, userId: UserId) =

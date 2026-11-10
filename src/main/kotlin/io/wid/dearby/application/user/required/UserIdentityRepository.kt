@@ -10,7 +10,7 @@ import java.time.OffsetDateTime
 // 끊거나 떼어 낸 연결(deleted_at)은 보관만 하고 찾기·고치기에서 빼므로 같은 외부 계정을 새로 연결할 수 있다(#22)
 interface UserIdentityRepository {
 
-    // 그 외부 계정이 지금 연결된 사용자(탈퇴한 사용자일 수 있다)
+    // 그 외부 계정이 지금 연결된 사용자(#71 전에 탈퇴해 연결이 남은 사용자일 수 있다)
     fun findUserId(provider: IdentityProvider, subject: String): UserId?
 
     /**
@@ -29,15 +29,15 @@ interface UserIdentityRepository {
     // 그 사용자에게 연결된 provider 계정을 끊는다(at에 끊은 것으로 표시). 없었으면 false
     fun delete(provider: IdentityProvider, userId: UserId, at: OffsetDateTime): Boolean
 
-    // 그 사용자의 연결을 모두 떼어 낸다(at에 끊은 것으로 표시). 복구 기간이 지난 탈퇴 계정에 쓴다
+    // 그 사용자의 연결을 모두 끊는다(at에 끊은 것으로 표시). 탈퇴할 때 쓴다
     fun detachAll(userId: UserId, at: OffsetDateTime)
 
-    // withdrawnBefore 전에 탈퇴했는데 아직 떼어 내지 않은 연결이 있는 사용자
-    fun findUserIdsToDetach(withdrawnBefore: OffsetDateTime): List<UserId>
+    // 탈퇴했는데 아직 끊지 않은 연결이 있는 사용자
+    fun findWithdrawnOwners(): List<UserId>
 
     // before 전에 탈퇴한 계정의 연결에서 이메일·이름·사진·사용자 이름을 지우고(식별자는 남긴다) 지운 행 수를 돌려준다
     fun eraseWithdrawnBefore(before: OffsetDateTime): Int
 
-    // 계정을 둔 채 before 전에 끊은 연결을 지우고 그 수를 돌려준다. 탈퇴한 계정에서 떼어 낸 연결(탈퇴한 뒤에 끊은 것)은 계정과 함께 2년 둔다
+    // 계정을 둔 채 before 전에 끊은 연결을 지우고 그 수를 돌려준다. 탈퇴하면서 끊은 연결(끊은 시각이 탈퇴 시각보다 이르지 않은 것)은 계정과 함께 2년 둔다
     fun deleteUnlinkedBefore(before: OffsetDateTime): Int
 }

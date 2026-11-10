@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴와 30일 복구 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -90,16 +90,16 @@ TEST_DB_PORT=… ./gradlew bootJar               # jOOQ 코드 생성 DB가 필�
 docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 ```
 
-새 버전은 배포 폴더를 그 커밋으로 옮긴 뒤 `bootJar`와 위 `up -d --build`를 다시 한다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
+새 버전은 main에 병합하면 나간다(#85): main의 ci가 통과하면 `deploy` 워크플로가 같은 Mac의 self-hosted 러너에서 `scripts/deploy-prod.sh <커밋>`을 돌린다. 스크립트는 운영 DB를 `~/.dearby-server-backups`에 백업하고, 배포 폴더(`~/.dearby-server-deploy`)를 그 커밋으로 옮겨 `bootJar`와 위 `up -d --build`를 다시 한 뒤 바깥 주소로 확인한다(기대한 상태 코드가 아니면 실패). 병합이 곧 배포이므로 마이그레이션이 든 변경은 병합 전에 확인한다. 손으로 돌릴 때는 Actions의 Run workflow나 이 Mac에서 같은 스크립트를 부른다. 비밀 값은 GitHub에 두지 않고 배포 폴더의 `.env.production`에만 둔다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
 
 ## 구조
 
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
 
-- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53). 탈퇴는 `users.deleted_at`에만 찍히고(#22) profile·project·notification의 저장소가 그 칸을 읽기만 해서 탈퇴한 주인의 것을 뺀다.
-- `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·project·notification·report를 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
+- `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. verification(불러온 항목의 확인 기록 #82, GitHub 기여 수 기록 #84)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다. 목록을 돌려주는 project(Play Console·App Store Connect)와 profile(GitHub 저장소 목록, GitHub 기여 수)이 기록을 남기고 project가 저장할 때 찾아본다(한 방향). report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53). inquiry(지원팀 문의)도 사용자 id만 참조하고 다른 도메인을 부르지 않는다(#70). program(프로그램)은 organization(여는 조직의 요약)과 tag(태그 사전)를 한 방향으로 부르고 그 둘은 program을 모른다(#94). tag는 다른 도메인을 참조하지 않는다. 프로그램이 있는 조직과 붙인 곳이 있는 태그의 삭제는 DB 외래 키가 막는다(조직 저장소는 그 외래 키의 이름만 알아 409 `HAS_PROGRAMS`로 바꾼다). 탈퇴는 `users.deleted_at`에만 찍히고(#22) profile·project·notification의 저장소가 그 칸을 읽기만 해서 탈퇴한 주인의 것을 뺀다.
+- `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·project·verification·notification·report·inquiry를 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
 - upload는 다른 도메인과 따로 둔다. 파일을 받는 도메인(조직 로고 등)이 `UploadService.attach`를 한 방향으로 부르고 upload는 그 도메인들을 모른다. 업로드 기록은 DB에 두지 않고 저장소의 키(`tmp/{용도}/{사용자}/{업로드 id}`)로 주인과 용도를 가린다.
-- `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·토큰 서명·GitHub 계정 확인(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`)·알림 보내기(`PushSender`)·파일 저장소(`ObjectStorage`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
+- `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·Play Console 앱 목록(`GooglePlayAppLister`)·App Store Connect 앱 목록(`AppStoreConnectAppLister`)·토큰 서명·GitHub 계정 확인·저장소 목록·가져오기·기여 수 세기(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`·`GitHubRepositoryLister`·`GitHubRepositoryImporter`·`GitHubContributionCounter`)·알림 보내기(`PushSender`)·확인 기록 항목 키 해시(`ItemKeyHasher`)·파일 저장소(`ObjectStorage`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
 - application에는 로그인 제공자 이름(애플·구글·디스코드)을 쓰지 않는다. 제공자마다 다른 일(nonce, 로그인 뒤 후처리, 보관한 토큰과 그 폐기)은 `LoginProvider`의 기본 구현을 그 제공자가 바꿔서 하고, `LoginProviders`가 제공자 구현 목록을 `IdentityProvider` 키로 묶어 고른다(겹치거나 빠진 제공자가 있으면 기동하지 않는다). 관련 앱 링크 종류도 같은 방식으로 `AppLinkResolvers`가, 신고 도메인의 대상 찾기는 `ReportTargetResolvers`가 고른다.
 - `adaptor/identity/<제공자>`: 그 제공자의 구현을 모은다. 증표 확인·nonce, 증표(로그인·연결 요청 본문)와 계정 타입, 애플은 애플 토큰 보관·폐기와 웹 방식(Android) 흐름·컨트롤러까지. 여러 제공자가 함께 쓰는 것(ID 토큰 확인, 로그인 중간 상태 `sign_in_states`)은 `adaptor/identity`에 둔다.
 - `adaptor/sociallink/<서비스>`: 연결해서 넣는 소셜 링크의 그 서비스 호출(GitHub 토큰 교환·사용자 조회). 로그인 제공자가 아니라서 `adaptor/identity`와 나눈다.
@@ -116,7 +116,7 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 - application은 순서만 잡는다: 불러오기 → 도메인 메서드 → 저장, 트랜잭션. 여러 객체·DB·외부가 필요한 확인(유일성, 위쪽 경로 모으기, App Store 조회 등)은 application이 모아 메서드에 넘긴다.
 - 시각과 id는 application이 만들어 넘긴다. 도메인은 저장소·시계·네트워크를 모른다.
 - 동시 수정은 같은 트랜잭션에서 행을 잠그고(select for update) 불러와 막는다. version 칸은 클라이언트가 옛 데이터로 덮는 것을 막아야 할 때만 둔다(지금은 없다).
-- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정). 복구와 보관 기간이 지난 것의 파기도 탈퇴 흐름이다(#22).
+- user·연결된 외부 계정(identity)은 로그인·회원가입·연결(link·unlink)·탈퇴 흐름에서만 바꾼다. 다른 흐름(프로필 등)에서는 읽기만 한다(2026-11-09 사용자 결정). 보관 기간이 지난 것의 파기도 탈퇴 흐름이다(#22).
 - 사용자 리소스는 바로 지우지 않는다(soft delete, #22): 계정·연결·프로젝트는 `deleted_at`을 찍고 조회에서 빼며, 보관 기간이 지나면 하루 한 번 작업이 파기한다. 로그인 토큰(refresh·애플 토큰)은 바로 지운다.
 
 ## 이름
@@ -129,8 +129,8 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 - 자기 자신의 자원은 `/{리소스}/me`로 가리키고 토큰의 사용자(sub)로 찾는다: `/v1/users/me`, `/v1/profiles/me`, `/v1/projects/me`, `/v1/identities/me`.
 - 특정 자원은 `/{리소스}/{id}`(핸들로 가리키는 자원은 그 키)로 가리키고 토큰을 해석해 인가를 판단한다: `/v1/projects/{projectId}`(주인이 아니면 403), `/v1/profiles/{handle}`, `/v1/organizations/{id}`.
-- 한 자원에 딸린 목록은 그 자원 주소 아래에 둔다(깊이 3): 하위 조직 `GET /v1/organizations/{id}/children`(2026-11-09 사용자 결정, #29).
-- 종류 이름으로 가리키는 자기 자원은 `/{리소스}/{종류}`로 쓰고 토큰의 사용자로 찾는다: `DELETE /v1/identities/{provider}`, `POST·PATCH·DELETE /v1/social-links/github`, 시험 알림 `POST /v1/notifications/test`.
+- 한 자원에 딸린 목록은 그 자원 주소 아래에 둔다(깊이 3): 하위 조직 `GET /v1/organizations/{id}/children`(2026-11-09 사용자 결정, #29), 조직의 프로그램 `GET /v1/organizations/{id}/programs`(#94, 컨트롤러는 program 쪽에 둔다).
+- 종류 이름으로 가리키는 자기 자원은 `/{리소스}/{종류}`로 쓰고 토큰의 사용자로 찾는다: `DELETE /v1/identities/{provider}`, `POST·PATCH·DELETE /v1/social-links/github`, `GET·POST /v1/social-links/github/repositories`, `POST /v1/social-links/github/contributions`, 시험 알림 `POST /v1/notifications/test`.
 - 기록에 남기지 않을 값(FCM 기기 토큰)은 주소에 넣지 않는다. 본문으로 등록하고 서버가 준 id로 가리킨다: `POST /v1/push-tokens`, `DELETE /v1/push-tokens/{id}`(#53).
 - 문자 그대로의 `/me`가 `/{id}`보다 먼저 맞는다. 그래도 헷갈리지 않게 `me`는 핸들 예약어다.
 - 저장하지 않는 조회는 GET으로 받는다(`GET /v1/related-apps/preview?url=`).

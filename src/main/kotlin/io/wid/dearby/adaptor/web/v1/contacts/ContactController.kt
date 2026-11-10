@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController
 
 // 연결 종류의 연락처(docs/api/profile.md "연락처"). 주소의 종류 이름(discord)이 토큰 사용자의 그 연락처를 가리킨다
 // (/v1/social-links/github와 같은 방식). 디스코드는 연결(POST /v1/identities/discord)로 들어오므로 여기서는 공개 여부만 바꾼다.
-// 이메일·전화·Instagram은 PATCH /v1/profiles/me의 contacts로 고친다. 로그인 필요(@RolesAllowed USER)
+// 이메일·전화·Instagram·LINE·WhatsApp은 PATCH /v1/profiles/me의 contacts로 고친다. 로그인 필요(@RolesAllowed USER)
 @RestController
 @RequestMapping("/v1/contacts")
 class ContactController(private val profileService: ProfileService) {

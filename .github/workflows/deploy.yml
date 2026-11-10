@@ -1,0 +1,47 @@
+# 운영 배포(#85): main의 ci가 통과하면 같은 Mac의 self-hosted 러너가 scripts/deploy-prod.sh로 운영을 배포한다.
+# 병합이 곧 배포다. 손으로 돌릴 때는 Actions 화면의 Run workflow(main에서만).
+# 비밀 값은 GitHub에 없다: 배포 폴더(~/.dearby-server-deploy)의 .env.production을 러너가 그 자리에서 읽는다.
+name: deploy
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 배포는 겹치지 않게 차례로 돈다. 돌고 있는 배포는 끊지 않는다
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # main에 push된 커밋의 ci가 성공했을 때만(PR의 ci나 실패 · 취소된 ci는 배포하지 않는다)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: [self-hosted, macOS, ARM64, dearby-server]
+    timeout-minutes: 20
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: 운영 배포(백업 → 빌드 → 다시 띄우기 → 확인)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy-prod.sh "$COMMIT"

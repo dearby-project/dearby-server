@@ -1,0 +1,68 @@
+package io.wid.dearby.adaptor.web.v1.programs
+
+import io.wid.dearby.application.program.ProgramService
+import io.wid.dearby.domain.user.UserRole
+import jakarta.annotation.security.PermitAll
+import jakarta.annotation.security.RolesAllowed
+import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+
+// 프로그램(docs/api/program.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자만(@RolesAllowed ADMIN).
+// 관리자 역할은 DB에서 직접 준다(user_roles). 형식이 틀린 본문은 인가보다 먼저 400이다(@Valid가 핸들러 호출 전에 돈다).
+// 조직별 목록은 조직 주소 아래에 두지만(README "주소") program이 organization을 참조하는 방향이라 이 컨트롤러가 받는다
+@RestController
+@RequestMapping("/v1")
+class ProgramController(private val programService: ProgramService) {
+
+    // 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400
+    @PermitAll
+    @GetMapping("/programs")
+    fun list(
+        @RequestParam("page", defaultValue = "0") page: Int,
+        @RequestParam("size", defaultValue = "20") size: Int,
+    ) = ProgramListResponse.from(programService.list(page, size))
+
+    // 없으면 404, id가 UUID 모양이 아니면 400
+    @PermitAll
+    @GetMapping("/programs/{id}")
+    fun get(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.get(id))
+
+    // 그 조직에 바로 딸린 프로그램의 이름 순 목록(하위 조직의 프로그램은 빼고). page·size는 목록과 같다. 없는 조직 404
+    @PermitAll
+    @GetMapping("/organizations/{id}/programs")
+    fun listByOrganization(
+        @PathVariable("id") organizationId: UUID,
+        @RequestParam("page", defaultValue = "0") page: Int,
+        @RequestParam("size", defaultValue = "20") size: Int,
+    ) = ProgramListResponse.from(programService.listByOrganization(organizationId, page, size))
+
+    // 201과 만든 프로그램. 없는 조직·태그 400, 그 조직에 같은 이름의 프로그램이 있으면 409 PROGRAM_NAME_TAKEN
+    @RolesAllowed(UserRole.Name.ADMIN)
+    @PostMapping("/programs")
+    @ResponseStatus(HttpStatus.CREATED)
+    fun create(@Valid @RequestBody request: ProgramRequest) =
+        ProgramResponse.from(programService.create(request.toDraft()))
+
+    // 전체 바꾸기. 만들기의 오류에 더해 없는 프로그램 404
+    @RolesAllowed(UserRole.Name.ADMIN)
+    @PutMapping("/programs/{id}")
+    fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ProgramRequest) =
+        ProgramResponse.from(programService.update(id, request.toDraft()))
+
+    // 없는 프로그램 404
+    @RolesAllowed(UserRole.Name.ADMIN)
+    @DeleteMapping("/programs/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(@PathVariable("id") id: UUID) = programService.delete(id)
+}

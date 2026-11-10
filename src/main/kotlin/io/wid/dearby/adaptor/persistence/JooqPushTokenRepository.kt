@@ -11,7 +11,6 @@ import io.wid.dearby.domain.notification.PushToken
 import io.wid.dearby.domain.notification.PushTokenId
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
-import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 
@@ -62,13 +61,6 @@ class JooqPushTokenRepository(private val dslContext: DSLContext) : PushTokenRep
         platform = DevicePlatform.valueOf(record.platform!!),
         registeredAt = record.registeredAt!!,
     )
-
-    // 제약 이름으로 어떤 위반인지 가린다(JooqProjectRepository와 같은 방식)
-    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
-        .filterIsInstance<PSQLException>()
-        .firstOrNull()
-        ?.serverErrorMessage
-        ?.constraint
 
     private companion object {
         const val USER_FOREIGN_KEY = "push_tokens_user_id_fkey" // PostgreSQL 기본 이름

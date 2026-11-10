@@ -1,10 +1,12 @@
 package io.wid.dearby.adaptor.applink
 
 import io.wid.dearby.application.project.required.AppLinkResolver
+import io.wid.dearby.application.project.required.ConsoleItem
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.AppListing
+import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.RelatedApp
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -16,6 +18,7 @@ import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
+import java.time.OffsetDateTime
 
 // App Store 링크(docs/api/project.md "관련 앱"). 주소의 앱 번호와 나라(스토어프런트)로 Apple의 공개 조회(iTunes lookup, 인증 없음)를 불러
 // 이름(trackName)·아이콘 주소(artworkUrl512, 없으면 artworkUrl100)·개발자(artistName)를 채운다. 공개 조회는 출시된 앱만 찾으므로 찾으면 출시다.
@@ -37,7 +40,7 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
     // https://apps.apple.com/kr/app/moa/id6451234567?l=en → https://apps.apple.com/kr/app/id6451234567 (나라가 없으면 /app/id…)
     override fun normalize(uri: URI): String {
         val appPath = appPath(uri)
-        return STORE_URL + appPath.country?.let { "/$it" }.orEmpty() + "/app/id" + appPath.appId
+        return storeUrl(appPath.appId, appPath.country)
     }
 
     // iOS 앱(kind software)만 찾는다. Mac 앱(mac-software)은 찾지 못한 것으로 본다
@@ -52,8 +55,13 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
                 ?.takeIf { it.length <= RelatedApp.MAX_URL_LENGTH },
             developer = app.text("artistName")?.take(RelatedApp.MAX_NAME_LENGTH),
             released = true,
+            // releaseDate는 처음 출시한 시각이다(지금 버전의 출시일은 currentVersionReleaseDate로 따로 온다). 읽을 수 없으면 비운다
+            firstReleasedAt = app.text("releaseDate")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() },
         )
     }
+
+    // App Store Connect 목록의 키는 앱 번호다. 나라가 붙은 주소도 같은 앱이다
+    override fun consoleItem(url: String) = ConsoleItem(AppSource.APP_STORE_CONNECT, appPath(URI(url)).appId)
 
     private fun appPath(uri: URI): AppPath {
         val match = APP_PATH.matchEntire(uri.path.orEmpty())
@@ -95,12 +103,19 @@ class AppStoreLinkResolver(appStoreProperties: AppStoreProperties, restClientBui
     // 주소의 나라(두 글자 소문자, 없으면 null)와 앱 번호
     private data class AppPath(val country: String?, val appId: String)
 
-    private companion object {
-        const val STORE_URL = "https://apps.apple.com"
-        const val DEFAULT_COUNTRY = "kr"
-        const val IOS_APP_KIND = "software"
+    companion object {
+        private const val STORE_URL = "https://apps.apple.com"
+        private const val DEFAULT_COUNTRY = "kr"
+        private const val IOS_APP_KIND = "software"
 
         // /{나라}/app/{이름}/id{번호}. 나라와 이름은 없을 수 있다(apps.apple.com/app/id…, itunes.apple.com/kr/app/…/id…)
-        val APP_PATH = Regex("^/(?:([A-Za-z]{2})/)?app/(?:[^/]+/)?id(\\d{1,15})/?$")
+        private val APP_PATH = Regex("^/(?:([A-Za-z]{2})/)?app/(?:[^/]+/)?id(\\d{1,15})/?$")
+
+        // 앱 번호(APP_PATH의 번호와 같은 모양)
+        val APP_ID = Regex("^\\d{1,15}$")
+
+        // 저장하는 모양의 스토어 주소. App Store Connect에서 불러온 앱(AppStoreConnectClient)도 같은 주소를 쓴다(나라 없이)
+        fun storeUrl(appId: String, country: String? = null) =
+            STORE_URL + country?.let { "/$it" }.orEmpty() + "/app/id" + appId
     }
 }

@@ -6,6 +6,8 @@ import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
+import io.wid.dearby.domain.UnprocessableException
 import io.wid.dearby.domain.UpstreamFailedException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -18,6 +20,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 // 오류 본문은 RFC 9457 ProblemDetail. 응답에는 detail(사용자에게 보여도 되는 문장)과 클라이언트가 구분할 code만 싣고 내부 메시지는 로그에만 남긴다
 @RestControllerAdvice
+@Suppress("TooManyFunctions") // 함수 하나가 오류 응답 한 가지다
 class ApiExceptionHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -54,13 +57,19 @@ class ApiExceptionHandler {
     fun authenticationFailed(e: AuthenticationFailedException) = problem(HttpStatus.UNAUTHORIZED, e.detail, e)
 
     @ExceptionHandler(ForbiddenException::class)
-    fun forbidden(e: ForbiddenException) = problem(HttpStatus.FORBIDDEN, e.detail, e)
+    fun forbidden(e: ForbiddenException) = problem(HttpStatus.FORBIDDEN, e.detail, e, e.code)
 
     @ExceptionHandler(NotFoundException::class)
     fun notFound(e: NotFoundException) = problem(HttpStatus.NOT_FOUND, e.detail, e, e.code)
 
     @ExceptionHandler(ConflictException::class)
     fun conflict(e: ConflictException) = problem(HttpStatus.CONFLICT, e.detail, e, e.code)
+
+    @ExceptionHandler(UnprocessableException::class)
+    fun unprocessable(e: UnprocessableException) = problem(HttpStatus.UNPROCESSABLE_CONTENT, e.detail, e, e.code)
+
+    @ExceptionHandler(TooManyRequestsException::class)
+    fun tooManyRequests(e: TooManyRequestsException) = problem(HttpStatus.TOO_MANY_REQUESTS, e.detail, e, e.code)
 
     @ExceptionHandler(UpstreamFailedException::class)
     fun upstreamFailed(e: UpstreamFailedException) = problem(HttpStatus.BAD_GATEWAY, e.detail, e)

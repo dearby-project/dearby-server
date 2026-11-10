@@ -1,11 +1,13 @@
 package io.wid.dearby.application.retention
 
 import io.wid.dearby.application.auth.AuthService
+import io.wid.dearby.application.inquiry.InquiryService
 import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.report.ReportService
 import io.wid.dearby.application.user.UserService
+import io.wid.dearby.application.verification.VerifiedItemService
 import org.springframework.stereotype.Service
 import java.time.OffsetDateTime
 
@@ -18,18 +20,22 @@ class RetentionService(
     private val userService: UserService,
     private val profileService: ProfileService,
     private val projectService: ProjectService,
+    private val verifiedItemService: VerifiedItemService,
     private val notificationService: NotificationService,
     private val reportService: ReportService,
+    private val inquiryService: InquiryService,
 ) {
 
-    // 복구 기간이 지난 탈퇴 계정의 연결을 먼저 떼어 낸다(제공자 토큰 폐기는 살아 있는 연결로 찾는다). 계정 행 삭제(2년)는 FK로 딸린 행을 함께
+    // 탈퇴한 계정에 남은 연결(#71 전에 탈퇴한 계정)을 먼저 끊는다(제공자 토큰 폐기는 살아 있는 연결로 찾는다). 계정 행 삭제(2년)는 FK로 딸린 행을 함께
     // 지우므로 어느 순서여도 같다
     fun run(at: OffsetDateTime) {
-        authService.detachExpired(at)
+        authService.finishWithdrawals()
         profileService.destroyWithdrawn(at)
         projectService.destroyDeleted(at)
+        verifiedItemService.destroyExpired(at)
         notificationService.removeWithdrawn()
         userService.destroyExpired(at)
         reportService.destroyExpired(at)
+        inquiryService.destroyExpired(at)
     }
 }

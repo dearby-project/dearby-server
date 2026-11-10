@@ -2,9 +2,11 @@ package io.wid.dearby.adaptor.security
 
 import io.wid.dearby.application.auth.AuthenticatedUser
 import io.wid.dearby.application.auth.TokenPair
+import io.wid.dearby.application.auth.required.RefreshTokenOwner
 import io.wid.dearby.application.auth.required.RefreshTokenRepository
 import io.wid.dearby.application.auth.required.TokenService
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.user.IdentityProvider
 import io.wid.dearby.domain.user.User
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
@@ -22,13 +24,19 @@ class JwtTokenService(
     private val jwtProperties: JwtProperties,
 ) : TokenService {
 
-    override fun issue(user: User) = TokenPair(
+    override fun issue(user: User, provider: IdentityProvider?) = TokenPair(
         accessToken = accessToken(user),
-        refreshToken = refreshTokenRepository.issue(user.id, jwtProperties.refreshTokenTtl),
-        user = AuthenticatedUser(user.id, user.grantedRoles),
+        refreshToken = refreshTokenRepository.issue(
+            user.id,
+            provider,
+            jwtProperties.refreshTokenTtl,
+        ),
+        user = AuthenticatedUser(user.id, user.roles),
+        provider = provider?.apiName,
     )
 
-    override fun consumeRefreshToken(refreshToken: String): UserId? = refreshTokenRepository.consume(refreshToken)
+    override fun consumeRefreshToken(refreshToken: String): RefreshTokenOwner? =
+        refreshTokenRepository.consume(refreshToken)
 
     override fun revokeAll(userId: UserId) = refreshTokenRepository.deleteAll(userId)
 
@@ -37,7 +45,7 @@ class JwtTokenService(
         val claims = JwtClaimsSet.builder()
             .issuer(jwtProperties.issuer)
             .subject(user.id.toString())
-            .claim(TokenClaims.ROLES, user.grantedRoles.map { it.name })
+            .claim(TokenClaims.ROLES, user.roles.map { it.name })
             .issuedAt(now)
             .expiresAt(now + jwtProperties.accessTokenTtl)
             .build()

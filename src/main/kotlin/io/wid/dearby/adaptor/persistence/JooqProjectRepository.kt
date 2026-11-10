@@ -22,7 +22,6 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Result
 import org.jooq.impl.DSL
-import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import org.springframework.transaction.annotation.Transactional
@@ -48,10 +47,14 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
     override fun find(projectId: ProjectId): Project? =
         projects(dslContext.selectFrom(PROJECTS).where(PROJECTS.ID.eq(projectId), LIVE).fetch()).singleOrNull()
 
-    // 목록 맨 뒤(그 사용자의 가장 큰 순서 + 1)에 둔다. 동시에 만들어 순서가 같아지면 만든 시각으로 가른다.
-    // 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
+    // 목록 맨 뒤(그 사용자의 가장 큰 순서 + 1)에 둔다. 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다).
+    // 그 사용자 키의 트랜잭션 단위 advisory lock을 잡고 센 뒤 쓴다: 동시에 만들어도 상한을 넘지 않고 순서도 겹치지 않는다(#27).
+    // 다른 사용자의 만들기와 고치기·지우기는 기다리지 않는다
     @Transactional
-    override fun create(project: Project) {
+    override fun create(project: Project, maxCount: Int): Boolean {
+        dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", CREATE_LOCK + project.userId)
+        val count = dslContext.fetchCount(PROJECTS, PROJECTS.USER_ID.eq(project.userId).and(LIVE))
+        if (count >= maxCount) return false
         val now = now()
         val position = dslContext.select(DSL.coalesce(DSL.max(PROJECTS.POSITION).plus(1), 0))
             .from(PROJECTS)
@@ -74,6 +77,7 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
             throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: ${project.userId}", e)
         }
         insertItems(project)
+        return true
     }
 
     // 주인 사용자의 프로젝트 행을 잠가(select for update) 동시에 고쳐도 차례로 쓴다. 딸린 행은 지우고 다시 넣는다
@@ -138,7 +142,12 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
                 .set(PROJECT_GITHUB_REPOSITORIES.PROJECT_ID, project.id)
                 .set(PROJECT_GITHUB_REPOSITORIES.POSITION, position)
                 .set(PROJECT_GITHUB_REPOSITORIES.FULL_NAME, gitHubRepository.fullName)
-                .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole.name)
+                .set(PROJECT_GITHUB_REPOSITORIES.REPOSITORY_ROLE, gitHubRepository.repositoryRole?.name)
+                .set(PROJECT_GITHUB_REPOSITORIES.VERIFIED, gitHubRepository.verified)
+                .set(PROJECT_GITHUB_REPOSITORIES.COMMIT_COUNT, gitHubRepository.commitCount)
+                .set(PROJECT_GITHUB_REPOSITORIES.ISSUE_COUNT, gitHubRepository.issueCount)
+                .set(PROJECT_GITHUB_REPOSITORIES.PULL_REQUEST_COUNT, gitHubRepository.pullRequestCount)
+                .set(PROJECT_GITHUB_REPOSITORIES.COUNTED_AT, gitHubRepository.countedAt)
                 .execute()
         }
     }
@@ -181,20 +190,21 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
         appSource = AppSource.valueOf(record.appSource!!),
     )
 
-    private fun gitHubRepository(record: ProjectGithubRepositoriesRecord) =
-        GitHubRepository(record.fullName!!, RepositoryRole.valueOf(record.repositoryRole!!))
+    private fun gitHubRepository(record: ProjectGithubRepositoriesRecord) = GitHubRepository(
+        fullName = record.fullName!!,
+        repositoryRole = record.repositoryRole?.let(RepositoryRole::valueOf),
+        verified = record.verified!!,
+        commitCount = record.commitCount,
+        issueCount = record.issueCount,
+        pullRequestCount = record.pullRequestCount,
+        countedAt = record.countedAt,
+    )
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
-    // 제약 이름으로 어떤 위반인지 가린다(JooqUserIdentityRepository와 같은 방식)
-    private fun constraintOf(e: DataIntegrityViolationException): String? = generateSequence<Throwable>(e) { it.cause }
-        .filterIsInstance<PSQLException>()
-        .firstOrNull()
-        ?.serverErrorMessage
-        ?.constraint
-
     private companion object {
         const val USER_FOREIGN_KEY = "projects_user_id_fkey" // PostgreSQL 기본 이름
+        const val CREATE_LOCK = "projects.create:" // 뒤에 사용자 id를 붙인 advisory lock 키. 이 용도로만 쓴다
 
         val LIVE: Condition = PROJECTS.DELETED_AT.isNull // 지우지 않은 프로젝트
     }

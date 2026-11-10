@@ -15,7 +15,7 @@ interface UserRepository {
     // 사용자와 역할을 만든다. 가입 시각(created_at)은 지금
     fun create(user: User)
 
-    // 탈퇴 시각(deleted_at)을 user.deletedAt으로 바꾼다(탈퇴·복구). findForUpdate로 잠근 사용자를 넘긴다
+    // 탈퇴 시각(deleted_at)을 user.deletedAt으로 바꾼다(탈퇴). findForUpdate로 잠근 사용자를 넘긴다
     fun updateDeletedAt(user: User)
 
     // before 전에 탈퇴한 사용자를 지우고 그 수를 돌려준다. 역할·연결·refresh token·프로필·프로젝트·기기 토큰은 FK cascade로 함께 지워지고

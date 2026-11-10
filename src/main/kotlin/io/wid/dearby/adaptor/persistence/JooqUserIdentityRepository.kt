@@ -95,13 +95,12 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
             .execute()
     }
 
-    override fun findUserIdsToDetach(withdrawnBefore: OffsetDateTime): List<UserId> =
-        dslContext.selectDistinct(USER_IDENTITIES.USER_ID)
-            .from(USER_IDENTITIES)
-            .join(USERS).on(USERS.ID.eq(USER_IDENTITIES.USER_ID))
-            .where(USERS.DELETED_AT.lt(withdrawnBefore), LIVE)
-            .fetch(USER_IDENTITIES.USER_ID)
-            .filterNotNull()
+    override fun findWithdrawnOwners(): List<UserId> = dslContext.selectDistinct(USER_IDENTITIES.USER_ID)
+        .from(USER_IDENTITIES)
+        .join(USERS).on(USERS.ID.eq(USER_IDENTITIES.USER_ID))
+        .where(USERS.DELETED_AT.isNotNull, LIVE)
+        .fetch(USER_IDENTITIES.USER_ID)
+        .filterNotNull()
 
     // 지울 내용이 남은 행만 바꿔 두 번째부터는 0이다
     override fun eraseWithdrawnBefore(before: OffsetDateTime): Int = dslContext.update(USER_IDENTITIES)
@@ -120,7 +119,7 @@ class JooqUserIdentityRepository(private val dslContext: DSLContext) : UserIdent
         )
         .execute()
 
-    // 주인이 탈퇴하지 않았거나 탈퇴하기 전에 끊은 연결이다. 탈퇴한 뒤에 끊거나 떼어 낸 연결은 주인 행과 함께 지워진다(2년)
+    // 주인이 탈퇴하지 않았거나 탈퇴하기 전에 끊은 연결이다. 탈퇴하면서 끊은 연결(끊은 시각이 탈퇴 시각과 같거나 늦다)은 주인 행과 함께 지워진다(2년)
     override fun deleteUnlinkedBefore(before: OffsetDateTime): Int = dslContext.deleteFrom(USER_IDENTITIES)
         .where(
             USER_IDENTITIES.DELETED_AT.lt(before),

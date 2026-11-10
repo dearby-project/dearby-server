@@ -25,6 +25,9 @@
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
+| GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, private, owned, fork, createdAt, pushedAt}], nextPage}`(공개 저장소) |
+| POST /v1/social-links/github/repositories | USER | `{code, codeVerifier?, redirectUri}` | 200 같은 모양(GitHub App에 내어 준 저장소, 비공개·조직 포함) |
+| POST /v1/social-links/github/contributions | USER | `{fullNames}` | 200 `{items: [{fullName, commitCount, issueCount, pullRequestCount, importRequired}]}`(저장소마다 내 기여 수) |
 | PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
@@ -35,7 +38,7 @@ MyProfile:
 {"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 
@@ -72,7 +75,7 @@ MyProfile:
 
 `jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
-`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
+`socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram·line·whatsapp)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
@@ -91,7 +94,7 @@ MyProfile:
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업·소개는 늘 `false` | |
 | `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
-| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
+| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram·line·whatsapp)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -178,12 +181,16 @@ MyProfile:
 | `phone` | 전화 | 직접 입력 | 전화번호(받은 그대로) |
 | `instagram` | Instagram | 사용자 이름 입력 | 사용자 이름. 주소는 앱이 붙인다(`https://www.instagram.com/{value}`) |
 | `discord` | 디스코드 | 디스코드 연결(`POST /v1/identities/discord`) | 연결한 디스코드 계정의 사용자 이름(친구 추가에 쓰는 이름). 프로필 주소는 앱이 `externalId`로 붙인다(`https://discord.com/users/{externalId}`) |
+| `line` | LINE | LINE ID 입력 | LINE ID. 주소는 앱이 붙인다(`https://line.me/R/ti/p/~{value}`) |
+| `whatsapp` | WhatsApp | 전화번호 입력 | 국제 형식 전화번호의 숫자만. 주소는 앱이 붙인다(`https://wa.me/{value}`) |
 
-- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram)는 null이다. 요청의 `externalId`는 보지 않는다.
-- 응답에는 이 순서로 온다. 종류마다 하나라 넷까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정).
+- `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram·line·whatsapp)는 null이다. 요청의 `externalId`는 보지 않는다.
+- 응답에는 이 순서로 온다. 종류마다 하나라 여섯까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정). LINE·WhatsApp은 메신저·통화가 주류인 서비스라 연락처로 더했다(#89, 2026-11-10 사용자 결정). 서버는 값만 저장하고 링크는 클라이언트가 붙인다.
 - 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
 - 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
-- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 대소문자는 보낸 그대로 둔다.
+- 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 이메일·전화·Instagram은 대소문자를 보낸 그대로 둔다.
+- LINE은 앞의 `@` 하나, 이어서 `~` 하나도 떼고(둘 뒤의 공백도 지운다)(`@lineid` → `lineid`) 소문자로 바꿔 저장한다. LINE ID가 소문자만 쓰므로 정보를 잃지 않고, 모바일 키보드가 첫 글자를 대문자로 바꿔도 막지 않으려는 것이다.
+- WhatsApp은 `+`, 공백, 하이픈, 괄호를 모두 떼 숫자만 저장한다(`+82 10-1234-5678` → `821012345678`).
 
 #### 형식
 
@@ -194,10 +201,25 @@ MyProfile:
 | `email` | 공백 없는 글자 + `@` 하나 + 점이 든 도메인, 254자까지 | 길이는 RFC 5321의 주소 길이(경로 256자에서 꺾쇠 둘을 뺀 254자). 그 밖의 RFC 5322 문법(따옴표 든 이름 등)은 보지 않는다 |
 | `phone` | 숫자 7~15개, 맨 앞의 `+` 하나, 사이의 공백·하이픈·괄호. 25자까지 | 나라를 가리지 않는다(아래 "정한 것"). 15자리는 국제 번호(E.164)의 최대 길이다. `010-1234-5678`, `01012345678`, `+82 10-1234-5678`, `(02) 123-4567` 모두 받는다 |
 | `instagram` | 영문·숫자·마침표·밑줄 1~30자 | 공식 도움말을 확인하지 못했다(help.instagram.com이 본문을 내려주지 않았다, 2026-11-09). 비공식 안내 두 곳([HandleGrab](https://www.handlegrab.com/blog/instagram-username-rules), [InstaNamez](https://instanamez.com/instagram-username-rules/))이 함께 말하는 문자와 30자만 본다. 마침표를 처음·끝에 두거나 이어 쓸 수 없다는 규칙은 InstaNamez 본문이 공식 도움말에서 확인되지 않는다고 스스로 밝혀 막지 않는다. 두 곳 모두 대소문자를 가리지 않는다고 적는다 |
+| `line` | 영문 소문자·숫자·마침표·하이픈·밑줄 1~30자(대문자는 소문자로 바꾼 뒤 본다) | 문자는 LINE 고객센터 도움말이 말한다: "LINE IDs can only contain lowercase half-width alphanumeric characters, periods (.), hyphens (-), and underscores (_)."([About LINE IDs and how to set, check, and share them](https://help.line.me/line/?contentId=20000126), 2026-11-10 읽음). 길이는 이 도움말에 없다. 4~20자로 알려졌지만 공식으로 확인하지 못해 맞는 값을 막지 않도록 1~30자로 넉넉히 둔다 |
+| `whatsapp` | 숫자 7~15개, 맨 앞은 0이 아님(`[1-9][0-9]{6,14}`). 입력의 `+`·공백·하이픈·괄호는 뗀 뒤 본다 | WhatsApp 도움말(click to chat)이 말하는 `wa.me` 번호 꼴: 국제 형식이고 맨 앞의 0과 `+`, 괄호, 하이픈이 없다. 예로 한국 010-1234-5678은 `821012345678`이다. 길이는 국제 번호(E.164)의 7~15자리를 쓴다(7은 PHONE과 같은 하한이다) |
 | `discord` | 확인하지 않는다 | 디스코드가 준 `username`을 그대로 보여 준다 |
 
 - 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
+- WhatsApp 값이 0으로 시작하면 400이다(국제 형식이 아니다). 오류 문장이 나라 번호부터 넣으라고 안내한다. 서버는 나라 번호를 붙여 주지 않는다(`010-1234-5678`이 한국 번호인지 알 수 없다).
 - 형식을 좁히면 이미 저장한 값을 불러오지 못할 수 있다. 그때는 마이그레이션으로 행을 고친다.
+
+#### LINE·WhatsApp 주소
+
+서버는 값만 저장하고 링크는 클라이언트가 붙인다.
+
+| `type` | 주소 | 비고 |
+| --- | --- | --- |
+| `line` | `https://line.me/R/ti/p/~{LINE ID}` | `/R/` 경로는 LINE이 앱으로 바로 여는 주소로 등록해 둔 묶음이라 앱이 깔려 있으면 앱이 열린다(`line.me/.well-known/apple-app-site-association`과 LINE Developers "Using LINE features with the LINE URL scheme" 문서로 확인). 다만 개인 ID에 `~`를 붙인 꼴이 `/R/`에서 동작하는지는 실기기에서 확인하지 못했다 |
+| `whatsapp` | `https://wa.me/{숫자}` | WhatsApp 공식 도움말 click to chat. 한국 010-1234-5678은 `https://wa.me/821012345678` |
+
+- LINE ID는 사용자가 정한 영문 소문자 ID이고 설정하면 바꾸거나 지울 수 없다(위 도움말). 설정하지 않은 사람은 LINE ID가 없으니 `line` 연락처를 넣을 수 없다.
+- WhatsApp 값은 전화번호라 공개로 켜면 번호가 그대로 남에게 드러난다. 앱은 켜기 전에 안내한다. 이메일·전화와 마찬가지로 본인 확인은 없다.
 
 #### 디스코드
 
@@ -230,7 +252,7 @@ MyProfile:
 | 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
-| 연락처(이메일·전화·Instagram) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
+| 연락처(이메일·전화·Instagram·LINE·WhatsApp) 각각 | 항목의 `public` | `contacts`(만들기·고치기) |
 | 디스코드 연락처 | 항목의 `public` | `PATCH /v1/contacts/discord {public}` |
 
 - 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub와 디스코드도 `false`다.
@@ -280,8 +302,8 @@ https://github.com/login/oauth/authorize?client_id=<GITHUB_CLIENT_ID>&redirect_u
 
 - GitHub는 토큰 교환 실패를 대개 HTTP 200과 본문의 `error`로 준다([오류 목록](https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors): `bad_verification_code`·`redirect_uri_mismatch`·`incorrect_client_credentials`·`unverified_user_email`). `code_verifier`가 빠졌거나 맞지 않으면 400 `invalid_grant`로 온다는 보고도 있다. 그래서 서버는 상태 코드가 아니라 `error` 이름으로 가른다.
 - 같은 GitHub 계정을 여러 Dearby 계정에 연결하는 것은 막지 않는다.
-- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다.
-- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404다. 서버에 GitHub 토큰이 없어 GitHub 쪽 앱 승인은 그대로 남는다. 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
+- 공개 여부 `PATCH /v1/social-links/github {"public": true}`는 200과 바꾼 소셜 링크를 준다. `public`이 빠지면 400, 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다.
+- 끊기 `DELETE /v1/social-links/github`는 204이고 프로필이 없으면 404 `PROFILE_NOT_FOUND`, 연결돼 있지 않으면 404 `SOCIAL_LINK_NOT_CONNECTED`다(이 `code`는 #77에서 붙였다. 그 전에는 `code`가 없었다). GitHub 쪽 앱 승인은 그대로 남는다(연결의 토큰은 서버에 없다). 저장소 가져오기에서 쥔 GitHub App 사용자 토큰이 있으면 끊을 때 바로 폐기한다(아래 "쥔 토큰"). 그 계정으로 받은 저장소 목록과 기여 수의 확인 기록도 끊을 때 지운다(프로젝트에 저장된 값은 그대로다). 사용자는 GitHub Settings > Applications > Authorized OAuth Apps에서 직접 취소할 수 있다(앱별 주소 `https://github.com/settings/connections/applications/<GITHUB_CLIENT_ID>`).
 - 프로필 고치기(`PATCH /v1/profiles/me`)의 `socialLinks`로는 GitHub를 바꾸거나 지우지 못한다. 넣으면 400이다.
 
 ### GitHub OAuth 앱 만들기
@@ -329,6 +351,189 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET` | GitHub OAuth 앱의 Client ID·client secret |
 | `GITHUB_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소와 같은 값 |
 
+
+### GitHub 저장소 목록·가져오기
+
+2026-11-10 사용자 요청(#77): GitHub가 연결돼 있으면 저장소를 가져와 프로젝트 폼에서 골라 넣는다. "비공개나 조직 저장소도 사용자가 선택하면 가져와줘. 민감정보 제외하고." 경로는 둘이다.
+
+| 경로 | 무엇을 주나 | 사용자가 하는 일 |
+| --- | --- | --- |
+| `GET /v1/social-links/github/repositories?page=` | 연결한 계정의 공개 저장소 | 없음(연결만 돼 있으면 된다) |
+| `POST /v1/social-links/github/repositories {code, codeVerifier?, redirectUri}` | 사용자가 Dearby GitHub App에 내어 준 저장소(비공개·조직 저장소 포함) | GitHub App을 설치하며 저장소를 고르고 인가한다 |
+
+응답은 같은 모양이다.
+
+```json
+{"items": [
+  {"fullName": "doyun/moa-ios", "private": false, "owned": true, "fork": false, "createdAt": "2024-02-03T04:05:06Z", "pushedAt": "2026-10-30T12:00:00Z"},
+  {"fullName": "some-org/team-app", "private": true, "owned": false, "fork": false, "createdAt": "2025-01-10T09:00:00Z", "pushedAt": null}
+], "nextPage": null, "truncated": false}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `fullName` | `소유자/저장소`. 프로젝트 본문의 `gitHubRepositories[].fullName`에 그대로 넣는다([프로젝트 API](project.md)) |
+| `private` | 비공개 저장소인지. 공개 목록(GET)에서는 늘 false다 |
+| `owned` | 저장소 소유자가 연결한 계정인지(조직 저장소·남의 저장소면 false). 역할은 사용자가 고르지 않는다. 프로젝트를 저장할 때 서버가 이 값의 기록과 세기 기록으로 정한다([프로젝트 API](project.md) "저장소의 역할") |
+| `fork` | 포크한 저장소인지 |
+| `createdAt` | 저장소를 만든 시각(GitHub `created_at`). 포크는 포크한 시각이지 원본을 만든 시각이 아니다 |
+| `pushedAt` | 마지막 push 시각(GitHub `pushed_at`). 아직 push가 없으면 null |
+| `nextPage` | GET의 다음 쪽 번호. 마지막 쪽이면 null이고 POST는 늘 null이다 |
+| `truncated` | POST가 상한이나 기한에 걸려 일부만 읽었으면 true(아래 "비공개·조직 저장소"). GET은 늘 false다 |
+
+- 민감정보 제외: 서버는 GitHub 응답에서 위 여섯 칸만 읽어 준다. 설명·주제·언어·기본 브랜치·주소·별 수는 싣지 않는다. 목록은 본인에게만 준다(다른 사용자·공개용 프로필 응답에 섞이지 않는다). 저장소 이름은 서버에 글자로 저장하지 않는다. 서버는 돌려준 저장소마다 이름의 해시(서버 비밀로 만든 HMAC)와 `owned`, 확인 시각만 확인 기록으로 7일 동안 남긴다(#82, [프로젝트 API](project.md) "확인 기록"). 사용자가 고르지 않은 저장소도 해시로는 남는다. 기록은 응답으로 나가지 않고 그 사용자의 프로젝트를 저장할 때 서버만 읽는다. 사용자가 고른 것만 프로젝트 저장 본문으로 들어온다. 저장소 이름과 GitHub 토큰은 로그에 남기지 않는다(상태 코드·오류 이름·개수만). 가져오기(POST)가 받은 GitHub 토큰은 DB에 넣지 않고 서버 메모리에만 최대 10분 쥔다(아래 "쥔 토큰").
+- `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때 쓰는 근거일 뿐이고 확인된 작업 기간이 아니다. 시각은 ISO 8601이고 GitHub가 준 그대로 UTC(`Z`)다.
+- 프로젝트를 저장할 때 서버는 최근 7일 안에 이 사용자에게 돌려준 목록(GET·POST 어느 쪽이든)의 `owned`와 기여 수 세기의 기록으로 저장소의 역할과 `verified`를 정한다([프로젝트 API](project.md) "저장소의 역할"). 목록에 있었다는 것만으로는 `verified`가 되지 않는다: 내 계정의 저장소면 `OWNER`, 남의 저장소·조직 저장소는 세어서 커밋이나 PR이 있어야 `CONTRIBUTOR`다. GitHub 연결을 끊으면 그 계정으로 받은 목록과 기여 수의 기록은 바로 지운다(다른 계정으로 다시 연결한 뒤 옛 계정의 숫자와 소유 여부가 섞이지 않게). 프로젝트에 저장된 값은 스스로 내려가지 않는다.
+- 비공개 저장소의 이름은 프로젝트에 넣으면 프로젝트의 일부로 저장된다. 지금 프로젝트는 주인만 본다. 다른 사람에게 보이기를 붙일 때 비공개 저장소를 어떻게 보일지 정해야 한다(#77 보고의 선택지).
+
+#### 공개 저장소: GET /v1/social-links/github/repositories?page=
+
+- GitHub 연결은 scope 없이 인가받고 토큰을 저장하지 않는다(위 "서버가 하는 일"). 그래서 사용자 토큰 대신 연결의 OAuth 앱 client id·client secret(Basic 인증)으로 공개 정보만 읽는다. GitHub 문서: "OAuth apps can also use their client ID and client secret to fetch public data", 한도는 앱마다 시간당 5000번이고 인증 없는 요청은 IP마다 시간당 60번이다([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), 2026-11-10 확인).
+- 서버가 하는 일: 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾고(`GET /user/{account_id}`, "takes their durable user ID instead of their login, which can change over time", [Users](https://docs.github.com/en/rest/users/users)), 그 이름으로 `GET /users/{username}/repos?type=all&sort=pushed&per_page=100&page=`를 부른다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user), "Lists public repositories for the specified user"). 저장한 사용자 이름을 바로 쓰지 않는 까닭: GitHub에서 이름을 바꾸면 옛 이름을 다른 사람이 가져갈 수 있다. 요청 하나에 GitHub 호출이 두 번이다.
+- `page`는 1부터이고 빼면 1이다. 한 쪽은 100개까지, 최근에 push한 순서다. `nextPage`는 다음 쪽 번호이고 마지막 쪽이면 null이다(GitHub `Link` 헤더의 `rel="next"`).
+- `type=all`로 부른다. 소유하지 않은 공개 저장소(`owned: false`: 협력자로 들어간 저장소, 조직 저장소)가 어디까지 오는지는 GitHub 문서에 없어 확인하지 못했다. 저장한 GitHub 사용자 이름(`socialLinks`의 `username`)은 이 호출로 바뀌지 않는다.
+- 캐시는 두지 않았다. GitHub 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429 `GITHUB_RATE_LIMITED`다. 사용자마다의 횟수 제한은 아래 "오류".
+
+#### 비공개·조직 저장소: POST /v1/social-links/github/repositories
+
+GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는 없고 넣지 않는다)을 쓴다. Issues·Pull requests 읽기는 기여 수 세기(아래 "GitHub 기여 수", #84) 때문에 더했고 목록에는 Metadata만 쓴다. 근거(2026-11-10, docs.github.com):
+
+- OAuth 앱으로 비공개 저장소를 보려면 `repo` scope뿐이다: "Grants full access to public and private repositories including read and write access to code, commit statuses, repository invitations, collaborators, deployment statuses, and repository webhooks"([Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)). 이름만 읽는 scope는 없다. 조직이 OAuth 앱 접근 제한을 켰으면 승인받지 않은 OAuth 앱은 조직의 비공개 자원을 읽지 못한다([About OAuth app access restrictions](https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions)).
+- GitHub App은 권한을 잘게 고르고 사용자가 저장소를 고른다: "GitHub Apps are preferred to OAuth apps because they use fine-grained permissions, give more control over which repositories the app can access, and use short-lived tokens"([Differences between GitHub Apps and OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps)). 사용자 토큰은 "can only access resources that both the user and app can access"([Generating a user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)).
+- 확인하지 못한 것: Metadata 읽기 권한만으로 비공개 저장소의 이름·`private`·`fork`·`created_at`·`pushed_at`·`owner`가 온다는 직접 문장과 Metadata만으로는 코드를 읽지 못한다는 직접 문장(코드는 별도 권한 "Contents"라고만 적혀 있다). 실제 GitHub App으로 확인해야 한다.
+
+흐름:
+
+1. 사용자가 Dearby GitHub App을 설치한다(`https://github.com/apps/<앱 이름>/installations/new`). 계정(개인·조직)을 고르고 "All repositories" 또는 "Only select repositories"로 저장소를 고른다. 조직은 소유자가 설치하고, 멤버가 고르면 소유자에게 설치 요청이 간다([Installing a GitHub App from a third party](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party)). 앱에서 "Request user authorization (OAuth) during installation"을 켜 두면 설치 직후 2번으로 이어진다.
+2. 앱·웹이 GitHub 연결과 같은 PKCE 흐름으로 인가 code를 받는다. 주소는 같고 `client_id`만 GitHub App의 것(`GITHUB_APP_CLIENT_ID`)이다. GitHub App은 scope를 쓰지 않는다. 이미 인가한 사용자는 화면 없이 바로 돌아온다.
+3. `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}`를 부른다. 본문은 GitHub 연결과 같은 모양이고 `redirectUri`는 `GITHUB_APP_REDIRECT_URIS` 중 하나다. 설치 화면에서 바로 돌아온 code는 `codeVerifier` 없이 보낸다(아래 "설치 화면에서 돌아온 code").
+4. 서버: code를 사용자 토큰으로 바꾼다 → `GET /user`의 id가 연결한 GitHub 계정과 같은지 본다 → `GET /user/installations` → 설치마다 `GET /user/installations/{installation_id}/repositories`([Installations](https://docs.github.com/en/rest/apps/installations)) → 목록을 읽은 토큰을 서버 메모리에 쥔다(아래 "쥔 토큰". 목록을 읽지 못해 실패로 돌리면 쥐지 않고 바로 폐기한다).
+5. 200과 목록. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다(`nextPage`는 늘 null). 설치한 곳이 없으면 빈 목록이다(화면은 1번의 설치 주소로 안내한다).
+
+- 한 요청이 오래 붙잡히지 않게 끊는다: 설치는 앞에서 20곳까지, 설치마다 저장소 500개(5쪽)까지, 모두 합쳐 1000개까지, 목록 읽기를 시작한 지 20초까지(20초가 지나면 다음 GitHub 호출을 하지 않는다. 하고 있던 호출은 끝나기를 기다리므로 응답은 호출 하나의 시간 제한만큼 더 걸릴 수 있다). 어느 하나에 걸리면 그때까지 모은 것을 200으로 주고 `truncated`를 true로 싣는다. 502로 하지 않는 까닭: code가 1회용이라 실패로 돌리면 사용자가 다시 인가해야 한다. 화면은 `truncated`면 "일부만 가져왔다"고 알리고 목록에 없는 저장소는 직접 입력하게 한다.
+- 정지되거나 지워진 설치(그 설치의 저장소 호출이 403·404)는 건너뛰고 나머지를 준다. 이때는 `truncated`가 아니다. 인증 실패(401)와 GitHub 한도는 전체 실패다(502, 429).
+
+- 토큰은 DB에 저장하지 않는다. 다시 가져오려면 2번부터 다시 한다. GitHub 쪽 설치와 승인은 사용자가 GitHub Settings > Applications에서 지운다.
+- 저장소를 더 고르거나 빼는 것도 GitHub의 설치 설정에서 한다. 사용자가 GitHub App에 내어 주지 않은 저장소는 이 목록에 오지 않는다.
+
+#### 설치 화면에서 돌아온 code
+
+2026-11-10 사용자 결정(#84): GitHub App에 "Request user authorization (OAuth) during installation"을 켜 두었으므로, 사용자가 설치 화면(`https://github.com/apps/<앱 이름>/installations/new`)을 마치면 GitHub가 곧바로 인가를 시작하고 콜백 주소로 `code`를 돌려준다("GitHub will start the web application flow immediately after a user installs your app", "GitHub will redirect the user to the first callback URL in your app settings, and provide a `code` query parameter", [Generating a user access token for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)). 이 code로 바로 가져오면 사용자가 인가를 한 번 더 거치지 않는다.
+
+- 이 인가는 우리가 연 인가 요청(`login/oauth/authorize`)이 아니라 GitHub가 시작한다. 그래서 `code_challenge`를 실을 수 없고 PKCE가 없다. `codeVerifier`는 선택 칸이다: 없으면 서버가 토큰 교환에 `code_verifier`를 넣지 않고, 있으면 지금처럼 넣는다. 형식 검사(43~128자)는 값이 있을 때만 한다. GitHub 문서에서 `code_verifier`는 필수가 아니다("Strongly recommended", 인가 요청에 `code_challenge`를 보냈을 때만 필요하다. 같은 문서).
+- `redirectUri`는 그대로 필수다. GitHub가 돌려보낸 콜백 주소(앱 설정의 첫 번째 Callback URL)를 보내고 `GITHUB_APP_REDIRECT_URIS`에 있어야 한다. 교환의 `redirect_uri`는 문서에서 선택 칸이고, 설치에서 시작한 인가의 code와 맞지 않을 때 GitHub가 어떻게 답하는지는 확인하지 못했다(거절하면 400 `GITHUB_CODE_INVALID`다).
+- 나머지는 같다: 인가한 계정이 연결한 계정과 다르면 409 `GITHUB_ACCOUNT_MISMATCH`, 목록을 읽은 토큰을 쥐고, 돌려준 저장소를 기록한다.
+- 위험과 막는 법: PKCE가 없으면 code를 가로챈 쪽이나 남이 자기 code를 끼워 넣는 요청(로그인 CSRF)을 `code_verifier`로 걸러 낼 수 없다.
+    * 웹은 `state`로 자기가 시작한 설치인지 확인해야 한다. 설치 주소에 `state`를 실을 수 있다("you can include a `state` query parameter in the installation URL to preserve the state of the application page", 예: `https://github.com/apps/<app name>/installations/new?state=AB12t`, [Sharing your GitHub App](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app)). 웹은 무작위 `state`를 만들어 두고 콜백의 `state`가 같을 때만 code를 서버에 보낸다. 같지 않거나 없으면 버리고 2번의 PKCE 인가로 다시 받는다.
+    * 다만 그 `state`가 설치 뒤 인가를 거친 콜백에 그대로 실려 오는지는 문서에 직접 문장이 없다(문서는 "return people back to that state after they install, authenticate, or accept updates"라고만 적는다). 실제 GitHub App으로 확인해야 하고, 실려 오지 않으면 이 경로는 쓰지 말고 지금처럼 PKCE 인가로 다시 받는다.
+    * 서버는 code의 계정이 로그인한 사용자가 연결한 GitHub 계정과 다르면 409로 거절한다. 남의 GitHub 계정의 code를 끼워 넣어도 목록이 나가거나 토큰이 쥐어지지 않는다. 같은 GitHub 계정의 code를 끼워 넣는 경우는 서버가 가를 수 없다(결과는 본인 저장소 목록이다).
+    * `codeVerifier`를 빼도 되는 것은 이 경로뿐이다. GitHub 연결(`POST /v1/social-links/github`)과 로그인은 그대로 PKCE가 필수다.
+- 콜백에는 `installation_id`·`setup_action`도 함께 올 수 있다. 서버는 받지 않는다. `installation_id`는 꾸며 보낼 수 있는 값이라("Bad actors can hit this URL with a spoofed `installation_id`", [About the setup URL](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)) 서버는 늘 사용자 토큰으로 설치 목록을 다시 읽는다.
+
+#### 쥔 토큰
+
+2026-11-10 사용자 결정(#84): 가져오기(POST)가 받은 GitHub App 사용자 토큰을 요청 안에서 바로 폐기하지 않고, 기여 수를 셀 수 있게 잠깐 쥔다. #77에서는 요청 안에서 폐기했다. 쥔 토큰은 비공개·조직 저장소를 세게 해 주고, 공개 저장소도 서버가 나눠 쓰는 한도 대신 그 사용자 자신의 GitHub 한도로 세게 해 준다.
+
+- 서버 메모리에만 둔다. DB와 로그에 넣지 않는다. 사용자마다 하나다.
+- 쥐는 시간은 가져온 때부터 최대 10분이다. 그동안 기여 수 세기가 여러 번 쓴다. 비공개 저장소를 하나 센 뒤 더 골라도 다시 인가받지 않게 하려는 것이다(세고 나서 폐기하지 않는다). 세기 요청은 시작할 때 한 번만 쥔 토큰을 찾고 기한도 그때 한 번만 본다. 그때 기한 안이면 그 요청이 끝날 때까지 쓰므로(요청 하나는 20초 남짓까지) 10분을 조금 넘겨 쓰일 수 있고, 그 사이 폐기되면 남은 호출은 앱 자격으로 되돌아간다. 10분이 지난 토큰은 새 요청에 쓰지 않고, 10초마다 도는 점검이 GitHub에 폐기를 요청한다(`DELETE /applications/{client_id}/token`, [OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications). 승인은 지우지 않아 다음 인가는 바로 된다).
+- 그 전에 폐기하는 때: 같은 사용자가 새로 가져왔을 때(옛 것), GitHub 연결을 끊을 때(`DELETE /v1/social-links/github`), 탈퇴할 때(`DELETE /v1/users/me`), 연결한 GitHub 계정이 달라졌을 때(아래), 서버가 정상으로 내려갈 때.
+- 가져오기가 GitHub에서 목록을 읽는 사이 연결을 끊었거나 다른 계정으로 바꿨으면, 가져오기는 방금 쥔 토큰을 폐기하고 404 `SOCIAL_LINK_NOT_CONNECTED`로 끝난다(목록도 기록도 주지 않는다). 끊은 뒤에 토큰이 남지 않게 하려는 것이다.
+- 서버가 내려갈 때는 쥔 토큰의 폐기 요청을 동시에 보내고 모두 합쳐 5초까지만 기다린다. 그 안에 끝나지 못한 것은 포기하고 만료(8시간)에 맡긴다. 종료를 그 이상 붙잡지 않는다.
+- 쥔 토큰은 가져온 때 연결돼 있던 GitHub 계정의 것으로만 쓴다. 쥔 토큰의 계정이 지금 연결한 계정과 다르면 세기가 쓰지 않고 폐기한다(연결을 끊을 때 이미 폐기하므로 안전망이다).
+- 폐기 요청이 실패해도 다시 시도하지 않는다(상태 코드만 로그에 남는다). 서버가 죽어서 내려가면 폐기하지 못한다. 어느 쪽이든 GitHub App 사용자 토큰은 8시간 뒤 만료된다.
+- 서버를 다시 띄우면 쥔 토큰은 없다. 인스턴스가 여럿이면 가져오기를 받은 인스턴스만 쥐고 있어 다른 인스턴스로 간 세기는 토큰이 없는 것으로 본다(지금은 하나다).
+- 이 토큰으로 서버가 하는 일은 기여자 목록과 이슈·PR 검색의 개수 읽기뿐이다. 앱에 Contents 권한이 없어 코드는 읽지 못한다. Issues·Pull requests 읽기 권한으로 이슈·PR의 내용도 읽을 수 있지만 서버는 `total_count`만 읽고 본문은 읽지도 남기지도 않는다.
+
+#### GitHub 기여 수: POST /v1/social-links/github/contributions
+
+2026-11-10 사용자 결정(#84): 프로젝트의 GitHub 저장소마다 내가 한 커밋 수·이슈 수·PR 수를 서버가 GitHub에서 받아 돌려주고 기록한다. 저장소 전체의 수가 아니라 연결한 GitHub 계정의 수다. 프로젝트를 저장하면 기록한 숫자가 저장소에 붙는다([프로젝트 API](project.md) "기여 수"). 클라이언트가 숫자를 보내는 경로는 없다.
+
+```json
+{"fullNames": ["doyun/moa-ios", "some-org/team-app", "doyun/typo"]}
+```
+
+```json
+{"items": [
+  {"fullName": "doyun/moa-ios", "commitCount": 214, "issueCount": 12, "pullRequestCount": 31, "importRequired": false},
+  {"fullName": "some-org/team-app", "commitCount": 40, "issueCount": null, "pullRequestCount": 7, "importRequired": false},
+  {"fullName": "doyun/typo", "commitCount": null, "issueCount": null, "pullRequestCount": null, "importRequired": true}
+]}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `fullNames` | 셀 저장소의 `소유자/저장소`. 1개부터 10개(프로젝트 하나의 저장소 상한)까지, 모양은 프로젝트 본문의 `fullName`과 같다. 같은 저장소를 두 번 넣으면(대소문자 무시) 한 번만 센다 |
+| `items[].fullName` | 보낸 그대로(보낸 순서) |
+| `items[].commitCount` | 그 저장소의 기여자 목록에서 연결한 계정의 커밋 수. 목록에 없으면 0, 빈 저장소도 0. 얻지 못하면 null |
+| `items[].issueCount`·`pullRequestCount` | 그 저장소에서 연결한 계정이 작성한 이슈 수·PR 수(열린 것과 닫힌 것 모두). 얻지 못하면 null |
+| `items[].importRequired` | 쥔 토큰으로도(없으면 건너뛴다) OAuth 앱 자격으로도 보이지 않는 저장소면 true이고 숫자 셋은 null이다. 가져오기(`POST …/repositories`)를 하고 10분 안에 세면 된다(그 10분 동안은 여러 번 셀 수 있다). 없는 저장소, GitHub App에 내어 주지 않은 저장소, 넘겼거나 이름을 바꾼 저장소의 옛 이름도 true로 온다(서버는 비공개와 없음을 가를 수 없다). 다만 쥔 토큰이 한도나 403으로 막혀 앱 자격으로 넘어간 저장소는 앱 자격에 보이지 않아도 false다(비공개 저장소일 수 있어 다시 가져오라고 하지 않는다). 이때는 커밋 수만 null이고, 이슈·PR 수는 쥔 토큰의 검색으로 올 수 있다 |
+
+- `importRequired`는 보낸 저장소의 순서에 따라 달라질 수 있다: 앞 저장소에서 쥔 토큰이 한도나 403으로 막히면 뒤 저장소는 그 토큰으로 부르지 않으므로, 뒤에 있는 비공개 저장소는 false에 커밋 수 null로 온다(막히지 않았다면 세어졌을 저장소다. 잠시 뒤 다시 세면 된다).
+- 서버는 세기에서 리디렉션을 따라가지 않는다. 넘겼거나 이름을 바꾼 저장소의 옛 이름(GitHub가 301로 새 주소에 잇는다)은 없는 저장소로 본다. 새 이름으로 넣어야 한다([프로젝트 API](project.md) "저장소의 역할"의 한계).
+- 숫자를 얻지 못한 칸은 null이고 전체는 200이다. null이 되는 때: 그 저장소를 볼 수 없다(`importRequired`), GitHub가 그 호출에 실패나 한도로 답했다, 기여자 목록이 3쪽(300명) 안에 끝나지 않았다, 검색 응답의 `incomplete_results`가 true였다(GitHub가 시간 안에 다 세지 못해 `total_count`가 실제보다 작을 수 있다), 서버 전체 예산이 다 찼다(아래), 저장소를 세기 시작한 지 20초가 지났다(1번의 사용자 조회에 걸린 시간은 이 20초에 들지 않고 따로다. 그래서 응답은 사용자 조회 시간과 하고 있던 호출 하나의 시간 제한만큼 더 걸릴 수 있다). 한 요청에서 한 자격이 한도에 걸리거나 403을 받은 종류(기여자 목록, 검색)는 그 요청의 남은 저장소에서 그 자격으로 더 부르지 않는다(403은 한도 헤더가 없어도 그렇다. 권한이 모자라거나 GitHub가 막은 것이라 다시 불러도 같다). 앱 자격이 그렇게 막히면 그 칸은 null이다.
+- 숫자를 하나라도 얻은 저장소는 서버가 (사용자, 저장소 이름의 해시, 센 시각, 숫자 셋, 그 저장소의 소유 계정이 연결한 계정인지)로 7일 동안 기록한다. 소유 계정인지는 저장소가 보였고 `fullName`의 소유자 부분이 연결한 계정의 지금 이름과 같은지로 정하고(응답에는 싣지 않는다), 프로젝트를 저장할 때 역할을 정하는 데 쓴다([프로젝트 API](project.md) "저장소의 역할"). 다시 세면 얻은 칸만 새 숫자로 바꾸고 센 시각을 새로 한다. 얻지 못한 칸(null)은 앞서 기록한 숫자를 덮지 않는다(응답에는 그 칸이 null로 나가지만 기록에는 앞의 숫자가 남아 저장할 때 붙는다). 다만 앞선 기록이 7일을 지났으면(아직 지워지지 않았을 뿐이다) 그 숫자는 버리고 얻지 못한 칸을 null로 둔다. 옛 숫자의 수명이 새 시각으로 늘어나지 않게 하려는 것이다. 셋 다 얻지 못한 저장소는 기록을 건드리지 않는다(앞서 센 기록과 시각이 그대로 남는다). 기록하지 못해도(DB 오류) 숫자는 200으로 돌려주고, 그때는 저장해도 붙지 않는다.
+- 서버가 하는 일(저장소마다 차례로, 동시에 부르지 않는다):
+    1. 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾는다(`GET /user/{account_id}`, 공개 목록과 같다. 요청마다 한 번).
+    2. 커밋 수: `GET /repos/{owner}/{repo}/contributors?per_page=100&page=`를 넘기며 `id`가 연결한 계정인 항목의 `contributions`를 읽는다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repository-contributors): "sorts them by the number of commits per contributor in descending order"). 3쪽(300명)까지 본다. 커밋이 많은 순서라 그 안에 없으면 수를 모르는 것으로 둔다(null). 요청 하나가 앱 자격의 한도를 너무 많이 쓰지 않게 하려는 것이다(GitHub가 계정으로 이어 주는 것은 앞 500개 작성자 이메일까지다). 권한은 Metadata 읽기다([Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) "Repository permissions for Metadata"). Contents 권한이 필요한 커밋 목록(`GET /repos/{owner}/{repo}/commits`)은 쓰지 않는다.
+    3. 이슈 수·PR 수: `GET /search/issues?q=repo:{소유자/저장소} author:{사용자 이름} is:issue&per_page=1`과 `is:pull-request`를 따로 불러 `total_count`만 읽는다([Search](https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests)). 따로 부르는 까닭: GitHub App 사용자 토큰은 "Requests that don't include the is:issue or is:pull-request qualifier will receive an HTTP 422 Unprocessable Entity response", "you can't retrieve a combination of issues and pull requests in a single query". 볼 수 없는 저장소를 `repo:`에 넣으면 422 "Validation Failed"가 와서 null이 된다.
+- 인증 순서(2026-11-10 사용자 결정: 서버가 나눠 쓰는 한도 대신 되도록 그 사용자 자신의 GitHub 한도를 쓴다):
+    * 쥔 토큰이 있으면(같은 계정, 기한 안) 공개 저장소를 포함한 모든 저장소의 2번과 3번을 그 토큰으로 먼저 부른다.
+    * 그 토큰으로 얻을 수 없으면 그 저장소(그 칸)만 공개 목록(GET)과 같은 OAuth 앱 자격(client id·client secret의 Basic 인증)으로 다시 부른다. 얻을 수 없는 때: 보이지 않는다(404·422), 인증이 거절됐다(401·403), 그 사용자의 한도에 걸렸다. 5xx와 시간 초과는 다시 부르지 않고 null이다.
+    * 쥔 토큰이 없으면 앱 자격으로만 센다. GitHub App을 설치하지 않아도 공개 저장소는 센다.
+    * 앱 자격으로도 기여자 목록이 404면 `importRequired`다.
+    * 응답은 어느 자격으로 셌는지 알리지 않는다. 서버 로그에 요청마다 사용자 토큰으로 센 저장소 수, 앱 자격으로 센 저장소 수, 앱 자격으로 되돌아간 횟수만 남는다(되돌아가기로 이어진 404·422·403 응답 하나하나는 debug다).
+    * GitHub App 사용자 토큰으로 앱을 설치하지 않은 공개 저장소를 읽을 수 있는지는 실제 GitHub에서 확인하기 전이다. 안 되면 앱 자격으로 되돌아가므로 결과는 같고, 그 저장소마다 호출이 한 번(검색은 두 번) 더 든다.
+- 한계는 [프로젝트 API](project.md) "기여 수"에 있다: 기본 브랜치의 커밋만, 이메일이 GitHub 계정에 연결되지 않은 커밋은 빠짐, 센 시점의 값.
+
+GitHub 한도(2026-11-10, docs.github.com)와 서버가 막는 것:
+
+- 검색: "For authenticated requests, you can make up to 30 requests per minute for all search endpoints except for the Search code endpoint", 인증 없는 요청은 분당 10번([Search](https://docs.github.com/en/rest/search/search#rate-limit)). 기여자 목록과 사용자 조회는 일반 한도다: OAuth 앱 자격은 앱마다 시간당 5000번, GitHub App 사용자 토큰은 그 사용자의 한도([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)).
+- 요청 하나의 GitHub 호출은 사용자 조회 1번(앱 자격), 저장소마다 기여자 목록 1~3번과 검색 2번이다(사용자 토큰으로 얻지 못해 앱 자격으로 되돌아가면 그만큼 더). 앱 자격으로만 세면 저장소 10개에 일반 호출이 31번까지, 검색이 20번이다.
+- OAuth 앱 자격의 한도는 이 서버의 모든 사용자가 나눠 쓴다. 그래서 세기가 앱 자격으로 보내는 호출에 서버 전체 예산을 둔다. 검색은 최근 1분에 30번, 일반 호출(사용자 조회와 기여자 목록)은 최근 1시간에 1500번이다(시간당 5000번의 30%. 나머지는 공개 저장소 목록이 쓴다). 넘는 칸은 GitHub를 부르지 않고 null로 두고, 사용자 조회에서 넘으면 429 `GITHUB_RATE_LIMITED`다. 화면은 잠시 뒤 다시 세게 한다. 서버 메모리에 세므로 인스턴스가 여럿이면 인스턴스마다 따로 센다. 사용자 토큰으로 보내는 호출은 이 예산에 세지 않는다.
+- 쥔 토큰의 호출은 그 사용자의 한도(검색은 분당 30번)다. 서버는 따로 세지 않는다. 1분 안에 저장소를 여럿 거듭 세어 넘으면 GitHub가 한도로 답하고, 그 요청의 남은 검색은 앱 자격(위 예산 안)으로 간다.
+- 사용자마다의 횟수 제한: 세기는 한 사용자가 10분에 5번까지다(429 `GITHUB_CONTRIBUTIONS_RATE_LIMITED`). 요청 하나가 GitHub를 많이 불러 저장소 목록·가져오기(10분에 30번)와 따로, 더 적게 센다. 연결·프로필 확인을 지난 호출을 성공·실패 가리지 않고 세고, 서버 메모리에 센다.
+- 확인하지 못한 것(실제 GitHub를 부르지 않았다. 가짜 서버로만 확인): OAuth 앱 자격(Basic)의 검색이 "인증한 요청"(분당 30번)으로 세어지는지, 검색에 필요한 GitHub App 권한(문서는 "have access to the repositories in your search queries"라고만 적고 권한 표에 `GET /search/issues`가 없다. 비공개 저장소의 이슈·PR 검색에 Issues·Pull requests 읽기가 쓰인다고 보고 권한을 더했다), GitHub App 사용자 토큰으로 앱을 설치하지 않은 공개 저장소를 읽을 수 있는지(안 되면 앱 자격으로 되돌아간다), 기여자 목록이 기본 브랜치 기준이라는 문장. 권한이 모자라 검색이 실패하면 그 칸만 null이다.
+
+| 상태·`code` | 언제 | 화면 |
+| --- | --- | --- |
+| 400 | `fullNames`가 없거나 비었거나 10개를 넘음, 모양이 틀린 이름(`detail`에 `fullNames[0]`) | |
+| 404 `PROFILE_NOT_FOUND`·`SOCIAL_LINK_NOT_CONNECTED` | 프로필이 없다, GitHub가 연결돼 있지 않다 | 연결하고 세기 |
+| 404 `GITHUB_ACCOUNT_NOT_FOUND` | 연결한 GitHub 계정이 없어졌다(사용자 조회가 404) | 다시 연결 |
+| 429 `GITHUB_CONTRIBUTIONS_RATE_LIMITED` | 한 사용자가 세기를 10분에 5번 넘게 불렀다(목록·가져오기와 따로 센다). GitHub를 부르지 않는다. `detail`은 "GitHub 기여 수를 너무 자주 세었습니다. 잠시 뒤 다시 시도해 주세요" | 잠시 뒤 다시 |
+| 429 `GITHUB_RATE_LIMITED` | 사용자 조회가 GitHub 한도나 서버의 앱 자격 예산에 걸렸다(저장소마다의 한도는 그 칸만 null이다) | 잠시 뒤 다시 |
+| 502 | 사용자 조회에서 GitHub가 응답하지 않거나 그 밖의 오류 | 잠시 뒤 다시 |
+| 503 `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있다(GitHub App 설정만 비어 있으면 세기는 되고 비공개 저장소가 `importRequired`다) | 버튼을 숨긴다 |
+
+#### 오류
+
+저장소 목록(GET)·가져오기(POST)의 오류다.
+
+| 상태·`code` | 언제 | 화면 |
+| --- | --- | --- |
+| 400 | GET의 `page`가 1보다 작거나 숫자가 아님, POST 본문 형식이 틀림(`codeVerifier`는 없어도 되고 있으면 43~128자), `redirectUri`가 허용 목록에 없음 | |
+| 400 `GITHUB_CODE_INVALID` | POST: GitHub가 code를 거절(`bad_verification_code`·`redirect_uri_mismatch`·`invalid_grant`) | 인가를 다시 받는다 |
+| 404 `PROFILE_NOT_FOUND` | 프로필이 없다 | |
+| 404 `SOCIAL_LINK_NOT_CONNECTED` | GitHub가 연결돼 있지 않다. POST: 목록을 읽는 사이 연결을 끊었거나 다른 계정으로 바꿨다 | 연결하고 가져오기 |
+| 404 `GITHUB_ACCOUNT_NOT_FOUND` | GET: 연결한 GitHub 계정이 없어졌다(GitHub 404) | 다시 연결 |
+| 409 `GITHUB_ACCOUNT_MISMATCH` | POST: 인가한 GitHub 계정이 연결한 계정과 다르다 | 연결한 계정으로 다시 인가 |
+| 429 `GITHUB_REPOSITORIES_RATE_LIMITED` | 한 사용자가 GET·POST를 합쳐 10분에 30번 넘게 불렀다(기여 수 세기는 따로 센다). GitHub를 부르지 않는다 | 잠시 뒤 다시 |
+| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다) | 잠시 뒤 다시 |
+| 502 | GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류 | 잠시 뒤 다시 |
+| 503 `PROVIDER_DISABLED` | GET: GitHub 연결 설정이 비어 있다. POST: GitHub App 설정(`GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`·`GITHUB_APP_REDIRECT_URIS`)이 비어 있다 | 그 버튼을 숨긴다 |
+
+- 사용자마다의 횟수 제한(10분에 30번, 목록·가져오기 합쳐)은 한 사용자의 반복 호출이 앱 전체의 GitHub 한도를 태우지 않게 하려는 것이다. 서버 메모리에 세고 연결·프로필 확인을 지난 호출을 성공·실패 가리지 않고 센다. 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
+
+#### GitHub App 만들기
+
+GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer settings > GitHub Apps > New GitHub App).
+
+1. 이름(설치 주소 `github.com/apps/<이름>`에 쓰인다), Homepage URL.
+2. Callback URL: 앱·웹이 인가에 쓰는 주소(`GITHUB_APP_REDIRECT_URIS`와 같은 값).
+3. "Request user authorization (OAuth) during installation" 켜기. Webhook은 끈다(Active 해제).
+4. Permissions: Repository permissions의 Metadata·Issues·Pull requests를 Read-only로. 다른 권한은 고르지 않는다(Contents를 고르지 않아야 코드를 읽지 못한다). Issues·Pull requests는 기여 수 세기(#84)에 쓴다. 권한을 더하면 이미 설치한 사용자·조직은 GitHub에서 새 권한을 승인해야 그 설치에 적용된다.
+5. Where can this GitHub App be installed: Any account(다른 사용자와 조직이 설치할 수 있어야 한다).
+6. 만든 뒤 Client ID와 새로 만든 Client secret을 서버 환경의 `GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`에 넣는다. 앱·웹은 Client ID와 앱 이름을 빌드 설정으로 가진다.
+
 ## 핸들
 
 핸들은 프로필 주소에 쓰인다: API `/v1/profiles/{핸들}`, 웹 페이지 `/users/{핸들}`(조직 웹 페이지 `/organizations/{id}`와 나뉘어 서로 겹치지 않는다). 만들 때와 바꿀 때 같은 규칙을 쓴다.
@@ -342,6 +547,7 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
+| 400 | `GITHUB_CODE_INVALID` | 저장소 가져오기: GitHub가 인가 code를 거절 |
 | 400 | `HANDLE_INVALID` | 형식이 틀림(빈 값·null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 409 | `HANDLE_TAKEN` | 사용 중 |
@@ -397,21 +603,21 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
-- 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 탈퇴한 사용자(복구하면 다시 보인다), 바꾸기 전의 옛 핸들도 404다.
+- 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 탈퇴한 사용자, 바꾸기 전의 옛 핸들도 404다.
 - 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 공개용 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었다. `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
 | `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`는 비우고 공개 여부는 끈다) |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
-| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
+| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
-- 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴와 복구"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 복구하면 그대로 보인다.
+- 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 탈퇴는 되돌릴 수 없어 다시 보이지 않는다(#71).
 - 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·직업·소개·공개 여부, 소셜 링크·링크·연락처 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
 
@@ -419,16 +625,22 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결의 허용하지 않은 `redirectUri`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음, 연락처 공개 여부의 `public`이 빠짐 |
+| 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
 | 404 | `PROFILE_NOT_FOUND` | 내 프로필을 아직 만들지 않음, 그 핸들의 프로필이 없음, 프로필 없이 GitHub 연결·공개 여부·끊기, 프로필 없이 디스코드 연락처 공개 여부 |
-| 404 | | 끊거나 공개 여부를 바꾸려는 GitHub가 연결돼 있지 않음, 공개 여부를 바꾸려는 디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못함 |
+| 404 | `SOCIAL_LINK_NOT_CONNECTED` | 끊거나 공개 여부를 바꾸거나 저장소를 불러오려는 GitHub가 연결돼 있지 않음 |
+| 404 | `GITHUB_ACCOUNT_NOT_FOUND` | 저장소 목록: 연결한 GitHub 계정이 없어짐 |
+| 404 | | 공개 여부를 바꾸려는 디스코드가 연결돼 있지 않거나 사용자 이름을 아직 받지 못함 |
 | 405 | | `PUT /v1/profiles/me`처럼 없는 메서드 |
 | 409 | `PROFILE_ALREADY_EXISTS` | 프로필이 이미 있는데 만들기 |
 | 409 | `HANDLE_TAKEN` | 다른 사람이 쓰는 핸들 |
 | 409 | `SOCIAL_LINK_ALREADY_CONNECTED` | 다른 GitHub 계정이 이미 연결돼 있음(먼저 끊는다) |
-| 502 | | GitHub(토큰 교환·사용자 조회)가 응답하지 않거나 예상하지 못한 오류 |
-| 503 | `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있음 |
+| 409 | `GITHUB_ACCOUNT_MISMATCH` | 저장소 가져오기: 인가한 GitHub 계정이 연결한 계정과 다름 |
+| 429 | `GITHUB_REPOSITORIES_RATE_LIMITED` | 저장소 목록·가져오기를 한 사용자가 10분에 30번 넘게 부름 |
+| 429 | `GITHUB_CONTRIBUTIONS_RATE_LIMITED` | 기여 수 세기를 한 사용자가 10분에 5번 넘게 부름 |
+| 429 | `GITHUB_RATE_LIMITED` | 저장소 목록·가져오기: GitHub 호출 한도 |
+| 502 | | GitHub(토큰 교환·사용자 조회·저장소 목록)가 응답하지 않거나 예상하지 못한 오류 |
+| 503 | `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있음, 저장소 가져오기는 GitHub App 설정이 비어 있음 |

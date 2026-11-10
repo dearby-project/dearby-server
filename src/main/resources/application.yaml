@@ -17,8 +17,8 @@ spring:
         jwt:
           authorities-claim-name: roles
           authority-prefix: ROLE_
-  # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회,
-  # App Store 공개 조회(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
+  # 바깥 호출의 시간 제한: 로그인 제공자(디스코드·구글·애플)의 공개키(JWKS)·토큰 교환·사용자 조회, GitHub 연결의 토큰 교환·사용자 조회와 저장소 목록·가져오기,
+  # App Store 공개 조회와 Play Console 앱 목록의 토큰 교환·apps:search, App Store Connect 앱 목록(docs/api/project.md), FCM 보내기(docs/api/notification.md). FCM 보낼 권한(OAuth access token) 받기는
   # Google 인증 라이브러리가 자기 HTTP 클라이언트로 해서 이 제한 밖이다
   http:
     clients:
@@ -37,6 +37,7 @@ dearby:
     client-ids: ${APPLE_CLIENT_IDS:} # identity token aud로 받을 값(쉼표 구분): iOS 번들 ID, Services ID
     services-id: ${APPLE_SERVICES_ID:} # 웹 방식(Android) 인가 요청의 client_id. APPLE_CALLBACK_URL과 함께 있어야 웹 방식을 쓴다
     callback-url: ${APPLE_CALLBACK_URL:} # Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple-web/callback, https만)
+    redirect-uris: ${APPLE_REDIRECT_URIS:} # Apple JS(웹)가 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교). Services ID의 Return URL에도 등록한다
     # 연결 해제·계정 삭제 때 애플 토큰 폐기(.p8 키). 하나라도 없거나 키 파일을 읽지 못하면 토큰을 받지도 폐기하지도 않는다(로그인은 된다)
     team-id: ${APPLE_TEAM_ID:}
     key-id: ${APPLE_KEY_ID:}
@@ -44,6 +45,11 @@ dearby:
   # 구글 로그인(docs/api/auth.md "구글"). ID 토큰 aud로 허용하는 OAuth 클라이언트 id(쉼표 구분: 웹, iOS). 비어 있으면 구글 로그인 경로는 503
   google:
     client-ids: ${GOOGLE_CLIENT_IDS:}
+  # Play Console 앱 목록(docs/api/project.md "Play Console에서 불러오기"). client id·secret 중 하나라도 비어 있으면 그 경로는 503
+  google-play:
+    client-id: ${GOOGLE_PLAY_CLIENT_ID:} # 구글 OAuth 웹 애플리케이션 클라이언트의 id(구글 로그인의 웹 클라이언트와 같은 것을 쓴다)
+    client-secret: ${GOOGLE_PLAY_CLIENT_SECRET:}
+    redirect-uris: ${GOOGLE_PLAY_REDIRECT_URIS:} # 웹이 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교): 인가 팝업을 여는 페이지의 origin
   # 디스코드 로그인(docs/api/auth.md "디스코드"). 셋 중 하나라도 비어 있으면 디스코드 로그인 경로는 503
   discord:
     client-id: ${DISCORD_CLIENT_ID:} # 개발자 포털 앱의 Client ID. id_token의 aud
@@ -54,6 +60,12 @@ dearby:
     client-id: ${GITHUB_CLIENT_ID:} # GitHub OAuth 앱의 Client ID
     client-secret: ${GITHUB_CLIENT_SECRET:}
     redirect-uris: ${GITHUB_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소 규칙에 맞아야 한다
+  # GitHub 저장소 가져오기(docs/api/profile.md "GitHub 저장소 목록·가져오기"). 위 OAuth 앱과 다른 GitHub App(권한: 저장소 Metadata·Issues·Pull requests 읽기. Contents는 없다).
+  # 셋 중 하나라도 비어 있으면 가져오기 경로(POST /v1/social-links/github/repositories)는 503
+  github-app:
+    client-id: ${GITHUB_APP_CLIENT_ID:}
+    client-secret: ${GITHUB_APP_CLIENT_SECRET:}
+    redirect-uris: ${GITHUB_APP_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). GitHub App의 Callback URL에도 등록한다
   # 알림 보내기(docs/api/notification.md, FCM). 서비스 계정 키가 비었거나 읽지 못하면 기기 토큰 등록·시험 알림 경로는 503
   fcm:
     service-account-path: ${FCM_SERVICE_ACCOUNT_PATH:} # Firebase 서비스 계정 키(JSON) 파일 경로. 보낼 프로젝트도 이 키가 정한다
