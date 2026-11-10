@@ -4,7 +4,7 @@
 
 - 공통 규칙(경로 `/v1`, JSON camelCase, 시각 ISO 8601, 오류 본문 ProblemDetail과 `code`, Bearer 인증과 핸들러 인가 애너테이션)은 [로그인 API](auth.md) "공통"과 같다.
 - 항목과 규칙은 메인 시안 ㉗ 내 프로필을 따른다: ㉗-a 내 프로필 탭, ㉗-b 프로필 수정(연락처 묶음 포함), ㉗-c 계정, ㉗-c2 핸들 바꾸기, ㉗-i 다른 사람 프로필, ㉗-j·㉗-j3 명함 고치기(연락처·링크).
-- 사진과 버전 기록은 아직 없다.
+- 사진은 [업로드 API](uploads.md)로 올려 업로드 id로 넣는다(fixabley/dearby-server#130, 아래 "사진"). 버전 기록은 아직 없다.
 
 ## 주소
 
@@ -18,10 +18,10 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, job?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts, imageUrl}` |
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
@@ -35,12 +35,13 @@
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00"}
+{"handle": "doyun", "name": "김도윤", "job": "iOS 개발자 · 디프만 19기", "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00", "imageUrl": "https://dearby-uploads-prod.s3.ap-northeast-2.amazonaws.com/public/profile-images/22e233da-3c61-487e-93d6-ae7a85d61f62.jpg"}
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
+- `imageUrl`은 프로필 사진의 공개 주소이고 없으면 null이다(아래 "사진"). 로그인 제공자의 사진(연결된 로그인의 `avatarUrl`)과는 따로다.
 
 ## 내 프로필
 
@@ -67,11 +68,11 @@ MyProfile:
 
 프로필 수정 화면의 완료(㉗-b)와 핸들 바꾸기 시트(㉗-c2)가 함께 쓴다(2026-11-09 사용자 결정). 보낸 칸만 바꾸고 200과 MyProfile을 준다.
 
-| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links`·`contacts` |
-| --- | --- | --- | --- |
-| 칸을 빼면 | 그대로 | 그대로 | 그대로 |
-| `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 |
-| 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) |
+| 보낸 값 | `handle`·`name` | `job`·`bio` | `socialLinks`·`links`·`contacts` | `imageUploadId` |
+| --- | --- | --- | --- | --- |
+| 칸을 빼면 | 그대로 | 그대로 | 그대로 | 그대로 |
+| `null` | 400(`handle`은 `HANDLE_INVALID`) | 비운다 | 모두 지운다 | 사진을 지운다 |
+| 값 | 바꾼다 | 바꾼다(빈 문자열도 비운다) | 통째로 바꾼다(`links`는 배열 순서대로, 빈 배열이면 모두 지운다) | 그 업로드의 사진으로 바꾼다 |
 
 `jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
@@ -83,6 +84,27 @@ MyProfile:
 - 핸들과 다른 칸을 같이 보내면 한 트랜잭션에서 바꾼다. 하나라도 틀리면(예: 새 핸들과 빈 이름) 아무것도 바뀌지 않는다.
 - 형식 오류(400)를 모두 본 뒤 핸들 사용 중(409)을 본다. 사용 중인 핸들과 규칙에 맞지 않는 칸을 함께 보내면 400이다.
 - 같은 프로필의 고치기·GitHub 연결·공개 여부(GitHub·디스코드)·끊기가 겹치면 프로필 행을 잠그고 불러와 차례로 처리한다(fixabley/dearby-server#35).
+
+### 사진
+
+2026-11-10(#130): 프로필 수정 ㉗-b의 사진 바꾸기. 파일은 [업로드 API](uploads.md)로 올리고 업로드 id를 `imageUploadId`로 보낸다.
+
+- 만들기(`POST /v1/profiles`)와 고치기(`PATCH /v1/profiles/me`)가 받는다. 만들기에서 빼거나 null이면 사진 없이 만든다. 고치기는 위 표대로 빼면 그대로, `null`이면 지우고, 업로드 id면 바꾼다.
+- 업로드는 그 토큰의 사용자가 `purpose` `PROFILE_IMAGE`로 받은 것이어야 한다(png·jpeg·webp, 5MB까지). 한 업로드 id는 한 번만 붙는다.
+- 응답의 `imageUrl`은 공개 주소다. 서버는 공개 키(`public/profile-images/{업로드 id}.{확장자}`)를 저장하고 응답할 때 공개 주소 설정(`STORAGE_PUBLIC_BASE_URL`)과 합친다. 이 서버에 그 설정이 없으면 사진이 있어도 null이다.
+- 서버는 이미지를 줄이거나 자르지 않는다. 화면은 원 80(㉗-a) 등으로 잘라 그리므로 클라이언트가 정사각형에 가깝게 줄여 올린다(예: 짧은 변 512px, JPEG).
+- 사진은 이름처럼 늘 공개다(아래 "공개용 프로필"). 공개 여부 칸은 없다.
+- 다른 칸과 함께 보내면 한 번에 바뀐다. 다른 칸이 틀리면(400·409) 사진을 붙이기 전에 거절되어 그 업로드 id를 다시 쓸 수 있다. 사진을 붙인 뒤 저장이 실패하는 드문 경우(그 사이 다른 사람이 같은 핸들을 가져감)에는 그 업로드 id를 다시 쓸 수 없고 새로 올린다.
+- 바꾸거나 지운 옛 사진의 파일은 저장소에 남는다(삭제 권한이 없다, [업로드 API](uploads.md) "나중에"). 옛 주소를 아는 사람은 계속 볼 수 있다.
+
+#### 웹이 구현할 순서
+
+1. 파일을 고르면 정사각형에 가깝게 잘라 줄이고 JPEG(또는 png·webp)로 만든다. 5MB를 넘지 않게 한다. HEIC·빈 `file.type`은 변환한다.
+2. 웹 서버(BFF)가 토큰으로 `POST /v1/uploads` `{"purpose": "PROFILE_IMAGE", "contentType": "image/jpeg", "size": 바이트 수}`를 부른다. 201의 `id`·`url`·`headers`·`expiresAt`만 브라우저에 넘긴다. 400 `UPLOAD_TYPE_NOT_ALLOWED`·`UPLOAD_TOO_LARGE`는 1번을 고치고, 429 `UPLOAD_RATE_LIMITED`는 잠시 뒤, 503 `STORAGE_DISABLED`는 사진 바꾸기를 숨긴다.
+3. 브라우저가 `fetch(url, {method: "PUT", headers, body: file, credentials: "omit"})`로 저장소에 바로 올린다(Authorization 헤더 없이). 실패 표는 [업로드 API](uploads.md) "올리기 실패".
+4. 200이면 웹 서버가 `PATCH /v1/profiles/me` `{"imageUploadId": "<id>"}`를 부른다(완료 버튼에서 다른 칸과 함께 보내도 된다). 200 응답의 `imageUrl`을 그린다. 프로필이 아직 없으면 `POST /v1/profiles`에 `imageUploadId`를 함께 보낸다.
+5. 실패하면: 400 `UPLOAD_NOT_FOUND`·`UPLOAD_MISMATCH`는 1번부터 다시(새 업로드), 502는 같은 `imageUploadId`로 다시, 400·409의 다른 칸 오류는 그 칸을 고쳐 같은 `imageUploadId`로 다시 보낸다.
+6. 사진 지우기는 `PATCH /v1/profiles/me` `{"imageUploadId": null}`이다.
 
 ### 항목
 
@@ -248,6 +270,7 @@ MyProfile:
 | 항목 | 공개 여부 | 켜고 끄는 곳 |
 | --- | --- | --- |
 | 핸들·이름 | 늘 공개 | 없음(주소와 알아보기에 필요하다) |
+| 사진 | 늘 공개 | 없음(#130, 아래) |
 | 직업·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
 | 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
@@ -261,6 +284,7 @@ MyProfile:
 - `socialLinks`·`links`·`contacts`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을, `contacts`에서는 discord 항목을 빼고 보낸다(넣으면 400).
 - GitHub와 디스코드는 고치기의 `socialLinks`·`contacts`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 계정을 다시 연결하면 공개 여부는 그대로다.
 - 내 프로필(`GET /v1/profiles/me`)은 모든 항목과 공개 여부를 준다. 공개용 프로필의 모양은 아래 "다른 사람 프로필"에 있다.
+- 사진을 늘 공개로 둔 근거(2026-11-10 추천안, 정할 것): ㉗-i 교환 전 다른 사람 프로필이 이름·핸들 옆에 아바타 원을 그리고(시안 예시는 사진이 없어 첫 글자), ㉗-b에 사진 공개 토글이 없다. 반대쪽 근거는 "새로 넣은 항목은 비공개로 시작한다"(#33)이다. 비로그인도 핸들만 알면 사진을 본다. 나중에 공개 여부를 두면 `imagePublic` 칸을 더하면 되고 응답 모양은 그대로다.
 - `V10__profile_visibility.sql`이 칸을 더할 때 이미 있던 항목도 모두 비공개로 두었다. 그 전까지 교환 전 프로필에 보이던 직업·소개도 켜기 전까지는 보이지 않는다.
 
 ## GitHub 연결
@@ -595,10 +619,10 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912"}]}
+{"handle": "harin_j", "name": "정하린", "job": "프로덕트 디자이너", "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912"}], "imageUrl": null}
 ```
 
-- 핸들·이름은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
+- 핸들·이름·사진(`imageUrl`, 없으면 null)은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 null이다(비어 있는 것과 구분하지 않는다).
 - `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드").
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
@@ -608,11 +632,11 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). 네 테이블 모두 profile이 쓴다. 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`는 비우고 공개 여부는 끈다) |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`job`·`bio`, `job_public`·`bio_public`, `created_at`·`updated_at`, `image_key`(사진의 공개 키, 없으면 null), `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`bio`·`image_key`는 비우고 공개 여부는 끈다. 저장소의 사진 파일은 남는다) |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
 | `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
@@ -627,6 +651,8 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 | --- | --- | --- |
 | 400 | | 읽을 수 없는 본문, 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
+| 400 | `UPLOAD_NOT_FOUND` | 사진: 올린 파일이 없음(올리지 않음, 다른 사람·다른 용도의 업로드, 이미 붙인 업로드, 지워짐). 새로 올린다 |
+| 400 | `UPLOAD_MISMATCH` | 사진: 올린 파일의 종류·크기·앞부분이 맞지 않음. 새로 올린다 |
 | 400 | `HANDLE_RESERVED` | 예약어 |
 | 401 | | access token 없음·잘못됨·만료(다른 사람 프로필은 잘못되거나 만료된 Bearer만), 지워진 계정으로 만들기, GitHub 연결의 인가 code가 틀림·만료 |
 | 403 | | 역할(USER)이 없는 토큰(다른 사람 프로필은 빼고) |
@@ -642,5 +668,6 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 | 429 | `GITHUB_REPOSITORIES_RATE_LIMITED` | 저장소 목록·가져오기를 한 사용자가 10분에 30번 넘게 부름 |
 | 429 | `GITHUB_CONTRIBUTIONS_RATE_LIMITED` | 기여 수 세기를 한 사용자가 10분에 5번 넘게 부름 |
 | 429 | `GITHUB_RATE_LIMITED` | 저장소 목록·가져오기: GitHub 호출 한도 |
-| 502 | | GitHub(토큰 교환·사용자 조회·저장소 목록)가 응답하지 않거나 예상하지 못한 오류 |
+| 502 | | GitHub(토큰 교환·사용자 조회·저장소 목록)가 응답하지 않거나 예상하지 못한 오류, 사진을 붙이다 저장소 호출 실패(같은 `imageUploadId`로 다시 보내도 된다) |
 | 503 | `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있음, 저장소 가져오기는 GitHub App 설정이 비어 있음 |
+| 503 | `STORAGE_DISABLED` | `imageUploadId`를 보냈는데 이 서버에 파일 저장소 설정이 없음(보내지 않으면 사진 없이 그대로 된다) |

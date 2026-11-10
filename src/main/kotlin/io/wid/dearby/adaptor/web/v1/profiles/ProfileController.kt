@@ -1,6 +1,8 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
 import io.wid.dearby.application.profile.ProfileService
+import io.wid.dearby.application.upload.FileChange
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.profile.Contact
 import io.wid.dearby.domain.profile.ContactType
@@ -26,39 +28,46 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
 import java.util.Optional
+import java.util.UUID
 
 // 프로필(docs/api/profile.md). API 주소는 모두 /v1/profiles 아래다(2026-11-09 사용자 결정, 웹 페이지 주소 /users/{핸들}과 다르다).
 // 내 프로필은 /me로 가리키고 토큰의 사용자로 찾는다. 문자 그대로의 경로(/me, /handle/{handle})가 /{handle}보다 먼저 맞는다.
 // 다른 사람 프로필만 토큰 없이(@PermitAll), 나머지는 로그인 필요(@RolesAllowed USER).
-// 처음에는 프로필이 없어서 /me가 404 PROFILE_NOT_FOUND이고, 앱은 그때 만들기 화면을 띄워 POST로 만든다
+// 처음에는 프로필이 없어서 /me가 404 PROFILE_NOT_FOUND이고, 앱은 그때 만들기 화면을 띄워 POST로 만든다.
+// 사진은 업로드 id로 받아(#130) 붙인 공개 키를 저장하고, 응답에서는 키를 공개 주소(imageUrl)로 바꾼다
 @RestController
 @RequestMapping("/v1/profiles")
-class ProfileController(private val profileService: ProfileService) {
+class ProfileController(private val profileService: ProfileService, private val uploadService: UploadService) {
 
-    // 다른 사람의 공개용 프로필(시안 ㉗-i 교환 전): 핸들·이름과 주인이 공개로 켠 항목만(#33). 비로그인도 이것을 본다(#18).
+    // 다른 사람의 공개용 프로필(시안 ㉗-i 교환 전): 핸들·이름·사진과 주인이 공개로 켠 항목만(#33). 비로그인도 이것을 본다(#18).
     // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
     @PermitAll
     @GetMapping("/{handle}")
-    fun get(@PathVariable("handle") handle: String) = PublicProfileResponse.from(profileService.publicProfile(handle))
+    fun get(@PathVariable("handle") handle: String): PublicProfileResponse {
+        val publicProfile = profileService.publicProfile(handle)
+        return PublicProfileResponse.from(publicProfile, uploadService.publicUrl(publicProfile.imageKey))
+    }
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
-    fun me(user: User) = MyProfileResponse.from(profileService.myProfile(user.id))
+    fun me(user: User) = myProfile(profileService.myProfile(user.id))
 
     // 핸들·이름은 꼭 넣는다. 이미 있으면 409 PROFILE_ALREADY_EXISTS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@RequestBody request: ProfileRequest, user: User) =
-        MyProfileResponse.from(profileService.create(user.id, request.handle.orEmpty(), request.toEdit()))
+        myProfile(profileService.create(user.id, request.handle.orEmpty(), request.toEdit(), request.imageUploadId))
 
-    // 보낸 칸만 바꾼다(핸들 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
+    // 보낸 칸만 바꾼다(핸들·사진 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/me")
     fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User): MyProfileResponse {
         val patch = request ?: ProfilePatchRequest()
-        return MyProfileResponse.from(profileService.patch(user.id, patch.handle?.orElse(""), patch.toEdit()))
+        return myProfile(profileService.patch(user.id, patch.handle?.orElse(""), patch.toEdit(), patch.image()))
     }
+
+    private fun myProfile(profile: Profile) = MyProfileResponse.from(profile, uploadService.publicUrl(profile.imageKey))
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
     // 내 지금 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
@@ -70,7 +79,8 @@ class ProfileController(private val profileService: ProfileService) {
     }
 }
 
-// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33)
+// 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33).
+// imageUploadId는 PROFILE_IMAGE 용도로 올린 사진의 업로드 id다(빼거나 null이면 사진 없음, #130)
 data class ProfileRequest(
     val handle: String? = null,
     val name: String? = null,
@@ -81,8 +91,9 @@ data class ProfileRequest(
     val socialLinks: List<SocialLinkBody>? = null,
     val links: List<ProfileLinkBody>? = null,
     val contacts: List<ContactBody>? = null,
+    val imageUploadId: UUID? = null,
 ) {
-    // 나머지 규칙은 Profile.create가 확인한다. 핸들은 따로 넘긴다
+    // 나머지 규칙은 Profile.create가 확인한다. 핸들과 사진은 따로 넘긴다
     fun toEdit() = ProfileEdit(
         name = name,
         job = job,
@@ -97,7 +108,8 @@ data class ProfileRequest(
 
 // 고치기(PATCH) 본문: 보낸 칸만 바꾼다. 칸마다 안 보냄(null)·null을 보냄(Optional.empty, Jackson이 JSON null을 빈 Optional로 읽는다)·값으로 나뉜다.
 // null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links·contacts는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
-// 공개 여부(jobPublic·bioPublic)는 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다
+// 공개 여부(jobPublic·bioPublic)는 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다.
+// imageUploadId는 job·bio와 같다: 빼면 사진을 그대로, null이면 지우고, 업로드 id면 그 사진으로 바꾼다(#130)
 data class ProfilePatchRequest(
     val handle: Optional<String>? = null,
     val name: Optional<String>? = null,
@@ -108,6 +120,7 @@ data class ProfilePatchRequest(
     val socialLinks: Optional<List<SocialLinkBody>>? = null,
     val links: Optional<List<ProfileLinkBody>>? = null,
     val contacts: Optional<List<ContactBody>>? = null,
+    val imageUploadId: Optional<UUID>? = null,
 ) {
     // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
     fun toEdit() = ProfileEdit(
@@ -120,6 +133,8 @@ data class ProfilePatchRequest(
         links = links?.orElse(emptyList())?.map(ProfileLinkBody::toProfileLink),
         contacts = contacts?.orElse(emptyList())?.map(ContactBody::toContact),
     )
+
+    fun image(): FileChange? = imageUploadId?.let { it.map<FileChange>(FileChange::Attach).orElse(FileChange.Remove) }
 }
 
 // 요청과 응답이 같은 모양이다. type은 소문자(github·linkedin·behance·pinterest·threads·tiktok·facebook·x·notion).
@@ -178,7 +193,8 @@ data class ContactBody(
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐
 // 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion),
 // links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp),
-// joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다
+// joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다.
+// imageUrl은 사진의 공개 주소(없거나 이 서버에 공개 주소 설정이 없으면 null). 칸은 joinedAt 뒤에 더했다(#130)
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -190,9 +206,10 @@ data class MyProfileResponse(
     val links: List<ProfileLinkBody>,
     val contacts: List<ContactBody>,
     val joinedAt: OffsetDateTime,
+    val imageUrl: String?,
 ) {
     companion object {
-        fun from(profile: Profile) = MyProfileResponse(
+        fun from(profile: Profile, imageUrl: String?) = MyProfileResponse(
             handle = profile.handle,
             name = profile.name,
             job = profile.job,
@@ -203,11 +220,12 @@ data class MyProfileResponse(
             links = profile.links.map { ProfileLinkBody(it.url, it.title, it.isPublic) },
             contacts = profile.contacts.map(ContactBody::from),
             joinedAt = profile.createdAt,
+            imageUrl = imageUrl,
         )
     }
 }
 
-// 공개용 프로필(#33, Profile.publicView): 핸들·이름은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null),
+// 공개용 프로필(#33, Profile.publicView): 핸들·이름·사진(imageUrl, #130)은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null),
 // 소셜 링크·링크·연락처는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
 data class PublicProfileResponse(
     val handle: String,
@@ -217,9 +235,10 @@ data class PublicProfileResponse(
     val socialLinks: List<PublicSocialLinkResponse>,
     val links: List<PublicProfileLinkResponse>,
     val contacts: List<PublicContactResponse>,
+    val imageUrl: String?,
 ) {
     companion object {
-        fun from(publicProfile: PublicProfile) = PublicProfileResponse(
+        fun from(publicProfile: PublicProfile, imageUrl: String?) = PublicProfileResponse(
             handle = publicProfile.handle,
             name = publicProfile.name,
             job = publicProfile.job,
@@ -229,6 +248,7 @@ data class PublicProfileResponse(
             },
             links = publicProfile.links.map { PublicProfileLinkResponse(it.url, it.title) },
             contacts = publicProfile.contacts.map { PublicContactResponse(it.type.apiName, it.value, it.externalId) },
+            imageUrl = imageUrl,
         )
     }
 }
