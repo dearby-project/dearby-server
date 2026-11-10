@@ -40,14 +40,15 @@ class ProgramController(private val programService: ProgramService) {
     @GetMapping("/programs/{id}")
     fun get(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.get(id))
 
-    // 그 조직에 바로 딸린 프로그램의 이름 순 목록(하위 조직의 프로그램은 빼고). page·size는 목록과 같다. 없는 조직 404
+    // 그 조직에 바로 딸린 프로그램의 최근 활동 순 목록(하위 조직의 프로그램은 빼고)과 활동 개수 합. page·size는 목록과 같다.
+    // 없는 조직 404
     @PermitAll
     @GetMapping("/organizations/{id}/programs")
     fun listByOrganization(
         @PathVariable("id") organizationId: UUID,
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
-    ) = ProgramListResponse.from(programService.listByOrganization(organizationId, page, size))
+    ) = OrganizationProgramListResponse.from(programService.listByOrganization(organizationId, page, size))
 
     // 201과 만든 프로그램. 없는 조직·태그 400, 그 조직에 같은 이름의 프로그램이 있으면 409 PROGRAM_NAME_TAKEN
     @RolesAllowed(UserRole.Name.ADMIN)

@@ -1,9 +1,12 @@
 package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
+import io.wid.dearby.application.program.ActivityCounts
+import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -16,9 +19,15 @@ import io.wid.dearby.domain.tag.TagId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.Record
+import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
 // 프로그램과 붙인 태그(programs·program_tags). 외래 키(조직·태그, 활동의 program_id)와 같은 조직 안 같은 이름(유일 색인) 위반은
@@ -34,17 +43,80 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
     override fun findForUpdate(id: ProgramId): Program? =
         programs(dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.eq(id)).forUpdate().fetch()).singleOrNull()
 
-    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
+    override fun findByIds(ids: Collection<ProgramId>): List<Program> = if (ids.isEmpty()) {
+        emptyList()
+    } else {
+        programs(
+            dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.`in`(ids)).fetch(),
+        )
+    }
+
+    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
+    // 조직별 목록은 그 앞에 최근 활동 순(프로그램마다 활동 기준일의 최댓값, 내림차순, 없으면 끝)을 둔다
     override fun findPage(organizationId: OrganizationId?, offset: Long, limit: Int): List<Program> = programs(
         dslContext.selectFrom(PROGRAMS)
             .where(of(organizationId))
-            .orderBy(PROGRAMS.NAME, PROGRAMS.ID)
+            .orderBy(
+                listOfNotNull(
+                    organizationId?.let { latestActivityDate().desc().nullsLast() },
+                    PROGRAMS.NAME.asc(),
+                    PROGRAMS.ID.asc(),
+                ),
+            )
             .limit(limit)
             .offset(offset)
             .fetch(),
     )
 
     override fun count(organizationId: OrganizationId?): Int = dslContext.fetchCount(PROGRAMS, of(organizationId))
+
+    // 프로그램 id로 묶은 집계 한 번(쪽마다). 셈의 규칙은 활동의 공개 목록과 같다(RecruitmentConditions)
+    override fun findActivityStats(
+        ids: Collection<ProgramId>,
+        now: LocalDateTime,
+    ): Map<ProgramId, ProgramActivityStats> {
+        if (ids.isEmpty()) return emptyMap()
+        val counts = CountFields(now)
+        val latest = max(RecruitmentConditions.referenceDate).`as`("latest")
+        return dslContext.select(ACTIVITIES.PROGRAM_ID, counts.open, counts.upcoming, counts.closed, latest)
+            .from(ACTIVITIES)
+            .where(ACTIVITIES.PROGRAM_ID.`in`(ids))
+            .groupBy(ACTIVITIES.PROGRAM_ID)
+            .fetch()
+            .associate { record ->
+                record.get(ACTIVITIES.PROGRAM_ID)!! to ProgramActivityStats(counts.of(record), record.get(latest))
+            }
+    }
+
+    override fun countActivities(organizationId: OrganizationId, now: LocalDateTime): ActivityCounts {
+        val counts = CountFields(now)
+        return counts.of(
+            dslContext.select(counts.open, counts.upcoming, counts.closed)
+                .from(ACTIVITIES)
+                .where(
+                    ACTIVITIES.PROGRAM_ID.`in`(
+                        select(PROGRAMS.ID).from(PROGRAMS).where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)),
+                    ),
+                )
+                .fetchSingle(),
+        )
+    }
+
+    // 모집 중·모집 예정·그 밖(지난 3년 안)의 수를 세는 칸과 그 칸으로 읽기
+    private class CountFields(now: LocalDateTime) {
+        val open: Field<Int> = count().filterWhere(RecruitmentConditions.open(now)).`as`("open")
+        val upcoming: Field<Int> = count().filterWhere(RecruitmentConditions.upcoming(now)).`as`("upcoming")
+        val closed: Field<Int> = count().filterWhere(RecruitmentConditions.closedListed(now)).`as`("closed")
+
+        fun of(record: Record) = ActivityCounts(record.get(open), record.get(upcoming), record.get(closed))
+    }
+
+    // 그 프로그램의 활동 기준일 가운데 가장 늦은 날(활동이 없으면 null). 조직별 목록의 순서에 쓴다
+    private fun latestActivityDate() = field(
+        select(max(RecruitmentConditions.referenceDate))
+            .from(ACTIVITIES)
+            .where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID)),
+    )
 
     override fun create(program: Program, at: OffsetDateTime) {
         translated(program) {

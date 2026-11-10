@@ -1,11 +1,17 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped
+import io.wid.dearby.adaptor.web.v1.programs.ProgramResponse
 import io.wid.dearby.application.activity.ActivityPage
-import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.application.activity.ActivitySummaryPage
+import io.wid.dearby.application.activity.ActivitySummaryView
+import io.wid.dearby.application.activity.ActivityView
+import io.wid.dearby.application.activity.TrackGroupSummary
+import io.wid.dearby.application.activity.TrackSummary
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
@@ -19,9 +25,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-// 활동 하나(조회·만들기·고치기 응답과 목록의 항목이 같은 모양이다). 프로그램은 id만 싣는다(종류·조직·커버·태그는
-// GET /v1/programs/{id}). 모집 중 같은 상태와 D-day는 싣지 않는다(뒤 이슈). 날짜·시각은 한국 시각이다.
-// 구분(trackGroups)은 기본값과 덮어쓰기를 그대로 싣고 고른 항목으로 해석한 값은 싣지 않는다(앱이 계산한다, #96)
+// 활동 하나(조회·만들기·고치기 응답과 관리 목록의 항목이 같은 모양이다). 날짜·시각은 한국 시각이다.
+// recruitmentStatus는 응답을 만든 시각의 모집 상태이고 program은 딸린 프로그램의 요약(ProgramResponse, 조직 사슬·활동 개수 포함)이다(#97).
+// D-day는 싣지 않는다(화면이 recruitment로 센다). 구분(trackGroups)은 기본값과 덮어쓰기를 그대로 싣고 고른 항목으로 해석한 값은
+// 싣지 않는다(앱이 계산한다, #96). trackConflicts는 관리 화면의 경고라 앱은 무시해도 된다
 data class ActivityResponse(
     val id: UUID,
     val programId: UUID,
@@ -37,9 +44,11 @@ data class ActivityResponse(
     val schedules: List<ScheduleResponse>,
     val trackGroups: List<TrackGroupResponse>,
     val trackConflicts: List<TrackConflictResponse>,
+    val recruitmentStatus: RecruitmentStatus,
+    val program: ProgramResponse,
 ) {
     companion object {
-        fun from(activity: Activity) = with(activity) {
+        fun from(activityView: ActivityView) = with(activityView.activity) {
             val positions = schedules.mapIndexed { index, schedule -> schedule.id to index }.toMap()
             ActivityResponse(
                 id = id,
@@ -56,8 +65,62 @@ data class ActivityResponse(
                 schedules = schedules.map(ScheduleResponse::from),
                 trackGroups = trackGroups.map { TrackGroupResponse.from(it, positions) },
                 trackConflicts = trackConflicts().map { TrackConflictResponse.from(it, positions) },
+                recruitmentStatus = activityView.recruitmentStatus,
+                program = ProgramResponse.from(activityView.program),
             )
         }
+    }
+}
+
+// 공개 목록(GET /v1/activities)의 항목(#97): 목록 행에 보이는 만큼. 일정·자격·참여비·혜택·링크·trackConflicts는 싣지 않는다(상세에서).
+// 구분은 묶음과 항목 이름, 항목이 덮어쓴 장소만 싣는다(상세의 trackGroups와 다른 모양이다: 항목에 overrides 대신 place)
+data class ActivitySummaryResponse(
+    val id: UUID,
+    val programId: UUID,
+    val name: String,
+    val recruitment: MomentRangeResponse,
+    val period: MomentRangeResponse,
+    val place: Place?,
+    val trackGroups: List<TrackGroupSummaryResponse>,
+    val recruitmentStatus: RecruitmentStatus,
+    val program: ProgramResponse,
+) {
+    companion object {
+        fun from(view: ActivitySummaryView) = with(view.activity) {
+            ActivitySummaryResponse(
+                id = id,
+                programId = programId,
+                name = name,
+                recruitment = MomentRangeResponse.from(recruitment),
+                period = MomentRangeResponse.from(period),
+                place = place,
+                trackGroups = trackGroups.map(TrackGroupSummaryResponse::from),
+                recruitmentStatus = view.recruitmentStatus,
+                program = ProgramResponse.from(view.program),
+            )
+        }
+    }
+}
+
+// 목록의 구분 묶음. 칸은 상세의 묶음과 같고 항목만 줄였다
+data class TrackGroupSummaryResponse(
+    val id: UUID,
+    val label: TrackGroupLabel,
+    val name: String,
+    val icon: TrackGroupIcon?,
+    val tracks: List<TrackSummary>,
+) {
+    companion object {
+        fun from(group: TrackGroupSummary) =
+            TrackGroupSummaryResponse(group.id, group.label, group.name, group.icon, group.tracks)
+    }
+}
+
+// 공개 목록 응답. totalCount는 쪽과 관계없이 조건에 맞는 활동 수
+data class ActivitySummaryListResponse(val items: List<ActivitySummaryResponse>, val totalCount: Int) {
+    companion object {
+        fun from(page: ActivitySummaryPage) =
+            ActivitySummaryListResponse(page.activities.map(ActivitySummaryResponse::from), page.totalCount)
     }
 }
 

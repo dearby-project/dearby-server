@@ -51,6 +51,14 @@ class OrganizationService(
         return ids.mapNotNull(rows::get).associate { it.id to view(it, pathUpFrom(it.parentId, rows)) }
     }
 
+    // find와 같고 상위 조직 사슬(최상위부터, 각자 보여 줄 로고)까지 담는다(프로그램 요약의 organization.ancestors, #97)
+    @Transactional(readOnly = true)
+    fun findDetails(ids: Collection<OrganizationId>): Map<OrganizationId, OrganizationDetail> {
+        if (ids.isEmpty()) return emptyMap()
+        val rows = withAncestors(ids)
+        return ids.mapNotNull(rows::get).associate { it.id to detail(it, rows) }
+    }
+
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
