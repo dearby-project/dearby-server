@@ -25,7 +25,8 @@
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
-| GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, owned, fork, description}], nextPage}` |
+| GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, private, owned, fork, createdAt, pushedAt}], nextPage}`(공개 저장소) |
+| POST /v1/social-links/github/repositories | USER | `{code, codeVerifier, redirectUri}` | 200 같은 모양(GitHub App에 내어 준 저장소, 비공개·조직 포함) |
 | PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
@@ -331,35 +332,91 @@ GitHub OAuth 앱은 사용자가 직접 만들고 키는 `.env.local`(운영은 
 | `GITHUB_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교). OAuth 앱의 콜백 주소와 같은 값 |
 
 
-### GitHub 저장소 목록: GET /v1/social-links/github/repositories?page=
+### GitHub 저장소 목록·가져오기
 
-2026-11-10 사용자 요청(#77): GitHub가 연결돼 있으면 저장소를 가져와 프로젝트 폼에서 골라 넣는다. 연결한 계정의 공개 저장소만 준다.
+2026-11-10 사용자 요청(#77): GitHub가 연결돼 있으면 저장소를 가져와 프로젝트 폼에서 골라 넣는다. "비공개나 조직 저장소도 사용자가 선택하면 가져와줘. 민감정보 제외하고." 경로는 둘이다.
+
+| 경로 | 무엇을 주나 | 사용자가 하는 일 |
+| --- | --- | --- |
+| `GET /v1/social-links/github/repositories?page=` | 연결한 계정의 공개 저장소 | 없음(연결만 돼 있으면 된다) |
+| `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}` | 사용자가 Dearby GitHub App에 내어 준 저장소(비공개·조직 저장소 포함) | GitHub App을 설치하며 저장소를 고르고 인가한다 |
+
+응답은 같은 모양이다.
 
 ```json
 {"items": [
-  {"fullName": "doyun/moa-ios", "owned": true, "fork": false, "description": "모아 가계부 iOS"},
-  {"fullName": "some-org/team-app", "owned": false, "fork": false, "description": null}
-], "nextPage": 2}
+  {"fullName": "doyun/moa-ios", "private": false, "owned": true, "fork": false, "createdAt": "2024-02-03T04:05:06Z", "pushedAt": "2026-10-30T12:00:00Z"},
+  {"fullName": "some-org/team-app", "private": true, "owned": false, "fork": false, "createdAt": "2025-01-10T09:00:00Z", "pushedAt": null}
+], "nextPage": null}
 ```
 
-- GitHub 연결은 scope 없이 인가받고 토큰을 저장하지 않는다(위 "서버가 하는 일"). 그래서 사용자 토큰 대신 OAuth 앱의 client id·client secret(Basic 인증)으로 공개 정보만 읽는다. GitHub 문서: "OAuth apps can also use their client ID and client secret to fetch public data", 한도는 앱마다 시간당 5000번이고 인증 없는 요청은 IP마다 시간당 60번이다([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), 2026-11-10 확인).
+| 칸 | 뜻 |
+| --- | --- |
+| `fullName` | `소유자/저장소`. 프로젝트 본문의 `gitHubRepositories[].fullName`에 그대로 넣는다([프로젝트 API](project.md)) |
+| `private` | 비공개 저장소인지. 공개 목록(GET)에서는 늘 false다 |
+| `owned` | 저장소 소유자가 연결한 계정인지(조직 저장소·남의 저장소면 false). 폼은 true면 역할을 `OWNER`로, 아니면 `CONTRIBUTOR`로 채워 두고 사용자가 바꿀 수 있게 한다 |
+| `fork` | 포크한 저장소인지 |
+| `createdAt` | 저장소를 만든 시각(GitHub `created_at`). 포크는 포크한 시각이지 원본을 만든 시각이 아니다 |
+| `pushedAt` | 마지막 push 시각(GitHub `pushed_at`). 아직 push가 없으면 null |
+
+- 민감정보 제외: 서버는 GitHub 응답에서 위 여섯 칸만 읽어 준다. 설명·주제·언어·기본 브랜치·주소·별 수는 싣지 않는다. 목록은 본인에게만 주고(다른 사용자·공개용 프로필 응답에 섞이지 않는다) 서버에 저장하지 않는다. 사용자가 고른 것만 프로젝트 저장 본문으로 들어온다. 저장소 이름과 GitHub 토큰은 로그에 남기지 않는다(상태 코드·오류 이름·개수만).
+- `createdAt`·`pushedAt`은 폼이 작업 기간을 제안할 때 쓰는 근거일 뿐이고 확인된 작업 기간이 아니다. 시각은 ISO 8601이고 GitHub가 준 그대로 UTC(`Z`)다.
+- 저장할 때 서버가 이 목록에서 고른 저장소인지 확인하지 않는다(직접 입력과 같다). 확인 표시는 [프로젝트 API](project.md) "2단계로 미룬 것".
+- 비공개 저장소의 이름은 프로젝트에 넣으면 프로젝트의 일부로 저장된다. 지금 프로젝트는 주인만 본다. 다른 사람에게 보이기를 붙일 때 비공개 저장소를 어떻게 보일지 정해야 한다(#77 보고의 선택지).
+
+#### 공개 저장소: GET /v1/social-links/github/repositories?page=
+
+- GitHub 연결은 scope 없이 인가받고 토큰을 저장하지 않는다(위 "서버가 하는 일"). 그래서 사용자 토큰 대신 연결의 OAuth 앱 client id·client secret(Basic 인증)으로 공개 정보만 읽는다. GitHub 문서: "OAuth apps can also use their client ID and client secret to fetch public data", 한도는 앱마다 시간당 5000번이고 인증 없는 요청은 IP마다 시간당 60번이다([Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), 2026-11-10 확인).
 - 서버가 하는 일: 저장한 GitHub 사용자 id로 지금 사용자 이름을 찾고(`GET /user/{account_id}`, "takes their durable user ID instead of their login, which can change over time", [Users](https://docs.github.com/en/rest/users/users)), 그 이름으로 `GET /users/{username}/repos?type=all&sort=pushed&per_page=100&page=`를 부른다([Repositories](https://docs.github.com/en/rest/repos/repos#list-repositories-for-a-user), "Lists public repositories for the specified user"). 저장한 사용자 이름을 바로 쓰지 않는 까닭: GitHub에서 이름을 바꾸면 옛 이름을 다른 사람이 가져갈 수 있다. 요청 하나에 GitHub 호출이 두 번이다.
 - `page`는 1부터이고 빼면 1이다. 한 쪽은 100개까지, 최근에 push한 순서다. `nextPage`는 다음 쪽 번호이고 마지막 쪽이면 null이다(GitHub `Link` 헤더의 `rel="next"`).
-- `owned`는 저장소 소유자가 연결한 계정인지다. `type=all`이라 협력자로 들어간 공개 저장소(`owned: false`)도 온다. 폼은 `owned`가 true면 역할을 `OWNER`로, 아니면 `CONTRIBUTOR`로 채워 두고 사용자가 바꿀 수 있게 한다. `fork`는 포크한 저장소다.
-- `fullName`을 프로젝트 본문의 `gitHubRepositories[].fullName`에 그대로 넣는다([프로젝트 API](project.md)). 저장할 때 서버가 이 목록에서 고른 저장소인지 확인하지 않는다(직접 입력과 같다).
-- 오지 않는 것: 비공개 저장소, PR로만 기여한 남의 저장소. 조직 저장소가 `type=all`에 어디까지 들어오는지(조직 멤버이기만 한 경우)는 GitHub 문서에 없어 확인하지 못했다. 목록에 없는 저장소는 지금처럼 `소유자/저장소`를 직접 입력한다. 저장한 GitHub 사용자 이름(`socialLinks`의 `username`)은 이 호출로 바뀌지 않는다(이름을 바꿨으면 다시 연결한다).
+- `type=all`이라 협력자로 들어간 공개 저장소(`owned: false`)도 온다. 조직 저장소가 어디까지 들어오는지(조직 멤버이기만 한 경우)는 GitHub 문서에 없어 확인하지 못했다. 저장한 GitHub 사용자 이름(`socialLinks`의 `username`)은 이 호출로 바뀌지 않는다.
+- 캐시와 우리 쪽 호출 제한은 두지 않았다. 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429다.
+
+#### 비공개·조직 저장소: POST /v1/social-links/github/repositories
+
+GitHub App(권한: 저장소 Metadata 읽기만)을 쓴다. 근거(2026-11-10, docs.github.com):
+
+- OAuth 앱으로 비공개 저장소를 보려면 `repo` scope뿐이다: "Grants full access to public and private repositories including read and write access to code, commit statuses, repository invitations, collaborators, deployment statuses, and repository webhooks"([Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)). 이름만 읽는 scope는 없다. 조직이 OAuth 앱 접근 제한을 켰으면 승인받지 않은 OAuth 앱은 조직의 비공개 자원을 읽지 못한다([About OAuth app access restrictions](https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions)).
+- GitHub App은 권한을 잘게 고르고 사용자가 저장소를 고른다: "GitHub Apps are preferred to OAuth apps because they use fine-grained permissions, give more control over which repositories the app can access, and use short-lived tokens"([Differences between GitHub Apps and OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps)). 사용자 토큰은 "can only access resources that both the user and app can access"([Generating a user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)).
+- 확인하지 못한 것: Metadata 읽기 권한만으로 비공개 저장소의 이름·`private`·`fork`·`created_at`·`pushed_at`·`owner`가 온다는 직접 문장과 Metadata만으로는 코드를 읽지 못한다는 직접 문장(코드는 별도 권한 "Contents"라고만 적혀 있다). 실제 GitHub App으로 확인해야 한다.
+
+흐름:
+
+1. 사용자가 Dearby GitHub App을 설치한다(`https://github.com/apps/<앱 이름>/installations/new`). 계정(개인·조직)을 고르고 "All repositories" 또는 "Only select repositories"로 저장소를 고른다. 조직은 소유자가 설치하고, 멤버가 고르면 소유자에게 설치 요청이 간다([Installing a GitHub App from a third party](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party)). 앱에서 "Request user authorization (OAuth) during installation"을 켜 두면 설치 직후 2번으로 이어진다.
+2. 앱·웹이 GitHub 연결과 같은 PKCE 흐름으로 인가 code를 받는다. 주소는 같고 `client_id`만 GitHub App의 것(`GITHUB_APP_CLIENT_ID`)이다. GitHub App은 scope를 쓰지 않는다. 이미 인가한 사용자는 화면 없이 바로 돌아온다.
+3. `POST /v1/social-links/github/repositories {code, codeVerifier, redirectUri}`를 부른다. 본문은 GitHub 연결과 같은 모양이고 `redirectUri`는 `GITHUB_APP_REDIRECT_URIS` 중 하나다.
+4. 서버: code를 사용자 토큰으로 바꾼다 → `GET /user`의 id가 연결한 GitHub 계정과 같은지 본다 → `GET /user/installations` → 설치마다 `GET /user/installations/{installation_id}/repositories`([Installations](https://docs.github.com/en/rest/apps/installations)) → 토큰을 폐기한다(`DELETE /applications/{client_id}/token`, [OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications). 승인은 지우지 않아 다음 인가는 바로 된다. 폐기가 실패해도 목록은 준다).
+5. 200과 목록. code는 한 번만 쓸 수 있어 쪽을 나누지 않고 한 번에 모두 준다(`nextPage`는 늘 null). 설치는 100개, 설치마다 저장소 500개, 모두 합쳐 1000개에서 끊는다. 설치한 곳이 없으면 빈 목록이다(화면은 1번의 설치 주소로 안내한다).
+
+- 토큰은 저장하지 않는다. 다시 가져오려면 2번부터 다시 한다. GitHub 쪽 설치와 승인은 사용자가 GitHub Settings > Applications에서 지운다.
+- 저장소를 더 고르거나 빼는 것도 GitHub의 설치 설정에서 한다. 사용자가 GitHub App에 내어 주지 않은 저장소는 이 목록에 오지 않는다.
+
+#### 오류
 
 | 상태·`code` | 언제 | 화면 |
 | --- | --- | --- |
-| 400 | `page`가 1보다 작거나 숫자가 아님 | |
+| 400 | GET의 `page`가 1보다 작거나 숫자가 아님, POST 본문 형식이 틀림, `redirectUri`가 허용 목록에 없음 | |
+| 400 `GITHUB_CODE_INVALID` | POST: GitHub가 code를 거절(`bad_verification_code`·`redirect_uri_mismatch`·`invalid_grant`) | 인가를 다시 받는다 |
 | 404 `PROFILE_NOT_FOUND` | 프로필이 없다 | |
 | 404 `SOCIAL_LINK_NOT_CONNECTED` | GitHub가 연결돼 있지 않다 | 연결하고 가져오기 |
-| 404 `GITHUB_ACCOUNT_NOT_FOUND` | 연결한 GitHub 계정이 없어졌다(GitHub 404) | 다시 연결 |
-| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다) | 잠시 뒤 다시 |
+| 404 `GITHUB_ACCOUNT_NOT_FOUND` | GET: 연결한 GitHub 계정이 없어졌다(GitHub 404) | 다시 연결 |
+| 409 `GITHUB_ACCOUNT_MISMATCH` | POST: 인가한 GitHub 계정이 연결한 계정과 다르다 | 연결한 계정으로 다시 인가 |
+| 429 `GITHUB_RATE_LIMITED` | GitHub 호출 한도(GitHub 403·429이고 `x-ratelimit-remaining`이 0이거나 `retry-after`가 있다). POST는 한 사용자가 10분에 10번 넘게 불렀을 때도 | 잠시 뒤 다시 |
 | 502 | GitHub가 응답하지 않음, 5xx, client secret이 틀린 설정 오류 | 잠시 뒤 다시 |
-| 503 `PROVIDER_DISABLED` | GitHub 연결 설정이 비어 있다 | 버튼을 숨긴다 |
+| 503 `PROVIDER_DISABLED` | GET: GitHub 연결 설정이 비어 있다. POST: GitHub App 설정(`GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`·`GITHUB_APP_REDIRECT_URIS`)이 비어 있다 | 그 버튼을 숨긴다 |
 
-- 캐시와 우리 쪽 호출 제한은 두지 않았다. 한도(시간당 5000번)는 요청 2500번에 해당하고, 넘으면 다음 시각까지 이 목록만 429다(GitHub 연결은 사용자 토큰으로 부르므로 영향이 없다).
+- POST의 횟수 제한은 서버 메모리에 센다(연결·프로필 확인을 지난 호출을 성공·실패 가리지 않고 센다). 서버를 다시 띄우면 비워지고 인스턴스가 여럿이면 인스턴스마다 따로 센다.
+
+#### GitHub App 만들기
+
+GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer settings > GitHub Apps > New GitHub App).
+
+1. 이름(설치 주소 `github.com/apps/<이름>`에 쓰인다), Homepage URL.
+2. Callback URL: 앱·웹이 인가에 쓰는 주소(`GITHUB_APP_REDIRECT_URIS`와 같은 값).
+3. "Request user authorization (OAuth) during installation" 켜기. Webhook은 끈다(Active 해제).
+4. Permissions: Repository permissions의 Metadata만 Read-only. 다른 권한은 고르지 않는다(Contents를 고르지 않아야 코드를 읽지 못한다).
+5. Where can this GitHub App be installed: Any account(다른 사용자와 조직이 설치할 수 있어야 한다).
+6. 만든 뒤 Client ID와 새로 만든 Client secret을 서버 환경의 `GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`에 넣는다. 앱·웹은 Client ID와 앱 이름을 빌드 설정으로 가진다.
 
 ## 핸들
 
