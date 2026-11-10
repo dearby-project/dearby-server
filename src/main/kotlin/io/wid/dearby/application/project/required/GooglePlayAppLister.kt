@@ -27,6 +27,11 @@ interface GooglePlayAppLister {
         UpstreamFailedException::class,
     )
     fun list(googlePlayAuthorization: GooglePlayAuthorization): List<GooglePlayApp>
+
+    companion object {
+        // 구글의 호출 한도와 우리 쪽 횟수 제한(ProjectService)이 함께 쓰는 code
+        const val RATE_LIMITED = "GOOGLE_PLAY_RATE_LIMITED"
+    }
 }
 
 // 클라이언트가 구글 인가로 받은 값: 인가 code와, 웹이면 인가를 연 페이지의 origin(구글 웹 팝업 방식의 redirect_uri). 앱(iOS·Android)은 null

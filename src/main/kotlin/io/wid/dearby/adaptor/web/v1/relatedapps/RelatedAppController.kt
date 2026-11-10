@@ -8,6 +8,7 @@ import io.wid.dearby.domain.project.AppLinkType
 import io.wid.dearby.domain.project.AppPlatform
 import io.wid.dearby.domain.project.AppSource
 import io.wid.dearby.domain.project.RelatedApp
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
