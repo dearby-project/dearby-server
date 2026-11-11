@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
+import io.wid.dearby.adaptor.web.preferredLanguage
 import io.wid.dearby.adaptor.web.v1.jobcategories.JobCategorySummaryResponse
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.application.profile.CurrentJobInput
@@ -12,6 +13,7 @@ import io.wid.dearby.application.profile.PublicProfileView
 import io.wid.dearby.application.upload.FileChange
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.Language
 import io.wid.dearby.domain.job.JobCategoryPath
 import io.wid.dearby.domain.profile.Contact
 import io.wid.dearby.domain.profile.ContactType
@@ -25,12 +27,14 @@ import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -43,7 +47,7 @@ import java.util.UUID
 // 다른 사람 프로필만 토큰 없이(@PermitAll), 나머지는 로그인 필요(@RolesAllowed USER).
 // 처음에는 프로필이 없어서 /me가 404 PROFILE_NOT_FOUND이고, 앱은 그때 만들기 화면을 띄워 POST로 만든다.
 // 사진은 업로드 id로 받아(#130) 붙인 공개 키를 저장하고, 응답에서는 키를 공개 주소(imageUrl)로 바꾼다.
-// 직업(#139)은 지금 상태·현직업·희망 직무로 받고 응답에는 조직 사슬과 분류 이름을 붙인다. 옛 자유 글 job은 요청에서 읽지 않고(모르는 칸이라
+// 직업(#139)은 지금 상태·현직업·희망 직무로 받고 응답에는 조직 사슬과 분류 이름(Accept-Language로 고른 글 하나)을 붙인다. 옛 자유 글 job은 요청에서 읽지 않고(모르는 칸이라
 // 무시) 응답에는 늘 null로 남긴다(웹·앱이 새 칸으로 옮긴 뒤 뺀다)
 @RestController
 @RequestMapping("/v1/profiles")
@@ -53,20 +57,32 @@ class ProfileController(private val profileService: ProfileService, private val 
     // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
     @PermitAll
     @GetMapping("/{handle}")
-    fun get(@PathVariable("handle") handle: String): PublicProfileResponse {
+    fun get(
+        @PathVariable("handle") handle: String,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ): PublicProfileResponse {
         val publicProfile = profileService.publicProfile(handle)
-        return PublicProfileResponse.from(publicProfile, uploadService.publicUrl(publicProfile.profile.imageKey))
+        return PublicProfileResponse.from(
+            publicProfile,
+            uploadService.publicUrl(publicProfile.profile.imageKey),
+            preferredLanguage(acceptLanguage),
+        )
     }
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/me")
-    fun me(user: User) = myProfile(profileService.myProfile(user.id))
+    fun me(user: User, @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?) =
+        myProfile(profileService.myProfile(user.id), acceptLanguage)
 
     // 핸들·이름은 꼭 넣는다. 이미 있으면 409 PROFILE_ALREADY_EXISTS
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@RequestBody request: ProfileRequest, user: User) = myProfile(
+    fun create(
+        @RequestBody request: ProfileRequest,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ) = myProfile(
         profileService.create(
             user.id,
             request.handle.orEmpty(),
@@ -74,20 +90,29 @@ class ProfileController(private val profileService: ProfileService, private val 
             request.toJobInput(),
             request.imageUploadId,
         ),
+        acceptLanguage,
     )
 
     // 보낸 칸만 바꾼다(핸들·사진 포함). 본문이 없거나 {}이면 아무것도 바꾸지 않고 200
     @RolesAllowed(UserRole.Name.USER)
     @PatchMapping("/me")
-    fun patch(@RequestBody(required = false) request: ProfilePatchRequest?, user: User): MyProfileResponse {
+    fun patch(
+        @RequestBody(required = false) request: ProfilePatchRequest?,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ): MyProfileResponse {
         val patch = request ?: ProfilePatchRequest()
         return myProfile(
             profileService.patch(user.id, patch.handle?.orElse(""), patch.toEdit(), patch.toJobInput(), patch.image()),
+            acceptLanguage,
         )
     }
 
-    private fun myProfile(profileView: ProfileView) =
-        MyProfileResponse.from(profileView, uploadService.publicUrl(profileView.profile.imageKey))
+    private fun myProfile(profileView: ProfileView, acceptLanguage: String?) = MyProfileResponse.from(
+        profileView,
+        uploadService.publicUrl(profileView.profile.imageKey),
+        preferredLanguage(acceptLanguage),
+    )
 
     // 핸들 사용 가능 확인: 형식 틀림·예약어·사용 중을 reason(오류 응답의 code와 같은 값)으로 나눈다.
     // 내 지금 핸들은 쓸 수 있다고 답하므로 로그인 사용자 id가 필요하다
@@ -236,13 +261,14 @@ data class CurrentJobBody(
     fun toInput() = CurrentJobInput(organizationId, organizationName, jobId)
 }
 
-// 고른 직무 분류: id·이름과 조상 사슬(맨 위부터 바로 위 부모까지, 맨 위 단계면 빈 목록). 화면은 이름만 보이고 필요하면 사슬로 묶는다
+// 고른 직무 분류: id·이름과 조상 사슬(맨 위부터 바로 위 부모까지, 맨 위 단계면 빈 목록). 이름은 모두 고른 언어의 글 하나다.
+// 화면은 이름만 보이고 필요하면 사슬로 묶는다
 data class JobCategoryRefResponse(val id: UUID, val name: String, val ancestors: List<JobCategorySummaryResponse>) {
     companion object {
-        fun from(path: JobCategoryPath) = JobCategoryRefResponse(
+        fun from(path: JobCategoryPath, language: Language?) = JobCategoryRefResponse(
             path.category.id,
-            path.category.name,
-            path.ancestors.map(JobCategorySummaryResponse::from),
+            path.category.name.pick(language),
+            path.ancestors.map { JobCategorySummaryResponse.from(it, language) },
         )
     }
 }
@@ -262,7 +288,7 @@ data class CurrentJobOrganizationResponse(
 // 현직업 하나: 조직과 고른 직무 분류(없으면 null). 화면의 경로 줄은 조직 사슬 › 조직 · 분류 이름(삼성 › 삼성전자 · 백엔드)
 data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, val job: JobCategoryRefResponse?) {
     companion object {
-        fun from(view: CurrentJobView) = with(view.organization) {
+        fun from(view: CurrentJobView, language: Language?) = with(view.organization) {
             CurrentJobResponse(
                 CurrentJobOrganizationResponse(
                     id = organization.organization.id,
@@ -273,15 +299,17 @@ data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, 
                     ancestors = ancestors.map(OrganizationSummaryResponse::from),
                     verified = organization.organization.verified,
                 ),
-                view.job?.let(JobCategoryRefResponse::from),
+                view.job?.let { JobCategoryRefResponse.from(it, language) },
             )
         }
     }
 }
 
-private fun ProfileJobsView.currentJobResponses() = currentJobs.map(CurrentJobResponse::from)
+private fun ProfileJobsView.currentJobResponses(language: Language?) =
+    currentJobs.map { CurrentJobResponse.from(it, language) }
 
-private fun ProfileJobsView.desiredJobResponses() = desiredJobs.map(JobCategoryRefResponse::from)
+private fun ProfileJobsView.desiredJobResponses(language: Language?) =
+    desiredJobs.map { JobCategoryRefResponse.from(it, language) }
 
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐
 // 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion),
@@ -306,7 +334,7 @@ data class MyProfileResponse(
     val desiredJobs: List<JobCategoryRefResponse>,
 ) {
     companion object {
-        fun from(profileView: ProfileView, imageUrl: String?) = with(profileView) {
+        fun from(profileView: ProfileView, imageUrl: String?, language: Language?) = with(profileView) {
             MyProfileResponse(
                 handle = profile.handle,
                 name = profile.name,
@@ -320,8 +348,8 @@ data class MyProfileResponse(
                 joinedAt = profile.createdAt,
                 imageUrl = imageUrl,
                 employmentStatus = profile.employmentStatus,
-                currentJobs = jobs.currentJobResponses(),
-                desiredJobs = jobs.desiredJobResponses(),
+                currentJobs = jobs.currentJobResponses(language),
+                desiredJobs = jobs.desiredJobResponses(language),
             )
         }
     }
@@ -344,7 +372,7 @@ data class PublicProfileResponse(
     val desiredJobs: List<JobCategoryRefResponse>,
 ) {
     companion object {
-        fun from(view: PublicProfileView, imageUrl: String?) = with(view) {
+        fun from(view: PublicProfileView, imageUrl: String?, language: Language?) = with(view) {
             PublicProfileResponse(
                 handle = profile.handle,
                 name = profile.name,
@@ -357,8 +385,8 @@ data class PublicProfileResponse(
                 contacts = profile.contacts.map { PublicContactResponse(it.type.apiName, it.value, it.externalId) },
                 imageUrl = imageUrl,
                 employmentStatus = profile.employmentStatus,
-                currentJobs = jobs.currentJobResponses(),
-                desiredJobs = jobs.desiredJobResponses(),
+                currentJobs = jobs.currentJobResponses(language),
+                desiredJobs = jobs.desiredJobResponses(language),
             )
         }
     }

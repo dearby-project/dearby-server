@@ -9,62 +9,67 @@
 -- 나머지는 새 표와 칸을 더한다. 기존 조직은 모두 확인된 조직이 된다. 제약 이름은 직접 적는다(저장소가 이름으로 가린다)
 
 -- 직무 분류: 계층 나무 하나(조직의 상위 · 하위와 같은 모양). parent_id가 null이면 맨 위 단계(직군), 그 아래가 직무이고 더 깊은 단계도
--- 둘 수 있다(깊이는 막지 않고 순환은 서버가 막는다). 운영자가 관리한다. position은 형제 사이의 보일 순서(같으면 이름 순).
+-- 둘 수 있다(깊이는 막지 않고 순환은 서버가 막는다). 운영자가 관리한다. position은 형제 사이의 보일 순서(같으면 한국어 이름 순).
+-- 이름은 언어마다 둔다(2026-11-11 사용자 결정): {"ko": "개발", "en": "Development"}. 한국어는 필수, 영어는 선택(없으면 키가 없다).
+-- 글의 길이 · 형식(30자까지, 한 줄)은 서버가 본다. 응답은 요청의 Accept-Language로 하나를 고른다(docs/api/job-category.md "이름의 언어").
 -- 아래 분류가 있는 분류는 지울 수 없다(parent_id 외래 키, 기본 no action)
 create table job_categories
 (
-    id         uuid                             not null,
+    id         uuid                     not null,
     parent_id  uuid,
-    name       varchar(30) collate "ko-KR-x-icu" not null,
-    position   integer                          not null,
-    created_at timestamp with time zone         not null,
+    name       jsonb                    not null,
+    position   integer                  not null,
+    created_at timestamp with time zone not null,
     constraint job_categories_pkey primary key (id),
     constraint job_categories_parent_id_fkey foreign key (parent_id) references job_categories (id),
     constraint job_categories_parent_id_check check (parent_id <> id),
-    constraint job_categories_position_check check (position >= 0)
+    constraint job_categories_position_check check (position >= 0),
+    constraint job_categories_name_check check (jsonb_typeof(name) = 'object' and jsonb_typeof(name -> 'ko') = 'string')
 );
--- 같은 부모 아래(맨 위 단계끼리 포함) 같은 이름은 하나만(대소문자 무시). 정렬은 태그처럼 "C". 부모를 지울 때 외래 키가 찾는 열의 색인도 겸한다
+-- 같은 부모 아래(맨 위 단계끼리 포함) 같은 한국어 이름은 하나만(대소문자 무시). 정렬은 태그처럼 "C". 부모를 지울 때 외래 키가 찾는
+-- 열의 색인도 겸한다
 create unique index job_categories_parent_name_key
-    on job_categories (parent_id, (lower(name)) collate "C") nulls not distinct;
+    on job_categories (parent_id, (lower(name ->> 'ko')) collate "C") nulls not distinct;
 
--- 초안 목록(#139 본문)을 두 단계로 넣는다. 이름 · 순서는 운영자가 API로 고친다
+-- 초안 목록(#139 본문)을 두 단계로 넣는다. 영어 이름도 함께 넣는다. 이름 · 순서는 운영자가 API로 고친다
 insert into job_categories (id, parent_id, name, position, created_at)
-values (gen_random_uuid(), null, '개발', 0, now()),
-       (gen_random_uuid(), null, '데이터 · AI', 1, now()),
-       (gen_random_uuid(), null, '기획 · PM', 2, now()),
-       (gen_random_uuid(), null, '디자인', 3, now()),
-       (gen_random_uuid(), null, '마케팅 · 비즈니스', 4, now());
+select gen_random_uuid(), null, jsonb_build_object('ko', g.ko, 'en', g.en), g.position, now()
+from (values ('개발', 'Development', 0),
+             ('데이터 · AI', 'Data · AI', 1),
+             ('기획 · PM', 'Planning · PM', 2),
+             ('디자인', 'Design', 3),
+             ('마케팅 · 비즈니스', 'Marketing · Business', 4)) as g(ko, en, position);
 
 insert into job_categories (id, parent_id, name, position, created_at)
-select gen_random_uuid(), g.id, j.name, j.position, now()
-from (values ('개발', '프론트엔드', 0),
-             ('개발', '백엔드', 1),
-             ('개발', '풀스택', 2),
-             ('개발', 'iOS', 3),
-             ('개발', 'Android', 4),
-             ('개발', '크로스플랫폼 앱', 5),
-             ('개발', '게임', 6),
-             ('개발', '임베디드 · 하드웨어', 7),
-             ('개발', 'DevOps · 인프라', 8),
-             ('개발', '보안', 9),
-             ('개발', 'QA', 10),
-             ('데이터 · AI', '데이터 분석', 0),
-             ('데이터 · AI', '데이터 엔지니어', 1),
-             ('데이터 · AI', '데이터 사이언티스트', 2),
-             ('데이터 · AI', 'ML 엔지니어', 3),
-             ('데이터 · AI', 'AI 리서처', 4),
-             ('기획 · PM', 'PM', 0),
-             ('기획 · PM', 'PO', 1),
-             ('기획 · PM', '서비스 기획', 2),
-             ('기획 · PM', '사업 기획', 3),
-             ('디자인', '프로덕트 디자인', 0),
-             ('디자인', 'UX 리서치', 1),
-             ('디자인', '그래픽 · 브랜드', 2),
-             ('디자인', '모션', 3),
-             ('마케팅 · 비즈니스', '그로스 마케팅', 0),
-             ('마케팅 · 비즈니스', '콘텐츠 마케팅', 1),
-             ('마케팅 · 비즈니스', '영업 · 사업 개발', 2)) as j(group_name, name, position)
-         join job_categories g on g.parent_id is null and g.name = j.group_name;
+select gen_random_uuid(), g.id, jsonb_build_object('ko', j.ko, 'en', j.en), j.position, now()
+from (values ('개발', '프론트엔드', 'Frontend', 0),
+             ('개발', '백엔드', 'Backend', 1),
+             ('개발', '풀스택', 'Full Stack', 2),
+             ('개발', 'iOS', 'iOS', 3),
+             ('개발', 'Android', 'Android', 4),
+             ('개발', '크로스플랫폼 앱', 'Cross Platform App', 5),
+             ('개발', '게임', 'Game', 6),
+             ('개발', '임베디드 · 하드웨어', 'Embedded · Hardware', 7),
+             ('개발', 'DevOps · 인프라', 'DevOps · Infrastructure', 8),
+             ('개발', '보안', 'Security', 9),
+             ('개발', 'QA', 'QA', 10),
+             ('데이터 · AI', '데이터 분석', 'Data Analysis', 0),
+             ('데이터 · AI', '데이터 엔지니어', 'Data Engineer', 1),
+             ('데이터 · AI', '데이터 사이언티스트', 'Data Scientist', 2),
+             ('데이터 · AI', 'ML 엔지니어', 'ML Engineer', 3),
+             ('데이터 · AI', 'AI 리서처', 'AI Researcher', 4),
+             ('기획 · PM', 'PM', 'PM', 0),
+             ('기획 · PM', 'PO', 'PO', 1),
+             ('기획 · PM', '서비스 기획', 'Service Planning', 2),
+             ('기획 · PM', '사업 기획', 'Business Planning', 3),
+             ('디자인', '프로덕트 디자인', 'Product Design', 0),
+             ('디자인', 'UX 리서치', 'UX Research', 1),
+             ('디자인', '그래픽 · 브랜드', 'Graphic · Brand', 2),
+             ('디자인', '모션', 'Motion', 3),
+             ('마케팅 · 비즈니스', '그로스 마케팅', 'Growth Marketing', 0),
+             ('마케팅 · 비즈니스', '콘텐츠 마케팅', 'Content Marketing', 1),
+             ('마케팅 · 비즈니스', '영업 · 사업 개발', 'Sales · BizDev', 2)) as j(group_name, ko, en, position)
+         join job_categories g on g.parent_id is null and g.name ->> 'ko' = j.group_name;
 
 -- 조직의 확인 여부와 만든 사람. 지금 있는 조직(운영자가 만든 것)은 확인됨이다. 사용자가 현직업을 고르며 이름으로 더한 조직은
 -- 미확인으로 시작하고 공개 조회에 나오지 않는다(docs/api/organization.md "미확인 조직"). 만든 사람은 탈퇴 30일 뒤 파기 작업이 비운다

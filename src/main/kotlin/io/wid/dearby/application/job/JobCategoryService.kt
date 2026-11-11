@@ -3,6 +3,7 @@ package io.wid.dearby.application.job
 import io.wid.dearby.application.job.required.JobCategoryRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.LocalizedText
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.job.JobCategory
 import io.wid.dearby.domain.job.JobCategoryId
@@ -20,7 +21,7 @@ import java.util.UUID
 @Service
 class JobCategoryService(private val jobCategoryRepository: JobCategoryRepository) {
 
-    // 맨 위 단계부터의 나무. 형제는 position 순, 같으면 이름 순
+    // 맨 위 단계부터의 나무. 형제는 position 순, 같으면 한국어 이름 순
     @Transactional(readOnly = true)
     fun tree(): List<JobCategoryNode> {
         val children = jobCategoryRepository.findAll().groupBy { it.parentId }
@@ -45,11 +46,11 @@ class JobCategoryService(private val jobCategoryRepository: JobCategoryRepositor
     /**
      * 분류를 만든다. id와 만든 시각은 서버가 정한다.
      * @throws InvalidInputException 칸이 규칙에 맞지 않을 때, 부모가 없을 때
-     * @throws ConflictException 같은 부모 아래 같은 이름이 있을 때(JOB_CATEGORY_NAME_TAKEN)
+     * @throws ConflictException 같은 부모 아래 같은 한국어 이름이 있을 때(JOB_CATEGORY_NAME_TAKEN)
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun create(parentId: JobCategoryId?, name: String, position: Int): JobCategoryPath {
+    fun create(parentId: JobCategoryId?, name: LocalizedText, position: Int): JobCategoryPath {
         val path = parentPath(parentId)
         val category = JobCategory.create(UUID.randomUUID(), name, position).moveUnder(parentId, path)
         jobCategoryRepository.create(category, OffsetDateTime.now(ZoneOffset.UTC))
@@ -61,11 +62,11 @@ class JobCategoryService(private val jobCategoryRepository: JobCategoryRepositor
      * 순환을 본다. 옮겨서 누군가의 희망 직무에 조상과 자손이 함께 남아도 그대로 두고 그 사람이 다음에 희망 직무를 저장할 때 정리한다.
      * @throws InvalidInputException 칸이 규칙에 맞지 않을 때, 부모가 없을 때, 자기 자신이나 그 아래 분류를 부모로 고를 때
      * @throws NotFoundException 없는 분류일 때
-     * @throws ConflictException 같은 부모 아래 같은 이름의 다른 분류가 있을 때(JOB_CATEGORY_NAME_TAKEN)
+     * @throws ConflictException 같은 부모 아래 같은 한국어 이름의 다른 분류가 있을 때(JOB_CATEGORY_NAME_TAKEN)
      */
     @Throws(InvalidInputException::class, NotFoundException::class, ConflictException::class)
     @Transactional
-    fun update(id: JobCategoryId, parentId: JobCategoryId?, name: String, position: Int): JobCategoryPath {
+    fun update(id: JobCategoryId, parentId: JobCategoryId?, name: LocalizedText, position: Int): JobCategoryPath {
         if (parentId != null) jobCategoryRepository.lockHierarchy()
         jobCategoryRepository.findForUpdate(id) ?: throw notFound(id)
         val path = parentPath(parentId)

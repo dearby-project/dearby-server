@@ -1,36 +1,39 @@
 package io.wid.dearby.adaptor.persistence
 
-import io.wid.dearby.adaptor.persistence.jooq.tables.records.JobCategoriesRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.JOB_CATEGORIES
 import io.wid.dearby.application.job.required.JobCategoryRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.LocalizedText
 import io.wid.dearby.domain.job.JobCategory
 import io.wid.dearby.domain.job.JobCategoryId
 import org.jooq.DSLContext
+import org.jooq.Record5
+import org.jooq.impl.DSL
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 직무 분류(job_categories, V28). 같은 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
+// 직무 분류(job_categories, V28). 같은 한국어 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
+// 이름은 jsonb {"ko", "en"}이고 jOOQ 식으로 쓰고 읽는다(영어가 없으면 키를 넣지 않는다).
 // 분류를 지우면 고른 사람이 없는 조직별 직업(organization_jobs)은 cascade로 함께 지워지고, 고른 사람이 있으면 현직업의 외래 키가 막는다
 @Repository
 class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategoryRepository {
 
-    // 이름 정렬은 열의 ICU 한국어 정렬을 따른다
-    override fun findAll(): List<JobCategory> = dslContext.selectFrom(JOB_CATEGORIES)
-        .orderBy(JOB_CATEGORIES.POSITION, JOB_CATEGORIES.NAME, JOB_CATEGORIES.ID)
+    // 이름 정렬은 한국어 이름의 ICU 한국어 정렬을 따른다
+    override fun findAll(): List<JobCategory> = selectCategories()
+        .orderBy(JOB_CATEGORIES.POSITION, NAME_KO.collate(KOREAN_COLLATION), JOB_CATEGORIES.ID)
         .fetch { it.toJobCategory() }
 
     override fun findForUpdate(id: JobCategoryId): JobCategory? =
-        dslContext.selectFrom(JOB_CATEGORIES).where(JOB_CATEGORIES.ID.eq(id)).forUpdate().fetchOne()?.toJobCategory()
+        selectCategories().where(JOB_CATEGORIES.ID.eq(id)).forUpdate().fetchOne()?.toJobCategory()
 
     override fun create(category: JobCategory, createdAt: OffsetDateTime) {
-        translated(category.name, deleting = false) {
+        translated(category.name.ko, deleting = false) {
             dslContext.insertInto(JOB_CATEGORIES)
                 .set(JOB_CATEGORIES.ID, category.id)
                 .set(JOB_CATEGORIES.PARENT_ID, category.parentId)
-                .set(JOB_CATEGORIES.NAME, category.name)
+                .set(JOB_CATEGORIES.NAME, category.name.toJsonb())
                 .set(JOB_CATEGORIES.POSITION, category.position)
                 .set(JOB_CATEGORIES.CREATED_AT, createdAt)
                 .execute()
@@ -38,10 +41,10 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
     }
 
     override fun update(category: JobCategory) {
-        translated(category.name, deleting = false) {
+        translated(category.name.ko, deleting = false) {
             dslContext.update(JOB_CATEGORIES)
                 .set(JOB_CATEGORIES.PARENT_ID, category.parentId)
-                .set(JOB_CATEGORIES.NAME, category.name)
+                .set(JOB_CATEGORIES.NAME, category.name.toJsonb())
                 .set(JOB_CATEGORIES.POSITION, category.position)
                 .where(JOB_CATEGORIES.ID.eq(category.id))
                 .execute()
@@ -88,9 +91,23 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
         }
     }
 
-    private fun JobCategoriesRecord.toJobCategory() = JobCategory(id!!, parentId, name!!, position!!)
+    private fun selectCategories() =
+        dslContext.select(JOB_CATEGORIES.ID, JOB_CATEGORIES.PARENT_ID, NAME_KO, NAME_EN, JOB_CATEGORIES.POSITION)
+            .from(JOB_CATEGORIES)
+
+    private fun Record5<JobCategoryId?, JobCategoryId?, String?, String?, Int?>.toJobCategory() =
+        JobCategory(value1()!!, value2(), LocalizedText(value3()!!, value4()), value5()!!)
+
+    // 영어가 없으면(null) 키를 넣지 않는다(jsonb_strip_nulls)
+    private fun LocalizedText.toJsonb() =
+        DSL.jsonbObject(DSL.jsonEntry("ko", DSL.value(ko)), DSL.jsonEntry("en", DSL.value(en))).absentOnNull()
 
     private companion object {
+        val NAME_KO = DSL.jsonbGetAttributeAsText(JOB_CATEGORIES.NAME, "ko")
+        val NAME_EN = DSL.jsonbGetAttributeAsText(JOB_CATEGORIES.NAME, "en")
+
+        // 따옴표가 붙는 이름으로 넘긴다(하이픈이 든 정렬 이름)
+        val KOREAN_COLLATION = DSL.collation(DSL.name("ko-KR-x-icu"))
         const val NAME_KEY = "job_categories_parent_name_key"
         const val PARENT_KEY = "job_categories_parent_id_fkey"
         const val DESIRED_JOB_KEY = "profile_desired_jobs_job_category_id_fkey"

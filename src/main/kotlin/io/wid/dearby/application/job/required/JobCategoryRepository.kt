@@ -10,7 +10,7 @@ import java.time.OffsetDateTime
 interface JobCategoryRepository {
 
     // 모든 분류. 운영자가 관리하는 짧은 목록이라(초안 32개) 나무와 조상 사슬은 application이 이것으로 만든다.
-    // 순서는 position, 같으면 이름 순
+    // 순서는 position, 같으면 한국어 이름 순
     fun findAll(): List<JobCategory>
 
     // 고치기 전에 행을 잠그고 읽는다
@@ -19,7 +19,7 @@ interface JobCategoryRepository {
     /**
      * 분류를 저장한다. 만든 시각은 application이 정해 넘긴다.
      * @throws InvalidInputException 부모가 없을 때
-     * @throws ConflictException 같은 부모 아래 같은 이름이 있을 때(JOB_CATEGORY_NAME_TAKEN)
+     * @throws ConflictException 같은 부모 아래 같은 한국어 이름이 있을 때(JOB_CATEGORY_NAME_TAKEN)
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     fun create(category: JobCategory, createdAt: OffsetDateTime)
@@ -27,7 +27,7 @@ interface JobCategoryRepository {
     /**
      * 분류의 부모·이름·순서를 바꾼다. findForUpdate로 잠근 분류를 넘긴다.
      * @throws InvalidInputException 부모가 없을 때
-     * @throws ConflictException 같은 부모 아래 같은 이름의 다른 분류가 있을 때(JOB_CATEGORY_NAME_TAKEN)
+     * @throws ConflictException 같은 부모 아래 같은 한국어 이름의 다른 분류가 있을 때(JOB_CATEGORY_NAME_TAKEN)
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     fun update(category: JobCategory)
