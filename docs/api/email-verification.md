@@ -207,6 +207,7 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 * `./gradlew bootRun`(local 프로필)은 메일을 보내지 않고 서버 로그에 `Email verification (log only) to … code 123456 link http://localhost:3000/verify-email?token=… expires …`를 남긴다. 기동할 때 경고 한 줄로 이 모드임을 알린다.
 * 로그 발송기는 local 프로필이면서 `dearby.email.log-only`가 true일 때만 쓴다. 그 값은 `application-local.yaml`에만 있다(`EMAIL_LOG_ONLY`로 끈다). 끄면 SMTP 발송기를 쓰고 `MAIL_*`이 없으면 503이다.
 * 끝나는 시각 확인은 DB의 `expires_at`을 지난 시각으로 바꿔 본다.
+* `.env.local`(properties)에 `EMAIL_LOG_ONLY=`·`DEARBY_WEB_ORIGIN=`처럼 빈 줄을 두면 기본값이 쓰이지 않는다. `EMAIL_LOG_ONLY`가 빈 값이면 발송기가 하나도 없어 서버가 뜨지 않고, `DEARBY_WEB_ORIGIN`이 빈 값이면 인증 요청이 503이다. 바꿀 때만 줄을 적는다. `MAIL_PORT`도 빈 값이면 587이 아니라 SMTP 기본 포트가 되므로 값을 적는다.
 
 ## 정할 것
 
