@@ -113,6 +113,21 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 - 형식은 확장자로 고른다: `.xlsx`(첫 시트, 첫 줄이 열 이름), `.json` · `.xml`(API 응답을 그대로 저장한 것. 안에서 가장 많이 되풀이되는 행 요소를 읽는다), 그 밖은 CSV(UTF-8이나 CP949). 공정위 · 행정표준코드 API는 이 저장소가 부르지 않는다: 요청 주소의 작업 경로가 명세 페이지에 없어 실제로 확인하기 전에 코드를 두지 않았다. 행정표준코드 전체자료 파일(15092039)은 모든 코드를 묶은 TXT라 쓰지 않는다. 열 이름은 `adaptor/importing/ImportColumns.kt`의 표 한곳에서 본다. "확인 필요"가 붙은 이름은 실제 파일을 보기 전에 짐작한 것이다.
 - 운영 DB에 넣는 일은 로컬 결과를 사용자에게 보이고 따로 승인받은 뒤 한다(#176). 그때는 배포된 것과 같은 이미지로 `docker compose -f compose.prod.yaml --env-file .env.production run --rm -v <파일 폴더>:/import:ro app --server.port=0 --dearby.import.source=…`처럼 돌린다. 파일 경로는 `/import/…`이고 `companies-dir`는 쓰기가 되는 폴더여야 한다.
 
+### 미리 보기 스크립트
+
+`scripts/import-preview.sh`는 위 순서를 한 번에 돌려 결과를 보인다. 운영 DB는 건드리지 않는다. 사용자가 이 Mac에서 직접 돌린다.
+
+```sh
+scripts/import-preview.sh [파일 폴더(기본 ~/dearby-import)] [--reset] [--no-download]
+```
+
+- 키 `OPENDART_API_KEY` · `NEIS_API_KEY` · `DATA_GO_KR_SERVICE_KEY`가 있는지 먼저 본다(환경 변수, 없으면 `~/.dearby-server-deploy/.env.production`). 값은 출력하지 않고 하나라도 없으면 이름을 알리고 멈춘다.
+- 키로 받는 것(`scripts/import_preview_fetch.py`): OpenDART 상장사 기업개황(요청 사이 간격 · 일 한도 18,000건, 받은 것은 건너뛰고 끊겨도 다시 돌리면 이어 받음), NEIS 학교기본정보, 공정위 기업집단 · 소속회사(올해 5월 기준), 행정표준코드 기관코드(`type=json`). 쪽마다 파일로 저장하고 로그에서 키를 가린다.
+- 공정위 두 API의 작업 경로와 소속회사 API의 호출 방식(집단마다 부름)은 명세 페이지에 없어 짐작했다("확인 필요", 스크립트 머리에 변수). 안 맞으면 `FTC_GROUPS_URL` · `FTC_AFFILIATES_URL` · `STANORG_URL` 환경 변수로 바꿔 돌린다.
+- 로그인해야 받는 파일 셋은 사용자가 손으로 받아 폴더에 넣는다. 없으면 그 출처만 건너뛴다: `universities.xlsx`([교육부 대학교 주소기반 좌표정보](https://www.data.go.kr/data/15138981/fileData.do)), `departments.xlsx`([대학알리미 표준분류체계별 학과 정보](https://www.data.go.kr/data/15119005/fileData.do)), `school-locations.csv`([전국초중등학교위치표준데이터](https://www.data.go.kr/data/15021148/standard.do)).
+- 미리 보기 DB는 `docker compose -p dearby-import-preview`(127.0.0.1:5701, 빌드용 5702, 겹치면 `PREVIEW_DB_PORT` · `BUILD_DB_PORT`)로 띄우고, 이 저장소의 `origin/main`을 따로 풀어 빌드한 jar로 마이그레이션 후 가져온다. 작업 폴더는 건드리지 않는다.
+- 끝에 출처별 건수, 종류별 조직 수, 예시, IntelliJ 연결 정보(DB `dearby_import_preview`, 사용자 · 비밀번호 같은 이름)와 운영에 넣는 명령(출력만 하고 실행하지 않는다)을 보인다. `--reset`은 미리 보기 DB를 비우고 처음부터 돌린다.
+
 ## 로고 자동 받기
 
 홈페이지가 있는 조직(회사 · 학교 본체 · 정부기관 · 연합동아리)의 사이트에서 정사각 아이콘과 가로 로고를 받아 저장소(S3)에 올린다(#176). 규칙은 [docs/api/organization.md](docs/api/organization.md) "로고 자동 받기"에 있다. 가져오기처럼 한 번 돌고 끝난다.
