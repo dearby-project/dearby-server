@@ -18,7 +18,7 @@ interface ProgramRepository {
     // 고치기 전에 행을 잠그고(select for update) 읽는다. 트랜잭션이 끝날 때까지 같은 프로그램의 다른 고치기·지우기는 기다린다
     fun findForUpdate(id: ProgramId): Program?
 
-    // ids 가운데 있는 프로그램(순서는 없다). 없는 id는 빠진다
+    // ids 가운데 있는 프로그램을 이름 순(같으면 id 순, findPage와 같은 정렬)으로. 없는 id는 빠진다
     fun findByIds(ids: Collection<ProgramId>): List<Program>
 
     // organizationId가 없으면 이름 순 목록에서 offset번째부터 limit개. 있으면 그 조직에 바로 딸린 프로그램만이고

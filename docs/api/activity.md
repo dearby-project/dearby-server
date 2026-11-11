@@ -29,6 +29,10 @@
 | `schedules` | 일정 | 50개까지. 아래 "일정" | ③·④ 일정 카드 |
 | `trackGroups` | 구분 묶음 | 5개까지. 아래 "구분" | ③·③-c~③-i 구분 표시·드롭다운·구분 카드 |
 | `trackConflicts` | 충돌 경고 | 응답만. 서버가 계산한다. 아래 "충돌 경고" | "어드민 저장 때 충돌 경고" |
+| `joinMode` | 참여 방식 | `EXTERNAL`(기본) · `INSTANT` · `APPROVAL`. 아래 "참여 방식" | #117, 2026-11-11 도메인 결정 |
+| `capacity` | 정원 | 선택. 앱 참여에만, 1~10000 | #117 범위 "회차(정원 · 참여 방식)" |
+| `minParticipants` | 최소 인원 | 선택. 앱 참여에만, 1 이상 정원 이하 | 둘째 시안 L②-e |
+| `closedAt` | 닫은 시각 | 응답만. 아래 "닫기" | #117 "개설자 보기 · 닫기" |
 
 * 종류(부트캠프·컨퍼런스), 분야 태그, 커버·로고는 활동에 없고 그 활동이 딸린 프로그램의 것이다([프로그램 API](program.md)).
 * 글 칸은 모두 한글을 조합형(NFC)으로 맞추고 앞뒤 공백을 지워 저장한다(풀어 쓴 자모로 붙여 넣은 글도 같은 글이 된다). 줄바꿈 같은 제어 문자는 쓸 수 없다.
@@ -47,6 +51,33 @@
 * 둘 다 화면에 그대로 보이는 글 줄이다. 자격으로 거르는 데 쓸 구조화한 조건(자격 키)은 아니다(아래 "뒤 이슈가 알아야 할 것"의 자격).
 * 공개 목록의 활동 요약에는 필수 조건처럼 우대 조건도 싣지 않는다(상세에서 받는다, 아래 "GET /v1/activities").
 
+## 참여 방식
+
+2026-11-11 도메인 결정(#117): 활동은 하나이고 수집한 활동과 사용자가 여는 활동을 유형으로 가르지 않는다. 참여 방식은 그 속성 가운데 하나다.
+
+| `joinMode` | 뜻 |
+| --- | --- |
+| `EXTERNAL` | 바깥 신청 링크(`applyUrl`)로 지원한다. 지금까지의 모든 활동이 이것이다(V32의 기본값) |
+| `INSTANT` | 앱에서 바로 참여한다 |
+| `APPROVAL` | 앱에서 신청하고 개설자가 승인 · 거절한다 |
+
+* 요청에서 빼면 `EXTERNAL`이다. 고치기(PUT)는 전체 바꾸기라 이 칸을 모르고 보내면 `EXTERNAL`로 돌아간다(받은 활동을 고쳐 그대로 보낸다).
+* `capacity`(정원) · `minParticipants`(최소 인원)는 앱 참여(`INSTANT` · `APPROVAL`)에만 받는다. `EXTERNAL`에 넣으면 400(`detail` "요청 값이 올바르지 않습니다: joinMode"). 없으면 제한 없음이다.
+* 정원은 1~10000, 최소 인원은 1 이상 정원 이하(같아도 된다)다. 어기면 400(`capacity` · `minParticipants`). 형식 검사라 토큰이 없어도 400이다.
+* 앱에서 참여 신청 · 승인 · 거절하는 API와 정원을 세는 것은 다음 PR이다(참가 기록에 승인 상태를 더한다). 최소 인원 미달 처리는 fixabley/dearby-server#144다. 지금은 저장하고 돌려줄 뿐이다.
+* 모르는 값(소문자 포함)은 읽을 수 없는 본문 400이다. 값은 늘 수 있으니 화면은 모르는 값을 `EXTERNAL`처럼 다룬다.
+
+## 닫기
+
+개설자가 모집을 닫는다(#117). 닫은 활동은 모집 기간과 관계없이 모집 상태가 `CLOSED`다.
+
+* `PUT /v1/activities/{id}/closed`: 닫는다. 200과 활동(`closedAt`이 닫은 시각, `recruitmentStatus` `CLOSED`). 이미 닫혔으면 그대로다(닫은 시각을 바꾸지 않는다).
+* `DELETE /v1/activities/{id}/closed`: 다시 연다. 200과 활동(`closedAt` null, 모집 상태는 다시 모집 기간으로 정한다).
+* 운영자이거나 그 활동에서 `activity.edit`이 있어야 한다([권한 · 역할 API](role.md), 없으면 403). 없는 활동 404, 토큰이 없으면 401.
+* 고치기(PUT 본문)는 닫힘을 바꾸지 않는다(본문에 이 칸이 없다).
+* 닫은 활동은 공개 목록의 `OPEN` · `UPCOMING` 묶음에서 빠지고 `CLOSED` 묶음에 들고, 프로그램의 `activityCounts`도 같다(아래 "모집 상태"의 SQL과 `RecruitmentStatus.of`가 함께 본다).
+* `closedAt`은 UTC ISO 8601(`2026-11-11T13:06:26.569873Z`)이다.
+
 ## 날짜와 시각
 
 ```json
@@ -62,7 +93,7 @@
 
 ## 모집 상태
 
-`recruitmentStatus`는 모집 기간(`recruitment`)과 지금 시각으로 서버가 정한다(#97). 저장하지 않는다.
+`recruitmentStatus`는 모집 기간(`recruitment`)과 지금 시각으로 서버가 정한다(#97). 저장하지 않는다. 개설자가 닫은 활동(`closedAt`, #117)은 늘 `CLOSED`다(위 "닫기").
 
 * 기준 시각: 요청을 받은 때의 서울(Asia/Seoul) 벽시계 시각을 분까지 자른 것. 서버나 DB의 시간대와 상관없다.
 * 시작 분: `recruitment.from`의 날짜와 시각. 시각이 없으면 그날 00:00. 그 분부터 모집 중이다.
@@ -397,6 +428,8 @@
 | POST /v1/activities | ADMIN 또는 `activity.create`(#136) | 활동 본문 | 201 활동 |
 | PUT /v1/activities/{id} | ADMIN 또는 `activity.edit` | 활동 본문 | 200 활동 |
 | DELETE /v1/activities/{id} | ADMIN 또는 개설자 | 없음 | 204 |
+| PUT /v1/activities/{id}/closed | ADMIN 또는 `activity.edit`(#117) | 없음 | 200 활동 |
+| DELETE /v1/activities/{id}/closed | ADMIN 또는 `activity.edit` | 없음 | 200 활동 |
 
 ### 활동(조회·만들기·고치기 응답, 목록의 항목)
 
@@ -431,12 +464,17 @@
   "trackGroups": [],
   "trackConflicts": [],
   "recruitmentStatus": "CLOSED",
-  "program": {"id": "a61e…", "name": "SKT FLY AI Challenger", "kind": "BOOTCAMP", "mode": "PROGRAM", "…": "프로그램 API의 프로그램 응답 그대로"}
+  "program": {"id": "a61e…", "name": "SKT FLY AI Challenger", "kind": "BOOTCAMP", "mode": "PROGRAM", "…": "프로그램 API의 프로그램 응답 그대로"},
+  "joinMode": "EXTERNAL",
+  "capacity": null,
+  "minParticipants": null,
+  "closedAt": null
 }
 ```
 
 * 한 건, 만들기·고치기 응답, 관리 목록(`GET /v1/programs/{id}/activities`)의 항목이 같은 모양이다. 구분이 있는 활동의 `trackGroups`·`trackConflicts`는 위 "구분"의 예.
 * `recruitmentStatus`(#97)는 응답을 만든 시각의 모집 상태다(위 "모집 상태").
+* `joinMode` · `capacity` · `minParticipants` · `closedAt`(#117)은 `program` 뒤에 더했다(위 "참여 방식" · "닫기"). 공개 목록의 요약에는 싣지 않는다(닫힘은 `recruitmentStatus`로 보인다).
 * `program`(#97)은 딸린 프로그램을 [프로그램 API](program.md)의 프로그램 응답 모양 그대로 싣는다: 종류·커버·로고·태그·공식 사이트, 여는 조직과 그 상위 조직 사슬(`organization.ancestors`), 활동 개수(`activityCounts`)와 최근 활동 날짜. 활동 상세 ③④의 종류 줄, 조직 · 프로그램 줄, 커버, 주최 카드, 분야 칩, ⑥의 조직 드롭다운을 이것으로 그린다. `programId`는 `program.id`와 같고 그대로 둔다.
 * `trackConflicts`는 관리 화면의 경고라 공개 화면은 무시한다. 관리자 전용 조회가 없어 이 경로에 남겨 둔다(빼면 기존 응답이 깨진다, 아래 "정할 것").
 * `recruitment`·`period`는 늘 객체이고 모르는 쪽이 null이다. `place`는 없으면 null, `eligibility`·`preferredEligibility`·`benefits`·`schedules`·`statusOptions`·`trackGroups`·`trackConflicts`는 없으면 빈 목록이다.
@@ -591,6 +629,9 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
     * 필수 조건(`eligibility`)은 그대로 `activities`에서 not null이다.
 * 배포 메모(V27): V27이 적용된 DB에 이전 버전(V26까지 아는 서버)을 다시 띄워도 뜨고, 기존 API의 응답이 V27 적용 뒤의 응답에서 `preferredEligibility`만 뺀 것과 같다(확인함). 다른 것은 활동 응답의 `trackConflicts`에 `preferredEligibility` 충돌이 실리지 않는 것 하나다. 이전 서버로 활동을 받은 그대로 고쳐도 활동과 항목의 우대 조건은 남는다(그 칸을 쓰지 않는다, 확인함). 이전 서버가 만든 활동·항목의 우대 조건은 null(빈 목록, 덮어쓰지 않음)이다. 되돌리기는 스키마를 두고 이전 서버로 되돌린다.
 * 조회도 저장된 행으로 도메인 객체를 만들며 규칙을 다시 본다. 뒤에 길이나 개수 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행 하나가 그 활동의 조회와 그 행이 든 목록을 400으로 만든다).
+
+* V32(#117)는 `activities`에 칸 넷을 더한다: `join_mode`(not null, 기본 `EXTERNAL`, check), `capacity` · `min_participants`(null 허용), `closed_at`(null 허용). 기존 행의 값은 바꾸지 않는다(기본값이 지금까지의 뜻이다). "EXTERNAL이면 정원 · 최소 인원 없음", "정원 1~10000", "최소 인원은 1 이상 정원 이하"는 DB check(`activities_capacity_check`)로도 막는다. 모집 상태의 SQL(`RecruitmentConditions`)이 `closed_at`을 함께 본다.
+* 배포 메모(V32): 이전 서버(V31까지 아는 서버)를 다시 띄워도 뜨고 기존 응답은 그대로다(새 칸을 모른다). 이전 서버는 닫힘을 모르므로 닫은 활동도 모집 기간대로 `OPEN`으로 보이고, 이전 서버로 앱 참여 활동을 고쳐도 새 칸은 남는다(쓰지 않는 칸이다). 되돌리기는 스키마를 두고 이전 서버로 되돌린다.
 
 ## 결정과 근거
 

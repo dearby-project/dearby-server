@@ -8,6 +8,7 @@ import io.wid.dearby.application.activity.ActivitySummaryView
 import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
+import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
@@ -22,6 +23,7 @@ import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackSchedule
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -47,6 +49,10 @@ data class ActivityResponse(
     val trackConflicts: List<TrackConflictResponse>,
     val recruitmentStatus: RecruitmentStatus,
     val program: ProgramResponse,
+    val joinMode: JoinMode, // 참여 방식(#117). 수집한 활동은 EXTERNAL
+    val capacity: Int?, // 정원(앱 참여에만, 없으면 제한 없음)
+    val minParticipants: Int?, // 최소 인원(앱 참여에만)
+    val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각. 닫았으면 recruitmentStatus는 CLOSED
 ) {
     companion object {
         fun from(activityView: ActivityView) = with(activityView.activity) {
@@ -69,6 +75,10 @@ data class ActivityResponse(
                 trackConflicts = trackConflicts().map { TrackConflictResponse.from(it, positions) },
                 recruitmentStatus = activityView.recruitmentStatus,
                 program = ProgramResponse.from(activityView.program),
+                joinMode = joining.mode,
+                capacity = joining.capacity,
+                minParticipants = joining.minParticipants,
+                closedAt = closedAt,
             )
         }
     }
