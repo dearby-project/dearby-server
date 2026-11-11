@@ -23,6 +23,7 @@ import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -93,7 +94,29 @@ class ProgramService(
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun list(page: Int, size: Int): ProgramPage = page(null, offsetOf(page, size), size, seoulNow())
+    fun list(page: Int, size: Int, filter: ProgramListFilter = ProgramListFilter.PUBLIC): ProgramPage =
+        page(null, filter, offsetOf(page, size), size, seoulNow())
+
+    /**
+     * 운영자용 목록(#182): 숨긴 것 · LINK_ONLY · 사용자 프로그램을 더하고 이름으로 거른다. 정렬 · 쪽은 list와 같다.
+     * 조건은 정리해 filter로 만든다(q는 NFC로 맞추고 앞뒤 공백을 지우며 비면 검색하지 않는다).
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, q가 100자를 넘을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun adminFilter(
+        includeHidden: Boolean,
+        includeLinkOnly: Boolean,
+        host: ProgramHostType?,
+        query: String?,
+    ): ProgramListFilter {
+        val normalizedQuery = query?.let {
+            Normalizer.normalize(it, Normalizer.Form.NFC).trim()
+        }?.takeIf { it.isNotEmpty() }
+        if (normalizedQuery != null && normalizedQuery.length > Program.NAME_MAX_LENGTH) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: q")
+        }
+        return ProgramListFilter(includeHidden, includeLinkOnly, host, normalizedQuery)
+    }
 
     /**
      * 그 조직에 바로 딸린 프로그램의 최근 활동 순 목록 한 쪽과 전체 수, 그 조직의 모든 프로그램의 활동 개수 합.
@@ -110,7 +133,7 @@ class ProgramService(
         }
         val now = seoulNow()
         return OrganizationProgramPage(
-            page(organizationId, offset, size, now),
+            page(organizationId, ProgramListFilter.PUBLIC, offset, size, now),
             programRepository.countActivities(organizationId, now),
         )
     }
@@ -283,9 +306,15 @@ class ProgramService(
         programDraft.logo?.uploadId?.let { it to UploadPurpose.PROGRAM_LOGO },
     )
 
-    private fun page(organizationId: OrganizationId?, offset: Long, size: Int, now: LocalDateTime) = ProgramPage(
-        views(programRepository.findPage(organizationId, offset, size), now),
-        programRepository.count(organizationId),
+    private fun page(
+        organizationId: OrganizationId?,
+        filter: ProgramListFilter,
+        offset: Long,
+        size: Int,
+        now: LocalDateTime,
+    ) = ProgramPage(
+        views(programRepository.findPage(organizationId, filter, offset, size), now),
+        programRepository.count(organizationId, filter),
     )
 
     private fun view(program: Program) = views(listOf(program), seoulNow()).single()
