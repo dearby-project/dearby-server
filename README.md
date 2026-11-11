@@ -113,6 +113,28 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 - 형식은 확장자로 고른다: `.xlsx`(첫 시트, 첫 줄이 열 이름), `.json` · `.xml`(API 응답을 그대로 저장한 것. 안에서 가장 많이 되풀이되는 행 요소를 읽는다), 그 밖은 CSV(UTF-8이나 CP949). 공정위 · 행정표준코드 API는 이 저장소가 부르지 않는다: 요청 주소의 작업 경로가 명세 페이지에 없어 실제로 확인하기 전에 코드를 두지 않았다. 행정표준코드 전체자료 파일(15092039)은 모든 코드를 묶은 TXT라 쓰지 않는다. 열 이름은 `adaptor/importing/ImportColumns.kt`의 표 한곳에서 본다. "확인 필요"가 붙은 이름은 실제 파일을 보기 전에 짐작한 것이다.
 - 운영 DB에 넣는 일은 로컬 결과를 사용자에게 보이고 따로 승인받은 뒤 한다(#176). 그때는 배포된 것과 같은 이미지로 `docker compose -f compose.prod.yaml --env-file .env.production run --rm -v <파일 폴더>:/import:ro app --server.port=0 --dearby.import.source=…`처럼 돌린다. 파일 경로는 `/import/…`이고 `companies-dir`는 쓰기가 되는 폴더여야 한다.
 
+## 로고 자동 받기
+
+홈페이지가 있는 조직(회사 · 학교 본체 · 정부기관 · 연합동아리)의 사이트에서 정사각 아이콘과 가로 로고를 받아 저장소(S3)에 올린다(#176). 규칙은 [docs/api/organization.md](docs/api/organization.md) "로고 자동 받기"에 있다. 가져오기처럼 한 번 돌고 끝난다.
+
+```sh
+SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 \
+  --dearby.logo-fetch.run=true --dearby.logo-fetch.contact=<연락처 주소> [인자…]
+```
+
+| 인자 | 뜻 |
+| --- | --- |
+| `contact` | 필수. User-Agent `DearbyLogoBot/1.0 (+연락처)`에 넣는 주소(사이트 운영자가 문의할 곳). 사용자가 정한다 |
+| `limit` | 한 번에 받을 조직 수(기본 100, id 순) |
+| `kind` | `COMPANY` · `SCHOOL` · `GOVERNMENT` · `CLUB` 가운데 하나만 |
+| `retry-after-days` | 실패(NONE · ROBOTS · MOVED · ERROR)한 조직을 이만큼 지난 뒤 다시 받는다. 없으면 다시 받지 않는다 |
+| `skip-upload` | 올리지 않고 찾은 것과 해시만 기록한다(저장소 없이 확인할 때, NOT_UPLOADED). 나중에 이 인자 없이 돌리면 그 조직을 다시 받아 올린다 |
+| `parallelism` | 함께 도는 조직 수(기본 8). 같은 호스트는 늘 차례로 1초 간격이다 |
+| `origin-override` | 로컬 확인용(local 프로필에서만): 모든 요청을 이 주소의 `/{호스트}{경로}`로 보낸다 |
+
+- 저장소 설정(`STORAGE_*`)이 없으면 올리기가 실패해 그 조직은 ERROR로 남는다. 다시 받으려면 `retry-after-days`를 준다.
+- 끝에 결과 수(FOUND · NONE · SHARED …)를 로그에 남긴다. 처음에는 `limit`을 작게 해 결과를 본 뒤 늘린다.
+
 ## 운영 배포
 
 운영은 이 저장소의 별도 배포 폴더(이 Mac의 git worktree)에서 `compose.prod.yaml`로 돌린다. 앱은 `127.0.0.1:${APP_PORT}`(기본 58866)에서만 열리고 바깥은 nginx가 `api.dearby.wid.io.kr`을 넘긴다. DB와 키는 배포 폴더의 `data/prod-postgres`·`secrets/`에 남는다(Git 제외).
