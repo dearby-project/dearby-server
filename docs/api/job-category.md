@@ -31,9 +31,9 @@
 | GET /v1/job-categories | 없음 | 없음 | 200 나무 `{items: [노드]}` |
 | POST /v1/job-categories | ADMIN | `{parentId?, name: {ko, en?}, position}` | 201 분류 |
 | PUT /v1/job-categories/{id} | ADMIN | `{parentId?, name: {ko, en?}, position}`(전체 바꾸기) | 200 분류 |
+| DELETE /v1/job-categories/{id} | ADMIN | 없음 | 204 |
 
 조회와 쓰기 모두 `Accept-Language`로 응답의 `name`을 고른다(위 "이름의 언어").
-| DELETE /v1/job-categories/{id} | ADMIN | 없음 | 204 |
 
 ### 나무: GET /v1/job-categories
 

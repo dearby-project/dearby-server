@@ -66,7 +66,7 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
     } catch (e: DataIntegrityViolationException) {
         throw when (constraintOf(e)) {
             NAME_KEY -> ConflictException(
-                "같은 자리에 같은 이름의 분류가 이미 있습니다",
+                "같은 자리에 같은 한국어 이름의 분류가 이미 있습니다",
                 "Job category name taken: $subject",
                 "JOB_CATEGORY_NAME_TAKEN",
             )
