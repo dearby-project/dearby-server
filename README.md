@@ -86,6 +86,33 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
 
 이메일 인증([docs/api/email-verification.md](docs/api/email-verification.md))과 휴대폰 인증([docs/api/phone-verification.md](docs/api/phone-verification.md))은 Firebase 이메일 링크 로그인·전화 인증의 ID 토큰을 확인한다(2026-11-11 사용자 결정). 서버 설정은 `FIREBASE_PROJECT_ID` 하나이고 비밀이 아니다. 메일 서버 설정은 없다. 비면 두 인증만 503 `EMAIL_VERIFICATION_DISABLED`·`PHONE_VERIFICATION_DISABLED`이고 서버는 뜬다. Firebase 콘솔에서 할 일은 이슈 #164 댓글과 이메일 인증 문서 "설정"에 있다.
 
+## 조직 가져오기
+
+학교 · 회사 · 정부기관 · 연합동아리 조직을 공개 데이터로 채우는 작업이다(#176). 규칙은 [docs/api/organization.md](docs/api/organization.md) "가져오기"에 있다. 서버를 띄우지 않고 출처 하나를 가져온 뒤 끝난다(종료 코드 0, 실패하면 1). 같은 파일로 다시 돌려도 결과는 같다.
+
+```sh
+TEST_DB_PORT=… ./gradlew bootJar
+SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dearby.import.source=<출처> [인자…]
+```
+
+`--server.port=0`은 웹 서버를 임의 포트로 띄운다. 웹 없이(`web-application-type=none`) 띄우면 보안 설정이 뜨지 않는다. 출처는 아래 순서로 돌린다. 대기업집단은 회사를 먼저 가져와야 상장사가 DART의 이름 · 주소를 지킨다.
+
+| 출처 | 인자 | 키 |
+| --- | --- | --- |
+| `universities` | `--dearby.import.file=<교육부 대학교 주소기반 좌표정보 XLSX>`, 선택 `--dearby.import.departments-file=<대학알리미 표준분류체계별 학과정보 XLSX>`(의학 계열 계산) | 없음 |
+| `departments` | `--dearby.import.file=<대학알리미 표준분류체계별 학과정보 XLSX>`. `universities` 다음에 돌린다 | 없음 |
+| `seed` | 없음(jar 안의 `organization-import/seed.json`). `--dearby.import.file`로 다른 파일을 줄 수 있다 | 없음 |
+| `schools` | `--dearby.import.file=<NEIS schoolInfo 응답 JSON>`(없으면 API), 선택 `--dearby.import.locations-file=<전국초중등학교위치표준데이터 CSV>` | 파일이 없을 때 `NEIS_API_KEY` |
+| `companies` | `--dearby.import.file=<corpCode.xml 응답 ZIP 또는 XML>`(없으면 API), `--dearby.import.companies-dir=<기업개황 JSON 폴더>`, 선택 `--dearby.import.year=` | 받을 것이 있으면 `OPENDART_API_KEY` |
+| `business-groups` | `--dearby.import.file=<appnGroupSttusList 응답 XML · JSON>`, `--dearby.import.affiliates-file=<appnGroupAffiList 응답 XML · JSON>`(쪽마다 저장했으면 쉼표로 여러 파일), 선택 `--dearby.import.year=` | 없음(응답은 공공데이터포털 키로 따로 받아 저장한다) |
+| `agencies` | `--dearby.import.file=<행정표준코드 기관코드 StanOrgCd2 응답 JSON · XML>`(쪽마다 쉼표로 여러 파일), 선택 `--dearby.import.max-depth=`(기본 2) | 없음(위와 같다) |
+
+- 키는 환경 변수(`.env.local`이나 셸)로만 준다. 문서 · 채팅 · 커밋에 적지 않는다. OpenDART 인증키는 약관상 제3자에게 쓰게 하지 않는다.
+- `companies-dir`에는 받은 기업개황을 `corp_code.json`으로 저장하고, 다음 실행은 받은 지 30일이 안 된 것을 먼저 읽는다(시장 이동 · 주소 · 홈페이지가 바뀌므로 그보다 오래된 것은 다시 받는다). 요청 제한을 넘기면(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고 적었다) 받은 데까지만 가져오고 같은 명령으로 이어 간다. 키 · IP 문제 같은 다른 오류 코드는 바로 멈춘다. NEIS도 RESULT 코드가 정상 · 자료 없음이 아니면 멈춘다.
+- API 키는 요청 주소에 들어가므로 호출 실패는 서비스 이름과 HTTP 상태만 로그에 남긴다.
+- 형식은 확장자로 고른다: `.xlsx`(첫 시트, 첫 줄이 열 이름), `.json` · `.xml`(API 응답을 그대로 저장한 것. 안에서 가장 많이 되풀이되는 행 요소를 읽는다), 그 밖은 CSV(UTF-8이나 CP949). 공정위 · 행정표준코드 API는 이 저장소가 부르지 않는다: 요청 주소의 작업 경로가 명세 페이지에 없어 실제로 확인하기 전에 코드를 두지 않았다. 행정표준코드 전체자료 파일(15092039)은 모든 코드를 묶은 TXT라 쓰지 않는다. 열 이름은 `adaptor/importing/ImportColumns.kt`의 표 한곳에서 본다. "확인 필요"가 붙은 이름은 실제 파일을 보기 전에 짐작한 것이다.
+- 운영 DB에 넣는 일은 로컬 결과를 사용자에게 보이고 따로 승인받은 뒤 한다(#176). 그때는 배포된 것과 같은 이미지로 `docker compose -f compose.prod.yaml --env-file .env.production run --rm -v <파일 폴더>:/import:ro app --server.port=0 --dearby.import.source=…`처럼 돌린다. 파일 경로는 `/import/…`이고 `companies-dir`는 쓰기가 되는 폴더여야 한다.
+
 ## 운영 배포
 
 운영은 이 저장소의 별도 배포 폴더(이 Mac의 git worktree)에서 `compose.prod.yaml`로 돌린다. 앱은 `127.0.0.1:${APP_PORT}`(기본 58866)에서만 열리고 바깥은 nginx가 `api.dearby.wid.io.kr`을 넘긴다. DB와 키는 배포 폴더의 `data/prod-postgres`·`secrets/`에 남는다(Git 제외).

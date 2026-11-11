@@ -34,11 +34,11 @@ interface OrganizationRepository {
     fun findWithAncestors(ids: Collection<OrganizationId>): List<Organization>
 
     /**
-     * 조직을 저장한다. 만든 시각과 만든 사람은 application이 정해 넘긴다.
+     * 조직을 저장한다. 만든 시각과 만든 사람은 application이 정해 넘긴다. 가져오기로 만든 조직은 만든 사람이 없다(#176).
      * @throws InvalidInputException 상위 조직이 없을 때
      */
     @Throws(InvalidInputException::class)
-    fun create(organization: Organization, createdAt: OffsetDateTime, createdBy: UserId)
+    fun create(organization: Organization, createdAt: OffsetDateTime, createdBy: UserId?)
 
     // 같은 이름(대소문자 무시)의 미확인 조직이 있으면 그 id, 없으면 candidate(미확인 조직)를 저장하고 그 id(#139).
     // 동시에 같은 이름을 넣어도 미확인 이름 유일 색인 때문에 하나만 생긴다

@@ -1,0 +1,326 @@
+package io.wid.dearby.adaptor.importing
+
+import io.wid.dearby.application.organization.importing.ImportedOrganization
+import io.wid.dearby.domain.organization.Establishment
+import io.wid.dearby.domain.organization.OrganizationDesignation
+import io.wid.dearby.domain.organization.OrganizationDesignationKind
+import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
+import org.slf4j.LoggerFactory
+
+// 출처 행 → ImportedOrganization(#176, docs/api/organization.md "가져오기"). 바깥 호출은 하지 않는다(읽기는 RecordFiles ·
+// OpenApiClients). 형식이 틀린 번호 · 이름 같은 행은 식별 번호를 만들 때 InvalidInputException이 나므로 건너뛰고 센다
+object OrganizationSources {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    // 대학: 교육부 좌표 파일 한 행이 학교 하나(학교 본체). 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면(분교 · 캠퍼스로 짐작) 첫 행만 쓴다(실제 파일을 본 뒤 정한다).
+    // departments(대학알리미 학과정보)가 있으면 그 학교의 학과 가운데 대계열 "의약"이 있는지로 의학 계열 꼬리표를 단다
+    fun universities(
+        rows: List<Map<String, String>>,
+        departments: List<Map<String, String>>?,
+    ): List<ImportedOrganization> {
+        val c = ImportColumns.University
+        requireColumns("universities", rows, c.CODE, c.NAME)
+        val medical = departments?.let(::medicalSchools)
+        val seen = mutableSetOf<String>()
+        var repeated = 0
+        val result = rows.mapNotNull { row ->
+            val code = row.first(c.CODE) ?: return@mapNotNull null
+            val name = row.first(c.NAME) ?: return@mapNotNull null
+            if (row.first(c.STATUS)?.contains("폐") == true) return@mapNotNull null
+            if (!seen.add(code)) {
+                repeated++
+                return@mapNotNull null
+            }
+            guarded(code) {
+                ImportedOrganization(
+                    identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, code)),
+                    name = name,
+                    kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.INSTITUTION,
+                    schoolKind = universityKind(name, listOfNotNull(row.first(c.TYPE), row.first(c.SYSTEM))),
+                    establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
+                    hasMedicalSchool = medical?.of(code, name),
+                    homepageDomain = homepageDomainOf(row.first(c.HOMEPAGE)),
+                    roadAddress = row.first(c.ROAD_ADDRESS),
+                    lotAddress = row.first(c.LOT_ADDRESS),
+                    coordinates = coordinatesOf(row.first(c.LATITUDE), row.first(c.LONGITUDE)),
+                )
+            }
+        }
+        if (repeated > 0) log.info("Import universities: skipped {} rows with a repeated school code", repeated)
+        return result
+    }
+
+    // 학과 파일에 나오는 학교(학교코드, 없으면 이름)와 그 가운데 대계열 "의약" 학과가 있는 학교. 파일에 없는 학교는 모름(null)
+    private class MedicalSchools(val listed: Set<String>, val medical: Set<String>) {
+        fun of(code: String, name: String): Boolean? = when {
+            code in medical || name in medical -> true
+            code in listed || name in listed -> false
+            else -> null
+        }
+    }
+
+    private fun medicalSchools(rows: List<Map<String, String>>): MedicalSchools {
+        val c = ImportColumns.Department
+        requireColumns("departments-file", rows, c.SCHOOL_CODE, c.FIELD)
+        fun keys(rows: List<Map<String, String>>) =
+            rows.flatMap { listOfNotNull(it.first(c.SCHOOL_CODE), it.first(c.SCHOOL_NAME)) }.toSet()
+        return MedicalSchools(keys(rows), keys(rows.filter { it.first(c.FIELD)?.contains("의약") == true }))
+    }
+
+    // 초중고: NEIS 학교기본정보 + 위치표준 좌표(학교ID가 NEIS 표준학교코드와 같은 행만 잇는다. 같은지 확인되지 않아 맞은 수를 로그에 남긴다)
+    fun schools(rows: List<Map<String, String>>, locations: List<Map<String, String>>?): List<ImportedOrganization> {
+        val c = ImportColumns.Neis
+        val l = ImportColumns.SchoolLocation
+        requireColumns("schools", rows, c.CODE, c.NAME)
+        locations?.let { requireColumns("locations-file", it, l.ID, l.LATITUDE, l.LONGITUDE) }
+        val located = locations.orEmpty().mapNotNull { row -> row.first(l.ID)?.let { it to row } }.toMap()
+        var matched = 0
+        val result = rows.mapNotNull { row ->
+            val code = row.first(c.CODE) ?: return@mapNotNull null
+            val name = row.first(c.NAME) ?: return@mapNotNull null
+            val location = located[code]?.also { matched++ }
+            guarded(code) {
+                ImportedOrganization(
+                    identifiers = listOfNotNull(
+                        OrganizationIdentifier.of(OrganizationIdentifierSource.NEIS_SCHOOL_CODE, code),
+                        location?.let {
+                            OrganizationIdentifier.of(OrganizationIdentifierSource.SCHOOL_LOCATION_ID, code)
+                        },
+                    ),
+                    name = name,
+                    kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.INSTITUTION,
+                    schoolKind = when (row.first(c.KIND)) {
+                        "초등학교" -> SchoolKind.ELEMENTARY
+                        "중학교" -> SchoolKind.MIDDLE
+                        "고등학교" -> SchoolKind.HIGH
+                        "특수학교" -> SchoolKind.SPECIAL
+                        else -> SchoolKind.OTHER
+                    },
+                    establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
+                    homepageDomain = homepageDomainOf(row.first(c.HOMEPAGE)),
+                    roadAddress = listOfNotNull(row.first(c.ROAD_ADDRESS), row.first(c.ROAD_ADDRESS_DETAIL))
+                        .joinToString(" ")
+                        .takeIf { it.isNotBlank() },
+                    lotAddress = location?.first(l.LOT_ADDRESS),
+                    coordinates = location?.let { coordinatesOf(it.first(l.LATITUDE), it.first(l.LONGITUDE)) },
+                )
+            }
+        }
+        log.info("Import schools: {} of {} rows matched a location row", matched, rows.size)
+        return result
+    }
+
+    // 회사: OpenDART 기업개황 한 건. 상장 시장(corp_cls Y · K · N)만 받고 그해 상장 표시를 단다. 그 밖(E 기타법인)은 null.
+    // 이름은 종목명(stock_name, 예 삼성전자)을 먼저 쓴다. 정식 이름(corp_name)은 "삼성전자(주)"처럼 회사 형태가 붙는다
+    fun company(json: Map<String, String>, year: Int): ImportedOrganization? {
+        val c = ImportColumns.DartCompany
+        val market = when (json[c.CLASS]) {
+            "Y" -> OrganizationDesignationKind.LISTED_KOSPI
+            "K" -> OrganizationDesignationKind.LISTED_KOSDAQ
+            "N" -> OrganizationDesignationKind.LISTED_KONEX
+            else -> return null
+        }
+        val code = json[c.CORP_CODE]?.takeIf(String::isNotBlank) ?: return null
+        return guarded(code) {
+            ImportedOrganization(
+                identifiers = listOfNotNull(
+                    OrganizationIdentifier.of(OrganizationIdentifierSource.DART_CORP_CODE, code),
+                    numberOrNull(OrganizationIdentifierSource.CORPORATE_REGISTRATION_NUMBER, json[c.CORPORATE_NUMBER]),
+                    numberOrNull(OrganizationIdentifierSource.BUSINESS_REGISTRATION_NUMBER, json[c.BUSINESS_NUMBER]),
+                ),
+                name = json[c.STOCK_NAME]?.takeIf(String::isNotBlank) ?: json[c.NAME].orEmpty(),
+                kind = OrganizationKind.COMPANY,
+                homepageDomain = homepageDomainOf(json[c.HOMEPAGE]),
+                roadAddress = json[c.ADDRESS]?.takeIf(String::isNotBlank),
+                designations = listOf(OrganizationDesignation(market, year, DART_URL)),
+            )
+        }
+    }
+
+    // 대기업집단: 집단마다 조직 하나(공정위 집단 코드)와 그해 지정 표시, 소속회사마다 법인등록번호로 회사를 찾아(없으면 만든다)
+    // 집단 아래로 잇고 그해 소속 표시를 단다. 회사 가져오기를 먼저 돌려야 상장사가 DART 이름 · 주소로 남는다
+    fun businessGroups(
+        groups: List<Map<String, String>>,
+        affiliates: List<Map<String, String>>,
+        year: Int,
+    ): List<ImportedOrganization> {
+        val g = ImportColumns.BusinessGroup
+        val a = ImportColumns.Affiliate
+        requireColumns("business-groups", groups, g.CODE, g.NAME, g.TYPE)
+        requireColumns("affiliates-file", affiliates, a.GROUP_CODE, a.NAME, a.CORPORATE_NUMBER)
+        val groupRows = groups.mapNotNull { row ->
+            val code = row.first(g.CODE) ?: return@mapNotNull null
+            val name = row.first(g.NAME) ?: return@mapNotNull null
+            val type = row.first(g.TYPE).orEmpty()
+            val designation = if ("상호출자" in type) {
+                OrganizationDesignationKind.CROSS_SHAREHOLDING_RESTRICTED_GROUP
+            } else {
+                OrganizationDesignationKind.DISCLOSURE_GROUP
+            }
+            guarded(code) {
+                ImportedOrganization(
+                    identifiers = listOf(
+                        OrganizationIdentifier.of(OrganizationIdentifierSource.FTC_BUSINESS_GROUP_CODE, code),
+                    ),
+                    name = name,
+                    kind = OrganizationKind.COMPANY,
+                    designations = listOf(OrganizationDesignation(designation, year, FTC_GROUP_URL)),
+                )
+            }
+        }
+        val affiliateRows = affiliates.mapNotNull { row ->
+            val groupCode = row.first(a.GROUP_CODE) ?: return@mapNotNull null
+            val name = row.first(a.NAME) ?: return@mapNotNull null
+            val number = row.first(a.CORPORATE_NUMBER) ?: return@mapNotNull null
+            guarded(number) {
+                ImportedOrganization(
+                    identifiers = listOf(
+                        OrganizationIdentifier.of(OrganizationIdentifierSource.CORPORATE_REGISTRATION_NUMBER, number),
+                    ),
+                    name = name,
+                    kind = OrganizationKind.COMPANY,
+                    parent = OrganizationIdentifier.of(OrganizationIdentifierSource.FTC_BUSINESS_GROUP_CODE, groupCode),
+                    createOnly = true,
+                    designations = listOf(
+                        OrganizationDesignation(
+                            OrganizationDesignationKind.BUSINESS_GROUP_AFFILIATE,
+                            year,
+                            FTC_AFFILIATE_URL,
+                        ),
+                    ),
+                )
+            }
+        }
+        return groupRows + affiliateRows
+    }
+
+    // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다), 폐지된 기관(폐지구분 1)은 뺀다.
+    // 바로 위 기관(상위기관코드)으로 잇고, 위 기관이 걸러졌으면 잇지 않는다
+    fun agencies(rows: List<Map<String, String>>, maxDepth: Int): List<ImportedOrganization> {
+        val c = ImportColumns.Agency
+        // 차수 · 폐지구분을 못 찾으면 과 · 팀 · 폐지 기관까지 공개 조직으로 들어가므로 꼭 있어야 한다
+        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS)
+        return rows.mapNotNull { row ->
+            val code = row.first(c.CODE) ?: return@mapNotNull null
+            val name = row.first(c.NAME) ?: return@mapNotNull null
+            val depth = row.first(c.DEPTH)?.toIntOrNull()
+            val closed = row.first(c.STATUS) == ImportColumns.Agency.CLOSED
+            if (closed || (depth != null && depth > maxDepth)) return@mapNotNull null
+            guarded(code) {
+                ImportedOrganization(
+                    identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, code)),
+                    name = name,
+                    kind = OrganizationKind.GOVERNMENT,
+                    parent = row.first(c.PARENT_CODE)
+                        ?.takeIf { it != code && it != ImportColumns.Agency.NO_PARENT && depth != 1 }
+                        ?.let { OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it) },
+                )
+            }
+        }
+    }
+
+    // 학과: 대학알리미 학과정보 한 행이 학과 하나. 학교 › 단과대학 › 학과로 두고(단과대학명이 없으면 학교 › 학과), 단과대학명에
+    // "대학원"이 들어가면 대학원 단위로 둔다. 폐과(학과상태에 "폐")는 넣지 않는다. 학교는 MOE_SCHOOL_CODE로 찾으므로 universities를 먼저 돌린다.
+    // 단과대학 · 학과는 출처에 번호가 없을 수 있어 학교코드와 이름으로 식별 번호를 만든다(MOE_SCHOOL_UNIT, 학과코드가 있으면 그것)
+    fun departments(rows: List<Map<String, String>>): List<ImportedOrganization> {
+        val c = ImportColumns.Department
+        requireColumns("departments", rows, c.SCHOOL_CODE, c.NAME)
+        val colleges = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
+        val departments = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
+        rows.forEach { row ->
+            val schoolCode = row.first(c.SCHOOL_CODE) ?: return@forEach
+            val name = row.first(c.NAME) ?: return@forEach
+            if (row.first(c.STATUS)?.contains("폐") == true) return@forEach
+            val school = OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, schoolCode)
+            val college = row.first(c.COLLEGE)?.takeIf { it != name }?.let { collegeName ->
+                unitIdentifier(schoolCode, "c", collegeName).also { id ->
+                    colleges.getOrPut(id) {
+                        ImportedOrganization(
+                            identifiers = listOf(id),
+                            name = collegeName,
+                            kind = OrganizationKind.SCHOOL,
+                            schoolUnit = if ("대학원" in collegeName) SchoolUnit.GRADUATE_SCHOOL else SchoolUnit.COLLEGE,
+                            parent = school,
+                        )
+                    }
+                }
+            }
+            val id = row.first(c.CODE)?.let { unitIdentifier(schoolCode, "d", it) }
+                ?: unitIdentifier(schoolCode, "d", listOfNotNull(row.first(c.COLLEGE), name).joinToString("/"))
+            departments.getOrPut(id) {
+                ImportedOrganization(
+                    identifiers = listOf(id),
+                    name = name,
+                    kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.DEPARTMENT,
+                    parent = college ?: school,
+                )
+            }
+        }
+        return colleges.values + departments.values
+    }
+
+    // 학교 안 단위의 식별 번호: 학교코드:종류:이름의 SHA-256 앞 16자(이름은 한글이라 값 길이 · 형식을 맞추려고 줄인다)
+    private fun unitIdentifier(schoolCode: String, type: String, key: String): OrganizationIdentifier {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        val hash = java.util.HexFormat.of().formatHex(digest).take(UNIT_HASH_LENGTH)
+        return OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_UNIT, "$schoolCode:$type:$hash")
+    }
+
+    // 꼭 있어야 하는 열(후보 가운데 하나)이 없거나 행이 없으면 멈춘다. 짐작한 열 이름이 틀려 모든 행을 건너뛰고 0건 성공으로 끝나지 않게
+    private fun requireColumns(source: String, rows: List<Map<String, String>>, vararg columns: List<String>) {
+        check(rows.isNotEmpty()) { "$source: no rows" }
+        val present = rows.flatMap { it.keys }.toSet()
+        val missing = columns.filter { names -> names.none { it in present } }
+        check(missing.isEmpty()) { "$source: missing columns $missing (found $present)" }
+    }
+
+    // 대학 세부 종류: 학교구분 · 학제 글자로 고른다. 과학기술원 · 사관학교 · 경찰대학은 이름으로 고른다
+    private fun universityKind(name: String, types: List<String>): SchoolKind {
+        val text = types.joinToString(" ")
+        return when {
+            SCIENCE_TECH.any { it in name } -> SchoolKind.SCIENCE_TECH_INSTITUTE
+            listOf("사관학교", "경찰대학", "국방대학교").any { it in name } -> SchoolKind.MILITARY_POLICE_ACADEMY
+            "전문대학" in text -> SchoolKind.JUNIOR_COLLEGE
+            "사이버" in text || "원격" in text -> SchoolKind.CYBER_UNIVERSITY
+            "대학원대학" in text -> SchoolKind.GRADUATE_SCHOOL
+            listOf("대학교", "일반대학", "산업대학", "교육대학", "기술대학", "방송통신").any { it in text } -> SchoolKind.UNIVERSITY
+            else -> SchoolKind.OTHER
+        }
+    }
+
+    // 국립(국립대학법인 포함) · 공립 · 사립. 그 밖(특별법법인 등)은 모름
+    private fun establishmentOf(text: String?): Establishment? = when {
+        text == null -> null
+        "국립" in text -> Establishment.NATIONAL
+        "공립" in text -> Establishment.PUBLIC
+        "사립" in text -> Establishment.PRIVATE
+        else -> null
+    }
+
+    private fun numberOrNull(source: OrganizationIdentifierSource, value: String?): OrganizationIdentifier? =
+        value?.replace("-", "")?.trim()?.takeIf {
+            source.format.matches(it)
+        }?.let { OrganizationIdentifier(source, it) }
+
+    // 식별 번호 · 표시 규칙에 맞지 않는 행은 건너뛴다(로그에 남긴다)
+    private fun <T> guarded(key: String, build: () -> T): T? = try {
+        build()
+    } catch (e: io.wid.dearby.domain.InvalidInputException) {
+        log.warn("Import row skipped {}: {}", key, e.message)
+        null
+    }
+
+    private val SCIENCE_TECH = listOf("한국과학기술원", "광주과학기술원", "대구경북과학기술원", "울산과학기술원", "한국에너지공과대학교")
+    private const val UNIT_HASH_LENGTH = 16
+    private const val DART_URL = "https://opendart.fss.or.kr/"
+    private const val FTC_GROUP_URL = "https://www.data.go.kr/data/15091886/openapi.do"
+    private const val FTC_AFFILIATE_URL = "https://www.data.go.kr/data/15091891/openapi.do"
+}
