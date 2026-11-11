@@ -14,7 +14,7 @@ import org.jooq.impl.DSL.row
 import org.springframework.stereotype.Repository
 import tools.jackson.databind.json.JsonMapper
 
-// 조직 가져오기(#176)의 저장. 스냅샷은 organizations.import_snapshot(jsonb)에 칸 이름 그대로 둔다(V35)
+// 조직 가져오기(#176)의 저장. 스냅샷은 organizations.import_snapshot(jsonb)에 칸 이름 그대로 둔다(V38)
 @Repository
 class JooqOrganizationImportStore(private val dslContext: DSLContext, private val jsonMapper: JsonMapper) :
     OrganizationImportStore {
