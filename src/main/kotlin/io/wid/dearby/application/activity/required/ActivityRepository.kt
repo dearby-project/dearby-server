@@ -63,7 +63,7 @@ interface ActivityRepository {
 
     /**
      * 활동을 지운다(일정·상태 선택지·구분도 함께). 없는 활동이면 false.
-     * @throws ConflictException 그 활동을 담은 사용자가 있을 때(HAS_MY_ACTIVITIES)
+     * @throws ConflictException 그 활동의 참가 기록이 있을 때(HAS_PARTICIPATIONS)
      */
     @Throws(ConflictException::class)
     fun delete(id: ActivityId): Boolean

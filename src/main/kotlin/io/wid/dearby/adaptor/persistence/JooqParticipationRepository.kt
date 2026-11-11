@@ -1,0 +1,149 @@
+package io.wid.dearby.adaptor.persistence
+
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_STAGE_RECORDS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_TRACKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
+import io.wid.dearby.application.participation.required.ParticipationRepository
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.participation.Participation
+import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.StageRecord
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import org.jooq.impl.DSL.noCondition
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Repository
+import java.time.OffsetDateTime
+
+// 참가 기록(activity_participations)과 고른 구분(activity_participation_tracks), 단계 기록(activity_participation_stage_records), #104.
+// 모든 조회·쓰기는 사용자 id로 거른다(남의 기록을 읽거나 바꾸는 길이 없다). 딸린 두 표는 참가 기록 행을 지우면 함께 지워진다.
+// 주인만 보는 기록이라 탈퇴한 주인을 조회에서 따로 거르지 않는다(프로젝트와 같다). 여러 표에 쓰는 일은 ParticipationService의 트랜잭션 안에서 돈다
+@Repository
+class JooqParticipationRepository(private val dslContext: DSLContext) : ParticipationRepository {
+
+    override fun findAll(userId: UserId): List<Participation> = participations(userId, null, forUpdate = false)
+
+    override fun find(userId: UserId, activityId: ActivityId): Participation? =
+        participations(userId, activityId, forUpdate = false).singleOrNull()
+
+    override fun findForUpdate(userId: UserId, activityId: ActivityId): Participation? =
+        participations(userId, activityId, forUpdate = true).singleOrNull()
+
+    // 참가 기록 행은 있으면 값만 바꾸고(처음 담은 시각은 그대로) 고른 구분은 지우고 다시 넣는다. 같은 사용자의 동시 저장은
+    // 이 upsert의 행 잠금에서 차례가 정해진다. 사용자 FK 위반은 계정이 지워진 것이다(토큰은 1분 동안 남는다)
+    override fun save(participation: Participation, at: OffsetDateTime) {
+        try {
+            dslContext.insertInto(ACTIVITY_PARTICIPATIONS)
+                .set(ACTIVITY_PARTICIPATIONS.USER_ID, participation.userId)
+                .set(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID, participation.activityId)
+                .set(ACTIVITY_PARTICIPATIONS.SAVE_TYPE, participation.saveType.name)
+                .set(ACTIVITY_PARTICIPATIONS.CREATED_AT, participation.savedAt)
+                .set(ACTIVITY_PARTICIPATIONS.UPDATED_AT, at)
+                .onConflict(ACTIVITY_PARTICIPATIONS.USER_ID, ACTIVITY_PARTICIPATIONS.ACTIVITY_ID)
+                .doUpdate()
+                .set(ACTIVITY_PARTICIPATIONS.SAVE_TYPE, participation.saveType.name)
+                .set(ACTIVITY_PARTICIPATIONS.UPDATED_AT, at)
+                .execute()
+        } catch (e: DataIntegrityViolationException) {
+            if (constraintOf(e) != USER_FOREIGN_KEY) throw e
+            throw AuthenticationFailedException("계정을 찾을 수 없습니다", "User not found: ${participation.userId}", e)
+        }
+        dslContext.deleteFrom(ACTIVITY_PARTICIPATION_TRACKS)
+            .where(
+                ACTIVITY_PARTICIPATION_TRACKS.USER_ID.eq(participation.userId),
+                ACTIVITY_PARTICIPATION_TRACKS.ACTIVITY_ID.eq(participation.activityId),
+            )
+            .execute()
+        participation.trackIds.forEach {
+            dslContext.insertInto(ACTIVITY_PARTICIPATION_TRACKS)
+                .set(ACTIVITY_PARTICIPATION_TRACKS.USER_ID, participation.userId)
+                .set(ACTIVITY_PARTICIPATION_TRACKS.ACTIVITY_ID, participation.activityId)
+                .set(ACTIVITY_PARTICIPATION_TRACKS.TRACK_ID, it)
+                .execute()
+        }
+    }
+
+    override fun delete(userId: UserId, activityId: ActivityId): Boolean =
+        dslContext.deleteFrom(ACTIVITY_PARTICIPATIONS).where(own(userId, activityId)).execute() == 1
+
+    override fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord) {
+        dslContext.insertInto(ACTIVITY_PARTICIPATION_STAGE_RECORDS)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.USER_ID, userId)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.ACTIVITY_ID, activityId)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.SCHEDULE_ID, stageRecord.scheduleId)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.STATUS_OPTION_ID, stageRecord.statusOptionId)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.RECORDED_AT, stageRecord.recordedAt)
+            .onConflict(ACTIVITY_PARTICIPATION_STAGE_RECORDS.USER_ID, ACTIVITY_PARTICIPATION_STAGE_RECORDS.SCHEDULE_ID)
+            .doUpdate()
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.STATUS_OPTION_ID, stageRecord.statusOptionId)
+            .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.RECORDED_AT, stageRecord.recordedAt)
+            .execute()
+    }
+
+    override fun deleteRecord(userId: UserId, scheduleId: ScheduleId) {
+        dslContext.deleteFrom(ACTIVITY_PARTICIPATION_STAGE_RECORDS)
+            .where(
+                ACTIVITY_PARTICIPATION_STAGE_RECORDS.USER_ID.eq(userId),
+                ACTIVITY_PARTICIPATION_STAGE_RECORDS.SCHEDULE_ID.eq(scheduleId),
+            )
+            .execute()
+    }
+
+    // 탈퇴한 계정(users를 읽기만 한다)의 참가 기록. 딸린 두 표는 외래 키가 함께 지운다
+    override fun deleteOfUsersWithdrawnBefore(before: OffsetDateTime): Int =
+        dslContext.deleteFrom(ACTIVITY_PARTICIPATIONS)
+            .where(
+                ACTIVITY_PARTICIPATIONS.USER_ID.`in`(
+                    DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before)),
+                ),
+            )
+            .execute()
+
+    private fun own(userId: UserId, activityId: ActivityId) =
+        ACTIVITY_PARTICIPATIONS.USER_ID.eq(userId).and(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
+
+    // 그 사용자의 참가 기록(activityId가 있으면 그 활동의 것만)과 고른 구분·단계 기록을 표마다 한 번씩 읽어 얹는다.
+    // 세 표 모두 사용자 id로 거른다. forUpdate면 참가 기록 행을 잠근다
+    private fun participations(userId: UserId, activityId: ActivityId?, forUpdate: Boolean): List<Participation> {
+        val select = dslContext.selectFrom(ACTIVITY_PARTICIPATIONS)
+            .where(
+                ACTIVITY_PARTICIPATIONS.USER_ID.eq(userId),
+                activityId?.let(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID::eq) ?: noCondition(),
+            )
+        val records = if (forUpdate) select.forUpdate().fetch() else select.fetch()
+        if (records.isEmpty()) return emptyList()
+        val trackIds = dslContext.selectFrom(ACTIVITY_PARTICIPATION_TRACKS)
+            .where(
+                ACTIVITY_PARTICIPATION_TRACKS.USER_ID.eq(userId),
+                activityId?.let(ACTIVITY_PARTICIPATION_TRACKS.ACTIVITY_ID::eq) ?: noCondition(),
+            )
+            .fetchGroups({ it.activityId!! }, { it.trackId!! })
+        val stageRecords = dslContext.selectFrom(ACTIVITY_PARTICIPATION_STAGE_RECORDS)
+            .where(
+                ACTIVITY_PARTICIPATION_STAGE_RECORDS.USER_ID.eq(userId),
+                activityId?.let(ACTIVITY_PARTICIPATION_STAGE_RECORDS.ACTIVITY_ID::eq) ?: noCondition(),
+            )
+            .fetchGroups(
+                { it.activityId!! },
+                { StageRecord(it.scheduleId!!, it.statusOptionId!!, it.recordedAt!!) },
+            )
+        return records.map {
+            Participation(
+                userId = it.userId!!,
+                activityId = it.activityId!!,
+                saveType = SaveType.valueOf(it.saveType!!),
+                trackIds = trackIds[it.activityId].orEmpty(),
+                records = stageRecords[it.activityId].orEmpty(),
+                savedAt = it.createdAt!!,
+            )
+        }
+    }
+
+    private companion object {
+        const val USER_FOREIGN_KEY = "activity_participations_user_id_fkey"
+    }
+}

@@ -236,15 +236,15 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         }
     }
 
-    // 담은 사용자가 있으면(my_activities의 외래 키, #104) 지우지 않는다. 그 외래 키의 이름만 알고 내 활동 도메인은 모른다
+    // 참가 기록이 있으면(activity_participations의 외래 키, #104) 지우지 않는다. 그 외래 키의 이름만 알고 참가 도메인은 모른다
     override fun delete(id: ActivityId): Boolean = try {
         dslContext.deleteFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).execute() == 1
     } catch (e: DataIntegrityViolationException) {
-        if (constraintOf(e) != MY_ACTIVITY_KEY) throw e
+        if (constraintOf(e) != PARTICIPATION_KEY) throw e
         throw ConflictException(
             "이 활동을 담은 사용자가 있어 지울 수 없습니다",
-            "Activity has my activities: $id",
-            "HAS_MY_ACTIVITIES",
+            "Activity has participations: $id",
+            "HAS_PARTICIPATIONS",
         )
     }
 
@@ -533,6 +533,6 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private companion object {
         const val PROGRAM_KEY = "activities_program_id_fkey"
         const val NAME_KEY = "activities_program_name_key"
-        const val MY_ACTIVITY_KEY = "my_activities_activity_id_fkey"
+        const val PARTICIPATION_KEY = "activity_participations_activity_id_fkey"
     }
 }

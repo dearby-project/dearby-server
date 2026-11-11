@@ -1,6 +1,6 @@
 # 내 활동 API
 
-내 활동은 사용자가 [활동](activity.md)을 담은 기록이다(fixabley/dearby-server#104). 담은 방식(지원함 · 찜 · 캘린더에만), 그 활동에서 고른 구분 항목, 선발 단계마다 스스로 남긴 결과를 저장하고, 그것으로 화면 상태(선발 중 · 대기 중 · 참여 중 · 끝남)와 다음 일정, 참여 이력의 날짜를 계산해 준다. 활동과 별개 도메인이고(`domain/myactivity`, `application/myactivity`, adaptor의 저장소 · 컨트롤러) 활동을 한 방향으로 참조한다. 활동은 내 활동을 모른다.
+내 활동은 사용자가 [활동](activity.md)을 담은 기록이다(fixabley/dearby-server#104). 담은 방식(지원함 · 찜 · 캘린더에만), 그 활동에서 고른 구분 항목, 선발 단계마다 스스로 남긴 결과를 저장하고, 그것으로 화면 상태(선발 중 · 대기 중 · 참여 중 · 끝남)와 다음 일정, 참여 이력의 날짜를 계산해 준다. 활동과 별개 도메인이고(`domain/participation`, `application/participation`, adaptor의 저장소 · 컨트롤러) 활동을 한 방향으로 참조한다. 활동은 내 활동을 모른다.
 
 **모든 기록은 사용자가 스스로 남기는 것이며 주최 측 확인이 아니다.** 지원함은 "밖에서 지원했다"는 사용자의 표시이고, 단계의 통과 · 탈락도 사용자가 고른 것이며, 참여 중 · 지난 활동도 그 기록과 날짜로 계산한 것이다. 서버는 통과나 참여를 스스로 표시하지 않는다(시안 ㉖ "자동으로 통과 · 탈락을 표시하지 않는다").
 
@@ -273,17 +273,17 @@
 | 404 | `MY_ACTIVITY_NOT_FOUND` | 담지 않은 활동의 한 건 조회, 담지 않은 활동의 일정에 단계 기록 |
 | 409 | `NOT_APPLIED` | 찜이나 캘린더에만으로 담은 활동에 단계 기록 남기기 |
 | 409 | `STAGE_NOT_IN_MY_SCHEDULES` | 지금 고른 구분으로 해석한 일정에 없는 일정에 단계 기록 남기기 |
-| 409 | `HAS_MY_ACTIVITIES` | 담은 사용자가 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
+| 409 | `HAS_PARTICIPATIONS` | 담은 사용자가 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 
 ## 저장
 
 V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않는다.
 
-* `my_activities`: `(user_id, activity_id)` 기본 키, `save_type`(`APPLIED` · `BOOKMARKED` · `CALENDAR_ONLY`, check), `created_at`(처음 담은 시각) · `updated_at`. `user_id`는 계정 행을 지우면 함께 지워지고(탈퇴 2년 뒤), `activity_id`는 지우기를 막는다(아래).
-* `my_activity_tracks`: `(user_id, track_id)` 기본 키, `activity_id`. 담은 기록을 지우면 함께 지워지고, 항목(`activity_tracks`)을 지우면 그 행만 지워진다.
-* `my_activity_stage_records`: `(user_id, schedule_id)` 기본 키, `activity_id`, `status_option_id`, `recorded_at`. 담은 기록을 지우면 함께 지워지고, 일정(`activity_schedules`: 기본 일정과 항목 일정이 같은 표)이나 선택지를 지우면 그 기록도 지워진다.
+* `activity_participations`: `(user_id, activity_id)` 기본 키, `save_type`(`APPLIED` · `BOOKMARKED` · `CALENDAR_ONLY`, check), `created_at`(처음 담은 시각) · `updated_at`. `user_id`는 계정 행을 지우면 함께 지워지고(탈퇴 2년 뒤), `activity_id`는 지우기를 막는다(아래).
+* `activity_participation_tracks`: `(user_id, track_id)` 기본 키, `activity_id`. 담은 기록을 지우면 함께 지워지고, 항목(`activity_tracks`)을 지우면 그 행만 지워진다.
+* `activity_participation_stage_records`: `(user_id, schedule_id)` 기본 키, `activity_id`, `status_option_id`, `recorded_at`. 담은 기록을 지우면 함께 지워지고, 일정(`activity_schedules`: 기본 일정과 항목 일정이 같은 표)이나 선택지를 지우면 그 기록도 지워진다.
 * 화면 상태, 끝난 활동, 다음 일정, 참여 이력의 날짜는 저장하지 않는다.
-* "묶음마다 하나", "항목은 그 활동의 것", "선택지는 그 일정의 것"은 DB 제약이 아니라 도메인(`MyActivity`)이 본다. 쓰기가 활동 행을 잠그고 읽으므로(아래) 검증한 뒤 깨지지 않고, 항목과 선택지는 다른 묶음 · 일정으로 옮길 수 없어([활동 API](activity.md) "구분의 id") 저장한 뒤에도 유지된다.
+* "묶음마다 하나", "항목은 그 활동의 것", "선택지는 그 일정의 것"은 DB 제약이 아니라 도메인(`Participation`)이 본다. 쓰기가 활동 행을 잠그고 읽으므로(아래) 검증한 뒤 깨지지 않고, 항목과 선택지는 다른 묶음 · 일정으로 옮길 수 없어([활동 API](activity.md) "구분의 id") 저장한 뒤에도 유지된다.
 
 관리자가 활동을 고치거나 지울 때:
 
@@ -293,13 +293,13 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 | 선택지의 종류를 바꿈(행을 둔 채 `PASSED` → `OTHER`) | 기록은 남고 뜻이 따라 바뀐다. 종류를 바꾸면 그 선택지를 고른 사용자의 상태가 바뀐다 |
 | 일정이나 선택지를 지움(본문에서 뺌, `id` 없이 다시 보냄) | 그 일정 · 선택지의 기록이 함께 지워진다. 그 단계는 대기로 돌아가고 사용자가 다시 남길 수 있다 |
 | 항목이나 묶음을 지움 | 그 선택만 사라진다(고르지 않은 것이 된다) |
-| 활동을 지움 | 담은 사용자가 있으면(캘린더에만 포함) 409 `HAS_MY_ACTIVITIES`로 막는다. 아무것도 지워지지 않는다 |
+| 활동을 지움 | 담은 사용자가 있으면(캘린더에만 포함) 409 `HAS_PARTICIPATIONS`로 막는다. 아무것도 지워지지 않는다 |
 
 * 일정 · 선택지 · 항목은 함께 지우고 활동은 막는 까닭: 없어진 단계의 결과는 뜻이 없고 사용자가 다시 남길 수 있지만, 활동을 지우면 담은 기록(지난 활동 포함)이 통째로 사라지고 되살릴 수 없다. 담은 사용자가 있는 활동을 정리하려면 기록을 옮기는 도구가 있어야 한다(뒤 이슈의 활동 합치기).
-* 잠금: 사용자 쓰기(담기 · 단계 기록)는 먼저 활동 행을 `for key share`로 잡고 그 활동을 읽어 검증한 뒤 쓴다. 관리자의 고치기 · 지우기는 활동 행을 `for update`로 잡으므로 둘의 차례가 정해진다: 검증한 일정 · 선택지 · 항목이 저장 전에 지워지지 않고, "사용자가 일정 행을 쥐고 활동 행을 기다림"과 "관리자가 활동 행을 쥐고 그 일정을 지움"이 맞물리지 않는다(둘 다 활동 행이 먼저다). 사용자끼리는 key share라 서로 기다리지 않는다. 같은 사용자의 동시 쓰기는 `my_activities` 행(담기의 upsert, 단계 기록의 `for update`)에서 차례가 정해진다. 관리자 고치기 두 개와 사용자 쓰기 여섯 개를 12초 동안 함께 돌려 500과 교착이 없는 것을 확인했다.
+* 잠금: 사용자 쓰기(담기 · 단계 기록)는 먼저 활동 행을 `for key share`로 잡고 그 활동을 읽어 검증한 뒤 쓴다. 관리자의 고치기 · 지우기는 활동 행을 `for update`로 잡으므로 둘의 차례가 정해진다: 검증한 일정 · 선택지 · 항목이 저장 전에 지워지지 않고, "사용자가 일정 행을 쥐고 활동 행을 기다림"과 "관리자가 활동 행을 쥐고 그 일정을 지움"이 맞물리지 않는다(둘 다 활동 행이 먼저다). 사용자끼리는 key share라 서로 기다리지 않는다. 같은 사용자의 동시 쓰기는 `activity_participations` 행(담기의 upsert, 단계 기록의 `for update`)에서 차례가 정해진다. 관리자 고치기 두 개와 사용자 쓰기 여섯 개를 12초 동안 함께 돌려 500과 교착이 없는 것을 확인했다.
 * 조회는 담은 기록, 활동, 프로그램 · 조직을 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE READ).
-* 색인: `my_activities(activity_id)`(활동을 지울 때 외래 키가 찾는 열), `my_activity_tracks(user_id, activity_id)` · `(track_id)`, `my_activity_stage_records(user_id, activity_id)` · `(schedule_id)` · `(status_option_id)`.
-* 탈퇴([로그인 API](auth.md) "보관과 파기"): 탈퇴해도 바로 지우지 않고, 탈퇴 30일 뒤 하루 한 번 작업이 그 사용자의 `my_activities` 행을 지운다(딸린 두 표는 함께 지워진다). 주인만 보는 기록이라 그 사이 조회에서 따로 거르지 않는다(프로젝트와 같다). 계정 행이 지워질 때(2년 뒤)에도 남은 행이 있으면 함께 지워진다.
+* 색인: `activity_participations(activity_id)`(활동을 지울 때 외래 키가 찾는 열), `activity_participation_tracks(user_id, activity_id)` · `(track_id)`, `activity_participation_stage_records(user_id, activity_id)` · `(schedule_id)` · `(status_option_id)`.
+* 탈퇴([로그인 API](auth.md) "보관과 파기"): 탈퇴해도 바로 지우지 않고, 탈퇴 30일 뒤 하루 한 번 작업이 그 사용자의 `activity_participations` 행을 지운다(딸린 두 표는 함께 지워진다). 주인만 보는 기록이라 그 사이 조회에서 따로 거르지 않는다(프로젝트와 같다). 계정 행이 지워질 때(2년 뒤)에도 남은 행이 있으면 함께 지워진다.
 * 배포 메모(V26): V26이 적용된 DB에 이전 버전(V25까지 아는 서버)을 다시 띄워도 뜨고 기존 조회의 응답이 같다(확인함). 이전 서버로 활동을 고쳐 일정을 빼면 그 일정의 기록이 함께 지워진다(외래 키가 DB에 있다, 확인함). 달라지는 것: 이전 서버로 담은 사용자가 있는 활동을 지우면 409가 아니라 500이다(데이터는 그대로, 확인함).
 * 되돌리기(V26): 스키마는 두고 이전 서버로 되돌린다. 스키마까지 되돌리려면 새 테이블 셋을 지우면 되고 그때 사용자 기록은 사라진다.
 
@@ -342,12 +342,12 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 
 ## 뒤 이슈가 알아야 할 것
 
-* 선발 결과 묻기 알림: 물을 대상은 지원함이고 `status`가 `SELECTING`인 내 활동의 남은 단계 가운데 `PASSED` 선택지가 있고 기록이 없는 일정이다(`MyActivityState`가 같은 규칙으로 고른다). 발표 시각은 그 일정의 `from`(시각이 없으면 그날 18:00)이고, "다음 단계가 시작됐는데 앞 단계가 대기"도 해석된 일정의 순서로 안다. "아직 몰라요"의 다시 알림(다음 날 한 번)은 기록이 아니라 알림 쪽의 상태로 둔다. 알림 액션의 통과 · 탈락은 `PUT /v1/stage-records/{scheduleId}`와 같은 서비스 메서드를 부른다.
-* 캘린더 피드: 대상은 사용자의 `my_activities` 전부(세 담은 방식)이고 일정은 `Activity.resolve(trackIds)`의 결과다. 비밀 주소로 부르는 경로라 토큰의 사용자가 아니라 주소의 토큰으로 사용자를 찾는다.
+* 선발 결과 묻기 알림: 물을 대상은 지원함이고 `status`가 `SELECTING`인 내 활동의 남은 단계 가운데 `PASSED` 선택지가 있고 기록이 없는 일정이다(`ParticipationState`가 같은 규칙으로 고른다). 발표 시각은 그 일정의 `from`(시각이 없으면 그날 18:00)이고, "다음 단계가 시작됐는데 앞 단계가 대기"도 해석된 일정의 순서로 안다. "아직 몰라요"의 다시 알림(다음 날 한 번)은 기록이 아니라 알림 쪽의 상태로 둔다. 알림 액션의 통과 · 탈락은 `PUT /v1/stage-records/{scheduleId}`와 같은 서비스 메서드를 부른다.
+* 캘린더 피드: 대상은 사용자의 `activity_participations` 전부(세 담은 방식)이고 일정은 `Activity.resolve(trackIds)`의 결과다. 비밀 주소로 부르는 경로라 토큰의 사용자가 아니라 주소의 토큰으로 사용자를 찾는다.
 * 위젯 · 홈: `GET /v1/my-activities?sort=STATUS`가 기준이다. 상태가 분 단위로 바뀌므로 위젯의 타임라인은 `next.at`에 맞춰 다시 받는다.
-* 명함의 활동 노출: "참여 중인 활동" · "지난 활동" 토글은 `GET /v1/profiles/me/activities`의 두 섹션 규칙(`MyActivityService.profileActivities`)을 쓴다. 남에게 줄 때는 `record` · `selectionStatus` · 선발 일정처럼 섹션에 보이지 않는 칸을 빼고 준다(지금 응답은 주인용이다).
-* 참여자 목록: "활동마다 나 보이기"는 `my_activities` 행에 칸을 더하면 된다(기본 꺼짐). 오르는 사람의 조건(담은 사람)은 `save_type`으로 거른다.
+* 명함의 활동 노출: "참여 중인 활동" · "지난 활동" 토글은 `GET /v1/profiles/me/activities`의 두 섹션 규칙(`ParticipationService.profileActivities`)을 쓴다. 남에게 줄 때는 `record` · `selectionStatus` · 선발 일정처럼 섹션에 보이지 않는 칸을 빼고 준다(지금 응답은 주인용이다).
+* 참여자 목록: "활동마다 나 보이기"는 `activity_participations` 행에 칸을 더하면 된다(기본 꺼짐). 오르는 사람의 조건(담은 사람)은 `save_type`으로 거른다.
 * 후기: 쓸 수 있는 사람(지난 활동에 그 프로그램의 기수가 있는 사람)은 위 `past` 규칙이다.
-* 활동 합치기: 내 활동 기록을 옮길 때 `(user_id, activity_id)`가 겹치는 사용자(두 활동을 모두 담음)를 어떻게 합칠지 정해야 한다. 고른 구분은 새 항목 id로, 단계 기록은 새 일정 · 선택지 id로 옮긴다. 옮긴 뒤에야 옛 활동을 지울 수 있다(409 `HAS_MY_ACTIVITIES`).
+* 활동 합치기: 내 활동 기록을 옮길 때 `(user_id, activity_id)`가 겹치는 사용자(두 활동을 모두 담음)를 어떻게 합칠지 정해야 한다. 고른 구분은 새 항목 id로, 단계 기록은 새 일정 · 선택지 id로 옮긴다. 옮긴 뒤에야 옛 활동을 지울 수 있다(409 `HAS_PARTICIPATIONS`).
 * 직접 개설의 참여 신청: 공식 활동의 지원함(사용자 기록)과 다른 것이다(주최가 승인한다). 같은 표에 섞지 않는다.
-* 탈퇴: 새로 사용자 기록 표를 더하면 `MyActivityService.destroyWithdrawn`처럼 30일 파기에 넣는다. `my_activities`에 외래 키로 딸리면 함께 지워진다.
+* 탈퇴: 새로 사용자 기록 표를 더하면 `ParticipationService.destroyWithdrawn`처럼 30일 파기에 넣는다. `activity_participations`에 외래 키로 딸리면 함께 지워진다.

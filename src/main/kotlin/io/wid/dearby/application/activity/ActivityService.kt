@@ -182,7 +182,7 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
     /**
      * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다.
      * @throws NotFoundException 없는 활동일 때
-     * @throws ConflictException 그 활동을 내 활동에 담은 사용자가 있을 때(HAS_MY_ACTIVITIES, #104)
+     * @throws ConflictException 그 활동의 참가 기록이 있을 때(HAS_PARTICIPATIONS, #104)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional

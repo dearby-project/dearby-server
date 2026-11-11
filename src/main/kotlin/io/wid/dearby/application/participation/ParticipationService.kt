@@ -1,7 +1,7 @@
-package io.wid.dearby.application.myactivity
+package io.wid.dearby.application.participation
 
 import io.wid.dearby.application.activity.ActivityService
-import io.wid.dearby.application.myactivity.required.MyActivityRepository
+import io.wid.dearby.application.participation.required.ParticipationRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -13,12 +13,12 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
-import io.wid.dearby.domain.myactivity.EndReason
-import io.wid.dearby.domain.myactivity.MyActivity
-import io.wid.dearby.domain.myactivity.MyActivityState
-import io.wid.dearby.domain.myactivity.MyActivityStatus
-import io.wid.dearby.domain.myactivity.SaveType
-import io.wid.dearby.domain.myactivity.SelectionStatus
+import io.wid.dearby.domain.participation.EndReason
+import io.wid.dearby.domain.participation.Participation
+import io.wid.dearby.domain.participation.ParticipationState
+import io.wid.dearby.domain.participation.ParticipationStatus
+import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.SelectionStatus
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -30,15 +30,15 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
-// 내 활동 기록과 단계 상태(docs/api/my-activity.md, #104): 담기(지원함·찜·캘린더에만)와 고른 구분, 선발 단계마다 사용자가 스스로 남기는 결과,
+// 참가 기록과 단계 상태(docs/api/participation.md, #104): 담기(지원함·찜·캘린더에만)와 고른 구분, 선발 단계마다 사용자가 스스로 남기는 결과,
 // 그것으로 계산한 상태의 조회(홈의 내 활동 묶음, 참여 이력, 프로필의 활동 섹션). 모두 토큰의 사용자 자신의 기록만 다룬다.
-// activity를 한 방향으로 부르고 activity는 이 도메인을 모른다. 바꾸는 규칙은 MyActivity에, 상태 계산은 MyActivityState에 있고
+// activity를 한 방향으로 부르고 activity는 이 도메인을 모른다. 바꾸는 규칙은 Participation에, 상태 계산은 ParticipationState에 있고
 // 여기서는 잠금·불러오기, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
 // 쓰기는 먼저 활동 행을 잠그고(ActivityService.lockForRecord) 읽은 활동으로 검증한다: 관리자의 고치기·지우기와 차례가 정해진다.
-// 조회는 담은 기록과 활동·프로그램을 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ)
+// 조회는 참가 기록과 활동·프로그램을 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ)
 @Service
-class MyActivityService(
-    private val myActivityRepository: MyActivityRepository,
+class ParticipationService(
+    private val participationRepository: ParticipationRepository,
     private val activityService: ActivityService,
 ) {
 
@@ -46,27 +46,27 @@ class MyActivityService(
 
     /**
      * 내 활동 목록(지원함·찜. 캘린더에만 넣은 활동은 내 활동이 아니라 뺀다)의 한 쪽과 조건에 맞는 전체 수.
-     * statuses가 비어 있지 않으면 그 상태만, from·to(둘 다 포함)가 있으면 참여 이력의 날짜(MyActivityState.date)가 그 안인 것만.
+     * statuses가 비어 있지 않으면 그 상태만, from·to(둘 다 포함)가 있으면 참여 이력의 날짜(ParticipationState.date)가 그 안인 것만.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, to가 from보다 앞설 때
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun list(
         userId: UserId,
-        statuses: Collection<MyActivityStatus>,
+        statuses: Collection<ParticipationStatus>,
         dates: ClosedRange<LocalDate>?,
-        sort: MyActivitySort,
+        sort: ParticipationSort,
         page: Int,
         size: Int,
-    ): MyActivityPage {
+    ): ParticipationPage {
         if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
         if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
         val views = views(userId)
             .filter { it.state.status != null && (statuses.isEmpty() || it.state.status in statuses) }
             .filter { dates == null || it.state.date in dates }
-            .sortedWith(if (sort == MyActivitySort.STATUS) BY_STATUS else BY_DATE)
+            .sortedWith(if (sort == ParticipationSort.STATUS) BY_STATUS else BY_DATE)
         val offset = page.toLong() * size
-        return MyActivityPage(
+        return ParticipationPage(
             if (offset <
                 views.size
             ) {
@@ -84,7 +84,7 @@ class MyActivityService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(userId: UserId, activityId: ActivityId): MyActivityView = view(userId, activityId)
+    fun get(userId: UserId, activityId: ActivityId): ParticipationView = view(userId, activityId)
 
     // 프로필의 활동 섹션(시안 ㉗-a). 주인만 본다(다른 사람에게 보이기는 명함 이슈가 이 규칙을 가져다 쓴다).
     // 참여 중: 지원함으로 담았고 참여 중이거나 대기 중인 활동, 다음 일정이 가까운 순.
@@ -92,12 +92,12 @@ class MyActivityService(
     // 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다(참여했다고 남긴 적이 없다)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun profileActivities(userId: UserId): ProfileActivities {
-        val applied = views(userId).filter { it.myActivity.saveType == SaveType.APPLIED }
+        val applied = views(userId).filter { it.participation.saveType == SaveType.APPLIED }
         return ProfileActivities(
             participating = applied
                 .filter {
-                    it.state.status == MyActivityStatus.PARTICIPATING ||
-                        it.state.status == MyActivityStatus.WAITING
+                    it.state.status == ParticipationStatus.PARTICIPATING ||
+                        it.state.status == ParticipationStatus.WAITING
                 }
                 .sortedWith(BY_NEXT),
             past = applied
@@ -121,19 +121,19 @@ class MyActivityService(
         activityId: ActivityId,
         saveType: SaveType,
         trackIds: Collection<TrackId>,
-    ): MyActivityView {
+    ): ParticipationView {
         val activity = activityService.lockForRecord(activityId)
         val at = now()
-        val saved = myActivityRepository.find(userId, activityId)?.save(activity, saveType, trackIds)
-            ?: MyActivity.create(userId, activity, saveType, trackIds, at)
-        myActivityRepository.save(saved, at)
+        val saved = participationRepository.find(userId, activityId)?.save(activity, saveType, trackIds)
+            ?: Participation.create(userId, activity, saveType, trackIds, at)
+        participationRepository.save(saved, at)
         return view(userId, activityId)
     }
 
-    // 담은 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다
+    // 참가 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다
     @Transactional
     fun remove(userId: UserId, activityId: ActivityId) {
-        myActivityRepository.delete(userId, activityId)
+        participationRepository.delete(userId, activityId)
     }
 
     /**
@@ -144,10 +144,10 @@ class MyActivityService(
      */
     @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
     @Transactional
-    fun record(userId: UserId, scheduleId: ScheduleId, statusOptionId: StatusOptionId): MyActivityView {
-        val (activity, myActivity) = locked(userId, scheduleId)
-        val recorded = myActivity.record(activity, scheduleId, statusOptionId, now())
-        myActivityRepository.saveRecord(userId, activity.id, recorded.records.single { it.scheduleId == scheduleId })
+    fun record(userId: UserId, scheduleId: ScheduleId, statusOptionId: StatusOptionId): ParticipationView {
+        val (activity, participation) = locked(userId, scheduleId)
+        val recorded = participation.record(activity, scheduleId, statusOptionId, now())
+        participationRepository.saveRecord(userId, activity.id, recorded.records.single { it.scheduleId == scheduleId })
         return view(userId, activity.id)
     }
 
@@ -157,49 +157,49 @@ class MyActivityService(
      */
     @Throws(NotFoundException::class)
     @Transactional
-    fun clearRecord(userId: UserId, scheduleId: ScheduleId): MyActivityView {
+    fun clearRecord(userId: UserId, scheduleId: ScheduleId): ParticipationView {
         val (activity, _) = locked(userId, scheduleId)
-        myActivityRepository.deleteRecord(userId, scheduleId)
+        participationRepository.deleteRecord(userId, scheduleId)
         return view(userId, activity.id)
     }
 
-    // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정의 담은 기록(고른 구분·단계 기록 포함)
+    // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정의 참가 기록(고른 구분·단계 기록 포함)
     @Transactional
     fun destroyWithdrawn(at: OffsetDateTime) {
-        val destroyed = myActivityRepository.deleteOfUsersWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT)
-        log.info("Retention my activities: destroyed {} my activities", destroyed)
+        val destroyed = participationRepository.deleteOfUsersWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT)
+        log.info("Retention participations: destroyed {} participations", destroyed)
     }
 
-    // 단계 기록을 쓰기 전: 그 일정의 활동을 잠그고 읽은 뒤 내 담은 기록 행을 잠그고 읽는다(활동 → 담은 기록 순서)
-    private fun locked(userId: UserId, scheduleId: ScheduleId): Pair<Activity, MyActivity> {
+    // 단계 기록을 쓰기 전: 그 일정의 활동을 잠그고 읽은 뒤 내 참가 기록 행을 잠그고 읽는다(활동 → 참가 기록 순서)
+    private fun locked(userId: UserId, scheduleId: ScheduleId): Pair<Activity, Participation> {
         val activityId = activityService.findIdBySchedule(scheduleId) ?: throw scheduleNotFound(scheduleId)
         // 활동을 잠그기 전에 그 일정이 지워졌으면 해석된 일정에 없으므로 남기기는 409, 지우기는 지울 것이 없다
         val activity = activityService.lockForRecord(activityId)
-        val myActivity = myActivityRepository.findForUpdate(userId, activityId) ?: throw notSaved(activityId)
-        return activity to myActivity
+        val participation = participationRepository.findForUpdate(userId, activityId) ?: throw notSaved(activityId)
+        return activity to participation
     }
 
-    private fun view(userId: UserId, activityId: ActivityId): MyActivityView {
-        val myActivity = myActivityRepository.find(userId, activityId) ?: throw notSaved(activityId)
-        return views(listOf(myActivity)).single()
+    private fun view(userId: UserId, activityId: ActivityId): ParticipationView {
+        val participation = participationRepository.find(userId, activityId) ?: throw notSaved(activityId)
+        return views(listOf(participation)).single()
     }
 
-    private fun views(userId: UserId): List<MyActivityView> = views(myActivityRepository.findAll(userId))
+    private fun views(userId: UserId): List<ParticipationView> = views(participationRepository.findAll(userId))
 
     // 담은 활동을 한 번에 읽어 같은 시각으로 상태를 계산한다. 담은 활동은 외래 키가 있어 늘 찾는다
-    private fun views(myActivities: List<MyActivity>): List<MyActivityView> {
+    private fun views(participations: List<Participation>): List<ParticipationView> {
         val now = seoulNow()
-        val activities = activityService.find(myActivities.map { it.activityId }, now)
-        return myActivities.map {
+        val activities = activityService.find(participations.map { it.activityId }, now)
+        return participations.map {
             val activity = activities.getValue(it.activityId)
-            MyActivityView(it, MyActivityState.of(activity.activity, it, now), activity)
+            ParticipationView(it, ParticipationState.of(activity.activity, it, now), activity)
         }
     }
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     // 상태의 기준 시각: 서울 벽시계 시각을 분까지(모집 상태와 같다, docs/api/activity.md "모집 상태")
-    private fun seoulNow() = LocalDateTime.now(MyActivityState.SEOUL).truncatedTo(ChronoUnit.MINUTES)
+    private fun seoulNow() = LocalDateTime.now(ParticipationState.SEOUL).truncatedTo(ChronoUnit.MINUTES)
 
     private fun scheduleNotFound(scheduleId: ScheduleId) =
         NotFoundException("일정을 찾을 수 없습니다", "Schedule not found: $scheduleId")
@@ -211,23 +211,23 @@ class MyActivityService(
         const val MAX_PAGE_SIZE = 100
 
         // 다음 일정이 가까운 순(다음 일정이 없으면 뒤, 같은 날이면 시각을 아는 것 먼저)
-        val BY_NEXT: Comparator<MyActivityView> =
-            compareBy<MyActivityView, LocalDate?>(nullsLast<LocalDate>()) { it.state.next?.at?.date }
+        val BY_NEXT: Comparator<ParticipationView> =
+            compareBy<ParticipationView, LocalDate?>(nullsLast<LocalDate>()) { it.state.next?.at?.date }
                 .thenBy(nullsLast<LocalTime>()) { it.state.next?.at?.time }
-                .thenBy { it.myActivity.activityId }
+                .thenBy { it.participation.activityId }
 
         // 참여 이력: 날짜 오름차순. 같은 날짜 안에서는 먼저 담은 것부터
-        val BY_DATE: Comparator<MyActivityView> = compareBy<MyActivityView> { it.state.date }
-            .thenBy { it.myActivity.savedAt }
-            .thenBy { it.myActivity.activityId }
+        val BY_DATE: Comparator<ParticipationView> = compareBy<ParticipationView> { it.state.date }
+            .thenBy { it.participation.savedAt }
+            .thenBy { it.participation.activityId }
 
-        // 홈: 참여 중 → 대기 중 → 선발 중 → 찜 → 끝남(MyActivityStatus의 순서), 같은 상태 안에서는 다음 일정이 가까운 순
-        val BY_STATUS: Comparator<MyActivityView> = compareBy<MyActivityView> { it.state.status }.then(BY_NEXT)
+        // 홈: 참여 중 → 대기 중 → 선발 중 → 찜 → 끝남(ParticipationStatus의 순서), 같은 상태 안에서는 다음 일정이 가까운 순
+        val BY_STATUS: Comparator<ParticipationView> = compareBy<ParticipationView> { it.state.status }.then(BY_NEXT)
 
         // 지난 활동: 끝난 날이 최근인 순
-        val BY_END_DESC: Comparator<MyActivityView> =
-            compareByDescending<MyActivityView> {
+        val BY_END_DESC: Comparator<ParticipationView> =
+            compareByDescending<ParticipationView> {
                 it.state.resolved.period.to?.date
-            }.thenBy { it.myActivity.activityId }
+            }.thenBy { it.participation.activityId }
     }
 }

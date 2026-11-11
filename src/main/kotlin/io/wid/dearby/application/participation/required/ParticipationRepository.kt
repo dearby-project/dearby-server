@@ -1,0 +1,40 @@
+package io.wid.dearby.application.participation.required
+
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.participation.Participation
+import io.wid.dearby.domain.participation.StageRecord
+import java.time.OffsetDateTime
+
+// 참가 기록 저장소(참가 기록, 고른 구분, 단계 기록). 구현은 adaptor/persistence
+interface ParticipationRepository {
+
+    // 그 사용자의 참가 기록 전부(캘린더에만 넣은 것 포함). 순서는 정하지 않는다
+    fun findAll(userId: UserId): List<Participation>
+
+    fun find(userId: UserId, activityId: ActivityId): Participation?
+
+    // 단계 기록을 쓰기 전에 참가 기록 행을 잠그고(select for update) 읽는다. 같은 사용자의 빼기·바꾸기와 차례가 정해진다
+    fun findForUpdate(userId: UserId, activityId: ActivityId): Participation?
+
+    /**
+     * 담은 방식과 고른 구분을 저장한다(없으면 넣고 있으면 바꾼다. 처음 담은 시각은 그대로 둔다). 단계 기록은 건드리지 않는다.
+     * 같은 사용자가 같은 활동을 동시에 담으면 차례로 저장되어 나중 것이 남는다.
+     * @throws AuthenticationFailedException 계정이 지워졌을 때
+     */
+    @Throws(AuthenticationFailedException::class)
+    fun save(participation: Participation, at: OffsetDateTime)
+
+    // 참가 기록을 지운다(고른 구분과 단계 기록도 함께). 없으면 false
+    fun delete(userId: UserId, activityId: ActivityId): Boolean
+
+    // 단계 기록 하나를 넣거나 바꾼다
+    fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord)
+
+    fun deleteRecord(userId: UserId, scheduleId: ScheduleId)
+
+    // before 전에 탈퇴한 계정의 참가 기록을 지운다(고른 구분과 단계 기록도 함께). 지운 참가 기록의 수
+    fun deleteOfUsersWithdrawnBefore(before: OffsetDateTime): Int
+}

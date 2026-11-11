@@ -1,4 +1,4 @@
-package io.wid.dearby.domain.myactivity
+package io.wid.dearby.domain.participation
 
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
@@ -15,13 +15,13 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
-// 내 활동의 지금 상태(docs/api/my-activity.md "계산하는 것"). 저장하지 않고 담은 기록, 고른 구분으로 해석한 활동, 지금 시각으로 정한다.
+// 내 활동의 지금 상태(docs/api/participation.md "계산하는 것"). 저장하지 않고 참가 기록, 고른 구분으로 해석한 활동, 지금 시각으로 정한다.
 // 홈·내 활동·프로필이 함께 쓰는 기준이고 뒤 이슈(알림·위젯·캘린더 피드)도 이 값을 쓴다. 모두 사용자가 남긴 기록에서 나온 값이지
 // 주최 측이 확인한 것이 아니다. now는 서울 벽시계 시각을 분까지 자른 값이고 application이 넘긴다(모집 상태와 같다)
-data class MyActivityState(
+data class ParticipationState(
     val resolved: ResolvedActivity,
     val records: Map<ScheduleId, RecordedStatus>, // 해석된 일정에 붙은 기록만(해석 결과에 없는 일정의 기록은 뺀다). 지원함일 때만
-    val status: MyActivityStatus?, // 캘린더에만 넣은 활동은 내 활동이 아니라 null
+    val status: ParticipationStatus?, // 캘린더에만 넣은 활동은 내 활동이 아니라 null
     val selectionStatus: SelectionStatus?, // 지원함일 때만
     val endReason: EndReason?, // status가 ENDED일 때만
     val currentStageId: ScheduleId?, // 남은 선발 단계 가운데 첫 단계(status가 SELECTING일 때만)
@@ -31,38 +31,40 @@ data class MyActivityState(
     companion object {
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
-        fun of(activity: Activity, myActivity: MyActivity, now: LocalDateTime): MyActivityState {
-            val resolved = activity.resolve(myActivity.trackIds)
-            val selection = selection(resolved, myActivity, now)
-            val status = status(myActivity.saveType, selection.status, resolved.period, now)
+        fun of(activity: Activity, participation: Participation, now: LocalDateTime): ParticipationState {
+            val resolved = activity.resolve(participation.trackIds)
+            val selection = selection(resolved, participation, now)
+            val status = status(participation.saveType, selection.status, resolved.period, now)
             val endReason = when {
-                status != MyActivityStatus.ENDED -> null
+                status != ParticipationStatus.ENDED -> null
                 selection.status == SelectionStatus.FAILED -> EndReason.FAILED
                 else -> EndReason.PERIOD_OVER
             }
             val (upcoming, past) = events(activity, resolved).partition { now <= it.end }
-            val next = upcoming.takeIf { status != MyActivityStatus.ENDED }?.minByOrNull { it.start }
-            return MyActivityState(
+            val next = upcoming.takeIf { status != ParticipationStatus.ENDED }?.minByOrNull { it.start }
+            return ParticipationState(
                 resolved = resolved,
                 records = selection.records,
                 status = status,
                 selectionStatus = selection.status,
                 endReason = endReason,
-                currentStageId = selection.remaining.firstOrNull()?.id?.takeIf { status == MyActivityStatus.SELECTING },
+                currentStageId = selection.remaining.firstOrNull()?.id?.takeIf {
+                    status == ParticipationStatus.SELECTING
+                },
                 next = next?.let { NextEvent(it.type, it.scheduleId, it.at) },
                 date = selection.failedDate.takeIf { endReason == EndReason.FAILED }
                     ?: periodDate(status, endReason, resolved.period)
                     ?: next?.at?.date
                     // 다음 일정이 없으면 가장 최근에 지난 일정의 날짜, 날짜가 하나도 없는 활동은 담은 날
                     ?: past.maxByOrNull { it.end }?.at?.date
-                    ?: myActivity.savedAt.seoulDate(),
+                    ?: participation.savedAt.seoulDate(),
             )
         }
 
         // 선발 단계(해석된 일정 가운데 선발 과정, 그 순서)와 거기에 남긴 기록으로 본 진행. 지원함이 아니면 기록을 보지 않는다
-        private fun selection(resolved: ResolvedActivity, myActivity: MyActivity, now: LocalDateTime): Selection {
-            if (myActivity.saveType != SaveType.APPLIED) return Selection(emptyMap(), emptyList(), null, null)
-            val records = records(resolved, myActivity)
+        private fun selection(resolved: ResolvedActivity, participation: Participation, now: LocalDateTime): Selection {
+            if (participation.saveType != SaveType.APPLIED) return Selection(emptyMap(), emptyList(), null, null)
+            val records = records(resolved, participation)
             val stages = resolved.schedules.filter { it.phase == SchedulePhase.SELECTION }
             val failed = stages.firstOrNull { records[it.id]?.option?.kind == StatusKind.FAILED }
             val remaining = remaining(stages, records, now)
@@ -80,9 +82,9 @@ data class MyActivityState(
         }
 
         // 참여 중이거나 활동 기간이 끝난 활동의 참여 이력 날짜: 활동 시작일. 시작을 모르고 끝만 아는 활동은 끝 날짜. 그 밖에는 null
-        private fun periodDate(status: MyActivityStatus?, endReason: EndReason?, period: MomentRange): LocalDate? =
+        private fun periodDate(status: ParticipationStatus?, endReason: EndReason?, period: MomentRange): LocalDate? =
             (period.from ?: period.to)?.date
-                ?.takeIf { status == MyActivityStatus.PARTICIPATING || endReason == EndReason.PERIOD_OVER }
+                ?.takeIf { status == ParticipationStatus.PARTICIPATING || endReason == EndReason.PERIOD_OVER }
 
         // 화면 상태. 탈락으로 남겼거나 활동 기간이 끝났으면 끝남이고, 지원함은 남은 선발 단계가 없어야 대기 중·참여 중이 된다:
         // 결과를 남기지 않은 활동을 기간이 시작됐다고 참여 중으로 올리지 않는다. 기간의 끝을 모르면 끝나지 않는다
@@ -91,22 +93,22 @@ data class MyActivityState(
             selectionStatus: SelectionStatus?,
             period: MomentRange,
             now: LocalDateTime,
-        ): MyActivityStatus? {
+        ): ParticipationStatus? {
             val started = period.from?.let { now >= it.start() } == true
             val over = period.to?.let { now > it.end() } == true
             return when {
                 saveType == SaveType.CALENDAR_ONLY -> null
-                selectionStatus == SelectionStatus.FAILED || over -> MyActivityStatus.ENDED
-                saveType == SaveType.BOOKMARKED -> MyActivityStatus.BOOKMARKED
-                selectionStatus == SelectionStatus.REMAINING -> MyActivityStatus.SELECTING
-                started -> MyActivityStatus.PARTICIPATING
-                else -> MyActivityStatus.WAITING
+                selectionStatus == SelectionStatus.FAILED || over -> ParticipationStatus.ENDED
+                saveType == SaveType.BOOKMARKED -> ParticipationStatus.BOOKMARKED
+                selectionStatus == SelectionStatus.REMAINING -> ParticipationStatus.SELECTING
+                started -> ParticipationStatus.PARTICIPATING
+                else -> ParticipationStatus.WAITING
             }
         }
 
         // 해석된 일정에 붙은 기록. 선택지는 그 일정의 것만 인정한다(선택지를 지우면 기록도 함께 지워지므로 늘 찾는다)
-        private fun records(resolved: ResolvedActivity, myActivity: MyActivity): Map<ScheduleId, RecordedStatus> {
-            val byId = myActivity.records.associateBy { it.scheduleId }
+        private fun records(resolved: ResolvedActivity, participation: Participation): Map<ScheduleId, RecordedStatus> {
+            val byId = participation.records.associateBy { it.scheduleId }
             return resolved.schedules.mapNotNull { schedule ->
                 val record = byId[schedule.id] ?: return@mapNotNull null
                 val option = schedule.statusOptions.firstOrNull { it.id == record.statusOptionId }
@@ -180,7 +182,7 @@ data class MyActivityState(
 }
 
 // 내 활동의 화면 상태(시안 ①의 상태 글리프). 사용자가 남긴 기록과 날짜로 정한 것이다
-enum class MyActivityStatus {
+enum class ParticipationStatus {
     PARTICIPATING, // 참여 중: 남은 선발 단계가 없고 활동 기간이 시작됐다
     WAITING, // 대기 중: 남은 선발 단계가 없고 활동 기간이 시작되지 않았다
     SELECTING, // 선발 중: 선발 단계가 남았다
