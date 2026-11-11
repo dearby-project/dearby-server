@@ -6,10 +6,18 @@ import io.wid.dearby.domain.InvalidInputException
 // (Instagram·LINE·WhatsApp 주소는 클라이언트가 붙인다. WhatsApp의 value는 국제 형식 전화번호의 숫자만이다). externalId는 연결 종류의 그 계정 id(디스코드 사용자 id)이고 다른 종류는 null이다.
 // isPublic은 교환 전 프로필에 보일지다(#33). 불변이고 규칙은 init이 보므로 copy로도 어길 수 없다(#35).
 // 사용자가 넣은 값은 entered로 만들고, 디스코드는 저장소가 연결된 디스코드 계정(user_identities, 읽기만)에서 읽어 만든다(형식을 보지 않는다).
-// 형식을 좁히면 이미 저장한 행을 불러오지 못할 수 있으니 그때는 마이그레이션으로 행을 고친다
-data class Contact(val type: ContactType, val value: String, val isPublic: Boolean, val externalId: String?) {
+// 형식을 좁히면 이미 저장한 행을 불러오지 못할 수 있으니 그때는 마이그레이션으로 행을 고친다.
+// isVerified는 이메일 인증을 거친 주소인지다(#163, docs/api/email-verification.md). 이메일만 인증할 수 있고 사용자가 넣은 값은 인증 안 됨으로 시작한다
+data class Contact(
+    val type: ContactType,
+    val value: String,
+    val isPublic: Boolean,
+    val externalId: String?,
+    val isVerified: Boolean = false,
+) {
     init {
         check(type.connected == (externalId != null)) { "$type contact with externalId $externalId" }
+        check(!isVerified || type == ContactType.EMAIL) { "Verified $type contact" }
         if (type.connected) {
             check(value.isNotBlank()) { "$type contact without username" }
         } else {
@@ -38,6 +46,14 @@ data class Contact(val type: ContactType, val value: String, val isPublic: Boole
             }
             return Contact(type, entered, isPublic, externalId = null)
         }
+
+        /**
+         * 인증을 거친 이메일(#163). 형식은 entered와 같게 본다(인증 요청 때 이미 본 값이다).
+         * @throws InvalidInputException 값이 비었거나 형식에 맞지 않을 때
+         */
+        @Throws(InvalidInputException::class)
+        fun verifiedEmail(email: String, isPublic: Boolean): Contact =
+            entered(ContactType.EMAIL, email, isPublic).copy(isVerified = true)
     }
 }
 

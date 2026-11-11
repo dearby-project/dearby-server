@@ -12,6 +12,7 @@ object ProfileErrors {
     const val PROFILE_ALREADY_EXISTS = "PROFILE_ALREADY_EXISTS"
     const val SOCIAL_LINK_ALREADY_CONNECTED = "SOCIAL_LINK_ALREADY_CONNECTED"
     const val SOCIAL_LINK_NOT_CONNECTED = "SOCIAL_LINK_NOT_CONNECTED"
+    const val EMAIL_CHANGE_REQUIRES_VERIFICATION = "EMAIL_CHANGE_REQUIRES_VERIFICATION"
 
     // 내 프로필을 아직 만들지 않았거나 그 핸들의 프로필이 없다(404)
     fun notFound(logMessage: String) = NotFoundException("프로필을 찾을 수 없습니다", logMessage, PROFILE_NOT_FOUND)
@@ -36,6 +37,13 @@ object ProfileErrors {
     // 공개 여부를 바꾸려는 연결 종류의 연락처(디스코드)가 없다(404): 연결돼 있지 않거나 사용자 이름을 아직 받지 못했다
     fun contactNotConnected(type: ContactType, userId: UserId) =
         NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type contact for user $userId")
+
+    // 고치기로 이메일을 다른 주소로 바꾸거나 없던 이메일을 넣으려 했다(400, #163). 이메일 인증(POST /v1/profiles/me/email-verifications)으로 바꾼다
+    fun emailChangeRequiresVerification(userId: UserId) = InvalidInputException(
+        "이메일을 바꾸려면 새 주소를 인증해 주세요",
+        "Email change without verification for user $userId",
+        EMAIL_CHANGE_REQUIRES_VERIFICATION,
+    )
 
     // 형식 틀림·예약어는 400, 사용 중은 409. code는 HandleProblem.code(HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN)
     fun handle(problem: HandleProblem, handle: String): RuntimeException = when (problem) {

@@ -81,6 +81,34 @@ data class Profile(
      */
     @Throws(InvalidInputException::class)
     fun edit(profileEdit: ProfileEdit): Profile {
+        profileEdit.contacts?.let(::requireSameEmail)
+        return applied(profileEdit)
+    }
+
+    /**
+     * 이메일을 인증한 주소로 바꾼 프로필(#163): 인증됨으로 표시하고 공개 여부는 지금 이메일의 것을 잇는다(없었으면 비공개).
+     * 인증 요청과 확인은 application이 끝내고 주소만 넘긴다.
+     * @throws InvalidInputException 주소가 형식에 맞지 않을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun verifyEmail(email: String): Profile {
+        val verified = Contact.verifiedEmail(email, isPublic = contact(ContactType.EMAIL)?.isPublic ?: false)
+        return copy(contacts = (contacts.filter { it.type != ContactType.EMAIL } + verified).sortedBy { it.type })
+    }
+
+    // 고치기의 이메일 규칙(#163): 이메일은 인증을 거쳐서만 새 주소가 된다. 보낸 이메일이 지금 값과 글자 그대로 같으면 되고(공개 여부만
+    // 바꾸기), 빼면 지운다. 다른 주소이거나 없던 이메일을 넣으면 400 EMAIL_CHANGE_REQUIRES_VERIFICATION이다
+    private fun requireSameEmail(entered: List<Contact>) {
+        val email = entered.firstOrNull { it.type == ContactType.EMAIL } ?: return
+        if (email.value !=
+            contact(ContactType.EMAIL)?.value
+        ) {
+            throw ProfileErrors.emailChangeRequiresVerification(userId)
+        }
+    }
+
+    // edit와 create가 함께 쓰는 칸 합치기. 넣은 이메일이 지금 값과 같으면 인증 여부를 잇는다(새로 넣은 연락처는 인증 안 됨이다)
+    private fun applied(profileEdit: ProfileEdit): Profile {
         val newBio = if (profileEdit.bio == null) bio else trimmedOrNull(profileEdit.bio.replace("\r\n", "\n"))
         return editJobs(profileEdit).copy(
             name = profileEdit.name?.trim() ?: name,
@@ -91,10 +119,22 @@ data class Profile(
                 ?: socialLinks,
             links = profileEdit.links ?: links,
             contacts = profileEdit.contacts
-                ?.let { entered -> (contacts.filter { it.type.connected } + entered).sortedBy { it.type } }
+                ?.let { entered ->
+                    (contacts.filter { it.type.connected } + entered.map(::keepVerification)).sortedBy { it.type }
+                }
                 ?: contacts,
             imageKey = if (profileEdit.imageKey == null) imageKey else profileEdit.imageKey.ifEmpty { null },
         )
+    }
+
+    // 같은 값의 이메일이면 지금의 인증 여부를 잇는다
+    private fun keepVerification(entered: Contact): Contact {
+        val current = contact(entered.type)
+        return if (current != null && current.isVerified && current.value == entered.value) {
+            entered.copy(isVerified = true)
+        } else {
+            entered
+        }
     }
 
     // edit의 직업 칸(지금 상태·현직업·희망 직무)과 그 공개 여부만 바꾼 프로필
@@ -206,6 +246,7 @@ data class Profile(
 
         /**
          * 새 프로필: 핸들을 정하고(소문자, 형식·예약어·사용 중 확인) 나머지 칸은 edit와 같은 규칙으로 정리한다.
+         * 이메일만 다르다: 고치기와 달리 인증 없이 넣을 수 있고 인증 안 됨으로 저장한다(#163, 프로필이 있어야 인증을 요청할 수 있다).
          * 처음에는 연결한 소셜 링크와 디스코드 연락처가 없다(디스코드는 저장소가 연결된 계정에서 읽어 채운다).
          * handleTakenByOther(그 핸들을 다른 사람이 쓰는지)와 만든 시각은 application이 넘긴다.
          * 형식 오류(400)를 모두 본 뒤 사용 중(409)을 본다: 핸들 형식·예약어, 칸 규칙, 핸들 사용 중 순이다.
@@ -234,7 +275,7 @@ data class Profile(
                 links = emptyList(),
                 contacts = emptyList(),
                 createdAt = createdAt,
-            ).edit(profileEdit)
+            ).applied(profileEdit)
             if (handleTakenByOther) throw ProfileErrors.handle(HandleProblem.TAKEN, profile.handle)
             return profile
         }
