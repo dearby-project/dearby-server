@@ -127,7 +127,7 @@
     {"id": "320f…", "name": "데이터·AI"},
     {"id": "4eb7…", "name": "웹·앱"}
   ],
-  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼"}
+  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "kind": "COMPANY", "homepageDomain": "samsung.com"}
 }
 ```
 

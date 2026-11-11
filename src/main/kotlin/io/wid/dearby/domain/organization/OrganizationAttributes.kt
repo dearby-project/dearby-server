@@ -58,12 +58,26 @@ enum class SchoolKind {
 // 설립 구분: 국립 · 공립 · 사립
 enum class Establishment { NATIONAL, PUBLIC, PRIVATE }
 
-// 학교 세부. 칸마다 모를 수 있다. hasMedicalSchool은 의학 계열(대학알리미 대계열 "의약")이 있는지의 꼬리표다
+// 학교 세부. 칸마다 모를 수 있지만 셋 다 비울 수는 없다(SchoolDetails.of가 null로 접는다). hasMedicalSchool은 의학 계열(대학알리미 대계열 "의약")이 있는지의 꼬리표다
 data class SchoolDetails(
     val kind: SchoolKind? = null,
     val establishment: Establishment? = null,
     val hasMedicalSchool: Boolean? = null,
-)
+) {
+    init {
+        requireValid(kind != null || establishment != null || hasMedicalSchool != null, "school")
+    }
+
+    companion object {
+        // 세 칸이 모두 비면 학교 세부 없음(null). 저장소가 읽을 때와 같은 모양이 되게 한다
+        fun of(kind: SchoolKind?, establishment: Establishment?, hasMedicalSchool: Boolean?): SchoolDetails? =
+            if (kind == null && establishment == null && hasMedicalSchool == null) {
+                null
+            } else {
+                SchoolDetails(kind, establishment, hasMedicalSchool)
+            }
+    }
+}
 
 // 주소: 도로명 · 지번 가운데 하나 이상. 앞뒤 공백을 지우고 비운 칸은 null이다
 data class Address(val road: String?, val lot: String?) {

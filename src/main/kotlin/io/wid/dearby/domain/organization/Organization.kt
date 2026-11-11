@@ -82,7 +82,8 @@ data class Organization(
         private val STORED_BRAND_COLOR = Regex("^#[0-9A-F]{6}$")
         private val INITIAL = Regex(INITIAL_PATTERN)
 
-        // 운영자가 만드는 새 조직(확인됨). 이름은 앞뒤 공백을 지우고 색은 대문자로 맞추며, initial을 비우면 이름의 첫 글자를 쓴다.
+        // 운영자가 만드는 새 조직(확인됨). 이름은 앞뒤 공백을 지우고 한글을 조합형(NFC)으로 맞추며(이름 검색 q도 NFC다, #176),
+        // 색은 대문자로 맞추고 initial을 비우면 이름의 첫 글자를 쓴다.
         // id는 application이 정한다. 상위 조직은 moveUnder로 확인한 뒤 둔다
         fun create(
             id: OrganizationId,
@@ -92,7 +93,7 @@ data class Organization(
             brandColor: String?,
             initial: String?,
         ): Organization {
-            val trimmedName = name.trim()
+            val trimmedName = Normalizer.normalize(name, Normalizer.Form.NFC).trim()
             return Organization(
                 id = id,
                 name = trimmedName,

@@ -57,22 +57,22 @@ data class OrganizationRequest(
         initial = initial,
         logoUploadId = logoUploadId,
         kind = kind?.map { enumOf<OrganizationKind>(it, "kind") },
-        school = school?.map(SchoolBody::toSchool),
+        school = school?.flatMap { Optional.ofNullable(it.toSchool()) },
         homepageDomain = homepageDomain,
         address = address?.flatMap { Optional.ofNullable(Address.of(it.road, it.lot)) },
         coordinates = coordinates?.map { Coordinates(it.latitude, it.longitude) },
-        identifiers = identifiers?.orElse(emptyList())?.map(IdentifierBody::toIdentifier),
-        designations = designations?.orElse(emptyList())?.map(DesignationBody::toDesignation),
+        identifiers = identifiers?.orElse(emptyList())?.map { it.requireElement("identifiers").toIdentifier() },
+        designations = designations?.orElse(emptyList())?.map { it.requireElement("designations").toDesignation() },
     )
 }
 
-// 학교 세부(#176): kind는 SchoolKind, establishment는 NATIONAL · PUBLIC · PRIVATE 이름. 칸마다 비워도 된다
+// 학교 세부(#176): kind는 SchoolKind, establishment는 NATIONAL · PUBLIC · PRIVATE 이름. 칸마다 비워도 되고 모두 비우면 학교 세부 없음(null)
 data class SchoolBody(
     val kind: String? = null,
     val establishment: String? = null,
     val hasMedicalSchool: Boolean? = null,
 ) {
-    fun toSchool() = SchoolDetails(
+    fun toSchool() = SchoolDetails.of(
         kind?.let { enumOf<SchoolKind>(it, "school") },
         establishment?.let { enumOf<Establishment>(it, "school") },
         hasMedicalSchool,
@@ -117,6 +117,9 @@ data class DesignationBody(val kind: String, val year: Int, val sourceUrl: Strin
             DesignationBody(designation.kind.name, designation.year, designation.sourceUrl)
     }
 }
+
+// JSON 목록의 null 원소(Kotlin 모듈은 목록 원소의 null을 검사하지 않는다)는 400
+private fun <T> T?.requireElement(field: String): T = this ?: throw InvalidInputException("요청 값이 올바르지 않습니다: $field")
 
 private inline fun <reified E : Enum<E>> enumOf(name: String, field: String): E =
     enumValues<E>().firstOrNull { it.name == name } ?: throw InvalidInputException("요청 값이 올바르지 않습니다: $field")

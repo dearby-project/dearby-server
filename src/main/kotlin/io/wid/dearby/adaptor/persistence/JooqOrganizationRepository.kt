@@ -25,10 +25,12 @@ import io.wid.dearby.domain.organization.SchoolKind
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.SortField
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.name
+import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.table
 import org.jooq.impl.DSL.`when`
@@ -56,12 +58,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         val prefixFirst = query?.let {
             `when`(ORGANIZATIONS.NAME.startsWithIgnoreCase(it), inline(0)).otherwise(inline(1))
         }
-        return dslContext.selectFrom(ORGANIZATIONS)
-            .where(pageCondition(verified, query))
-            .orderBy(listOfNotNull(prefixFirst?.asc(), ORGANIZATIONS.NAME.asc(), ORGANIZATIONS.ID.asc()))
-            .limit(limit)
-            .offset(offset)
-            .fetch { it.toOrganization() }
+        return findPageWhere(pageCondition(verified, query), offset, limit, listOfNotNull(prefixFirst?.asc()))
     }
 
     override fun count(verified: Boolean, query: String?): Int =
@@ -233,14 +230,19 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", HIERARCHY_LOCK)
     }
 
-    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
-    private fun findPageWhere(condition: Condition, offset: Long, limit: Int): List<Organization> =
-        dslContext.selectFrom(ORGANIZATIONS)
-            .where(condition)
-            .orderBy(ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
-            .limit(limit)
-            .offset(offset)
-            .fetch { it.toOrganization() }
+    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
+    // first는 그보다 앞에 둘 정렬(이름 검색의 시작이 같은 이름 먼저)
+    private fun findPageWhere(
+        condition: Condition,
+        offset: Long,
+        limit: Int,
+        first: List<SortField<*>> = emptyList(),
+    ): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
+        .where(condition)
+        .orderBy(first + listOf(ORGANIZATIONS.NAME.asc(), ORGANIZATIONS.ID.asc()))
+        .limit(limit)
+        .offset(offset)
+        .fetch { it.toOrganization() }
 
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
@@ -294,30 +296,19 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         attributes = OrganizationAttributes(
             kind = kind?.let(OrganizationKind::valueOf),
             // 학교 세부는 셋 가운데 하나라도 있으면 둔다(DB check가 학교에만 두게 한다)
-            school = if (schoolKind == null && establishment == null && hasMedicalSchool == null) {
-                null
-            } else {
-                SchoolDetails(
-                    schoolKind?.let(SchoolKind::valueOf),
-                    establishment?.let(Establishment::valueOf),
-                    hasMedicalSchool,
-                )
-            },
+            school = SchoolDetails.of(
+                schoolKind?.let(SchoolKind::valueOf),
+                establishment?.let(Establishment::valueOf),
+                hasMedicalSchool,
+            ),
             homepageDomain = homepageDomain,
             address = if (roadAddress == null && lotAddress == null) null else Address(roadAddress, lotAddress),
             coordinates = latitude?.let { Coordinates(it, longitude!!) },
         ),
     )
 
-    private fun pageCondition(verified: Boolean, query: String?): Condition = ORGANIZATIONS.VERIFIED.eq(verified).let {
-        if (query ==
-            null
-        ) {
-            it
-        } else {
-            it.and(ORGANIZATIONS.NAME.containsIgnoreCase(query))
-        }
-    }
+    private fun pageCondition(verified: Boolean, query: String?): Condition =
+        ORGANIZATIONS.VERIFIED.eq(verified).and(query?.let(ORGANIZATIONS.NAME::containsIgnoreCase) ?: noCondition())
 
     private fun childOf(parentId: OrganizationId): Condition =
         ORGANIZATIONS.PARENT_ID.eq(parentId).and(ORGANIZATIONS.VERIFIED.isTrue)

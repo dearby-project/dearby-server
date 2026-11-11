@@ -23,9 +23,9 @@ alter table organizations
         'ELEMENTARY', 'MIDDLE', 'HIGH', 'SPECIAL', 'UNIVERSITY', 'JUNIOR_COLLEGE', 'CYBER_UNIVERSITY',
         'GRADUATE_SCHOOL', 'SCIENCE_TECH_INSTITUTE', 'MILITARY_POLICE_ACADEMY', 'OTHER')),
     add constraint organizations_establishment_check check (establishment in ('NATIONAL', 'PUBLIC', 'PRIVATE')),
-    -- 학교 세부는 학교에만 둔다
+    -- 학교 세부는 학교에만 둔다(kind가 null이어도 막게 is not distinct from)
     add constraint organizations_school_check check (
-        kind = 'SCHOOL' or num_nonnulls(school_kind, establishment, has_medical_school) = 0),
+        kind is not distinct from 'SCHOOL' or num_nonnulls(school_kind, establishment, has_medical_school) = 0),
     add constraint organizations_homepage_domain_check check (
         homepage_domain ~ '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$'),
     add constraint organizations_coordinates_check check (
