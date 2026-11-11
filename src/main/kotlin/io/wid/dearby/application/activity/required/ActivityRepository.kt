@@ -1,5 +1,6 @@
 package io.wid.dearby.application.activity.required
 
+import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -45,9 +46,15 @@ interface ActivityRepository {
         now: LocalDateTime,
         offset: Long,
         limit: Int,
+        filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
     ): List<ActivitySummary>
 
-    fun countSummaries(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Int
+    fun countSummaries(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
+    ): Int
 
     /**
      * 활동과 일정·상태 선택지를 저장한다. 시각은 application이 정해 넘긴다.
