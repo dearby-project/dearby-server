@@ -80,7 +80,7 @@ class JooqOrganizationLogoStore(private val dslContext: DSLContext) : Organizati
             .from(o)
             .where(o.ID.eq(id), o.AUTO_LOGO_BLOCKED.isFalse)
             .forUpdate()
-            .fetchOne() ?: return emptyList()
+            .fetchOne() ?: return listOfNotNull(icon?.url, wide?.url) // 그사이 막혔으면 새로 올린 것도 쓰지 않는다
         val (oldIcon, oldWide) = current
         dslContext.update(o)
             .set(o.AUTO_ICON_URL, icon?.url)
@@ -131,6 +131,9 @@ class JooqOrganizationLogoStore(private val dslContext: DSLContext) : Organizati
         }
         val urls = dslContext.select(url).from(o).where(o.ID.`in`(ids), url.isNotNull).fetch(url).filterNotNull()
         dslContext.update(o).setNull(url).setNull(source).where(o.ID.`in`(ids)).execute()
+        dslContext.update(o).setNull(o.AUTO_LOGO_FETCHED_AT)
+            .where(o.ID.`in`(ids), o.AUTO_ICON_URL.isNull, o.AUTO_WIDE_LOGO_URL.isNull)
+            .execute()
         dslContext.update(f).setNull(key).where(condition).execute()
         return urls
     }

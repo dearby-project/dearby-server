@@ -123,19 +123,20 @@
 
 | 칸 | 뜻 |
 | --- | --- |
-| `autoIconUrl` | 보여 줄 자동 아이콘(정사각). 없으면 가장 가까운 상위 조직의 것. 요약에도 있다 |
+| `autoIconUrl` | 보여 줄 자동 아이콘(정사각). 없으면 가장 가까운 상위 조직의 것(막은 조직은 이어 쓰지도 않는다). 요약에도 있다 |
+| `autoIconInherited` | 상세에만: `autoIconUrl`이 상위 조직의 것인지(`logoInherited`와 같은 뜻) |
 | `wideLogoUrl` | 이 조직의 가로 로고(상징 + 글자 꼴). 상세에만 있다 |
 | `autoLogo` | 상세에만: `{iconSourceUrl, wideSourceUrl, fetchedAt, blocked}`. 받은 이미지의 원래 주소, 받은 시각, 막았는지. 받은 방식은 늘 자동이다 |
 
 받기 규칙(2026-11-11 사용자 결정과 판단):
 
 - 대상: 홈페이지 도메인이 있고, 막지 않았고, 운영자가 올린 로고가 없는(있으면 어차피 그것을 그린다) 확인된 조직. 학교는 본체만 받고 단과대학 · 학과는 받지 않는다(학교 것을 이어 쓴다).
-- 후보 순서(종류 공통): 1 상징 · CI 쪽의 이미지(첫 화면에서 글자가 학교상징 · 상징 · 교표 · 심볼 · 엠블럼 · UI · CI · BI · 브랜드 · 로고 · 미디어 키트 · press kit인 링크 하나를 같은 사이트 안에서 따라가, alt · 파일 이름 · class에 교표 · 심볼 · 상징 · emblem · symbol · logo · CI · BI가 든 img), 2 머리 로고(header · nav · banner · logo 류 안의 img 가운데 alt · class · id · 파일 이름에 logo · 로고 · 조직 이름이 든 것, CSS 배경 로고는 못 잡는다), 3 웹 앱 manifest의 192px 이상 아이콘 · apple-touch-icon(180px 이상). favicon(`rel=icon` · `/favicon.ico`)은 저화질이라 쓰지 않는다. 같은 차례 안에서는 SVG가 먼저다.
+- 후보 순서(종류 공통): 1 상징 · CI 쪽의 이미지(첫 화면에서 글자에 학교상징 · 상징 · 교표 · 심볼 · 엠블럼 · 브랜드 · 로고 · 미디어 키트 · press kit · media kit, 또는 낱말 UI · CI · BI가 든 링크 하나를 같은 사이트 안에서 따라가, alt · 파일 이름 · class에 교표 · 심볼 · 상징 · 로고 · emblem · symbol · logo, 또는 낱말 CI · BI가 든 img. 영문 짧은 낱말은 guide · science처럼 다른 낱말 안에서는 잡지 않는다), 2 머리 로고(header · nav · banner · logo 류 안의 img 가운데 alt · class · id · 파일 이름에 logo · 로고 · 조직 이름이 든 것, CSS 배경 로고는 못 잡는다), 3 웹 앱 manifest의 192px 이상 아이콘 · apple-touch-icon(180px 이상). favicon(`rel=icon` · `/favicon.ico`)은 저화질이라 쓰지 않는다. 같은 차례 안에서는 SVG가 먼저다.
 - 모양: 가로세로비 0.8~1.25면 정사각 아이콘(비트맵은 짧은 변 180px 이상), 1.4 이상이면 가로 로고(비트맵은 높이 40px · 너비 160px 이상), 그 사이와 작은 것은 버린다. SVG는 크기 제한이 없다. 모양마다 처음 맞는 후보를 쓴다. 가로 로고를 잘라 정사각을 만들지 않는다.
-- 형식: PNG · JPEG · WebP · SVG만 받는다. 비트맵은 머리에서 크기만 읽고 풀지 않는다. SVG는 고치지 않고 위험한 것(script · foreignObject · iframe · embed · object, on으로 시작하는 속성, `javascript:`, 같은 문서 · `data:image/`가 아닌 href, `url(`을 쓰는 style)이 있으면 버린다. SVG는 저장소 도메인(S3)에서 `image/svg+xml`로 나간다.
+- 형식: PNG · JPEG · WebP · SVG만 받는다. 비트맵은 머리에서 크기만 읽고 풀지 않는다. SVG는 고치지 않고 위험한 것(script · foreignObject · iframe · embed · object · animate · set, 처리 지시문, on으로 시작하는 속성, 공백 · 제어 문자를 지운 뒤의 `javascript:`, 같은 문서 · `data:image/(png|jpeg|webp|gif)`가 아닌 href, `url(` · `@import` · 이스케이프를 쓰는 style)이 있으면 버린다. SVG는 저장소 도메인(S3)에서 `image/svg+xml`로 나간다.
 - 같은 이미지(내용 SHA-256)가 3곳 이상의 조직에서 나오면 그 조직을 알아보게 하지 못하므로(정부 상징, 교육청 틀의 같은 아이콘, 호스팅 기본 아이콘) 쓰지 않는다. 셋째가 나오는 실행에서 앞서 쓰던 조직의 것도 함께 빼고 파일은 지울 대기열에 넣는다. 해시는 남겨 다음에 같은 이미지가 나오면 바로 거른다. 정사각 아이콘 · 가로 로고 모두에 적용한다.
-- 사이트 예의: robots.txt를 지킨다(`DearbyLogoBot` 묶음이 있으면 그것, 없으면 `*`, robots를 읽지 못하면 그 사이트는 건너뛴다), 같은 호스트에는 1초 간격(Crawl-delay가 있으면 그 값, 10초까지), 사이트마다 요청 10번까지, 연결 5초 · 응답 15초, HTML 2MB · manifest 256KB · 이미지 2MB까지, 압축 받지 않음. User-Agent는 `DearbyLogoBot/1.0 (+연락처)`이고 연락처는 실행 인자로 받는다.
-- 안전: 사설 · 루프백 · 링크로컬 · 공유 주소로 풀리는 호스트는 부르지 않고 리다이렉트(3번까지)도 매번 다시 본다. 홈페이지는 그 도메인과 하위 호스트에서만 읽고 다른 도메인으로 옮겨졌으면 멈춘다(MOVED). 이미지는 다른 호스트(CDN)도 받되 그 호스트의 robots를 본다.
+- 사이트 예의: robots.txt를 지킨다(`DearbyLogoBot` 묶음이 있으면 그것, 없으면 `*`. robots가 5xx면 그 사이트는 막힌 것(ROBOTS), 연결하지 못하면 ERROR). 리다이렉트로 옮겨 간 곳도 robots를 본다. 같은 호스트는 차례로 1초 간격(Crawl-delay가 있으면 그 값, 10초까지), 사이트마다 요청 10번까지(리다이렉트를 센다, robots.txt는 호스트마다 한 번이라 따로), 연결 5초 · 응답 하나(머리와 본문) 15초, HTML 2MB · manifest 256KB · 이미지 2MB까지, 압축 받지 않음. https로 연결하지 못하면 http로 한 번 더 해 본다. User-Agent는 `DearbyLogoBot/1.0 (+연락처)`이고 연락처는 실행 인자로 받는다.
+- 안전: 공용 유니캐스트가 아닌 주소(사설 · 루프백 · 링크로컬 · 공유 · 예약 · 문서용 · NAT64 · 6to4 등)로 풀리는 호스트는 부르지 않고 리다이렉트(3번까지)도 매번 다시 본다. 확인 직후 연결하지만 HTTP 클라이언트가 이름을 다시 풀어 DNS를 바꿔치는 틈이 아주 짧게 남는다(JVM이 성공한 풀기를 30초 기억해 대개 같은 답이다). 홈페이지는 그 도메인과 하위 호스트에서만 읽고 다른 도메인으로 옮겨졌으면 멈춘다(MOVED). 이미지는 다른 호스트(CDN)도 받되 그 호스트의 robots를 본다.
 - 기록(`organization_logo_fetches`): 조직마다 결과 하나(FOUND · NOT_UPLOADED · NONE · ROBOTS · MOVED · ERROR · SHARED)와 모양마다 해시 · 원래 주소 · 찾은 곳. 기록이 있는 조직은 다시 받지 않는다(아무것도 못 찾은 사이트도 다시 긁지 않게). 실패한 조직은 `retry-after-days`를 주면 그만큼 지난 뒤 다시 받는다.
 - 자동 로고 주소는 요청으로 받지 않는다. PUT에 `autoIconUrl` · `wideLogoUrl`을 보내도 무시한다.
 - 지우기 요청을 받으면 운영자가 PUT에 `"autoLogoBlocked": true`를 보낸다. 두 로고를 비우고 저장한 파일은 지울 대기열에 넣으며, 받기 작업은 그 조직을 다시 받지 않는다. `false`로 풀면 받기 기록을 지워 다음 받기 작업이 다시 받는다. 빼거나 null이면 그대로이고, 바꾸는 것은 운영자만 한다(다른 사람은 403).

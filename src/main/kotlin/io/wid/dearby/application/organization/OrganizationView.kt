@@ -13,4 +13,7 @@ data class OrganizationView(
 ) {
     // 이 조직에 저장한 로고가 없어 상위 조직의 로고를 보여 준다
     val logoInherited: Boolean get() = organization.logoUrl == null && logoUrl != null
+
+    // 이 조직의 자동 아이콘이 없어 상위 조직의 것을 보여 준다
+    val autoIconInherited: Boolean get() = organization.autoLogo.iconUrl == null && autoIconUrl != null
 }

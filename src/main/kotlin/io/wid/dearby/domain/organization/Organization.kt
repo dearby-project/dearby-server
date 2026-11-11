@@ -76,9 +76,12 @@ data class Organization(
     fun displayLogoUrl(ancestors: List<Organization>): String? =
         logoUrl ?: ancestors.lastOrNull { it.logoUrl != null }?.logoUrl
 
-    // 보여 줄 자동 아이콘(#176): 이 조직의 것, 없으면 가장 가까운 상위 조직의 것(학과 · 단과대학은 학교 것을 이어 쓴다)
-    fun displayAutoIconUrl(ancestors: List<Organization>): String? =
-        autoLogo.iconUrl ?: ancestors.lastOrNull { it.autoLogo.iconUrl != null }?.autoLogo?.iconUrl
+    // 보여 줄 자동 아이콘(#176): 이 조직의 것, 없으면 가장 가까운 상위 조직의 것(학과 · 단과대학은 학교 것을 이어 쓴다).
+    // 막은 조직은 이어 쓰지도 않는다(지우기 요청은 그 조직 자리에 자동 로고를 보이지 말라는 것으로 본다)
+    fun displayAutoIconUrl(ancestors: List<Organization>): String? = when {
+        autoLogo.blocked -> null
+        else -> autoLogo.iconUrl ?: ancestors.lastOrNull { it.autoLogo.iconUrl != null }?.autoLogo?.iconUrl
+    }
 
     companion object {
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)

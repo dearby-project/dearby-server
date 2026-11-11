@@ -31,6 +31,7 @@ data class OrganizationResponse(
     val identifiers: List<IdentifierBody>,
     val designations: List<DesignationBody>,
     val autoIconUrl: String?,
+    val autoIconInherited: Boolean,
     val wideLogoUrl: String?,
     val autoLogo: AutoLogoResponse,
 ) {
@@ -54,6 +55,7 @@ data class OrganizationResponse(
                 identifiers = organizationDetail.identifiers.map(IdentifierBody::from),
                 designations = organizationDetail.designations.map(DesignationBody::from),
                 autoIconUrl = autoIconUrl,
+                autoIconInherited = autoIconInherited,
                 wideLogoUrl = organization.autoLogo.wideUrl,
                 autoLogo = AutoLogoResponse.from(organization.autoLogo),
             )

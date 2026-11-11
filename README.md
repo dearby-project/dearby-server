@@ -129,8 +129,8 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 \
 | `kind` | `COMPANY` · `SCHOOL` · `GOVERNMENT` · `CLUB` 가운데 하나만 |
 | `retry-after-days` | 실패(NONE · ROBOTS · MOVED · ERROR)한 조직을 이만큼 지난 뒤 다시 받는다. 없으면 다시 받지 않는다 |
 | `skip-upload` | 올리지 않고 찾은 것과 해시만 기록한다(저장소 없이 확인할 때, NOT_UPLOADED). 나중에 이 인자 없이 돌리면 그 조직을 다시 받아 올린다 |
-| `parallelism` | 함께 도는 조직 수(기본 8). 같은 호스트는 늘 차례로 1초 간격이다 |
-| `origin-override` | 로컬 확인용(local 프로필에서만): 모든 요청을 이 주소의 `/{호스트}{경로}`로 보낸다 |
+| `parallelism` | 함께 도는 조직 수(기본 8). 같은 호스트는 늘 차례로(앞 요청이 끝난 뒤) 1초 간격이다 |
+| `origin-override` | 로컬 확인용(local 프로필에서만): 모든 요청을 이 주소의 `/{호스트}{경로}`로 보낸다. 이때는 사설 주소 막기가 꺼진다 |
 
 - 저장소 설정(`STORAGE_*`)이 없으면 올리기가 실패해 그 조직은 ERROR로 남는다. 다시 받으려면 `retry-after-days`를 준다.
 - 끝에 결과 수(FOUND · NONE · SHARED …)를 로그에 남긴다. 처음에는 `limit`을 작게 해 결과를 본 뒤 늘린다.

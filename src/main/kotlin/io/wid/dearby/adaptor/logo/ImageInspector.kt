@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.logo
 
 import io.wid.dearby.application.organization.logo.LogoShape
+import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
@@ -8,8 +9,8 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 // 받은 이미지 검사(#176 로고 자동 받기). 비트맵(PNG · JPEG · WebP)은 풀지 않고 머리에서 크기만 읽는다(큰 그림을 메모리에 풀지 않게).
-// SVG는 고치지 않고 위험한 것이 있으면 버린다: script · foreignObject · iframe · embed · object, on으로 시작하는 속성, javascript: 주소,
-// #(같은 문서) · data:image/로 시작하지 않는 href, url(을 쓰는 style. 모양은 가로세로비로 정한다: 0.8~1.25면 정사각 아이콘
+// SVG는 고치지 않고 위험한 것이 있으면 버린다: script · foreignObject · iframe · embed · object · animate · set, 처리 지시문, on으로 시작하는
+// 속성, javascript: 주소, #(같은 문서) · data:image/(png · jpeg · webp · gif)가 아닌 href, url( · @import · 이스케이프를 쓰는 style. 모양은 가로세로비로 정한다: 0.8~1.25면 정사각 아이콘
 // (비트맵은 짧은 변 180px 이상), 1.4 이상이면 가로 로고(비트맵은 높이 40px · 너비 160px 이상), 그 사이와 작은 것은 버린다. SVG는 크기 제한이 없다
 @Suppress("MagicNumber") // 이미지 형식의 머리 바이트 위치와 표지 값이다
 object ImageInspector {
@@ -89,17 +90,18 @@ object ImageInspector {
     }
 
     private fun svg(bytes: ByteArray): Image? {
-        val root = try {
+        val document = try {
             DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
                 setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
                 setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
                 isExpandEntityReferences = false
-            }.newDocumentBuilder().parse(ByteArrayInputStream(bytes)).documentElement
+            }.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
         } catch (_: Exception) {
             return null
         }
-        if (root.localName != "svg" || !safe(root)) return null
+        val root = document.documentElement
+        if (root.localName != "svg" || !safe(document)) return null
         val viewBox = root.getAttribute("viewBox").trim().split(Regex("[\\s,]+")).mapNotNull(String::toDoubleOrNull)
         val (width, height) = if (viewBox.size == VIEW_BOX) {
             viewBox[2] to viewBox[3]
@@ -110,21 +112,41 @@ object ImageInspector {
         return Image("image/svg+xml", "svg", width, height, true)
     }
 
-    private fun safe(element: Element): Boolean {
-        val attributes = (0 until element.attributes.length).map(element.attributes::item)
-        val safeAttributes = attributes.none { attribute ->
-            val name = (attribute.localName ?: attribute.nodeName).lowercase()
-            val value = attribute.nodeValue.trim().lowercase()
-            name.startsWith("on") || "javascript:" in value ||
-                (name == "href" && !(value.startsWith("#") || value.startsWith("data:image/"))) ||
-                (name == "style" && "url(" in value)
+    // 문서의 모든 노드를 돌며(재귀 없이) 처리 지시문(xml-stylesheet 등)과 위험한 요소 · 속성 · 스타일이 하나라도 있으면 false
+    private fun safe(document: Document): Boolean {
+        val pending = ArrayDeque<Node>().apply { add(document) }
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            val unsafe = when (node.nodeType) {
+                Node.PROCESSING_INSTRUCTION_NODE, Node.ENTITY_REFERENCE_NODE -> true
+                Node.ELEMENT_NODE -> unsafeElement(node as Element)
+                else -> false
+            }
+            if (unsafe) return false
+            val children = node.childNodes
+            for (index in 0 until children.length) pending.add(children.item(index))
         }
-        val unsafeStyle = element.localName == "style" &&
-            ("url(" in element.textContent || "@import" in element.textContent)
-        val children = element.childNodes
-        return element.localName?.lowercase() !in UNSAFE_ELEMENTS && safeAttributes && !unsafeStyle &&
-            (0 until children.length).map(children::item).filter { it.nodeType == Node.ELEMENT_NODE }
-                .all { safe(it as Element) }
+        return true
+    }
+
+    private fun unsafeElement(element: Element): Boolean {
+        val name = element.localName?.lowercase()
+        val style = name == "style" && unsafeCss(element.textContent)
+        val attributes = (0 until element.attributes.length).map(element.attributes::item).any { attribute ->
+            val attributeName = (attribute.localName ?: attribute.nodeName).lowercase()
+            // 브라우저는 주소의 공백 · 제어 문자를 지우므로 지운 뒤 본다(java&#9;script:)
+            val value = attribute.nodeValue.lowercase().filterNot { it.isWhitespace() || it.isISOControl() }
+            attributeName.startsWith("on") || "javascript:" in value ||
+                (attributeName == "href" && !(value.startsWith("#") || SAFE_DATA.containsMatchIn(value))) ||
+                (attributeName == "style" && unsafeCss(value))
+        }
+        return name in UNSAFE_ELEMENTS || style || attributes
+    }
+
+    // 바깥 주소 · 가져오기 · 이스케이프(\75 rl( 같은 우회)가 든 CSS
+    private fun unsafeCss(css: String): Boolean {
+        val lower = css.lowercase()
+        return "url(" in lower || "@import" in lower || '\\' in lower
     }
 
     private fun length(text: String) = text.trim().removeSuffix("px").toDoubleOrNull()
@@ -146,7 +168,10 @@ object ImageInspector {
 
     private val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
     private val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
-    private val UNSAFE_ELEMENTS = setOf("script", "foreignobject", "iframe", "embed", "object")
+
+    // animate · set은 속성(href)을 바꿀 수 있다
+    private val UNSAFE_ELEMENTS = setOf("script", "foreignobject", "iframe", "embed", "object", "animate", "set")
+    private val SAFE_DATA = Regex("^data:image/(png|jpeg|webp|gif)[;,]")
     private val SQUARE = 0.8..1.25
     private const val WIDE_RATIO = 1.4
     private const val ICON_MIN = 180.0

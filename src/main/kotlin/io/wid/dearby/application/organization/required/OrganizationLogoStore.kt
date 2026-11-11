@@ -21,7 +21,7 @@ interface OrganizationLogoStore {
     // 그 해시가 다른 조직의 받기 기록에 몇 곳 나오나(아이콘 · 가로 로고 모두)
     fun countOthersWithHash(hash: String, except: OrganizationId): Int
 
-    // 받기 기록을 쓰고, 막지 않았으면 자동 로고 칸을 기록의 주소로 바꾼다. 바뀌어 더 쓰지 않는 옛 주소를 돌려준다
+    // 받기 기록을 쓰고, 막지 않았으면 자동 로고 칸을 기록의 주소로 바꾼다. 더 쓰지 않는 주소(바뀐 옛 주소, 그사이 막혔으면 새로 올린 주소)를 돌려준다
     fun record(
         id: OrganizationId,
         at: OffsetDateTime,
