@@ -13,5 +13,8 @@ class ServiceUnavailableException(val detail: String, logMessage: String = detai
 
         // 메일 발송(MAIL_*) 설정이 비어 이메일 인증 메일을 보낼 수 없음(docs/api/email-verification.md)
         const val EMAIL_DISABLED = "EMAIL_DISABLED"
+
+        // Firebase 프로젝트(FIREBASE_PROJECT_ID) 설정이 비어 휴대폰 인증을 확인할 수 없음(docs/api/phone-verification.md)
+        const val PHONE_VERIFICATION_DISABLED = "PHONE_VERIFICATION_DISABLED"
     }
 }

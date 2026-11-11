@@ -94,6 +94,9 @@ dearby:
   email:
     from: ${MAIL_FROM:} # "Dearby <주소>"처럼 표시 이름을 붙여도 된다. 구글 SMTP는 로그인한 계정이나 등록한 별칭 주소만 보낸 사람으로 쓴다
     web-origin: ${DEARBY_WEB_ORIGIN:} # 이 뒤에 /verify-email#token=을 붙인다(운영 https://dearby.wid.io.kr)
+  # 휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 휴대폰 인증만 503 PHONE_VERIFICATION_DISABLED
+  firebase:
+    project-id: ${FIREBASE_PROJECT_ID:}
   # 파일 저장소(docs/api/uploads.md). 개발·운영 모두 AWS S3이고 버킷을 나눈다(README "파일 저장소(AWS S3)"). S3 호환 저장소도 이 값만 바꿔 끼운다.
   # 버킷·키·공개 주소 가운데 하나라도 비어 있으면 업로드 경로만 503 STORAGE_DISABLED이고 서버는 그대로 뜬다
   storage:
