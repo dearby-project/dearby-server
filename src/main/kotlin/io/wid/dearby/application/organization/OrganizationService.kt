@@ -16,6 +16,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.Organization
+import io.wid.dearby.domain.organization.OrganizationAttributes
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
@@ -23,6 +24,7 @@ import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
@@ -55,7 +57,7 @@ class OrganizationService(
     fun get(id: OrganizationId, includeUnverified: Boolean = false): OrganizationDetail {
         val rows = withAncestors(listOf(id))
         val organization = rows[id]?.takeIf { it.verified || includeUnverified } ?: throw notFound(id)
-        return detail(organization, rows)
+        return withRecords(detail(organization, rows))
     }
 
     // ids 가운데 있는 조직(확인 여부와 관계없이)과 상위 조직 사슬(최상위부터, 각자 보여 줄 로고). 프로그램 요약의 organization.ancestors(#97,
@@ -68,14 +70,22 @@ class OrganizationService(
     }
 
     /**
-     * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수.
-     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수. query가 있으면 이름 검색(#176): 이름에 그 글자가 든 조직만(대소문자 무시)
+     * 이름이 그 글자로 시작하는 조직을 앞에 두고 전체 수도 걸러 센다. 앞뒤 공백을 지우고 한글은 조합형으로 맞추며, 비면 검색하지 않는다.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, query가 100자를 넘을 때
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true)
-    fun list(page: Int, size: Int, verified: Boolean = true): OrganizationPage {
-        val organizations = organizationRepository.findPage(verified, offsetOf(page, size), size)
-        return OrganizationPage(views(organizations), organizationRepository.count(verified))
+    fun list(page: Int, size: Int, verified: Boolean = true, query: String? = null): OrganizationPage {
+        val offset = offsetOf(page, size)
+        val normalizedQuery = query?.let {
+            Normalizer.normalize(it, Normalizer.Form.NFC).trim()
+        }?.takeIf { it.isNotEmpty() }
+        if (normalizedQuery != null && normalizedQuery.length > Organization.NAME_MAX_LENGTH) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: q")
+        }
+        val organizations = organizationRepository.findPage(verified, normalizedQuery, offset, size)
+        return OrganizationPage(views(organizations), organizationRepository.count(verified, normalizedQuery))
     }
 
     /**
@@ -94,21 +104,29 @@ class OrganizationService(
 
     /**
      * 조직을 만든다(확인됨). id와 만든 시각은 서버가 정하고 만든 사람은 userId(관리자)다. logoUploadId가 있으면 그 로고
-     * (ORGANIZATION_LOGO, userId가 올린 것만)를 붙인다.
+     * (ORGANIZATION_LOGO, userId가 올린 것만)를 붙인다. 종류 · 주소 · 식별 번호 · 연도별 표시(#176)도 함께 저장한다.
+     * @throws ConflictException 다른 조직이 같은 식별 번호를 가질 때(IDENTIFIER_TAKEN)
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때,
      * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
      * @throws ServiceUnavailableException 로고를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
-    @Throws(InvalidInputException::class, UpstreamFailedException::class, ServiceUnavailableException::class)
+    @Throws(
+        InvalidInputException::class,
+        ConflictException::class,
+        UpstreamFailedException::class,
+        ServiceUnavailableException::class,
+    )
     fun create(userId: UserId, organizationDraft: OrganizationDraft): OrganizationDetail =
         uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
             val organization = with(organizationDraft) {
                 Organization.create(UUID.randomUUID(), name, null, logoUrl(attached), brandColor, initial)
                     .moveUnder(parentId, parentPath(parentId))
+                    .describe(attributesOver(OrganizationAttributes.NONE))
             }
             organizationRepository.create(organization, now(), userId)
-            detail(organization)
+            saveRecords(organization.id, organizationDraft)
+            withRecords(detail(organization))
         }
 
     /**
@@ -117,8 +135,10 @@ class OrganizationService(
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다. logoUploadId가 있으면 그 로고를 붙인다(만들기와 같다).
      * 바꾸거나 뗀 옛 로고의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 다른 곳이 같은 주소를 쓰면 남긴다).
      * 운영자가 아니면 그 조직에서 organization.edit이 있어야 하고 상위 조직은 바꿀 수 없다(#136).
+     * #176의 칸은 보낸 것만 바꾸고(OrganizationDraft), 종류 · 학교 세부 · 식별 번호 · 연도별 표시를 바꾸는 것은 운영자만이다.
      * @throws NotFoundException 없는 조직일 때
-     * @throws ForbiddenException organization.edit이 없을 때, 운영자가 아닌데 상위 조직을 바꿀 때
+     * @throws ForbiddenException organization.edit이 없을 때, 운영자가 아닌데 상위 조직이나 종류 · 식별 번호 · 연도별 표시를 바꿀 때
+     * @throws ConflictException 다른 조직이 같은 식별 번호를 가질 때(IDENTIFIER_TAKEN), 미확인 조직 이름이 겹칠 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
      * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
@@ -128,6 +148,7 @@ class OrganizationService(
         NotFoundException::class,
         ForbiddenException::class,
         InvalidInputException::class,
+        ConflictException::class,
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
@@ -138,12 +159,17 @@ class OrganizationService(
             if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
             val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
             if (organizationDraft.parentId != current.parentId) authorityService.requireAdminToMove(user)
+            val attributes = organizationDraft.attributesOver(current.attributes)
+            if (classifies(organizationDraft, current, attributes)) authorityService.requireAdminToClassify(user)
             val organization = with(organizationDraft) {
-                current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath(parentId))
+                current.edit(name, logoUrl(attached), brandColor, initial)
+                    .moveUnder(parentId, parentPath(parentId))
+                    .describe(attributes)
             }
             organizationRepository.update(organization)
+            saveRecords(id, organizationDraft)
             discarded = uploadService.discard(listOf(current.logoUrl), listOf(organization.logoUrl))
-            detail(organization)
+            withRecords(detail(organization))
         }
         uploadService.deleteDiscarded(discarded)
         return organizationDetail
@@ -173,7 +199,7 @@ class OrganizationService(
         val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
         val organization = current.verify()
         if (organization != current) organizationRepository.update(organization)
-        return detail(organization)
+        return withRecords(detail(organization))
     }
 
     /**
@@ -214,6 +240,37 @@ class OrganizationService(
     @Transactional
     fun findOrAddUnverified(name: String, userId: UserId): OrganizationId =
         organizationRepository.findOrCreateUnverified(Organization.unverified(UUID.randomUUID(), name), now(), userId)
+
+    // 고치기가 종류 · 학교 세부 · 식별 번호 · 연도별 표시를 바꾸는지(운영자만, #176). 목록은 순서와 관계없이 비교한다
+    private fun classifies(
+        draft: OrganizationDraft,
+        current: Organization,
+        attributes: OrganizationAttributes,
+    ): Boolean = attributes.kind != current.attributes.kind ||
+        attributes.school != current.attributes.school ||
+        (
+            draft.identifiers != null &&
+                draft.identifiers.toSet() != organizationRepository.findIdentifiers(current.id).toSet()
+            ) ||
+        (
+            draft.designations != null &&
+                draft.designations.toSet() != organizationRepository.findDesignations(current.id).toSet()
+            )
+
+    // 보낸 목록만 통째로 바꾼다(안 보냈으면 그대로)
+    private fun saveRecords(id: OrganizationId, draft: OrganizationDraft) {
+        draft.identifiers?.let { organizationRepository.replaceIdentifiers(id, it) }
+        draft.designations?.let { organizationRepository.replaceDesignations(id, it) }
+    }
+
+    // 조직 상세에만 싣는 식별 번호 · 연도별 표시를 채운다
+    private fun withRecords(detail: OrganizationDetail): OrganizationDetail {
+        val id = detail.organization.organization.id
+        return detail.copy(
+            identifiers = organizationRepository.findIdentifiers(id),
+            designations = organizationRepository.findDesignations(id),
+        )
+    }
 
     // 만들기·고치기 결과: 이 조직은 손에 있으니 그 위쪽만 읽는다
     private fun detail(organization: Organization) =
