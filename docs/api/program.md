@@ -38,6 +38,30 @@
 * 고치기는 전체 바꾸기라 받은 응답의 `{url, width, height}`를 그대로 보내면 그 이미지가 그대로 남는다(업로드로 넣은 이미지도). 바꾸는 칸만 `{uploadId, width, height}`로 보낸다.
 * 크기는 화면이 저해상도 이미지를 가릴 때 쓴다. ㉒ 대기열 카드는 커버의 짧은 변이 600px 미만이면 커버를 쓰지 않는다(아래 "썸네일과 커버").
 
+## 여는 쪽(host)
+
+2026-11-11 사용자 결정(#117, 1안): 프로그램은 조직이 열거나 사용자가 연다. 사용자가 연 프로그램은 조직이 없어 `organizationId` · `organization`이 null이고, 응답의 `host`가 여는 쪽을 늘 담는다. 앱 · 웹은 조직 줄 · 썸네일 · 개설자 줄을 `host`로 그린다(`organization`은 조직 사슬 `ancestors`가 필요한 곳에만 쓴다). 구현은 이 문서의 다음 PR이고 모양을 먼저 적는다.
+
+```json
+"host": {"type": "ORGANIZATION", "id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "handle": null}
+"host": {"type": "USER", "id": null, "name": "김도윤", "logoUrl": "https://…/public/profile-images/22e2….jpg", "brandColor": null, "initial": "김", "handle": "doyun"}
+```
+
+| 칸 | 타입 | null | 뜻 |
+| --- | --- | --- | --- |
+| `type` | `ORGANIZATION` · `USER` | 아니오 | 여는 쪽. 모르는 값은 `ORGANIZATION`처럼 다룬다 |
+| `id` | UUID | `USER`면 null | 조직 id(`organization.id`와 같다). 사용자 id는 싣지 않는다(사용자는 `handle`로 가리킨다) |
+| `name` | 글 | 아니오 | 조직 이름, 또는 연 사람의 프로필 이름 |
+| `logoUrl` | https 주소 | 예 | 조직: 보여 줄 로고(상위 조직에서 이어 쓴 로고 포함, `organization.logoUrl`과 같다). 사용자: 프로필 사진(`imageUrl`) |
+| `brandColor` | `#RRGGBB` | 예 | 조직의 브랜드 색. 사용자는 늘 null |
+| `initial` | 한 글자 | 아니오 | 썸네일 대체 글자: 조직의 첫 글자, 사용자는 프로필 이름의 첫 글자 |
+| `handle` | 글 | `ORGANIZATION`이면 null | 사용자의 프로필 주소 핸들(웹 `/users/{handle}`, [프로필 API](profile.md)) |
+
+* 조직이 여는 프로그램(지금까지의 모든 프로그램)은 `organizationId` · `organization`이 그대로 있고 `host`는 그 조직의 요약이다. 기존 응답의 칸은 바뀌지 않고 `host`만 더해진다.
+* 사용자가 연 프로그램은 `organizationId: null`, `organization: null`, `host.type: USER`다. 앱이 `organization`을 옵셔널로 읽게 바뀐 뒤에 이 프로그램이 공개 목록에 나온다(iOS #74 · Android #76).
+* 연 사람이 탈퇴하면 그 프로그램은 공개 조회에서 빠진다(다음 PR의 공개 조건).
+* 시안의 "작성자"(개설자 줄의 역할 · 확인 표시)는 이력(#101)이 생긴 뒤 `host`에 칸을 더한다. 지금은 없다(무소속과 같다).
+
 ## 종류
 
 시안 ⑭·⑭-b의 필터 시트는 종류를 두 목록으로 나눈다("어드민 필터 구성은 두 목록(kinds.program · kinds.event)을 따로 가집니다"). 프로그램마다 종류 하나를 두고, 어느 목록인지(`mode`)는 종류가 정한다.
