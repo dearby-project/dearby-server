@@ -2,17 +2,19 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.OrganizationsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.name
-import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.table
 import org.jooq.impl.SQLDataType
@@ -21,8 +23,10 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 조직(organizations). 외래 키(parent_id, 프로그램의 organization_id) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다
+// 조직(organizations). 외래 키(parent_id, 프로그램의 organization_id, 현직업이 가리키는 조직별 직업)와 미확인 이름 유일 색인 위반은
+// 제약 이름으로 가려 도메인 오류로 바꾼다. 만든 사람의 탈퇴는 users.deleted_at을 읽기만 해서 안다
 @Repository
+@Suppress("TooManyFunctions") // 포트(OrganizationRepository)의 쿼리마다 함수 하나다
 class JooqOrganizationRepository(private val dslContext: DSLContext) : OrganizationRepository {
 
     override fun findById(id: OrganizationId): Organization? =
@@ -31,15 +35,17 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun findForUpdate(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).forUpdate().fetchOne()?.toOrganization()
 
-    override fun findPage(offset: Long, limit: Int): List<Organization> = findPageWhere(noCondition(), offset, limit)
+    override fun findPage(verified: Boolean, offset: Long, limit: Int): List<Organization> =
+        findPageWhere(ORGANIZATIONS.VERIFIED.eq(verified), offset, limit)
 
-    override fun count(): Int = dslContext.fetchCount(ORGANIZATIONS)
+    override fun count(verified: Boolean): Int =
+        dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.VERIFIED.eq(verified))
 
+    // 미확인 조직도 운영자가 상위 조직을 둘 수 있어(상위는 확인된 조직만) 하위 조직 목록에서 뺀다
     override fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization> =
-        findPageWhere(ORGANIZATIONS.PARENT_ID.eq(parentId), offset, limit)
+        findPageWhere(childOf(parentId), offset, limit)
 
-    override fun countChildren(parentId: OrganizationId): Int =
-        dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.PARENT_ID.eq(parentId))
+    override fun countChildren(parentId: OrganizationId): Int = dslContext.fetchCount(ORGANIZATIONS, childOf(parentId))
 
     // 재귀 CTE 한 번: ids에서 parent_id를 따라 위로 올라가며 id를 모은 뒤 그 행들을 읽는다.
     // union은 같은 id를 버리므로 저장된 계층이 어긋나 순환이 있어도 끝난다
@@ -63,14 +69,40 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             .fetch { it.toOrganization() }
     }
 
-    override fun create(organization: Organization, createdAt: OffsetDateTime) {
+    override fun create(organization: Organization, createdAt: OffsetDateTime, createdBy: UserId) {
         translated(organization) {
             dslContext.insertInto(ORGANIZATIONS)
                 .set(ORGANIZATIONS.ID, organization.id)
                 .set(values(organization))
                 .set(ORGANIZATIONS.CREATED_AT, createdAt)
+                .set(ORGANIZATIONS.CREATED_BY, createdBy)
                 .execute()
         }
+    }
+
+    // 미확인 이름 유일 색인(organizations_unverified_name_key)에 걸리면 넣지 않고(on conflict do nothing) 그 행을 읽는다.
+    // 넣고 읽는 사이에 운영자가 그 조직을 확인하면 읽을 것이 없어 한 번 더 넣는다
+    override fun findOrCreateUnverified(
+        candidate: Organization,
+        createdAt: OffsetDateTime,
+        createdBy: UserId,
+    ): OrganizationId {
+        check(!candidate.verified) { "Verified candidate: ${candidate.id}" }
+        repeat(2) {
+            dslContext.insertInto(ORGANIZATIONS)
+                .set(ORGANIZATIONS.ID, candidate.id)
+                .set(values(candidate))
+                .set(ORGANIZATIONS.CREATED_AT, createdAt)
+                .set(ORGANIZATIONS.CREATED_BY, createdBy)
+                .onConflictDoNothing()
+                .execute()
+            dslContext.select(ORGANIZATIONS.ID)
+                .from(ORGANIZATIONS)
+                .where(ORGANIZATIONS.VERIFIED.isFalse, lower(ORGANIZATIONS.NAME).eq(lower(candidate.name)))
+                .fetchOne()
+                ?.let { return it.value1()!! }
+        }
+        error("Unverified organization not found after insert: ${candidate.name}")
     }
 
     override fun update(organization: Organization) {
@@ -98,9 +130,21 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
                 "HAS_PROGRAMS",
             )
 
+            // 조직을 지우면 조직별 직업이 cascade로 지워지려다 그것을 가리키는 현직업에 막힌다
+            CURRENT_JOB_KEY -> ConflictException(
+                "현직업으로 고른 사람이 있는 조직은 지울 수 없습니다. 미확인 조직은 다른 조직으로 합쳐 주세요",
+                "Organization has current jobs: $id",
+                "HAS_CURRENT_JOBS",
+            )
+
             else -> e
         }
     }
+
+    override fun forgetCreatorsWithdrawnBefore(before: OffsetDateTime): Int = dslContext.update(ORGANIZATIONS)
+        .setNull(ORGANIZATIONS.CREATED_BY)
+        .where(ORGANIZATIONS.CREATED_BY.`in`(select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before))))
+        .execute()
 
     // 트랜잭션 단위 advisory lock: 트랜잭션이 끝나면 풀린다. 키는 이 용도로만 쓴다
     override fun lockHierarchy() {
@@ -123,6 +167,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.LOGO_URL to organization.logoUrl,
         ORGANIZATIONS.BRAND_COLOR to organization.brandColor,
         ORGANIZATIONS.INITIAL to organization.initial,
+        ORGANIZATIONS.VERIFIED to organization.verified,
     )
 
     private fun <T> translated(organization: Organization, write: () -> T): T = try {
@@ -132,6 +177,12 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             PARENT_KEY -> InvalidInputException(
                 "상위 조직을 찾을 수 없습니다",
                 "Parent organization not found: ${organization.parentId}",
+            )
+
+            UNVERIFIED_NAME_KEY -> ConflictException(
+                "같은 이름의 미확인 조직이 있습니다. 그 조직으로 합쳐 주세요",
+                "Unverified organization name taken: ${organization.name}",
+                "ORGANIZATION_NAME_TAKEN",
             )
 
             else -> e
@@ -148,11 +199,17 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         logoUrl = logoUrl,
         brandColor = brandColor,
         initial = initial!!,
+        verified = verified!!,
     )
+
+    private fun childOf(parentId: OrganizationId): Condition =
+        ORGANIZATIONS.PARENT_ID.eq(parentId).and(ORGANIZATIONS.VERIFIED.isTrue)
 
     private companion object {
         const val PARENT_KEY = "organizations_parent_id_fkey" // PostgreSQL 기본 이름
         const val PROGRAM_KEY = "programs_organization_id_fkey" // 프로그램이 조직을 가리키는 외래 키(V22)
+        const val UNVERIFIED_NAME_KEY = "organizations_unverified_name_key" // 미확인 조직의 같은 이름(V28)
+        const val CURRENT_JOB_KEY = "profile_current_jobs_organization_job_id_fkey" // 현직업이 조직별 직업을 가리키는 외래 키(V28)
         const val HIERARCHY_LOCK = "organizations.parent_id"
     }
 }

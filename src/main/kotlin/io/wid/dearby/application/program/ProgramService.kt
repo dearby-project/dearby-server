@@ -27,6 +27,8 @@ import java.util.UUID
 // 프로그램(docs/api/program.md, #94): 공개 조회와 관리자의 만들기·고치기·지우기. organization(여는 조직의 요약)과
 // tag(붙인 태그의 이름)를 한 방향으로 부르고 그쪽은 program을 모른다. 바꾸는 규칙은 Program의 메서드에 있고 여기서는
 // 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35). 없는 조직·태그는 DB 외래 키가 막는다(저장소가 400으로 바꾼다).
+// 미확인 조직(#139)에는 프로그램을 붙이지 않는다(만들기·고치기에서 없는 조직과 같은 400). 확인은 되돌리지 않으므로 프로그램의 조직은
+// 늘 확인된 조직이고, 프로그램 응답의 조직과 상위 조직 사슬에 미확인 조직이 나오지 않는다.
 // 조회는 프로그램, 조직, 태그를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ): 그 사이에 프로그램을 다른 조직으로
 // 옮기고 옛 조직을 지워도 읽은 프로그램의 조직과 태그는 늘 찾는다. 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가
 // 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다.
@@ -72,8 +74,8 @@ class ProgramService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun listByOrganization(organizationId: OrganizationId, page: Int, size: Int): OrganizationProgramPage {
         val offset = offsetOf(page, size)
-        if (organizationId !in organizationService.find(listOf(organizationId))) {
-            throw NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $organizationId")
+        if (!isVerifiedOrganization(organizationId)) {
+            throw NotFoundException("조직을 찾을 수 없습니다", "Organization not found or unverified: $organizationId")
         }
         val now = seoulNow()
         return OrganizationProgramPage(
@@ -85,7 +87,7 @@ class ProgramService(
     /**
      * 프로그램을 만든다. id와 만든 시각은 서버가 정한다. 커버·로고를 업로드 id로 보냈으면 그 파일(PROGRAM_COVER·PROGRAM_LOGO,
      * userId가 올린 것만)을 붙인다.
-     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 조직이나 태그가 없을 때, 같은 업로드 id를 두 칸에 넣었을 때,
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 조직(확인된 조직)이나 태그가 없을 때, 같은 업로드 id를 두 칸에 넣었을 때,
      * 파일을 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws ConflictException 그 조직에 같은 이름의 프로그램이 있을 때(PROGRAM_NAME_TAKEN)
      * @throws UpstreamFailedException 파일을 붙이다 저장소 호출이 실패했을 때
@@ -113,6 +115,7 @@ class ProgramService(
                     tagIds,
                 )
             }
+            requireVerifiedOrganization(program.organizationId)
             programRepository.create(program, now())
             view(program)
         }
@@ -149,6 +152,7 @@ class ProgramService(
                     tagIds,
                 )
             }
+            requireVerifiedOrganization(program.organizationId)
             programRepository.update(program, now())
             view(program)
         }
@@ -163,6 +167,19 @@ class ProgramService(
     fun delete(id: ProgramId) {
         if (!programRepository.delete(id)) throw notFound(id)
     }
+
+    // 프로그램을 붙일 조직은 확인된 조직이어야 한다(#139). 미확인 조직은 없는 조직과 같은 400이다(공개 조회에서 없는 조직처럼 보인다).
+    // 찾은 뒤 지워지는 경우는 저장할 때 외래 키가 막는다
+    private fun requireVerifiedOrganization(organizationId: OrganizationId) {
+        if (!isVerifiedOrganization(organizationId)) {
+            throw InvalidInputException("조직을 찾을 수 없습니다", "Organization not found or unverified: $organizationId")
+        }
+    }
+
+    // 조직별 목록과 프로그램을 붙일 조직은 확인된 조직만이다(미확인 조직은 공개 조회에서 없는 조직처럼 보인다, #139)
+    private fun isVerifiedOrganization(organizationId: OrganizationId) =
+        organizationService.findDetails(listOf(organizationId))[organizationId]?.organization?.organization?.verified ==
+            true
 
     private fun uploads(programDraft: ProgramDraft) = listOfNotNull(
         programDraft.cover?.uploadId?.let { it to UploadPurpose.PROGRAM_COVER },

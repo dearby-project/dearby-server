@@ -201,7 +201,7 @@ class SocialLinkService(
         )
 
     private fun connectedGitHubAccountId(userId: UserId): String =
-        profileService.myProfile(userId).socialLink(SocialLinkType.GITHUB)?.externalId
+        profileService.myProfile(userId).profile.socialLink(SocialLinkType.GITHUB)?.externalId
             ?: throw ProfileErrors.socialLinkNotConnected(SocialLinkType.GITHUB, userId)
 
     // 저장소 목록·가져오기·기여 수 세기는 호출마다 우리 앱 자격으로 GitHub를 부르므로(공개 목록은 앱 전체가 시간당 5000번을 나눠 쓴다)

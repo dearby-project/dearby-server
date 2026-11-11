@@ -3,6 +3,7 @@ package io.wid.dearby.application.retention
 import io.wid.dearby.application.auth.AuthService
 import io.wid.dearby.application.inquiry.InquiryService
 import io.wid.dearby.application.notification.NotificationService
+import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
@@ -20,6 +21,7 @@ class RetentionService(
     private val authService: AuthService,
     private val userService: UserService,
     private val profileService: ProfileService,
+    private val organizationService: OrganizationService,
     private val projectService: ProjectService,
     private val participationService: ParticipationService,
     private val verifiedItemService: VerifiedItemService,
@@ -33,6 +35,7 @@ class RetentionService(
     fun run(at: OffsetDateTime) {
         authService.finishWithdrawals()
         profileService.destroyWithdrawn(at)
+        organizationService.forgetWithdrawnCreators(at)
         projectService.destroyDeleted(at)
         participationService.destroyWithdrawn(at)
         verifiedItemService.destroyExpired(at)
