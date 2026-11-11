@@ -209,6 +209,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 it.period(),
                 it.place(),
                 groups[it.id].orEmpty(),
+                JoinMode.valueOf(it.joinMode!!),
+                it.capacity,
                 it.closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
             )
         }

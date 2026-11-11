@@ -3,6 +3,7 @@ package io.wid.dearby.application.activity
 import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
@@ -31,6 +32,8 @@ data class ActivitySummary(
     val period: MomentRange,
     val place: Place?,
     val trackGroups: List<TrackGroupSummary>,
+    val joinMode: JoinMode, // 참여 방식(#117)
+    val capacity: Int?, // 정원(앱 참여에만)
     val closedAt: OffsetDateTime?, // 개설자가 닫은 시각(#117)
 ) {
     // 지금의 모집 상태(닫았으면 CLOSED, Activity.recruitmentStatus와 같다)

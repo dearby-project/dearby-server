@@ -476,7 +476,7 @@
 
 * 한 건, 만들기·고치기 응답, 관리 목록(`GET /v1/programs/{id}/activities`)의 항목이 같은 모양이다. 구분이 있는 활동의 `trackGroups`·`trackConflicts`는 위 "구분"의 예.
 * `recruitmentStatus`(#97)는 응답을 만든 시각의 모집 상태다(위 "모집 상태").
-* `joinMode` · `capacity` · `minParticipants` · `closedAt`(#117)은 `program` 뒤에 더했다(위 "참여 방식" · "닫기"). 공개 목록의 요약에는 싣지 않는다(닫힘은 `recruitmentStatus`로 보인다).
+* `joinMode` · `capacity` · `minParticipants` · `closedAt`(#117)은 `program` 뒤에 더했다(위 "참여 방식" · "닫기"). 활동 요약(공개 목록 · 같은 요약을 쓰는 다른 목록)에는 `joinMode` · `capacity` · `closedAt`을 싣는다(#195, 상세에서 이미 공개하는 값이라 조건 없이 더했다). `minParticipants`는 싣지 않는다.
 * `program`(#97)은 딸린 프로그램을 [프로그램 API](program.md)의 프로그램 응답 모양 그대로 싣는다: 종류·커버·로고·태그·공식 사이트, 여는 조직과 그 상위 조직 사슬(`organization.ancestors`), 활동 개수(`activityCounts`)와 최근 활동 날짜. 활동 상세 ③④의 종류 줄, 조직 · 프로그램 줄, 커버, 주최 카드, 분야 칩, ⑥의 조직 드롭다운을 이것으로 그린다. `programId`는 `program.id`와 같고 그대로 둔다.
 * `trackConflicts`는 관리 화면의 경고라 공개 화면은 무시한다. 관리자 전용 조회가 없어 이 경로에 남겨 둔다(빼면 기존 응답이 깨진다, 아래 "정할 것").
 * `recruitment`·`period`는 늘 객체이고 모르는 쪽이 null이다. `place`는 없으면 null, `eligibility`·`preferredEligibility`·`benefits`·`schedules`·`statusOptions`·`trackGroups`·`trackConflicts`는 없으면 빈 목록이다.
@@ -529,10 +529,14 @@
     ]}
   ],
   "recruitmentStatus": "OPEN",
-  "program": {"…": "프로그램 응답 그대로(한 건 조회와 같다)"}
+  "program": {"…": "프로그램 응답 그대로(한 건 조회와 같다)"},
+  "joinMode": "EXTERNAL",
+  "capacity": null,
+  "closedAt": null
 }
 ```
 
+* `joinMode`(`EXTERNAL` · `INSTANT` · `APPROVAL`) · `capacity`(정수, 없으면 null) · `closedAt`(UTC ISO 8601, 열려 있으면 null)은 상세와 같은 값이다. 어드민 목록이 줄마다 참여 방식 · 정원 · 닫힘을 보이려고 더했고 홈 · 프로그램 화면 목록과 내 활동의 `activity`도 같은 요약이라 함께 받는다. 더하기만이라 기존 클라이언트는 그대로다.
 * 목록 행(① 시안의 "행은 하나")에 보이는 만큼만 싣는다: 종류·썸네일·조직 줄은 `program`, 제목, 일정 줄은 `recruitment`(지난 활동은 `period`), 장소 줄은 `place.short`, 구분 줄은 `trackGroups`. 일정·자격(필수·우대)·참여비·혜택·링크·`trackConflicts`는 싣지 않는다(상세에서 받는다).
 * `trackGroups`는 상세와 다른 모양이다: 묶음 칸은 같고 항목은 `id`·`name`과 그 항목이 덮어쓴 장소(`place`, 덮어쓰지 않으면 null)만이다(상세의 `overrides` 대신). 홈 행의 "장소 캠퍼스별로 달라요"(장소를 덮어쓴 항목이 있는 묶음의 이름)와 "서울 외 4곳"은 화면이 이것으로 만든다(위 "표시 규칙").
 * 한 쪽의 프로그램은 쪽마다 한 번에 읽어 붙인다. 같은 프로그램의 활동이 여럿이면 같은 `program`이 되풀이된다.
