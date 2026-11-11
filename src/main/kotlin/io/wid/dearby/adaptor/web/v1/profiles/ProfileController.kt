@@ -121,7 +121,7 @@ class ProfileController(private val profileService: ProfileService, private val 
     }
 }
 
-// 내 프로필 응답: 사진 키를 공개 주소로 바꾸고 직무 분류 이름은 Accept-Language로 고른다. 이메일 인증 확인(#163)도 이 모양을 돌려준다
+// 내 프로필 응답: 사진 키를 공개 주소로 바꾸고 직무 분류 이름은 Accept-Language로 고른다. 연락처 인증(이메일 #163, 전화 #164)도 이 모양을 돌려준다
 fun myProfileResponse(profileView: ProfileView, uploadService: UploadService, acceptLanguage: String?) =
     MyProfileResponse.from(
         profileView,

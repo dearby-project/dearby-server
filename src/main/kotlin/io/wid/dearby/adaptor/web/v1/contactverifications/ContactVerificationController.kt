@@ -14,13 +14,26 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RestController
 
-// 연락처 인증(전화 #164, docs/api/phone-verification.md). 웹·iOS·Android가 Firebase 인증을 마치고 받은 ID 토큰을 보낸다.
+// 연락처 인증(이메일 #163, 전화 #164, docs/api/email-verification.md·phone-verification.md). 웹·iOS·Android가 Firebase 인증을 마치고 받은 ID 토큰을 보낸다.
 // 값은 토큰의 것만 믿고 본문으로 받지 않는다. 내 프로필에 딸려 /v1/profiles/me 아래다(로그인 필요). 성공하면 바뀐 내 프로필(GET /v1/profiles/me와 같은 모양)
 @RestController
 class ContactVerificationController(
     private val contactVerificationService: ContactVerificationService,
     private val uploadService: UploadService,
 ) {
+
+    // Firebase 이메일 링크 로그인의 토큰
+    @RolesAllowed(UserRole.Name.USER)
+    @PostMapping("/v1/profiles/me/email-verifications")
+    fun verifyEmail(
+        @RequestBody request: ContactVerificationRequest,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ): MyProfileResponse = myProfileResponse(
+        contactVerificationService.verify(user.id, ContactType.EMAIL, request.idToken),
+        uploadService,
+        acceptLanguage,
+    )
 
     // Firebase 전화 인증(문자 코드)의 토큰
     @RolesAllowed(UserRole.Name.USER)

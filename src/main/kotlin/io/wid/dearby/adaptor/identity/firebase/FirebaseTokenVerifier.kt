@@ -21,7 +21,7 @@ import java.net.URI
 import java.time.Duration
 import java.time.Instant
 
-// Firebase ID 토큰 확인(전화 #164, docs/api/phone-verification.md "토큰 확인"). Firebase 문서의 "서드파티 JWT 라이브러리로 ID 토큰 확인" 항목을 본다:
+// Firebase ID 토큰 확인(이메일 #163, 전화 #164, docs/api/phone-verification.md "토큰 확인"). Firebase 문서의 "서드파티 JWT 라이브러리로 ID 토큰 확인" 항목을 본다:
 // RS256 서명(securetoken 공개 키, kid로 고른다), exp(60초 여유), iat·auth_time이 미래가 아님, aud = 프로젝트 id,
 // iss = https://securetoken.google.com/{프로젝트 id}, sub가 비지 않음. 그리고 우리 규칙: auth_time 5분 이내, 종류마다의 로그인 방법(firebase.sign_in_provider)과 값 클레임.
 // 공통 클레임은 디코더 하나가 보고(공개 키 캐시도 하나) 종류마다의 클레임은 디코드한 뒤 본다.
@@ -60,10 +60,15 @@ class FirebaseTokenVerifier(
         val provider = jwt.getClaimAsMap(FIREBASE)?.get(SIGN_IN_PROVIDER) as? String
         val (expectedProvider, valueClaim) = when (type) {
             ContactType.PHONE -> PHONE_PROVIDER to PHONE_NUMBER
+            ContactType.EMAIL -> EMAIL_PROVIDER to EMAIL
             else -> error("Not a verifiable contact: $type")
         }
         if (provider != expectedProvider) {
             throw ContactVerificationErrors.tokenInvalid(type, "$FIREBASE.$SIGN_IN_PROVIDER=$provider")
+        }
+        // 이메일은 Firebase가 주소를 확인했다는 표시가 있어야 한다(이메일 링크 로그인이면 참이다)
+        if (type == ContactType.EMAIL && jwt.getClaimAsBoolean(EMAIL_VERIFIED) != true) {
+            throw ContactVerificationErrors.tokenInvalid(type, EMAIL_VERIFIED)
         }
         return jwt.getClaimAsString(valueClaim)?.takeIf { it.isNotBlank() }
             ?: throw ContactVerificationErrors.tokenInvalid(type, valueClaim)
@@ -95,6 +100,13 @@ class FirebaseTokenVerifier(
         const val SIGN_IN_PROVIDER = "sign_in_provider"
         const val PHONE_PROVIDER = "phone"
         const val PHONE_NUMBER = "phone_number"
+
+        // 이메일 링크 로그인(signInWithEmailLink)의 토큰은 이메일 제공자(EmailAuthProvider, 제공자 id password)로 로그인한 것이다.
+        // emailLink는 로그인 방법(sign-in method)의 이름이고 토큰의 제공자 값이 아니다. 구글·애플 같은 다른 제공자의 토큰도 email_verified가
+        // 참일 수 있지만 그 제공자가 확인한 주소라 받지 않는다(docs/api/email-verification.md "토큰 확인")
+        const val EMAIL_PROVIDER = "password"
+        const val EMAIL = "email"
+        const val EMAIL_VERIFIED = "email_verified"
         val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "[::1]")
         val CLOCK_SKEW: Duration = Duration.ofSeconds(60) // exp 검사(JwtValidators 기본)와 같은 여유
         val MAX_AUTH_AGE: Duration = Duration.ofMinutes(5) // 인증(문자 코드·이메일 링크)을 마친 뒤 이 안에 보내야 한다
