@@ -320,9 +320,9 @@ V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 고치기는 프로그램 행을 잠그고(select for update) 읽은 뒤 도메인 메서드로 바꿔 저장한다(#35). 업로드 id가 있으면 같은 저장을 먼저 한 번 해 보고 되돌린 뒤 트랜잭션 밖에서 붙이고 다시 저장한다([업로드 API](uploads.md) "붙이기"). 그래서 같은 이름 충돌 같은 실패는 붙이기 전에 409로 끝난다. 붙인 태그를 다시 쓰기 전에 붙일 태그 행을 먼저 잡는다(for key share). 잡지 않으면 계속 붙여 둘 태그를 지우려는 요청과 서로를 기다려 교착이 났다(같은 태그로 고치기와 그 태그 지우기를 동시에 300번씩 보내 500이 13번 나오는 것을 확인했고, 고친 뒤에는 200과 409만 나온다).
 * 조회는 프로그램, 조직, 태그를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE READ). 읽는 사이에 프로그램을 옮기고 옛 조직을 지워도 응답이 깨지지 않는다. 다른 서비스가 자기 트랜잭션 안에서 프로그램 조회를 부르면 그쪽 트랜잭션의 격리 수준을 따른다.
 
-* V33(#117)은 `programs`의 `organization_id` not null을 풀고 칸을 더한다: `opened_by`(사용자를 가리키는 외래 키, 계정 행을 지우면 null), `visibility`(not null, 기본 `PUBLIC`, check), `hidden_at`, `recommended_for` · `good_to_know` · `takeaways`(글 배열, 기본 빈 배열). 기존 행의 값은 바꾸지 않는다(모두 조직 프로그램 · PUBLIC · 숨김 없음). check `programs_host_check`(조직과 연 사람이 함께 있지 않다), 유일 색인 `programs_opener_name_key`(`(opened_by, lower(name))`, 조직 없는 행만).
+* V34(#117)은 `programs`의 `organization_id` not null을 풀고 칸을 더한다: `opened_by`(사용자를 가리키는 외래 키, 계정 행을 지우면 null), `visibility`(not null, 기본 `PUBLIC`, check), `hidden_at`, `recommended_for` · `good_to_know` · `takeaways`(글 배열, 기본 빈 배열). 기존 행의 값은 바꾸지 않는다(모두 조직 프로그램 · PUBLIC · 숨김 없음). check `programs_host_check`(조직과 연 사람이 함께 있지 않다), 유일 색인 `programs_opener_name_key`(`(opened_by, lower(name))`, 조직 없는 행만).
     * 연 사람의 이름 · 핸들 · 사진은 프로그램 저장소가 `profiles` · `users`를 읽기만 해서 얻는다(program은 profile 도메인을 모른다). 사진 주소는 업로드의 공개 주소 규칙으로 키에서 만든다.
-    * 배포 메모(V33): 이전 서버(V32까지 아는 서버)를 다시 띄워도 뜬다. 다만 이전 서버는 `organization_id`를 필수로 읽으므로 사용자가 연 프로그램이 생긴 뒤에는 그 행이 든 조회가 500이 된다(되돌리려면 사용자 프로그램을 먼저 숨기는 것으로는 부족하고 지워야 한다). 숨김 · 공개 범위도 모른다.
+    * 배포 메모(V34): 이전 서버(V33까지 아는 서버)를 다시 띄워도 뜬다. 다만 이전 서버는 `organization_id`를 필수로 읽으므로 사용자가 연 프로그램이 생긴 뒤에는 그 행이 든 조회가 500이 된다(되돌리려면 사용자 프로그램을 먼저 숨기는 것으로는 부족하고 지워야 한다). 숨김 · 공개 범위도 모른다.
     * 병합 순서: 앱이 `organization`을 옵셔널로 읽는 판(iOS #74 · Android #76)이 먼저 나가야 한다. 그 전에 사용자 프로그램이 PUBLIC으로 생기면 옛 앱 판은 목록 전체를 읽지 못한다.
 
 ## 결정과 근거

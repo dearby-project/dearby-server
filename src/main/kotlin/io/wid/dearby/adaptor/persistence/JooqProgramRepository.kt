@@ -280,7 +280,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         const val ORGANIZATION_KEY = "programs_organization_id_fkey"
         const val TAG_KEY = "program_tags_tag_id_fkey"
         const val NAME_KEY = "programs_organization_name_key"
-        const val OPENER_NAME_KEY = "programs_opener_name_key" // 사용자가 연 프로그램의 이름(V33)
+        const val OPENER_NAME_KEY = "programs_opener_name_key" // 사용자가 연 프로그램의 이름(V34)
         const val ACTIVITY_KEY = "activities_program_id_fkey" // 활동이 프로그램을 가리키는 외래 키(V23)
     }
 }
