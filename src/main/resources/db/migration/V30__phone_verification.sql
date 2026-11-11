@@ -1,5 +1,6 @@
 -- 휴대폰 인증(fixabley/dearby-server#164). 규칙은 docs/api/phone-verification.md
--- 옛 서버(V29까지의 코드)도 이 스키마에서 그대로 돈다: check를 넓히기만 하고 표를 더한다.
+-- check를 넓히고 표를 더한다. 옛 서버(V29까지의 코드)는 인증된 전화 행을 읽으면 500이므로, 되돌릴 때는 먼저
+-- update profile_contacts set is_verified = false where type = 'PHONE'; 을 돌린다(docs/api/phone-verification.md "저장").
 
 -- 연락처의 인증 여부를 전화도 가질 수 있다. 기존 전화 행은 모두 인증 안 됨이다
 alter table profile_contacts
