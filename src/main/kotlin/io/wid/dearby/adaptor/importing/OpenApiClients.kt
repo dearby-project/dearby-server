@@ -51,7 +51,7 @@ class OpenApiClients(
 
     // 상장사(종목 코드가 있는 고유번호)의 기업개황. corpCodeFile은 corpCode.xml 응답(ZIP) 또는 그 안의 XML,
     // companiesDir은 기업개황 JSON을 corp_code.json으로 두는 폴더다: 있으면 읽고, 없으면 API로 받아 거기 저장한다(하루 한도를 넘겨도
-    // 다음 날 이어 받게). 한도 초과(status 020)면 받은 데까지만 쓴다
+    // 다음 날 이어 받게). 요청 제한 초과(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고만 적었다)면 받은 데까지만 쓴다
     fun dartCompanies(corpCodeFile: String?, companiesDir: String?): List<Map<String, String>> {
         val listed = listedCorpCodes(corpCodeFile?.let { Files.readAllBytes(Path.of(it)) } ?: downloadCorpCodes())
         log.info("Import companies: {} listed corp codes", listed.size)
@@ -73,7 +73,8 @@ class OpenApiClients(
                     .body(String::class.java)
                     .orEmpty()
             }
-            val json = flat(text)
+            // 기업개황 응답에는 corp_code가 없다(요청 인자에만 있다)
+            val json = flat(text) + (ImportColumns.DartCompany.CORP_CODE to corpCode)
             when (json[ImportColumns.DartCompany.STATUS]) {
                 "000" -> {
                     companies += json

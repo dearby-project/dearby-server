@@ -13,6 +13,7 @@ import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
@@ -158,6 +159,7 @@ class OrganizationImportService(
             schoolKind = pick(now.schoolKind, before.schoolKind, row.schoolKind?.name),
             establishment = pick(now.establishment, before.establishment, row.establishment?.name),
             hasMedicalSchool = pick(now.hasMedicalSchool, before.hasMedicalSchool, row.hasMedicalSchool),
+            schoolUnit = pick(now.schoolUnit, before.schoolUnit, row.schoolUnit?.name),
             homepageDomain = pick(now.homepageDomain, before.homepageDomain, row.homepageDomain),
             roadAddress = pick(now.roadAddress, before.roadAddress, row.roadAddress?.let(::oneLine)),
             lotAddress = pick(now.lotAddress, before.lotAddress, row.lotAddress?.let(::oneLine)),
@@ -191,6 +193,7 @@ class OrganizationImportService(
         establishment = if (now.establishment == before.establishment) written.establishment else before.establishment,
         hasMedicalSchool =
         if (now.hasMedicalSchool == before.hasMedicalSchool) written.hasMedicalSchool else before.hasMedicalSchool,
+        schoolUnit = if (now.schoolUnit == before.schoolUnit) written.schoolUnit else before.schoolUnit,
         homepageDomain = if (now.homepageDomain ==
             before.homepageDomain
         ) {
@@ -212,6 +215,7 @@ class OrganizationImportService(
             schoolKind = school?.kind?.name,
             establishment = school?.establishment?.name,
             hasMedicalSchool = school?.hasMedicalSchool,
+            schoolUnit = school?.unit?.name,
             homepageDomain = homepageDomain,
             roadAddress = address?.road,
             lotAddress = address?.lot,
@@ -229,6 +233,7 @@ class OrganizationImportService(
                 values.schoolKind?.let(SchoolKind::valueOf),
                 values.establishment?.let(Establishment::valueOf),
                 values.hasMedicalSchool,
+                values.schoolUnit?.let(SchoolUnit::valueOf),
             ).takeIf { kind == OrganizationKind.SCHOOL },
             homepageDomain = values.homepageDomain,
             address = Address.of(values.roadAddress, values.lotAddress),

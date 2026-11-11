@@ -6,6 +6,7 @@ import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 
 // 출처 한 행을 조직 하나로 옮긴 것(#176, docs/api/organization.md "가져오기"). 출처 읽기(adaptor/importing)가 만들고
 // OrganizationImportService가 저장한다. identifiers의 어느 하나라도 이미 있는 조직이면 그 조직을 고치고 없으면 만든다.
@@ -19,6 +20,7 @@ data class ImportedOrganization(
     val schoolKind: SchoolKind? = null,
     val establishment: Establishment? = null,
     val hasMedicalSchool: Boolean? = null,
+    val schoolUnit: SchoolUnit? = null,
     val homepageDomain: String? = null,
     val roadAddress: String? = null,
     val lotAddress: String? = null,
@@ -40,6 +42,7 @@ data class ImportSnapshot(
     val schoolKind: String? = null,
     val establishment: String? = null,
     val hasMedicalSchool: Boolean? = null,
+    val schoolUnit: String? = null,
     val homepageDomain: String? = null,
     val roadAddress: String? = null,
     val lotAddress: String? = null,

@@ -8,6 +8,7 @@ import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import org.slf4j.LoggerFactory
 
 // 출처 행 → ImportedOrganization(#176, docs/api/organization.md "가져오기"). 바깥 호출은 하지 않는다(읽기는 RecordFiles ·
@@ -16,7 +17,7 @@ object OrganizationSources {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // 대학: 교육부 좌표 파일 한 행이 학교 하나. 같은 학교코드가 다시 나오면(분교 · 캠퍼스로 짐작) 첫 행만 쓴다(실제 파일을 본 뒤 정한다).
+    // 대학: 교육부 좌표 파일 한 행이 학교 하나(학교 본체). 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면(분교 · 캠퍼스로 짐작) 첫 행만 쓴다(실제 파일을 본 뒤 정한다).
     // departments(대학알리미 학과정보)가 있으면 그 학교의 학과 가운데 대계열 "의약"이 있는지로 의학 계열 꼬리표를 단다
     fun universities(
         rows: List<Map<String, String>>,
@@ -29,6 +30,7 @@ object OrganizationSources {
         val result = rows.mapNotNull { row ->
             val code = row.first(c.CODE) ?: return@mapNotNull null
             val name = row.first(c.NAME) ?: return@mapNotNull null
+            if (row.first(c.STATUS)?.contains("폐") == true) return@mapNotNull null
             if (!seen.add(code)) {
                 repeated++
                 return@mapNotNull null
@@ -38,6 +40,7 @@ object OrganizationSources {
                     identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, code)),
                     name = name,
                     kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.INSTITUTION,
                     schoolKind = universityKind(name, listOfNotNull(row.first(c.TYPE), row.first(c.SYSTEM))),
                     establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
                     hasMedicalSchool = medical?.of(code, name),
@@ -88,6 +91,7 @@ object OrganizationSources {
                     ),
                     name = name,
                     kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.INSTITUTION,
                     schoolKind = when (row.first(c.KIND)) {
                         "초등학교" -> SchoolKind.ELEMENTARY
                         "중학교" -> SchoolKind.MIDDLE
@@ -191,7 +195,7 @@ object OrganizationSources {
         return groupRows + affiliateRows
     }
 
-    // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다), 폐지된 기관은 뺀다.
+    // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다), 폐지된 기관(폐지구분 1)은 뺀다.
     // 바로 위 기관(상위기관코드)으로 잇고, 위 기관이 걸러졌으면 잇지 않는다
     fun agencies(rows: List<Map<String, String>>, maxDepth: Int): List<ImportedOrganization> {
         val c = ImportColumns.Agency
@@ -199,7 +203,7 @@ object OrganizationSources {
             val code = row.first(c.CODE) ?: return@mapNotNull null
             val name = row.first(c.NAME) ?: return@mapNotNull null
             val depth = row.first(c.DEPTH)?.toIntOrNull()
-            val closed = row.first(c.STATUS)?.let { "폐지" in it || it == "Y" } == true
+            val closed = row.first(c.STATUS) == ImportColumns.Agency.CLOSED
             if (closed || (depth != null && depth > maxDepth)) return@mapNotNull null
             guarded(code) {
                 ImportedOrganization(
@@ -207,11 +211,58 @@ object OrganizationSources {
                     name = name,
                     kind = OrganizationKind.GOVERNMENT,
                     parent = row.first(c.PARENT_CODE)
-                        ?.takeIf { it != code && depth != 1 }
+                        ?.takeIf { it != code && it != ImportColumns.Agency.NO_PARENT && depth != 1 }
                         ?.let { OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it) },
                 )
             }
         }
+    }
+
+    // 학과: 대학알리미 학과정보 한 행이 학과 하나. 학교 › 단과대학 › 학과로 두고(단과대학명이 없으면 학교 › 학과), 단과대학명에
+    // "대학원"이 들어가면 대학원 단위로 둔다. 폐과(학과상태에 "폐")는 넣지 않는다. 학교는 MOE_SCHOOL_CODE로 찾으므로 universities를 먼저 돌린다.
+    // 단과대학 · 학과는 출처에 번호가 없을 수 있어 학교코드와 이름으로 식별 번호를 만든다(MOE_SCHOOL_UNIT, 학과코드가 있으면 그것)
+    fun departments(rows: List<Map<String, String>>): List<ImportedOrganization> {
+        val c = ImportColumns.Department
+        val colleges = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
+        val departments = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
+        rows.forEach { row ->
+            val schoolCode = row.first(c.SCHOOL_CODE) ?: return@forEach
+            val name = row.first(c.NAME) ?: return@forEach
+            if (row.first(c.STATUS)?.contains("폐") == true) return@forEach
+            val school = OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, schoolCode)
+            val college = row.first(c.COLLEGE)?.takeIf { it != name }?.let { collegeName ->
+                unitIdentifier(schoolCode, "c", collegeName).also { id ->
+                    colleges.getOrPut(id) {
+                        ImportedOrganization(
+                            identifiers = listOf(id),
+                            name = collegeName,
+                            kind = OrganizationKind.SCHOOL,
+                            schoolUnit = if ("대학원" in collegeName) SchoolUnit.GRADUATE_SCHOOL else SchoolUnit.COLLEGE,
+                            parent = school,
+                        )
+                    }
+                }
+            }
+            val id = row.first(c.CODE)?.let { unitIdentifier(schoolCode, "d", it) }
+                ?: unitIdentifier(schoolCode, "d", listOfNotNull(row.first(c.COLLEGE), name).joinToString("/"))
+            departments.getOrPut(id) {
+                ImportedOrganization(
+                    identifiers = listOf(id),
+                    name = name,
+                    kind = OrganizationKind.SCHOOL,
+                    schoolUnit = SchoolUnit.DEPARTMENT,
+                    parent = college ?: school,
+                )
+            }
+        }
+        return colleges.values + departments.values
+    }
+
+    // 학교 안 단위의 식별 번호: 학교코드:종류:이름의 SHA-256 앞 16자(이름은 한글이라 값 길이 · 형식을 맞추려고 줄인다)
+    private fun unitIdentifier(schoolCode: String, type: String, key: String): OrganizationIdentifier {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        val hash = java.util.HexFormat.of().formatHex(digest).take(UNIT_HASH_LENGTH)
+        return OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_UNIT, "$schoolCode:$type:$hash")
     }
 
     // 대학 세부 종류: 학교구분 · 학제 글자로 고른다. 과학기술원 · 사관학교 · 경찰대학은 이름으로 고른다
@@ -251,6 +302,7 @@ object OrganizationSources {
     }
 
     private val SCIENCE_TECH = listOf("한국과학기술원", "광주과학기술원", "대구경북과학기술원", "울산과학기술원", "한국에너지공과대학교")
+    private const val UNIT_HASH_LENGTH = 16
     private const val DART_URL = "https://opendart.fss.or.kr/"
     private const val FTC_GROUP_URL = "https://www.data.go.kr/data/15091886/openapi.do"
     private const val FTC_AFFILIATE_URL = "https://www.data.go.kr/data/15091891/openapi.do"

@@ -12,7 +12,8 @@ import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.Path
 
-// 가져오기 파일 읽기(#176): CSV(공공데이터포털 파일 데이터)와 JSON(API 응답을 저장한 것)을 열 이름 → 값의 행으로 읽는다.
+// 가져오기 파일 읽기(#176): CSV · XLSX(공공데이터포털 파일 데이터)와 JSON · XML(API 응답을 저장한 것)을 열 이름 → 값의 행으로 읽는다
+// (XLSX · XML은 OtherFormats).
 // CSV는 첫 줄이 열 이름이고 큰따옴표 규칙(RFC 4180)을 따른다. 글자 코드는 UTF-8(BOM 있어도 됨)이고 UTF-8로 읽히지 않으면 CP949로 읽는다
 // (공공데이터포털 파일은 CP949가 많다). JSON은 응답 안의 객체 배열 가운데 가장 긴 것을 행으로 본다: 공공데이터포털
 // response.body.items.item, NEIS {"schoolInfo":[{head},{row:[…]}]}, 맨 위 배열이 모두 이렇게 읽힌다. 값은 앞뒤 공백을 지운 글자다
@@ -20,8 +21,16 @@ object RecordFiles {
 
     private val jsonMapper = JsonMapper.builder().build()
 
-    fun read(path: Path): List<Map<String, String>> =
-        if (path.toString().endsWith(".json", ignoreCase = true)) json(Files.readString(path)) else csv(text(path))
+    // 확장자로 형식을 고른다: .json · .xml · .xlsx, 그 밖은 CSV
+    fun read(path: Path): List<Map<String, String>> = when (path.toString().substringAfterLast('.').lowercase()) {
+        "json" -> json(Files.readString(path))
+        "xml" -> OtherFormats.xml(Files.readAllBytes(path))
+        "xlsx" -> OtherFormats.xlsx(Files.readAllBytes(path))
+        else -> csv(text(path))
+    }
+
+    // 여러 파일(API 응답을 쪽마다 저장한 것 등)을 이어 읽는다
+    fun read(paths: List<String>): List<Map<String, String>> = paths.flatMap { read(Path.of(it)) }
 
     fun json(text: String): List<Map<String, String>> = json(jsonMapper.readTree(text))
 

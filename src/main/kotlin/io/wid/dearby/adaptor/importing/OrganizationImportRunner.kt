@@ -23,7 +23,8 @@ import kotlin.system.exitProcess
 
 // 조직 가져오기 작업(#176, docs/api/organization.md "가져오기", README "조직 가져오기"). dearby.import.source가 있을 때만 켜지고
 // 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 띄우지 않는다(--spring.main.web-application-type=none으로 부른다).
-// 출처: universities · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고,
+// 출처: universities · departments · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
+// (file · affiliates-file은 쉼표로 여러 파일, API 응답을 쪽마다 저장한 것),
 // 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다
 @Component
 @ConditionalOnProperty("dearby.import.source")
@@ -58,12 +59,14 @@ class OrganizationImportRunner(
         when (source) {
             "universities" -> OrganizationSources.universities(read(required(file)), departmentsFile?.let(::read))
 
+            "departments" -> OrganizationSources.departments(read(required(file)))
+
             "schools" -> OrganizationSources.schools(
-                file?.let(::read) ?: openApiClients.neisSchools(),
+                file.takeIf { it.isNotEmpty() }?.let(::read) ?: openApiClients.neisSchools(),
                 locationsFile?.let(::read),
             )
 
-            "companies" -> openApiClients.dartCompanies(file, companiesDir).mapNotNull {
+            "companies" -> openApiClients.dartCompanies(file.singleOrNull(), companiesDir).mapNotNull {
                 OrganizationSources.company(it, year())
             }
 
@@ -83,7 +86,7 @@ class OrganizationImportRunner(
 
     // 손으로 쓴 시드(organization-import/seed.json). file을 주면 그 파일을 쓴다
     private fun seed(): List<ImportedOrganization> {
-        val text = properties.file?.let { RecordFiles.text(Path.of(it)) }
+        val text = properties.file.singleOrNull()?.let { RecordFiles.text(Path.of(it)) }
             ?: javaClass.getResource("/organization-import/seed.json")!!.readText()
         return RecordFiles.tree(text)["organizations"].values().map { item ->
             fun text(name: String) = item[name]?.takeUnless { it.isNull }?.asString()
@@ -102,8 +105,10 @@ class OrganizationImportRunner(
 
     private fun read(path: String) = RecordFiles.read(Path.of(path))
 
-    private fun required(value: String?, name: String = "dearby.import.file") =
-        requireNotNull(value) { "$name is required for ${properties.source}" }
+    private fun read(paths: List<String>) = RecordFiles.read(paths)
+
+    private fun required(value: List<String>, name: String = "dearby.import.file") =
+        value.also { require(it.isNotEmpty()) { "$name is required for ${properties.source}" } }
 
     private fun year() = properties.year ?: LocalDate.now(ZoneId.of("Asia/Seoul")).year
 }
@@ -113,10 +118,10 @@ class OrganizationImportRunner(
 @ConfigurationProperties("dearby.import")
 data class OrganizationImportProperties(
     val source: String,
-    val file: String? = null,
+    val file: List<String> = emptyList(),
     val departmentsFile: String? = null,
     val locationsFile: String? = null,
-    val affiliatesFile: String? = null,
+    val affiliatesFile: List<String> = emptyList(),
     val companiesDir: String? = null,
     val year: Int? = null,
     val maxDepth: Int = 2,
