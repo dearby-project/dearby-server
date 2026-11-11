@@ -249,7 +249,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 ## 저장
 
-`organizations`(V3, V8, V28, V34): `id`, `name`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`, `verified`(V28, 기존 행은 `true`), V34의 `kind`·`school_kind`·`establishment`·`has_medical_school`·`homepage_domain`·`road_address`·`lot_address`·`latitude`·`longitude`(모두 비어도 된다, 아래), `created_by`(V28, 만든 사람. 기존 행은 null이고 운영자 · 사용자가 만들 때 넣는다. 어느 응답에도 싣지 않는다. 탈퇴 30일 뒤 파기 작업과 계정 행 삭제 때 비운다). 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)와 `description`은 V8에서 지웠다(description은 시안에 없는 칸).
+`organizations`(V3, V8, V28, V37): `id`, `name`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`, `verified`(V28, 기존 행은 `true`), V37의 `kind`·`school_kind`·`establishment`·`has_medical_school`·`homepage_domain`·`road_address`·`lot_address`·`latitude`·`longitude`(모두 비어도 된다, 아래), `created_by`(V28, 만든 사람. 기존 행은 null이고 운영자 · 사용자가 만들 때 넣는다. 어느 응답에도 싣지 않는다. 탈퇴 30일 뒤 파기 작업과 계정 행 삭제 때 비운다). 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)와 `description`은 V8에서 지웠다(description은 시안에 없는 칸).
 
 - 미확인 이름 유일 색인 `organizations_unverified_name_key`는 `lower(name)`(정렬 `"C"`)에 `where not verified`를 건 부분 색인이다. 사용자가 이름으로 더할 때 `on conflict do nothing`으로 넣고 그 행을 읽는다. `verified`의 기본값 `true`는 남겨 두었다: 옛 서버로 되돌려도 운영자의 조직 만들기가 실패하지 않게 하려는 것이고, 지금 서버는 늘 값을 넣는다.
 - 현직업(`profile_current_jobs`)이 조직별 직업(`organization_jobs`, 조직을 지우면 cascade)을 가리켜 고른 사람이 있는 조직은 지울 수 없다. 합치기에서 조직별 직업을 옮기는 일은 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현한다(조직은 profile을 모른다).
@@ -257,7 +257,7 @@ API만 있고 화면은 뒤로 미뤘다.
 - 상위 조직을 바꾸는 고치기는 트랜잭션 단위 잠금(`pg_advisory_xact_lock(hashtext('organizations.parent_id'))`)을 잡은 뒤 순환을 본다. 잠금이 없으면 동시에 서로를 상위로 고친 두 요청이 모두 저장되는 것을 확인했다.
 - 고치기는 조직 행을 잠그고(select for update) 읽은 뒤 도메인 메서드로 바꿔 저장한다(#35). 상위 조직을 고르면 계층 잠금을 먼저 잡는다. `logoUploadId`가 있으면 같은 저장을 먼저 해 보고 되돌린 뒤 트랜잭션과 잠금 밖에서 붙이고 다시 저장한다([업로드 API](uploads.md) "붙이기"). 순환·없는 상위 조직은 붙이기 전에 400으로 끝난다.
 - 올린 로고도 `logo_url`에 공개 주소 전체로 저장한다(#130, 까닭은 [업로드 API](uploads.md) "키와 주소 가운데 무엇을 저장하나"). 바꾸거나 뗀 옛 로고의 파일은 저장 직후, 지우거나 합친 조직의 로고 파일은 다음 하루 작업이 저장소에서 지운다. 하위 조직이 상위 로고 주소를 그대로 저장한 경우(위 `logoInherited`)처럼 다른 곳이 같은 주소를 쓰면 남긴다([업로드 API](uploads.md) "공개 파일 지우기").
-- V34(#176)는 더하기만 했다. 종류 · 학교 세부 · 설립 구분은 DB check로도 막고 학교 세부는 `kind`가 `SCHOOL`일 때만 둔다(`kind`가 null이어도 막는다). 도메인 형식, 좌표 범위와 위도 · 경도가 함께 있는지도 check다.
+- V37(#176)는 더하기만 했다. 종류 · 학교 세부 · 설립 구분은 DB check로도 막고 학교 세부는 `kind`가 `SCHOOL`일 때만 둔다(`kind`가 null이어도 막는다). 도메인 형식, 좌표 범위와 위도 · 경도가 함께 있는지도 check다.
 - 주소 · 좌표는 조직 칸에 둔다. 2026-11-11 도메인 설계의 장소(place) 도메인은 아직 표가 없어서다. 장소 표가 생기면 조직이 장소를 가리키게 옮긴다(더하기만으로). 좌표는 원천 좌표나 도로명주소 좌표만 넣고, 결과 저장을 금지하는 지오코더(브이월드 · 카카오) 결과는 넣지 않는다.
 - `organization_identifiers`(조직 × 출처가 기본 키, 출처 × 값이 유일 키 `organization_identifiers_value_key`)와 `organization_designations`(조직 × 종류 × 연도가 기본 키)는 조직을 지우면 함께 지워진다. 출처 · 표시 종류 이름은 서버의 고정 목록이고 출처가 늘 때마다 마이그레이션을 더하지 않게 DB check를 두지 않았다. 고치기는 보낸 목록으로 지우고 다시 넣는다.
 - 이름 검색은 색인 없이 `ILIKE`로 확인된 조직을 훑는다. 가져오기 뒤 수만 행이면 충분하다고 보았고, 느려지면 `pg_trgm` 색인을 더한다(운영 DB에 확장을 켜는 일이라 그때 정한다).
