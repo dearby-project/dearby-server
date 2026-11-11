@@ -1,22 +1,31 @@
 package io.wid.dearby.application.participation
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.required.ParticipationRepository
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.authority.Permission
+import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -38,6 +47,8 @@ import java.time.temporal.ChronoUnit
 class ParticipationService(
     private val participationRepository: ParticipationRepository,
     private val activityService: ActivityService,
+    private val authorityService: AuthorityService,
+    private val uploadService: UploadService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -112,10 +123,122 @@ class ParticipationService(
     ): ParticipationView {
         val activity = activityService.lockForRecord(activityId)
         val at = now()
-        val saved = participationRepository.find(userId, activityId)?.save(activity, saveType, trackIds)
+        val current = participationRepository.find(userId, activityId)
+        requireSaveFitsJoinMode(activity, current, saveType)
+        val saved = current?.save(activity, saveType, trackIds)
             ?: Participation.create(userId, activity, saveType, trackIds, at)
         participationRepository.save(saved, at)
         return view(userId, activityId)
+    }
+
+    /**
+     * 앱 참여 활동(INSTANT · APPROVAL)에 참여를 신청한다(#117, docs/api/participation.md "앱 참여 신청"). 바로 참여는 정원 안이면 바로 승인,
+     * 개설자 승인은 대기다. 모집 중(recruitmentStatus OPEN)일 때만 받는다. 이미 대기 · 승인이면 고른 구분만 바꾼다.
+     * @throws NotFoundException 없는 활동이거나 그 프로그램이 열리지 않을 때(숨김 · 연 사람 탈퇴)
+     * @throws ConflictException 앱 참여 활동이 아닐 때(NOT_APP_JOIN), 모집 중이 아닐 때(RECRUITMENT_NOT_OPEN), 정원이 찼을 때(FULL),
+     *   바로 참여에서 거절된 뒤(APPLICATION_REJECTED)
+     * @throws InvalidInputException 그 활동의 항목이 아닌 trackIds
+     * @throws AuthenticationFailedException 계정이 지워졌을 때
+     */
+    @Throws(
+        NotFoundException::class,
+        ConflictException::class,
+        InvalidInputException::class,
+        AuthenticationFailedException::class,
+    )
+    @Transactional
+    fun apply(user: User, activityId: ActivityId, trackIds: Collection<TrackId>): ParticipationView {
+        val activity = activityService.lockForApplication(activityId, user)
+        val current = participationRepository.findForUpdate(user.id, activityId)
+        val reapplying = current?.application?.status.let { it == null || it == ApprovalStatus.REJECTED }
+        if (reapplying && activity.joining.mode != JoinMode.EXTERNAL &&
+            activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN
+        ) {
+            throw ConflictException("모집 중이 아닙니다", "Recruitment not open: $activityId", "RECRUITMENT_NOT_OPEN")
+        }
+        val at = now()
+        val applied = Participation.apply(
+            current,
+            user.id,
+            activity,
+            trackIds,
+            at,
+            participationRepository.countApproved(activityId, user.id),
+        )
+        participationRepository.save(applied, at)
+        return view(user.id, activityId)
+    }
+
+    /**
+     * 신청자 목록(#117): 그 활동의 신청을 신청 순으로(탈퇴한 사람은 빼고). 기본 프로필(이름 · 핸들 · 사진)만 싣는다.
+     * 운영자이거나 그 활동에서 participant.view가 있어야 한다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException participant.view가 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional(readOnly = true)
+    fun applicants(user: User, activityId: ActivityId): List<ApplicantView> {
+        authorityService.require(user, Permission.PARTICIPANT_VIEW, Scope.activity(activityId))
+        return participationRepository.findApplicants(activityId).map {
+            ApplicantView(it, uploadService.publicUrl(it.imageKey))
+        }
+    }
+
+    /**
+     * 신청을 승인하거나 거절한다(#117). 운영자이거나 그 활동에서 participant.decide가 있어야 한다. 승인은 정원(승인된 수)을 넘을 수 없다.
+     * 승인 ↔ 거절은 오갈 수 있고 대기로 되돌리지는 않는다.
+     * @throws NotFoundException 없는 활동, 그 사람의 신청이 없거나 그 사람이 탈퇴했을 때(APPLICATION_NOT_FOUND)
+     * @throws ForbiddenException participant.decide가 없을 때
+     * @throws ConflictException 정원이 찼을 때(FULL)
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
+    @Transactional
+    fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): ApplicantView {
+        authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
+        val activity = activityService.lockForApplication(activityId, user)
+        val notFound = NotFoundException(
+            "신청을 찾을 수 없습니다",
+            "Application not found: $activityId $applicantId",
+            "APPLICATION_NOT_FOUND",
+        )
+        // 신청자 목록은 탈퇴한 사람을 뺀다(탈퇴한 사람의 신청은 결정하지 않는다)
+        val applicant = participationRepository.findApplicants(activityId).firstOrNull { it.userId == applicantId }
+            ?: throw notFound
+        val current = participationRepository.findForUpdate(applicantId, activityId) ?: throw notFound
+        val at = now()
+        val decided = current.decide(
+            activity,
+            status,
+            user.id,
+            at,
+            participationRepository.countApproved(activityId, applicantId),
+        )
+        if (decided != current) participationRepository.save(decided, at)
+        return ApplicantView(
+            applicant.copy(application = checkNotNull(decided.application)),
+            uploadService.publicUrl(applicant.imageKey),
+        )
+    }
+
+    // 앱 참여 활동(#117)에서 담기(PUT)는 신청을 대신하지 않는다: 신청 없이 지원함으로 담기는 409(신청 경로를 쓴다), 신청한 기록의 담은 방식
+    // 바꾸기도 409(취소는 빼기 DELETE). 신청한 기록을 지원함 그대로 다시 담는 것(구분 바꾸기)은 된다. 찜 · 캘린더에만은 신청 없이 된다
+    private fun requireSaveFitsJoinMode(activity: Activity, current: Participation?, saveType: SaveType) {
+        if (activity.joining.mode == JoinMode.EXTERNAL) return
+        val applied = current?.application != null
+        if (saveType == SaveType.APPLIED && !applied) {
+            throw ConflictException(
+                "앱에서 참여하는 활동은 참여 신청으로 지원합니다",
+                "Save APPLIED without application: ${activity.id}",
+                "USE_APPLICATION",
+            )
+        }
+        if (applied && saveType != SaveType.APPLIED) {
+            throw ConflictException(
+                "참여 신청한 활동은 담은 방식을 바꿀 수 없습니다(취소는 내 활동에서 빼기)",
+                "Save type change with application: ${activity.id}",
+                "APPLICATION_EXISTS",
+            )
+        }
     }
 
     // 참가 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다

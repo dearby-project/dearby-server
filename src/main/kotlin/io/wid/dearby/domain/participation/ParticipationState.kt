@@ -29,6 +29,7 @@ data class ParticipationState(
     val date: LocalDate, // 참여 이력에서 이 활동이 놓이는 날짜
 ) {
     // 참가자인지: 지원함으로 담았고 선발 단계가 없거나 모두 통과로 남겼다(화면 상태로는 대기 중·참여 중·기간이 끝난 끝남).
+    // 앱 참여 활동(#117)은 개설자가 승인한 사람이다(승인은 주최 측 확인이다).
     // 찜·캘린더에만·선발 중·탈락은 아니다. 참여 확정은 사용자가 남긴 단계 결과에서 나온 것이고 주최 측 확인이 아니다
     val participant: Boolean get() = selectionStatus == SelectionStatus.DONE
 
@@ -73,6 +74,16 @@ data class ParticipationState(
             now: LocalDateTime,
         ): Selection {
             if (participation.saveType != SaveType.APPLIED) return Selection(emptyMap(), emptyList(), null, null)
+            // 앱 참여 신청(#117)은 단계 기록이 아니라 개설자의 결정이 정한다: 대기는 선발 중, 승인은 남은 단계 없음(참가자), 거절은 탈락
+            participation.application?.let { application ->
+                val status = when (application.status) {
+                    ApprovalStatus.PENDING -> SelectionStatus.REMAINING
+                    ApprovalStatus.APPROVED -> SelectionStatus.DONE
+                    ApprovalStatus.REJECTED -> SelectionStatus.FAILED
+                }
+                val rejectedDate = application.decidedAt?.seoulDate()?.takeIf { status == SelectionStatus.FAILED }
+                return Selection(emptyMap(), emptyList(), status, rejectedDate)
+            }
             val records = records(resolved, participation)
             val stages = resolved.schedules.filter { it.isSelection() }
             val failed = stages.firstOrNull { records[it.id]?.option?.kind == StatusKind.FAILED }

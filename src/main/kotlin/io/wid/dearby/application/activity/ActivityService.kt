@@ -83,6 +83,21 @@ class ActivityService(
     @Transactional
     fun lockForRecord(id: ActivityId): Activity = activityRepository.findForKeyShare(id) ?: throw notFound(id)
 
+    /**
+     * 앱 참여 신청 · 승인 · 거절(#117) 전에 부른다: 활동 행을 잠그고(for no key update) 읽는다. 신청 · 결정끼리 차례가 정해져 정원 셈이
+     * 어긋나지 않는다. 부른 쪽이 처음부터 이 잠금으로 잡는다(key share로 잡은 뒤 올리면 교착이 날 수 있다).
+     * 그 활동의 프로그램이 viewer에게 열리지 않으면(숨김 · 연 사람 탈퇴) 없는 활동처럼 404다.
+     * @throws NotFoundException 없는 활동이거나 열리지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForApplication(id: ActivityId, viewer: User): Activity {
+        val activity = activityRepository.findForNoKeyUpdate(id) ?: throw notFound(id)
+        val program = programService.find(listOf(activity.programId), seoulNow()).getValue(activity.programId)
+        if (!programService.opensTo(program, viewer)) throw notFound(id)
+        return activity
+    }
+
     // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
     @Transactional(readOnly = true)
     fun findIdBySchedule(scheduleId: ScheduleId): ActivityId? = activityRepository.findIdBySchedule(scheduleId)
@@ -189,6 +204,14 @@ class ActivityService(
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         if (activityDraft.programId != current.programId) authorityService.requireAdminToMove(user)
+        // 지원함 기록(본인 기록이나 앱 참여 신청)이 있는 활동은 참여 방식을 바꾸지 않는다(#117): 바깥 지원 기록과 앱 신청이 섞이지 않게
+        if (activityDraft.joining.mode != current.joining.mode && recordedOptions.hasApplied(id)) {
+            throw ConflictException(
+                "지원한 사람이 있는 활동은 참여 방식을 바꿀 수 없습니다",
+                "Join mode change with applications: $id",
+                "HAS_APPLICATIONS",
+            )
+        }
         val baseSchedules = schedules(activityDraft.schedules, current.schedules)
         val activity = with(activityDraft) {
             current.edit(

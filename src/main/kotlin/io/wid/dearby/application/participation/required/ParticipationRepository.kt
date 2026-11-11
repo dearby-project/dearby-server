@@ -1,5 +1,6 @@
 package io.wid.dearby.application.participation.required
 
+import io.wid.dearby.application.participation.Applicant
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
@@ -29,6 +30,12 @@ interface ParticipationRepository {
 
     // 참가 기록을 지운다(고른 구분과 단계 기록도 함께). 없으면 false
     fun delete(userId: UserId, activityId: ActivityId): Boolean
+
+    // 그 활동의 승인된 신청 수(탈퇴한 사람과 except는 빼고, #117 정원)
+    fun countApproved(activityId: ActivityId, except: UserId): Int
+
+    // 그 활동의 신청자(탈퇴한 사람은 빼고) 신청 순(#117)
+    fun findApplicants(activityId: ActivityId): List<Applicant>
 
     // 단계 기록 하나를 넣거나 바꾼다
     fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord)

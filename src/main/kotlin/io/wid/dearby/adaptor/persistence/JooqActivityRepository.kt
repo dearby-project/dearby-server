@@ -63,6 +63,7 @@ import java.util.UUID
 // 딸린 행이 가리키는 곳은 이 활동 안(일정 → 활동이나 항목, 항목 → 묶음 → 활동, 대신하는 기본 일정)뿐이라 활동 행 잠금 하나로
 // 차례가 정해진다. 조회는 여러 번에 나눠 읽으므로 부르는 쪽이 한 시점의 DB를 보게 한다(ActivityService)
 @Repository
+@Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
 class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepository {
 
     override fun findByIds(ids: Collection<ActivityId>): List<Activity> =
@@ -70,6 +71,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
 
     override fun findForUpdate(id: ActivityId): Activity? =
         activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forUpdate().fetch()).singleOrNull()
+
+    override fun findForNoKeyUpdate(id: ActivityId): Activity? = activities(
+        dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forNoKeyUpdate().fetch(),
+    ).singleOrNull()
 
     override fun findForKeyShare(id: ActivityId): Activity? =
         activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forKeyShare().fetch()).singleOrNull()
