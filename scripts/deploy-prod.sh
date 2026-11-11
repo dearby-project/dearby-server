@@ -2,7 +2,7 @@
 # 운영 배포(README "운영 배포", #85): 운영 DB를 백업하고, 배포 폴더를 넘겨받은 커밋으로 옮겨 jar를 만들고 다시 띄운 뒤 바깥 주소로 확인한다.
 # GitHub Actions(deploy.yml)의 self-hosted 러너가 부르고, 이 Mac에서 손으로 불러도 된다: scripts/deploy-prod.sh [커밋]
 # 비밀 값은 배포 폴더의 .env.production에만 있다. 이 스크립트는 그 가운데 DB 이름과 사용자 이름만 읽고 아무것도 출력하지 않는다.
-# 어느 단계든 실패하면 멈춘다. 백업은 지우지 않는다(Git 작업 폴더 밖 ~/.dearby-server-backups)
+# 어느 단계든 실패하면 멈춘다. 백업은 Git 작업 폴더 밖 ~/.dearby-server-backups에 두고 만든 지 30일 지난 것은 지운다(#167)
 set -euo pipefail
 
 DEPLOY="${DEARBY_DEPLOY_DIR:-$HOME/.dearby-server-deploy}"
@@ -36,6 +36,8 @@ docker exec dearby-server-prod-postgres-1 \
   pg_dump -U "$(env_value DB_USERNAME)" -d "$(env_value DB_NAME)" --no-owner | gzip >"$backup"
 chmod 600 "$backup"
 echo "백업: $backup ($(du -h "$backup" | cut -f1))"
+# 이번 백업을 만든 뒤 수정 시각이 30일 지난 백업을 지운다. 방금 만든 백업이 늘 가장 최근이라 하나는 남는다
+find "$BACKUPS" -maxdepth 1 -name 'prod-*.sql.gz' -mtime +30 -print -delete
 
 git checkout -q --detach "$commit"
 echo "배포할 커밋: $(git log --oneline -1)"
