@@ -159,9 +159,10 @@ data class ParticipationState(
 
         private fun Schedule.isSelection(): Boolean = phase == SchedulePhase.SELECTION
 
-        // 다음 일정의 후보를 이른 순서로: 모집 시작·마감, 날짜가 있는 해석된 일정, 활동 시작·끝. 같은 순간이면 이 차례가 앞선다
+        // 다음 일정의 후보를 이른 순서로: 모집 시작·마감, 날짜가 있는 해석된 일정, 활동 시작·끝. 같은 순간이면 이 차례가 앞선다.
+        // 개설자가 모집을 닫은 활동(#117)은 모집 시작·마감을 내지 않는다(모집 상태가 CLOSED인데 "모집 마감"이 다음 일정이 되지 않게)
         private fun events(activity: Activity, resolved: ResolvedActivity): List<Event> {
-            val recruitment = activity.recruitment
+            val recruitment = if (activity.closedAt != null) MomentRange.UNKNOWN else activity.recruitment
             val period = resolved.period
             return listOfNotNull(
                 recruitment.from?.let {

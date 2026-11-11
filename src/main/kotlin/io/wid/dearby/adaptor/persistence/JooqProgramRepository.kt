@@ -54,7 +54,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         emptyList()
     } else {
         programs(
-            dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.`in`(ids)).fetch(),
+            dslContext.selectFrom(PROGRAMS).where(PROGRAMS.ID.`in`(ids)).orderBy(PROGRAMS.NAME, PROGRAMS.ID).fetch(),
         )
     }
 

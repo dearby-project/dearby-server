@@ -51,6 +51,11 @@ class ProgramController(private val programService: ProgramService) {
     @DeleteMapping("/programs/{id}/hidden")
     fun unhide(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.setHidden(id, hidden = false))
 
+    // 내가 운영하는 프로그램(#117 개설자 보기): 받은 역할로 program.edit을 가진 프로그램 전부, 이름 순. 운영자도 자기 부여만 나온다
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @GetMapping("/my-programs")
+    fun mine(user: User) = ProgramListResponse.from(programService.mine(user))
+
     // 그 조직에 바로 딸린 프로그램의 최근 활동 순 목록(하위 조직의 프로그램은 빼고)과 활동 개수 합. page·size는 목록과 같다.
     // 없는 조직 404
     @PermitAll

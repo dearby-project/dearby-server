@@ -69,6 +69,17 @@ class ProgramService(
         views(programRepository.findByIds(ids.distinct()), now).associateBy { it.program.id }
 
     /**
+     * 내가 운영하는 프로그램(#117 개설자 보기): 받은 부여로 program.edit을 가진 프로그램 전부(개설자 포함, 위쪽 조직에서 받은 것도).
+     * 운영자의 전체 권한은 넣지 않는다(운영자도 자기 부여만). 이름 순, 쪽 없이 전부다(한 사람이 운영하는 프로그램은 많지 않다)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun mine(user: User): ProgramPage {
+        val ids = authorityService.programIdsGranting(user.id, Permission.PROGRAM_EDIT)
+        val programs = views(programRepository.findByIds(ids), seoulNow())
+        return ProgramPage(programs, programs.size)
+    }
+
+    /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 프로그램 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
      */

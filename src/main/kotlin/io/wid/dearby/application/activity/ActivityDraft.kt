@@ -1,5 +1,6 @@
 package io.wid.dearby.application.activity
 
+import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
@@ -29,6 +30,7 @@ data class ActivityDraft(
     val benefits: List<String>,
     val schedules: List<ScheduleDraft>,
     val trackGroups: List<TrackGroupDraft>,
+    val joining: Joining,
 )
 
 // 일정 하나. id가 있으면 그 활동의 그 일정을 고치는 것이고(행과 id가 그대로 남는다) 없으면 새 일정이다

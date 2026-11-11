@@ -167,6 +167,7 @@
 | PUT · DELETE /v1/programs/{id}/hidden | ADMIN | 없음 | 200 프로그램(#117) |
 | PUT /v1/programs/{id} | ADMIN 또는 `program.edit` | 프로그램 본문 | 200 프로그램 |
 | DELETE /v1/programs/{id} | ADMIN 또는 개설자 | 없음 | 204 |
+| GET /v1/my-programs | 로그인 | 없음 | 200 `{items: [프로그램], totalCount}` |
 | GET /v1/tags?page=&size= | 없음 | 없음 | 200 `{items: [태그], totalCount}` |
 | POST /v1/tags | ADMIN | `{name}` | 201 태그 |
 | PUT /v1/tags/{id} | ADMIN | `{name}` | 200 태그 |
@@ -232,6 +233,14 @@
 * `page`·`size` 규칙은 목록과 같다. `totalCount`는 그 조직에 바로 딸린 프로그램 수다.
 * `activityCounts`(#97)는 그 조직에 바로 딸린 모든 프로그램의 `activityCounts` 합이다(쪽의 합이 아니다). ⑦의 개수 줄 "3 프로그램 · 0 모집 중 · 5 지난 활동"은 `totalCount` · `activityCounts.open` · `activityCounts.closed`다. 하위 조직의 프로그램은 세지 않는다(시안의 삼성전자는 하위 조직이 없어 판별할 수 없어 목록과 같은 결로 정했다).
 * 없는 조직이나 미확인 조직이면 404, 프로그램이 없으면 빈 `items`, `totalCount` 0, 개수 모두 0이다.
+
+### GET /v1/my-programs
+
+내가 운영하는 프로그램(#117 개설자 보기). 받은 역할로 `program.edit`을 가진 프로그램 전부다(개설자 포함, 조직이나 상위 조직에서 받은 역할도). 권한 판정의 목록용 SQL([권한 · 역할 API](role.md) "판정")을 쓴다.
+
+* 이름 순(같으면 id 순)이고 쪽을 나누지 않는다(`page` · `size` 없음, `totalCount`는 `items` 수). 한 사람이 운영하는 프로그램은 많지 않다고 보았다.
+* 운영자도 자기가 받은 역할만 나온다(운영자의 전체 권한으로 모든 프로그램이 나오지 않는다).
+* 항목은 프로그램 응답 그대로다. 토큰이 없으면 401.
 
 ### POST /v1/programs
 

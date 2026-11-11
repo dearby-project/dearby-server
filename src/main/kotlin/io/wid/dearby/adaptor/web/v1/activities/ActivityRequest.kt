@@ -10,6 +10,8 @@ import io.wid.dearby.application.activity.TrackGroupDraft
 import io.wid.dearby.application.activity.TrackOverridesDraft
 import io.wid.dearby.application.activity.TrackScheduleDraft
 import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
@@ -60,6 +62,10 @@ data class ActivityRequest(
     @field:Valid
     @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT)
     val trackGroups: List<TrackGroupRequest> = emptyList(),
+    // 참여 방식(#117). 빼면 EXTERNAL(바깥 신청 링크). 정원 · 최소 인원은 앱 참여(INSTANT · APPROVAL)에만, 정원은 1~10000, 최소 인원은 정원 이하
+    val joinMode: JoinMode = JoinMode.EXTERNAL,
+    val capacity: Int? = null,
+    val minParticipants: Int? = null,
 ) {
     fun toDraft() = ActivityDraft(
         programId = programId,
@@ -75,6 +81,7 @@ data class ActivityRequest(
         benefits = benefits,
         schedules = schedules.map { it.toDraft() },
         trackGroups = trackGroups.map { it.toDraft() },
+        joining = Joining(joinMode, capacity, minParticipants),
     )
 }
 

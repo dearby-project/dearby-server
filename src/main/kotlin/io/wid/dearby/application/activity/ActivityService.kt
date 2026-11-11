@@ -67,7 +67,7 @@ class ActivityService(
         val activities = activityRepository.findByIds(ids.distinct())
         val programs = programService.find(activities.map { it.programId }, now)
         return activities.associate {
-            it.id to ActivityView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+            it.id to ActivityView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
         }
     }
 
@@ -104,7 +104,7 @@ class ActivityService(
         }
         return ActivitySummaryPage(
             summaries.map {
-                ActivitySummaryView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+                ActivitySummaryView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
             },
             activityRepository.countSummaries(status, programId, now),
         )
@@ -124,7 +124,7 @@ class ActivityService(
             ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
         return ActivityPage(
             activityRepository.findPage(programId, offset, size).map {
-                ActivityView(it, program, RecruitmentStatus.of(it.recruitment, now))
+                ActivityView(it, program, it.recruitmentStatus(now))
             },
             activityRepository.count(programId),
         )
@@ -159,6 +159,7 @@ class ActivityService(
                 benefits = benefits,
                 schedules = baseSchedules,
                 trackGroups = trackGroups(trackGroups, emptyList(), baseSchedules),
+                joining = joining,
             )
         }
         activityRepository.create(activity, now())
@@ -199,6 +200,7 @@ class ActivityService(
                 benefits = benefits,
                 schedules = baseSchedules,
                 trackGroups = trackGroups(trackGroups, current.trackGroups, baseSchedules),
+                joining = joining,
             )
         }
         // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
@@ -218,6 +220,22 @@ class ActivityService(
     fun delete(user: User, id: ActivityId) {
         authorityService.requireFounder(user, Scope.activity(id))
         if (!activityRepository.delete(id)) throw notFound(id)
+    }
+
+    /**
+     * 모집을 닫거나(closed) 다시 연다(#117). 닫으면 모집 기간과 관계없이 모집 상태가 CLOSED다. 운영자이거나 activity.edit이 있어야 한다.
+     * 이미 닫힌 활동을 닫거나 열린 활동을 열면 그대로다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional
+    fun setClosed(user: User, id: ActivityId, closed: Boolean): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val activity = if (closed) current.close(now()) else current.reopen()
+        if (activity != current) activityRepository.update(activity, now())
+        return view(activity)
     }
 
     // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
@@ -306,7 +324,7 @@ class ActivityService(
     private fun view(activity: Activity): ActivityView {
         val now = seoulNow()
         val program = programService.find(listOf(activity.programId), now).getValue(activity.programId)
-        return ActivityView(activity, program, RecruitmentStatus.of(activity.recruitment, now))
+        return ActivityView(activity, program, activity.recruitmentStatus(now))
     }
 
     // 쪽 번호·크기를 확인하고 그 쪽 첫 활동의 위치를 돌려준다

@@ -11,6 +11,8 @@ import io.wid.dearby.domain.activity.TrackGroupId
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.program.ProgramId
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
 
 // 응답에 보여 줄 활동: 활동과 그 프로그램(조직 사슬·개수가 붙은 요약), 지금 시각의 모집 상태(#97)
 data class ActivityView(val activity: Activity, val program: ProgramView, val recruitmentStatus: RecruitmentStatus)
@@ -29,7 +31,11 @@ data class ActivitySummary(
     val period: MomentRange,
     val place: Place?,
     val trackGroups: List<TrackGroupSummary>,
-)
+    val closedAt: OffsetDateTime?, // 개설자가 닫은 시각(#117)
+) {
+    // 지금의 모집 상태(닫았으면 CLOSED, Activity.recruitmentStatus와 같다)
+    fun recruitmentStatus(now: LocalDateTime) = RecruitmentStatus.of(recruitment, now, closedAt != null)
+}
 
 data class TrackGroupSummary(
     val id: TrackGroupId,
