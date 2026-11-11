@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 활동 API(일정, 구분, 자격의 필수·우대 조건, [docs/api/activity.md](docs/api/activity.md)), 참가 기록(내 활동) API([docs/api/participation.md](docs/api/participation.md)), 프로필 API(직업 포함, [docs/api/profile.md](docs/api/profile.md)), 직무 분류 API(이름은 언어마다 두고 `Accept-Language`로 하나를 고른다, [docs/api/job-category.md](docs/api/job-category.md) "이름의 언어"), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md)), 이메일 인증 API(프로필 이메일을 바꿀 때 링크와 코드, [docs/api/email-verification.md](docs/api/email-verification.md)), 휴대폰 인증 API(프로필 전화를 바꿀 때 Firebase 전화 인증 토큰, [docs/api/phone-verification.md](docs/api/phone-verification.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 활동 API(일정, 구분, 자격의 필수·우대 조건, [docs/api/activity.md](docs/api/activity.md)), 참가 기록(내 활동) API([docs/api/participation.md](docs/api/participation.md)), 프로필 API(직업 포함, [docs/api/profile.md](docs/api/profile.md)), 직무 분류 API(이름은 언어마다 두고 `Accept-Language`로 하나를 고른다, [docs/api/job-category.md](docs/api/job-category.md) "이름의 언어"), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md)), 이메일 인증 API(프로필 이메일을 바꿀 때 Firebase 이메일 링크 로그인 토큰, [docs/api/email-verification.md](docs/api/email-verification.md)), 휴대폰 인증 API(프로필 전화를 바꿀 때 Firebase 전화 인증 토큰, [docs/api/phone-verification.md](docs/api/phone-verification.md))가 있다.
 
 필요한 것: JDK 25, Docker
 
@@ -80,9 +80,9 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
 
 예상 비용(서울, 2026-11-09 AWS 가격표): 저장 GB당 월 $0.025, PUT·COPY·LIST 1,000건당 $0.0045, GET 1,000건당 $0.00035, 인터넷으로 나가는 전송은 AWS 무료 한도를 넘으면 GB당 $0.126이다. 개발 버킷은 1GB를 두고 한 달에 1만 번 올리고 10만 번 읽어도 $0.1 안팎이다.
 
-### 휴대폰 인증(Firebase)
+### 이메일 · 휴대폰 인증(Firebase)
 
-휴대폰 인증([docs/api/phone-verification.md](docs/api/phone-verification.md))은 Firebase 전화 인증 ID 토큰을 확인한다(2026-11-11 사용자 결정). 서버 설정은 `FIREBASE_PROJECT_ID` 하나이고 비밀이 아니다. 비면 휴대폰 인증만 503 `PHONE_VERIFICATION_DISABLED`이고 서버는 뜬다. Firebase 콘솔에서 할 일은 이슈 #164 댓글에 있다.
+이메일 인증([docs/api/email-verification.md](docs/api/email-verification.md))과 휴대폰 인증([docs/api/phone-verification.md](docs/api/phone-verification.md))은 Firebase 이메일 링크 로그인·전화 인증의 ID 토큰을 확인한다(2026-11-11 사용자 결정). 서버 설정은 `FIREBASE_PROJECT_ID` 하나이고 비밀이 아니다. 메일 서버 설정은 없다. 비면 두 인증만 503 `EMAIL_VERIFICATION_DISABLED`·`PHONE_VERIFICATION_DISABLED`이고 서버는 뜬다. Firebase 콘솔에서 할 일은 이슈 #164 댓글과 이메일 인증 문서 "설정"에 있다.
 
 ## 운영 배포
 
