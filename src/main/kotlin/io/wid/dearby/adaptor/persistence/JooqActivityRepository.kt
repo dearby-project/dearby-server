@@ -410,6 +410,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.APPLY_URL to activity.applyUrl,
         ACTIVITIES.OFFICIAL_URL to activity.officialUrl,
         ACTIVITIES.ELIGIBILITY to activity.eligibility.toTypedArray(),
+        ACTIVITIES.PREFERRED_ELIGIBILITY to activity.preferredEligibility.toTypedArray(),
         ACTIVITIES.FEE to activity.fee,
         ACTIVITIES.BENEFITS to activity.benefits.toTypedArray(),
     )
@@ -436,6 +437,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ACTIVITY_TRACKS.PLACE_LAT to place?.lat,
             ACTIVITY_TRACKS.PLACE_LNG to place?.lng,
             ACTIVITY_TRACKS.ELIGIBILITY to eligibility?.toTypedArray(),
+            ACTIVITY_TRACKS.PREFERRED_ELIGIBILITY to preferredEligibility?.toTypedArray(),
             ACTIVITY_TRACKS.FEE to fee,
             ACTIVITY_TRACKS.BENEFITS to benefits?.toTypedArray(),
             ACTIVITY_TRACKS.PERIOD_FROM_DATE to period?.from?.date,
@@ -488,6 +490,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         applyUrl = applyUrl,
         officialUrl = officialUrl,
         eligibility = eligibility!!.map { it!! },
+        // V27 전의 행과 이전 서버가 만든 행은 null이다(빈 목록)
+        preferredEligibility = preferredEligibility?.map { it!! }.orEmpty(),
         fee = fee,
         benefits = benefits!!.map { it!! },
         schedules = schedules,
@@ -533,6 +537,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         overrides = TrackOverrides(
             place = place(),
             eligibility = eligibility?.map { it!! },
+            preferredEligibility = preferredEligibility?.map { it!! },
             fee = fee,
             benefits = benefits?.map { it!! },
             period = MomentRange(

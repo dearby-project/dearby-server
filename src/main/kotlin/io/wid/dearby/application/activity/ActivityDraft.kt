@@ -24,6 +24,7 @@ data class ActivityDraft(
     val applyUrl: String?,
     val officialUrl: String?,
     val eligibility: List<String>,
+    val preferredEligibility: List<String>,
     val fee: String?,
     val benefits: List<String>,
     val schedules: List<ScheduleDraft>,
@@ -60,6 +61,7 @@ data class TrackDraft(val id: TrackId?, val name: String, val overrides: TrackOv
 data class TrackOverridesDraft(
     val place: Place?,
     val eligibility: List<String>?,
+    val preferredEligibility: List<String>?,
     val fee: String?,
     val benefits: List<String>?,
     val period: MomentRange?,

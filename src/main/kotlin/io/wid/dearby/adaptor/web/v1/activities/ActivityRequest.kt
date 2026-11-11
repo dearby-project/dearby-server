@@ -35,7 +35,7 @@ import java.util.UUID
 // 만들기·고치기 본문(POST /v1/activities, PUT /v1/activities/{id}). 고치기도 전체 바꾸기라 빠진 칸은 지워지고 빠진 일정은 지워진다.
 // programId·name은 꼭 넣는다(빠졌으면 읽을 수 없는 본문 400). 날짜(yyyy-MM-dd)·열거 값·UUID의 모양이 틀려도
 // 읽을 수 없는 본문 400이다. 길이·주소·시각(HH:mm)·좌표 범위는 Activity 규칙의 값으로 인가보다 먼저 본다(@Valid).
-// 정리와 나머지 규칙(자격·혜택 한 줄의 길이, 끝이 시작보다 앞섬, 날짜와 글자 날짜 가운데 하나, 상태 선택지 규칙 등)은
+// 정리와 나머지 규칙(자격(필수·우대)·혜택 한 줄의 길이, 끝이 시작보다 앞섬, 날짜와 글자 날짜 가운데 하나, 상태 선택지 규칙 등)은
 // Activity·Schedule이 맡는다
 data class ActivityRequest(
     val programId: UUID,
@@ -51,6 +51,8 @@ data class ActivityRequest(
     val officialUrl: String? = null,
     @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT)
     val eligibility: List<String> = emptyList(),
+    @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT)
+    val preferredEligibility: List<String> = emptyList(),
     @field:Size(max = Activity.FEE_MAX_LENGTH) val fee: String? = null,
     @field:Size(max = Activity.MAX_BENEFIT_COUNT)
     val benefits: List<String> = emptyList(),
@@ -68,6 +70,7 @@ data class ActivityRequest(
         applyUrl = applyUrl,
         officialUrl = officialUrl,
         eligibility = eligibility,
+        preferredEligibility = preferredEligibility,
         fee = fee,
         benefits = benefits,
         schedules = schedules.map { it.toDraft() },
@@ -160,6 +163,7 @@ data class TrackRequest(
 data class TrackOverridesRequest(
     @field:Valid val place: PlaceRequest? = null,
     @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT) val eligibility: List<String>? = null,
+    @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT) val preferredEligibility: List<String>? = null,
     @field:Size(max = Activity.FEE_MAX_LENGTH) val fee: String? = null,
     @field:Size(max = Activity.MAX_BENEFIT_COUNT) val benefits: List<String>? = null,
     @field:Valid val period: MomentRangeRequest? = null,
@@ -170,6 +174,7 @@ data class TrackOverridesRequest(
     fun toDraft() = TrackOverridesDraft(
         place = place?.toPlace(),
         eligibility = eligibility,
+        preferredEligibility = preferredEligibility,
         fee = fee,
         benefits = benefits,
         period = period?.toRange(),

@@ -71,6 +71,7 @@ data class NextEventResponse(val type: NextEventType, val scheduleId: UUID?, val
 data class ResolvedResponse(
     val place: Place?,
     val eligibility: List<String>,
+    val preferredEligibility: List<String>,
     val fee: String?,
     val benefits: List<String>,
     val period: MomentRangeResponse,
@@ -81,6 +82,7 @@ data class ResolvedResponse(
             ResolvedResponse(
                 place = place,
                 eligibility = eligibility,
+                preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
                 period = MomentRangeResponse.from(period),
