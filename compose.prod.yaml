@@ -12,6 +12,9 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD}
     volumes:
       - ./data/prod-postgres:/var/lib/postgresql/data
+    # IntelliJ 같은 도구로 이 Mac 안에서만 연다(#169). 바깥에서는 닿지 않는다
+    ports:
+      - "127.0.0.1:${DB_PUBLISH_PORT:-15432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
