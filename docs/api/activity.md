@@ -346,7 +346,7 @@
 
 | 고른 항목 | 장소 | 우대 조건 | 참여비 | 활동 기간 | 일정(해석된 순서) | 보는 것 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 없음 | `{short: "전국 5개 캠퍼스"}` | 전공자, 정보처리기사 자격증 | 무료 | 2027-01-01 ~ 2027-07-30 | 적성진단 11-14, 면접 12-01, 교육 시작 01-01 | 고르기 전은 기본값 그대로(화면은 표시 규칙대로 장소·우대·면접에 안내) |
+| 없음 | `{short: "전국 5개 캠퍼스"}` | 전공자, 정보처리기사 자격증 | 무료 | 2027-01-01 ~ 2027-07-30 | 적성진단 11-14, 면접 12-01, 교육 시작 01-01 | 고르기 전은 기본값 그대로(화면은 표시 규칙대로 장소·우대·참여비·활동 기간·면접에 안내) |
 | 서울 | `{name: "SSAFY 서울 캠퍼스", short: "서울 관악구"}` | 서울 거주자 | 무료 | 기본값 | 적성진단, 면접 12-01 10:00(서울의 일정), 교육 시작 | 대신하기는 그 자리에 들어간다. 우대 조건은 통째로 바뀐다(기본 줄에 더하지 않는다) |
 | 대전 | `{short: "대전 유성구"}`(이름은 null) | 기본값 | 무료(교통비 지원) | 기본값 | 적성진단, 면접 12-02 14:00, 면접 2일차 12-03 14:00, 교육 시작, 캠퍼스 설명회 11-20 | 장소는 통째로 바뀐다. 한 항목의 두 일정이 한 자리를 대신한다. 더하는 일정은 날짜가 앞서도 끝에 온다 |
 | 광주 | 기본값 | 기본값 | 무료 | 기본값 | 기본 일정 그대로 | 덮어쓰기가 없는 항목 |
@@ -562,7 +562,7 @@
 
 V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행은 바꾸지 않는다.
 
-* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`.
+* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`. V27에서 `preferred_eligibility`(글 배열)가 더해졌다.
     * 날짜는 `date`, 시각은 `time` 칸이다(한국 시각의 달력 날짜와 벽시계 시각). 시각을 모르면 시각 칸이 null이다.
     * "시각은 날짜가 있을 때만", "끝 날짜는 시작 날짜보다 앞서지 않는다", "좌표는 둘 다 있거나 둘 다 없고 범위 안"은 DB check로도 막는다.
     * 유일 색인 `activities_program_name_key`는 `(program_id, lower(name))`이고(정렬은 `"C"`) 프로그램별 목록의 색인도 겸한다.
@@ -578,7 +578,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 * 배포 메모: V23이 적용된 DB에 이전 버전(V22까지 아는 서버)을 다시 띄워도 뜨고 기존 API의 응답이 V22 때와 같다(확인함. Flyway는 자기가 모르는 뒤 버전을 무시한다). 그때 달라지는 것은 활동이 있는 프로그램 지우기가 409가 아니라 500이라는 것 하나다(이전 서버는 이 외래 키를 모른다). 데이터는 그대로이고, 이전 서버로 프로그램을 고쳐도 `website_url`은 지워지지 않는다.
 * V25(#96)는 구분 테이블 둘과 `activity_schedules`의 칸 둘을 더한다. 기존 행의 값은 바꾸지 않는다.
     * `activity_track_groups`: `id`, `activity_id`(활동을 지우면 함께 지워진다), `position`, `label`, `name`, `icon`. `label`·`icon`의 값은 DB check로도 막는다. 이름이 겹치지 않는 것은 도메인만 본다(유일 색인을 두면 이름을 맞바꾸는 고치기가 걸린다).
-    * `activity_tracks`: `id`, `group_id`(묶음을 지우면 함께 지워진다), `position`, `name`, 덮어쓰기 칸(`place_*` 다섯, `eligibility`·`benefits` 글 배열, `fee`, `period_*` 넷). 덮어쓰지 않는 칸은 null이고, 덮어쓴 목록은 비어 있지 않다(DB check).
+    * `activity_tracks`: `id`, `group_id`(묶음을 지우면 함께 지워진다), `position`, `name`, 덮어쓰기 칸(`place_*` 다섯, `eligibility`·`benefits` 글 배열, `fee`, `period_*` 넷, V27의 `preferred_eligibility` 글 배열). 덮어쓰지 않는 칸은 null이고, 덮어쓴 목록은 비어 있지 않다(DB check).
     * 항목 일정은 `activity_schedules`에 함께 둔다: `activity_id` 대신 `track_id`(항목을 지우면 함께 지워진다)가 있고, 대신하는 기본 일정은 `replaces_schedule_id`다. 그래서 V25는 `activity_id`의 not null을 풀고 "`activity_id`와 `track_id` 가운데 하나만, 대신하기는 항목 일정만"을 check로 둔다(기존 행은 모두 `activity_id`가 있어 그대로 지난다). 같은 표에 둔 까닭: 상태 선택지 표를 그대로 쓰고, 뒤 이슈의 단계 기록이 표 하나를 외래 키로 가리키게 하려는 것이다. 대가로 "활동의 모든 일정"을 읽는 쿼리는 `activity_id`와 `track_id`(항목 → 묶음 → 활동) 두 길로 찾는다.
     * `replaces_schedule_id`의 외래 키는 커밋 때 검사한다(`deferrable initially deferred`). 활동 지우기는 기본 일정과 항목 일정을 서로 다른 연쇄 삭제로 지우는데, 즉시 검사하면 기본 일정이 먼저 지워지는 순간 걸려 500이 된다(즉시 검사로 해 보고 확인했다). 대신하는 일정이 남은 기본 일정만 지우는 것은 여전히 막힌다.
     * 고치기 차례: 활동 값 → 빠진 선택지 지우기 → 기본 일정 → 묶음·항목·항목 일정 → 빠진 항목 일정·항목·묶음 지우기 → 빠진 기본 일정 지우기. 대신하는 일정이 새 대상으로 먼저 옮겨 간 뒤 옛 기본 일정을 지운다.
