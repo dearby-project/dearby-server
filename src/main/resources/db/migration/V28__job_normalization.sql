@@ -67,12 +67,14 @@ from (values ('개발', '프론트엔드', 0),
          join job_categories g on g.parent_id is null and g.name = j.group_name;
 
 -- 조직의 확인 여부와 만든 사람. 지금 있는 조직(운영자가 만든 것)은 확인됨이다. 사용자가 현직업을 고르며 이름으로 더한 조직은
--- 미확인으로 시작하고 공개 조회에 나오지 않는다(docs/api/organization.md "미확인 조직"). 만든 사람의 계정 행이 지워지면(탈퇴 2년) 비운다
+-- 미확인으로 시작하고 공개 조회에 나오지 않는다(docs/api/organization.md "미확인 조직"). 만든 사람은 탈퇴 30일 뒤 파기 작업이 비운다
+-- (계정 행이 지워질 때도 on delete set null)
 alter table organizations
     add column verified   boolean not null default true,
     add column created_by uuid,
     add constraint organizations_created_by_fkey foreign key (created_by) references users (id) on delete set null;
-alter table organizations alter column verified drop default;
+-- 기본값 true는 남긴다: 이 마이그레이션 뒤 옛 서버로 되돌려도 운영자의 조직 만들기(verified를 모르는 insert)가 확인된 조직으로 된다.
+-- 지금 서버는 verified를 늘 적어 넣는다(사용자가 더하는 조직은 false)
 -- 사용자가 같은 이름(대소문자 · 앞뒤 공백 무시)을 다시 넣으면 그 미확인 조직을 다시 쓴다. 확인된 조직끼리는 이름이 같아도 된다
 create unique index organizations_unverified_name_key on organizations ((lower(name)) collate "C") where not verified;
 
