@@ -2,21 +2,39 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.OrganizationsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_DESIGNATIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_IDENTIFIERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.organization.Address
+import io.wid.dearby.domain.organization.Coordinates
+import io.wid.dearby.domain.organization.Establishment
 import io.wid.dearby.domain.organization.Organization
+import io.wid.dearby.domain.organization.OrganizationAttributes
+import io.wid.dearby.domain.organization.OrganizationDesignation
+import io.wid.dearby.domain.organization.OrganizationDesignationKind
 import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.SchoolDetails
+import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.SortField
 import org.jooq.impl.DSL.field
+import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.name
+import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.table
+import org.jooq.impl.DSL.`when`
 import org.jooq.impl.SQLDataType
 import org.postgresql.util.PSQLException
 import org.springframework.dao.DataIntegrityViolationException
@@ -35,11 +53,24 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun findForUpdate(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).forUpdate().fetchOne()?.toOrganization()
 
-    override fun findPage(verified: Boolean, offset: Long, limit: Int): List<Organization> =
-        findPageWhere(ORGANIZATIONS.VERIFIED.eq(verified), offset, limit)
+    // 이름 검색(#176)은 ILIKE '%글자%'(jOOQ가 %·_를 이스케이프한다)이고 이름이 그 글자로 시작하는 조직을 앞에 둔다. 그다음 학교 안의
+    // 단위(단과대학 · 대학원 · 학과)를 학교 · 회사 등 뒤에 둔다(학과가 수만 개라 목록 · 검색을 덮지 않게).
+    // 색인 없이 확인 여부로 거른 행을 훑는다: 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
+    override fun findPage(verified: Boolean, query: String?, offset: Long, limit: Int): List<Organization> {
+        val prefixFirst = query?.let {
+            `when`(ORGANIZATIONS.NAME.startsWithIgnoreCase(it), inline(0)).otherwise(inline(1))
+        }
+        val subUnitLast = `when`(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS), inline(1)).otherwise(inline(0))
+        return findPageWhere(
+            pageCondition(verified, query),
+            offset,
+            limit,
+            listOfNotNull(prefixFirst?.asc(), subUnitLast.asc()),
+        )
+    }
 
-    override fun count(verified: Boolean): Int =
-        dslContext.fetchCount(ORGANIZATIONS, ORGANIZATIONS.VERIFIED.eq(verified))
+    override fun count(verified: Boolean, query: String?): Int =
+        dslContext.fetchCount(ORGANIZATIONS, pageCondition(verified, query))
 
     // 미확인 조직도 운영자가 상위 조직을 둘 수 있어(상위는 확인된 조직만) 하위 조직 목록에서 뺀다
     override fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization> =
@@ -146,19 +177,80 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         .where(ORGANIZATIONS.CREATED_BY.`in`(select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before))))
         .execute()
 
+    override fun findIdentifiers(id: OrganizationId): List<OrganizationIdentifier> =
+        dslContext.select(ORGANIZATION_IDENTIFIERS.SOURCE, ORGANIZATION_IDENTIFIERS.VALUE)
+            .from(ORGANIZATION_IDENTIFIERS)
+            .where(ORGANIZATION_IDENTIFIERS.ORGANIZATION_ID.eq(id))
+            .orderBy(ORGANIZATION_IDENTIFIERS.SOURCE)
+            .fetch { (source, value) ->
+                OrganizationIdentifier(OrganizationIdentifierSource.valueOf(source!!), value!!)
+            }
+
+    override fun findDesignations(id: OrganizationId): List<OrganizationDesignation> = dslContext.select(
+        ORGANIZATION_DESIGNATIONS.KIND,
+        ORGANIZATION_DESIGNATIONS.YEAR,
+        ORGANIZATION_DESIGNATIONS.SOURCE_URL,
+    )
+        .from(ORGANIZATION_DESIGNATIONS)
+        .where(ORGANIZATION_DESIGNATIONS.ORGANIZATION_ID.eq(id))
+        .orderBy(ORGANIZATION_DESIGNATIONS.YEAR.desc(), ORGANIZATION_DESIGNATIONS.KIND)
+        .fetch { (kind, year, sourceUrl) ->
+            OrganizationDesignation(OrganizationDesignationKind.valueOf(kind!!), year!!.toInt(), sourceUrl)
+        }
+
+    // 지우고 다시 넣는다. 다른 조직이 같은 값을 가지면 유일 키(organization_identifiers_value_key)가 막는다
+    override fun replaceIdentifiers(id: OrganizationId, identifiers: List<OrganizationIdentifier>) {
+        dslContext.deleteFrom(ORGANIZATION_IDENTIFIERS).where(ORGANIZATION_IDENTIFIERS.ORGANIZATION_ID.eq(id)).execute()
+        try {
+            identifiers.forEach {
+                dslContext.insertInto(ORGANIZATION_IDENTIFIERS)
+                    .set(ORGANIZATION_IDENTIFIERS.ORGANIZATION_ID, id)
+                    .set(ORGANIZATION_IDENTIFIERS.SOURCE, it.source.name)
+                    .set(ORGANIZATION_IDENTIFIERS.VALUE, it.value)
+                    .execute()
+            }
+        } catch (e: DataIntegrityViolationException) {
+            if (constraintOf(e) != IDENTIFIER_VALUE_KEY) throw e
+            throw ConflictException(
+                "같은 식별 번호를 가진 다른 조직이 있습니다",
+                "Organization identifier taken: $identifiers for $id",
+                "IDENTIFIER_TAKEN",
+            )
+        }
+    }
+
+    override fun replaceDesignations(id: OrganizationId, designations: List<OrganizationDesignation>) {
+        dslContext.deleteFrom(
+            ORGANIZATION_DESIGNATIONS,
+        ).where(ORGANIZATION_DESIGNATIONS.ORGANIZATION_ID.eq(id)).execute()
+        designations.forEach {
+            dslContext.insertInto(ORGANIZATION_DESIGNATIONS)
+                .set(ORGANIZATION_DESIGNATIONS.ORGANIZATION_ID, id)
+                .set(ORGANIZATION_DESIGNATIONS.KIND, it.kind.name)
+                .set(ORGANIZATION_DESIGNATIONS.YEAR, it.year.toShort())
+                .set(ORGANIZATION_DESIGNATIONS.SOURCE_URL, it.sourceUrl)
+                .execute()
+        }
+    }
+
     // 트랜잭션 단위 advisory lock: 트랜잭션이 끝나면 풀린다. 키는 이 용도로만 쓴다
     override fun lockHierarchy() {
         dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", HIERARCHY_LOCK)
     }
 
-    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다
-    private fun findPageWhere(condition: Condition, offset: Long, limit: Int): List<Organization> =
-        dslContext.selectFrom(ORGANIZATIONS)
-            .where(condition)
-            .orderBy(ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
-            .limit(limit)
-            .offset(offset)
-            .fetch { it.toOrganization() }
+    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
+    // first는 그보다 앞에 둘 정렬(이름 검색의 시작이 같은 이름 먼저)
+    private fun findPageWhere(
+        condition: Condition,
+        offset: Long,
+        limit: Int,
+        first: List<SortField<*>> = emptyList(),
+    ): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
+        .where(condition)
+        .orderBy(first + listOf(ORGANIZATIONS.NAME.asc(), ORGANIZATIONS.ID.asc()))
+        .limit(limit)
+        .offset(offset)
+        .fetch { it.toOrganization() }
 
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
@@ -168,6 +260,16 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.BRAND_COLOR to organization.brandColor,
         ORGANIZATIONS.INITIAL to organization.initial,
         ORGANIZATIONS.VERIFIED to organization.verified,
+        ORGANIZATIONS.KIND to organization.attributes.kind?.name,
+        ORGANIZATIONS.SCHOOL_KIND to organization.attributes.school?.kind?.name,
+        ORGANIZATIONS.ESTABLISHMENT to organization.attributes.school?.establishment?.name,
+        ORGANIZATIONS.HAS_MEDICAL_SCHOOL to organization.attributes.school?.hasMedicalSchool,
+        ORGANIZATIONS.SCHOOL_UNIT to organization.attributes.school?.unit?.name,
+        ORGANIZATIONS.HOMEPAGE_DOMAIN to organization.attributes.homepageDomain,
+        ORGANIZATIONS.ROAD_ADDRESS to organization.attributes.address?.road,
+        ORGANIZATIONS.LOT_ADDRESS to organization.attributes.address?.lot,
+        ORGANIZATIONS.LATITUDE to organization.attributes.coordinates?.latitude,
+        ORGANIZATIONS.LONGITUDE to organization.attributes.coordinates?.longitude,
     )
 
     private fun <T> translated(organization: Organization, write: () -> T): T = try {
@@ -200,7 +302,23 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         brandColor = brandColor,
         initial = initial!!,
         verified = verified!!,
+        attributes = OrganizationAttributes(
+            kind = kind?.let(OrganizationKind::valueOf),
+            // 학교 세부는 셋 가운데 하나라도 있으면 둔다(DB check가 학교에만 두게 한다)
+            school = SchoolDetails.of(
+                schoolKind?.let(SchoolKind::valueOf),
+                establishment?.let(Establishment::valueOf),
+                hasMedicalSchool,
+                schoolUnit?.let(SchoolUnit::valueOf),
+            ),
+            homepageDomain = homepageDomain,
+            address = if (roadAddress == null && lotAddress == null) null else Address(roadAddress, lotAddress),
+            coordinates = latitude?.let { Coordinates(it, longitude!!) },
+        ),
     )
+
+    private fun pageCondition(verified: Boolean, query: String?): Condition =
+        ORGANIZATIONS.VERIFIED.eq(verified).and(query?.let(ORGANIZATIONS.NAME::containsIgnoreCase) ?: noCondition())
 
     private fun childOf(parentId: OrganizationId): Condition =
         ORGANIZATIONS.PARENT_ID.eq(parentId).and(ORGANIZATIONS.VERIFIED.isTrue)
@@ -210,6 +328,8 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         const val PROGRAM_KEY = "programs_organization_id_fkey" // 프로그램이 조직을 가리키는 외래 키(V22)
         const val UNVERIFIED_NAME_KEY = "organizations_unverified_name_key" // 미확인 조직의 같은 이름(V28)
         const val CURRENT_JOB_KEY = "profile_current_jobs_organization_job_id_fkey" // 현직업이 조직별 직업을 가리키는 외래 키(V28)
+        val SUB_UNITS = listOf("COLLEGE", "GRADUATE_SCHOOL", "DEPARTMENT")
+        const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V37)
         const val HIERARCHY_LOCK = "organizations.parent_id"
     }
 }

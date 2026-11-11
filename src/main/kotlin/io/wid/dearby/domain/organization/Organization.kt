@@ -7,6 +7,8 @@ import java.text.Normalizer
 // parentId는 상위 조직(없으면 최상위). 로고가 없으면 썸네일을 brandColor(#RRGGBB 대문자, 없으면 앱 기본색) 바탕에 initial로 그린다.
 // verified는 확인 여부다(#139): 운영자가 만든 조직은 확인됨이고, 사용자가 현직업을 고르며 이름으로 더한 조직은 운영자가 확인하기 전까지
 // 미확인이다. 미확인 조직은 공개 조회에 나오지 않고 상위 조직이 될 수 없으며 프로그램을 붙일 수 없다. 확인은 되돌리지 않는다.
+// attributes는 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표다(#176, 모두 비어 있어도 된다). 식별 번호(OrganizationIdentifier)와
+// 연도별 표시(OrganizationDesignation)는 목록이라 따로 읽고 쓴다(목록 · 위쪽 조직 읽기마다 붙이지 않는다).
 // 불변이고 바꾸기는 메서드가 새 조직으로 돌려준다(#35). 칸 규칙은 init이 보므로 copy로도 어길 수 없다
 data class Organization(
     val id: OrganizationId,
@@ -16,6 +18,7 @@ data class Organization(
     val brandColor: String?,
     val initial: String,
     val verified: Boolean,
+    val attributes: OrganizationAttributes = OrganizationAttributes.NONE,
 ) {
     init {
         requireValid(name.isNotEmpty() && name == name.trim() && name.length <= NAME_MAX_LENGTH, "name")
@@ -25,9 +28,13 @@ data class Organization(
         requireValid(parentId != id, "parentId")
     }
 
-    // 이름·로고·색·첫 글자를 바꾼 조직. 만들 때와 같은 규칙으로 정리한다. 상위 조직은 moveUnder로 바꾸고 확인 여부는 그대로다
+    // 이름·로고·색·첫 글자를 바꾼 조직. 만들 때와 같은 규칙으로 정리한다. 상위 조직은 moveUnder로, 종류 · 주소 등은 describe로 바꾸고
+    // 확인 여부는 그대로다
     fun edit(name: String, logoUrl: String?, brandColor: String?, initial: String?): Organization =
-        create(id, name, parentId, logoUrl, brandColor, initial).copy(verified = verified)
+        create(id, name, parentId, logoUrl, brandColor, initial).copy(verified = verified, attributes = attributes)
+
+    // 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표를 바꾼 조직(#176). 칸 규칙은 OrganizationAttributes가 본다
+    fun describe(attributes: OrganizationAttributes): Organization = copy(attributes = attributes)
 
     // parentId 조직 아래로 옮긴 조직(null이면 최상위). parentPath는 최상위부터 새 상위 조직까지로, application이 계층을
     // 잠근 뒤 모아 넘긴다. 그 안에 이 조직이 있으면 자기 자신이나 하위 조직 아래로 옮기는 것이라 거절한다.
@@ -75,7 +82,8 @@ data class Organization(
         private val STORED_BRAND_COLOR = Regex("^#[0-9A-F]{6}$")
         private val INITIAL = Regex(INITIAL_PATTERN)
 
-        // 운영자가 만드는 새 조직(확인됨). 이름은 앞뒤 공백을 지우고 색은 대문자로 맞추며, initial을 비우면 이름의 첫 글자를 쓴다.
+        // 운영자가 만드는 새 조직(확인됨). 이름은 앞뒤 공백을 지우고 한글을 조합형(NFC)으로 맞추며(이름 검색 q도 NFC다, #176),
+        // 색은 대문자로 맞추고 initial을 비우면 이름의 첫 글자를 쓴다.
         // id는 application이 정한다. 상위 조직은 moveUnder로 확인한 뒤 둔다
         fun create(
             id: OrganizationId,
@@ -85,7 +93,7 @@ data class Organization(
             brandColor: String?,
             initial: String?,
         ): Organization {
-            val trimmedName = name.trim()
+            val trimmedName = Normalizer.normalize(name, Normalizer.Form.NFC).trim()
             return Organization(
                 id = id,
                 name = trimmedName,

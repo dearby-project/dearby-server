@@ -91,6 +91,18 @@ class AuthorityService(private val authorityRepository: AuthorityRepository) {
         if (!isAdmin(user)) throw ForbiddenException("옮기기는 운영자만 할 수 있습니다", "Move by non-admin ${user.id}")
     }
 
+    /**
+     * 운영자만 하는 조직 분류 바꾸기(종류 · 학교 세부 · 식별 번호 · 연도별 표시, #176)에 부른다. 공개 데이터와 공식 기록에서 오는 값이라
+     * 조직 고치기 권한(organization.edit)으로 열지 않았다.
+     * @throws ForbiddenException 운영자가 아닐 때
+     */
+    @Throws(ForbiddenException::class)
+    fun requireAdminToClassify(user: User) {
+        if (!isAdmin(user)) {
+            throw ForbiddenException("종류 · 식별 번호 · 연도별 표시는 운영자만 바꿀 수 있습니다", "Classify by non-admin ${user.id}")
+        }
+    }
+
     // 운영자가 아닌 사람이 프로그램 · 활동을 만들면 그 범위의 개설자 역할을 준다. 만들기와 같은 트랜잭션에서 부른다
     fun grantFounderIfMember(user: User, scope: Scope) {
         if (isAdmin(user)) return

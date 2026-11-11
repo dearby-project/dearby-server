@@ -86,6 +86,7 @@ data class ProgramHostResponse(
 }
 
 // 프로그램을 여는 조직: 조직 요약 다섯 칸에 상위 조직 사슬(최상위부터 바로 위 상위 조직까지, 최상위 조직이면 빈 목록)을 더한다(#97).
+// kind · homepageDomain은 요약의 썸네일 칸이고 ancestors 뒤에 더했다(#176)
 // 시안 ⑥의 조직 드롭다운(이 조직부터 위로)은 ancestors를 거꾸로 이 조직 뒤에 붙인 순서다. 사슬의 항목은 요약 모양이다
 data class ProgramOrganizationResponse(
     val id: UUID,
@@ -94,6 +95,8 @@ data class ProgramOrganizationResponse(
     val brandColor: String?,
     val initial: String,
     val ancestors: List<OrganizationSummaryResponse>,
+    val kind: String?,
+    val homepageDomain: String?,
 ) {
     companion object {
         fun from(organizationDetail: OrganizationDetail) = with(organizationDetail.organization) {
@@ -104,6 +107,8 @@ data class ProgramOrganizationResponse(
                 brandColor = organization.brandColor,
                 initial = organization.initial,
                 ancestors = organizationDetail.ancestors.map(OrganizationSummaryResponse::from),
+                kind = organization.attributes.kind?.name,
+                homepageDomain = organization.attributes.homepageDomain,
             )
         }
     }

@@ -143,7 +143,7 @@ MyProfile:
 | 현직업 | `currentJobs: [{organizationId?, organizationName?, jobId?}]` | `currentJobs: [{organization, job}]` | 5개까지, 고른 순서. 조직은 `organizationId`(목록에서 고름)와 `organizationName`(목록에 없어 새로 넣음) 가운데 하나만. `jobId`는 [직무 분류](job-category.md) id(어느 깊이든)이고 학생처럼 직무가 없으면 뺀다. 같은 조직 · 직무를 두 번 넣으면 400. 지금 상태가 무직이면 현직업이 없어야 한다(400) |
 | 희망 직무 | `desiredJobIds: [id]` | `desiredJobs: [{id, name, ancestors}]` | 직무 분류 id(어느 깊이든), 고른 순서. 정리한 뒤 5개까지(넘으면 400) |
 
-- 응답의 `currentJobs[].organization`은 [프로그램 API](program.md)의 `organization`과 같은 모양(요약 다섯 칸과 상위 조직 사슬 `ancestors`)에 `verified`(확인 여부)를 더한 것이다. `job`은 고른 분류의 `{id, name, ancestors}`이고 직무가 없으면 null이다.
+- 응답의 `currentJobs[].organization`은 [프로그램 API](program.md)의 `organization`과 같은 모양(요약 다섯 칸과 상위 조직 사슬 `ancestors`)에 `verified`(확인 여부)를 더하고, 그 뒤에 썸네일 칸 `kind`·`homepageDomain`(#176, [조직 API](organization.md) "썸네일")을 더한 것이다. `job`은 고른 분류의 `{id, name, ancestors}`이고 직무가 없으면 null이다.
 - 응답의 `desiredJobs[]`와 `currentJobs[].job`의 `ancestors`는 맨 위부터 바로 위 부모까지의 분류 사슬(`{id, name}`)이다. 화면은 이름만 보이고 필요하면 사슬로 묶어 보인다.
 - 분류 이름(`currentJobs[].job.name`, `desiredJobs[].name`, 두 곳의 `ancestors[].name`)은 요청의 `Accept-Language`로 고른 글 하나다. 내 프로필 조회 · 만들기 · 고치기와 공개용 프로필 모두 같다. 고르는 규칙(헤더 없음 · 지원하지 않는 언어면 영어, 영어가 없으면 한국어)은 [직무 분류 API](job-category.md) "이름의 언어"와 같다. 프로필 응답에는 모든 언어의 글(`names`)을 싣지 않는다. 조직 이름은 언어를 나누지 않는다. 이 문서의 응답 예는 `Accept-Language: ko`일 때다.
 - 무직 규칙은 합친 결과에 적용한다: 현직업이 남아 있는데 지금 상태만 `UNEMPLOYED`로 보내면 400이다(현직업을 저절로 지우지 않는다). `currentJobs: null`을 함께 보낸다.

@@ -4,7 +4,9 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.organization.Organization
+import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.organization.OrganizationIdentifier
 import java.time.OffsetDateTime
 
 // 조직 저장소. 구현은 adaptor/persistence
@@ -17,10 +19,11 @@ interface OrganizationRepository {
     // 고치기 전에 행을 잠그고(select for update) 읽는다. 트랜잭션이 끝날 때까지 같은 조직의 다른 고치기·지우기는 기다린다
     fun findForUpdate(id: OrganizationId): Organization?
 
-    // 확인 여부가 verified인 조직의 이름 순 목록에서 offset번째부터 limit개
-    fun findPage(verified: Boolean, offset: Long, limit: Int): List<Organization>
+    // 확인 여부가 verified인 조직의 이름 순 목록에서 offset번째부터 limit개. query가 있으면 이름에 그 글자가 든 조직만(대소문자 무시)
+    // 이름이 query로 시작하는 조직을 앞에 둔다(#176)
+    fun findPage(verified: Boolean, query: String?, offset: Long, limit: Int): List<Organization>
 
-    fun count(verified: Boolean): Int
+    fun count(verified: Boolean, query: String?): Int
 
     // 바로 아래 확인된 하위 조직의 이름 순 목록에서 offset번째부터 limit개
     fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization>
@@ -59,6 +62,21 @@ interface OrganizationRepository {
 
     // before 전에 탈퇴한 계정이 만든 조직의 만든 사람(created_by)을 비운다(탈퇴 30일 파기, #139). 조직은 지우지 않는다. 비운 조직 수
     fun forgetCreatorsWithdrawnBefore(before: OffsetDateTime): Int
+
+    // 조직의 식별 번호와 연도별 표시(#176). 식별 번호는 출처 순, 표시는 연도가 늦은 것부터
+    fun findIdentifiers(id: OrganizationId): List<OrganizationIdentifier>
+
+    fun findDesignations(id: OrganizationId): List<OrganizationDesignation>
+
+    /**
+     * 조직의 식별 번호를 identifiers로 통째로 바꾼다(#176).
+     * @throws ConflictException 다른 조직이 같은 출처의 같은 값을 가질 때(IDENTIFIER_TAKEN)
+     */
+    @Throws(ConflictException::class)
+    fun replaceIdentifiers(id: OrganizationId, identifiers: List<OrganizationIdentifier>)
+
+    // 조직의 연도별 표시를 designations로 통째로 바꾼다(#176)
+    fun replaceDesignations(id: OrganizationId, designations: List<OrganizationDesignation>)
 
     // 트랜잭션이 끝날 때까지 다른 트랜잭션의 계층 바꾸기(상위 조직 고치기)를 기다리게 한다. 순환 확인과 저장 사이에 계층이 바뀌지 않게 한다
     fun lockHierarchy()

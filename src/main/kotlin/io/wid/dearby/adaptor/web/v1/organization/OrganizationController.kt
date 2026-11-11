@@ -33,17 +33,19 @@ import java.util.UUID
 class OrganizationController(private val organizationService: OrganizationService) {
 
     // 확인된 조직의 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
-    // verified=false는 미확인 조직의 목록이고 관리자만 본다(토큰이 없으면 401, ADMIN이 없으면 403)
+    // verified=false는 미확인 조직의 목록이고 관리자만 본다(토큰이 없으면 401, ADMIN이 없으면 403).
+    // q는 이름 검색(#176): 이름에 그 글자가 든 조직만, 그 글자로 시작하는 이름이 앞이다. 100자를 넘으면 400
     @PermitAll
     @GetMapping
     fun list(
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
         @RequestParam("verified", defaultValue = "true") verified: Boolean,
+        @RequestParam("q", required = false) query: String?,
         user: User?,
     ): OrganizationListResponse {
         if (!verified) requireAdmin(user)
-        return OrganizationListResponse.from(organizationService.list(page, size, verified))
+        return OrganizationListResponse.from(organizationService.list(page, size, verified, query))
     }
 
     // 없으면 404, id가 UUID 모양이 아니면 400. 미확인 조직은 관리자에게만 보이고 다른 사람에게는 없는 조직처럼 404다

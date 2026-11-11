@@ -23,7 +23,7 @@
 | `logo` | 로고 | 선택. `cover`와 같다 | ⑤ 배너에 걸친 로고, ⑬ 행의 썸네일 |
 | `websiteUrl` | 공식 사이트 | 선택. `https://`로 시작하고 공백·제어 문자가 없는 500자까지(이미지 주소와 같은 규칙) | ⑤ 맨 아래의 "공식 사이트 kakaotechbootcamp.com" 링크(#95에서 더함) |
 | `tagIds`·`tags` | 태그 | 요청은 태그 id 목록(`tagIds`), 응답은 `{id, name}` 목록(`tags`). 10개까지, 넣은 순서대로. 겹치거나 없는 태그면 400 | ⑤의 태그 칩, ㉒ 카드의 분야 칩. 개수는 정한 것 |
-| `organization` | 여는 조직의 요약 | 응답에만 있다. 조직 목록의 요약과 같은 다섯 칸(`id`·`name`·`logoUrl`·`brandColor`·`initial`)에 상위 조직 사슬 `ancestors`(#97)를 더한 것 | ⑬ 행의 조직 이름과 썸네일 대체 글자, ⑤의 조직 줄, ⑥의 조직 드롭다운 |
+| `organization` | 여는 조직의 요약 | 응답에만 있다. 조직 목록의 요약과 같은 다섯 칸(`id`·`name`·`logoUrl`·`brandColor`·`initial`)에 상위 조직 사슬 `ancestors`(#97)를 더하고, 그 뒤에 썸네일 칸 `kind`·`homepageDomain`(#176, [조직 API](organization.md) "썸네일")을 더한 것 | ⑬ 행의 조직 이름과 썸네일 대체 글자, ⑤의 조직 줄, ⑥의 조직 드롭다운 |
 | `activityCounts` | 활동 개수 | 응답에만 있다(#97). `{open, upcoming, closed}`: 지금 모집 중, 모집 예정, 그 밖(지난 3년 안). 아래 "활동 개수" | ⑤ 개수 줄, ⑦ 프로그램 행의 모집 중 배지 |
 | `latestActivityDate` | 최근 활동 날짜 | 응답에만 있다(#97). 아래 "활동 개수" | ⑦ 프로그램 행의 "최근 활동 2026년 10월" |
 
@@ -194,7 +194,7 @@
     {"id": "320f…", "name": "데이터·AI"},
     {"id": "4eb7…", "name": "웹·앱"}
   ],
-  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼"},
+  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "kind": "COMPANY", "homepageDomain": "samsung.com"},
   "activityCounts": {"open": 1, "upcoming": 0, "closed": 0},
   "latestActivityDate": "2026-12-18",
   "host": {"type": "ORGANIZATION", "id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "handle": null},
@@ -210,7 +210,7 @@
 * `host` · `visibility` · `hiddenAt` · `recommendedFor` · `goodToKnow` · `takeaways`(#117)는 끝에 더했다. 사용자가 연 프로그램은 `organization`이 null이다(위 "여는 쪽(host)").
 * `tags`는 붙인 순서다.
 * `organization.logoUrl`은 조직 API처럼 보여 줄 로고다(그 조직의 로고, 없으면 가장 가까운 상위 조직의 로고).
-* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약 다섯 칸이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
+* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약(다섯 칸과 #176의 `kind`·`homepageDomain`·`ancestorNames`)이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
 
 ### 활동 개수
 
