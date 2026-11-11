@@ -14,7 +14,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 직무 분류(job_categories, V28 · 별칭 V32). 같은 한국어 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
+// 직무 분류(job_categories, V28 · 별칭 V33). 같은 한국어 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 이름은 jsonb {"ko", "en"}이고 jOOQ 식으로 쓰고 읽는다(영어가 없으면 키를 넣지 않는다).
 // 분류를 지우면 고른 사람이 없는 조직별 직업(organization_jobs)은 cascade로 함께 지워지고, 고른 사람이 있으면 현직업의 외래 키가 막는다
 @Repository
