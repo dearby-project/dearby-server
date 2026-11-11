@@ -128,10 +128,10 @@ Firebase 문서 "서드파티 JWT 라이브러리로 ID 토큰 확인"의 항목
 
 | 키 | 뜻 |
 | --- | --- |
-| `FIREBASE_PROJECT_ID` | Firebase 프로젝트 id(콘솔의 프로젝트 설정 → 일반). 비밀이 아니다. 비면 503 |
+| `FIREBASE_PROJECT_ID` | Firebase 프로젝트 id(콘솔의 프로젝트 설정 → 일반). 운영은 `project-3e1f2cfd-5522-47fa-b8d`(2026-11-11 사용자가 알려 줌). 비밀이 아니다(클라이언트 설정에도 들어간다). 비면 503 |
 | `FIREBASE_LOCAL_JWK_SET_URI` | 로컬(local 프로필)에서만 읽는다. 아래 "로컬에서 확인하기" |
 
-운영은 `.env.production`에 `FIREBASE_PROJECT_ID` 한 줄을 넣는다. Firebase 콘솔에서 할 일(요금제, 전화 로그인 켜기, SMS 지역 정책 한국만, 예산 알림, 승인된 도메인, 앱 설정)은 이슈 #164 댓글에 있다.
+운영은 `.env.production`에 `FIREBASE_PROJECT_ID` 한 줄을 넣는다(사용자가 직접). `compose.prod.yaml`이 `env_file: .env.production`으로 파일의 값을 모두 서버 컨테이너에 넘기므로 compose는 따로 고치지 않는다. 로컬 확인에는 이 값을 쓰지 않고 시험용 id(`dearby-test` 등)를 쓴다. Firebase 콘솔에서 할 일(요금제, 전화 로그인 켜기, SMS 지역 정책 한국만, 예산 알림, 승인된 도메인, 앱 설정)은 이슈 #164 댓글에 있다.
 
 ### 로컬에서 확인하기
 
