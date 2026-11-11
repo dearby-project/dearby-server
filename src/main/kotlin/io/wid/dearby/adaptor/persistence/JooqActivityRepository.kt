@@ -10,6 +10,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDUL
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
+import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
@@ -46,6 +47,7 @@ import org.jooq.impl.DSL.case_
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.inline
+import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.springframework.dao.DataIntegrityViolationException
@@ -111,11 +113,12 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         now: LocalDateTime,
         offset: Long,
         limit: Int,
+        filter: ActivityBrowseFilter,
     ): List<ActivitySummary> {
         val open = RecruitmentConditions.open(now)
         val upcoming = RecruitmentConditions.upcoming(now)
         val records = dslContext.selectFrom(ACTIVITIES)
-            .where(summaryCondition(status, programId, now))
+            .where(summaryCondition(status, programId, now, filter))
             .orderBy(
                 case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2)),
                 case_().`when`(open, ACTIVITIES.RECRUIT_TO_DATE).`when`(upcoming, ACTIVITIES.RECRUIT_FROM_DATE).asc(),
@@ -133,15 +136,33 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         return summaries(records)
     }
 
-    override fun countSummaries(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Int =
-        dslContext.fetchCount(ACTIVITIES, summaryCondition(status, programId, now))
+    override fun countSummaries(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        filter: ActivityBrowseFilter,
+    ): Int = dslContext.fetchCount(ACTIVITIES, summaryCondition(status, programId, now, filter))
 
     // status가 null이면 세 묶음 모두(CLOSED는 지난 3년 안만)
-    private fun summaryCondition(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Condition {
-        val byStatus = status?.let { RecruitmentConditions.of(it, now) }
-            ?: RecruitmentConditions.open(now)
-                .or(RecruitmentConditions.upcoming(now))
-                .or(RecruitmentConditions.closedListed(now))
+    // 운영자용 조건(#182): includeClosed면 CLOSED에 3년 한도를 두지 않고, query는 활동 이름, filter.programs는 programId 없이 부를 때 프로그램 조건
+    private fun summaryCondition(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        filter: ActivityBrowseFilter,
+    ): Condition {
+        val closed = if (filter.includeClosed) {
+            RecruitmentConditions.closed(
+                now,
+            )
+        } else {
+            RecruitmentConditions.closedListed(now)
+        }
+        val byStatus = when (status) {
+            RecruitmentStatus.CLOSED -> closed
+            null -> RecruitmentConditions.open(now).or(RecruitmentConditions.upcoming(now)).or(closed)
+            else -> RecruitmentConditions.of(status, now)
+        }.and(filter.query?.let(ACTIVITIES.NAME::containsIgnoreCase) ?: noCondition())
         // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만 준다. 프로그램 화면(programId)은
         // 그 프로그램이 부르는 사람에게 열리는지 서비스가 먼저 보므로(ActivityService.browse) 여기서는 거르지 않는다
         return if (programId == null) {
@@ -149,7 +170,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 exists(
                     selectOne().from(
                         PROGRAMS,
-                    ).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID)).and(ProgramListing.listed()),
+                    ).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID)).and(ProgramListing.filtered(filter.programs)),
                 ),
             )
         } else {
