@@ -30,7 +30,7 @@
 | POST /v1/social-links/github/contributions | USER | `{fullNames}` | 200 `{items: [{fullName, commitCount, issueCount, pullRequestCount, importRequired}]}`(저장소마다 내 기여 수) |
 | PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public, verified}` |
 
-이메일 연락처를 새 주소로 바꾸는 것은 [이메일 인증 API](email-verification.md)로 한다(#163): `POST /v1/profiles/me/email-verifications`, `POST /v1/profiles/me/email-verifications/confirm`, 로그인 없는 링크 확인 `POST /v1/email-verifications/confirm-link`. 전화 연락처를 새 번호로 바꾸는 것은 [휴대폰 인증 API](phone-verification.md)로 한다(#164): `POST /v1/profiles/me/phone-verifications`.
+이메일 연락처를 새 주소로 바꾸는 것은 [이메일 인증 API](email-verification.md)로 한다(#163): `POST /v1/profiles/me/email-verifications`. 전화 연락처를 새 번호로 바꾸는 것은 [휴대폰 인증 API](phone-verification.md)로 한다(#164): `POST /v1/profiles/me/phone-verifications`.
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
 
@@ -264,7 +264,7 @@ MyProfile:
 - `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram·line·whatsapp)는 null이다. 요청의 `externalId`는 보지 않는다.
 - 응답에는 이 순서로 온다. 종류마다 하나라 여섯까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정). LINE·WhatsApp은 메신저·통화가 주류인 서비스라 연락처로 더했다(#89, 2026-11-10 사용자 결정). 서버는 값만 저장하고 링크는 클라이언트가 붙인다.
 - 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
-- 이메일은 인증을 거쳐 바꾼다(#163, 아래 "이메일 바꾸기"). 응답의 `verified`가 true인 이메일만 시안의 "인증됨"으로 보인다. 만들기에서 넣은 이메일과 V29 전에 넣은 이메일은 인증 안 됨이다. 전화도 인증을 거쳐 바꾼다(#164, 아래 "전화 바꾸기"). `verified`가 true인 전화만 "인증됨"으로 보인다. 만들기에서 넣은 전화와 V30 전에 넣은 전화는 인증 안 됨이고 남의 번호일 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
+- 이메일은 인증을 거쳐 바꾼다(#163, 아래 "이메일 바꾸기"). 응답의 `verified`가 true인 이메일만 시안의 "인증됨"으로 보인다. 만들기에서 넣은 이메일과 V29 전에 넣은 이메일은 인증 안 됨이다. 전화도 인증을 거쳐 바꾼다(#164, 아래 "전화 바꾸기"). `verified`가 true인 전화만 "인증됨"으로 보인다. 만들기에서 넣은 전화와 V29 전에 넣은 전화는 인증 안 됨이고 남의 번호일 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
 - 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 이메일·전화·Instagram은 대소문자를 보낸 그대로 둔다.
 - LINE은 앞의 `@` 하나, 이어서 `~` 하나도 떼고(둘 뒤의 공백도 지운다)(`@lineid` → `lineid`) 소문자로 바꿔 저장한다. LINE ID가 소문자만 쓰므로 정보를 잃지 않고, 모바일 키보드가 첫 글자를 대문자로 바꿔도 막지 않으려는 것이다.
 - WhatsApp은 `+`, 공백, 하이픈, 괄호를 모두 떼 숫자만 저장한다(`+82 10-1234-5678` → `821012345678`).
@@ -300,7 +300,7 @@ MyProfile:
 
 #### 이메일 바꾸기
 
-2026-11-11 사용자 요청(#163): 이메일은 새 주소로 인증 메일(링크와 6자리 코드)을 보내고 인증되면 바뀐다. 인증 전에는 기존 이메일이 그대로다. 흐름·규칙·오류는 [이메일 인증 API](email-verification.md)에 있다.
+2026-11-11 사용자 요청(#163, 같은 날 Firebase로 바꿈): 이메일은 Firebase 이메일 링크 로그인을 마친 뒤 받은 ID 토큰으로 바뀐다. 주소는 토큰의 것이고 인증됨·비공개로 시작한다. 인증 전에는 기존 이메일이 그대로다. 흐름·규칙·오류는 [이메일 인증 API](email-verification.md)에 있다.
 
 - 고치기(`PATCH /v1/profiles/me`)로 다른 주소를 넣거나 없던 이메일을 넣으면 400 `EMAIL_CHANGE_REQUIRES_VERIFICATION`이다. 같은 값(대소문자까지)·공개 여부 바꾸기·지우기는 된다.
 - 만들기(`POST /v1/profiles`)는 이메일을 받고 인증 안 됨으로 저장한다. 프로필이 있어야 인증을 요청할 수 있어서다.
@@ -695,7 +695,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 ```
 
 - 핸들·이름·사진(`imageUrl`, 없으면 null)은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 지금 상태 · 소개는 null, 현직업 · 희망 직무는 빈 배열이다(비어 있는 것과 구분하지 않는다). `job`은 늘 null이다.
-- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드"). 연락처의 `verified`는 내 프로필과 같다(이메일만 true·false, #163).
+- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드"). 연락처의 `verified`는 내 프로필과 같다(이메일·전화만 true·false, #163·#164).
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
@@ -704,7 +704,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V29__email_verification.sql`은 `profile_contacts.is_verified`(기존 행 false)와 이메일 인증 요청(`email_verifications`, [이메일 인증 API](email-verification.md) "저장")을 더했다(#163). `V30__phone_verification.sql`은 `is_verified`를 PHONE 행도 가질 수 있게 넓히고 휴대폰 인증 기록(`phone_verifications`, [휴대폰 인증 API](phone-verification.md) "저장")을 더했다(#164). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V29__contact_verification.sql`은 `profile_contacts.is_verified`(기존 행 false, EMAIL·PHONE 행만 true일 수 있다)와 연락처 인증 기록(`contact_verifications`, [휴대폰 인증 API](phone-verification.md) "저장")을 더했다(#163·#164). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |

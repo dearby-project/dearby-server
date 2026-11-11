@@ -98,7 +98,7 @@ class ContactVerificationService(
         val current = profileService.myProfile(userId).profile.contact(verified.type)
         if (current != null && current.isVerified && current.value == verified.value) {
             throw ConflictException(
-                "이미 인증한 ${ContactVerificationErrors.noun(verified.type)}입니다",
+                "이미 인증한 ${verified.type.label}입니다",
                 "${verified.type} already verified for user $userId",
                 ContactVerificationErrors.alreadyVerifiedCode(verified.type),
             )
