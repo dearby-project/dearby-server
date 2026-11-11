@@ -62,9 +62,6 @@ data class Program(
             .copy(openedBy = openedBy, visibility = visibility, hiddenAt = hiddenAt, intro = intro)
     }
 
-    // 사용자가 연 프로그램인지(조직이 없다)
-    val userOpened: Boolean get() = organizationId == null
-
     // 운영자가 숨긴 프로그램. 이미 숨겼으면 그대로다
     fun hide(at: OffsetDateTime): Program = if (hiddenAt != null) this else copy(hiddenAt = at)
 

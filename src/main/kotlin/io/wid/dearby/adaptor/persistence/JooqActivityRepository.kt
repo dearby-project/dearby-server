@@ -137,13 +137,18 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ?: RecruitmentConditions.open(now)
                 .or(RecruitmentConditions.upcoming(now))
                 .or(RecruitmentConditions.closedListed(now))
-        // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만, 프로그램 화면(programId)은 링크로 열리는
-        // 프로그램(LINK_ONLY 포함)이면 그 활동을 준다. 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 어디에도 나오지 않는다
-        val program = selectOne().from(PROGRAMS).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+        // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만 준다. 프로그램 화면(programId)은
+        // 그 프로그램이 부르는 사람에게 열리는지 서비스가 먼저 보므로(ActivityService.browse) 여기서는 거르지 않는다
         return if (programId == null) {
-            byStatus.and(exists(program.and(ProgramListing.listed())))
+            byStatus.and(
+                exists(
+                    selectOne().from(
+                        PROGRAMS,
+                    ).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID)).and(ProgramListing.listed()),
+                ),
+            )
         } else {
-            byStatus.and(ACTIVITIES.PROGRAM_ID.eq(programId)).and(exists(program.and(ProgramListing.viewable())))
+            byStatus.and(ACTIVITIES.PROGRAM_ID.eq(programId))
         }
     }
 

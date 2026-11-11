@@ -78,7 +78,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
     override fun count(organizationId: OrganizationId?): Int =
         dslContext.fetchCount(PROGRAMS, of(organizationId).and(ProgramListing.listed()))
 
-    // 연 사람의 프로필(이름 · 핸들 · 사진 키). 탈퇴했거나 프로필이 없으면 빠진다(ProgramListing의 hostActive와 같다)
+    // 연 사람의 프로필(이름 · 핸들 · 사진 키, 이름이 비면 핸들). 탈퇴했거나 프로필이 없으면 빠진다(ProgramListing의 hostActive와 같다)
     override fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener> = if (userIds.isEmpty()) {
         emptyMap()
     } else {

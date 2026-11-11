@@ -57,10 +57,18 @@ class ProgramService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun get(id: ProgramId, viewer: User? = null): ProgramView {
         val programView = view(programRepository.findById(id) ?: throw notFound(id))
-        // 숨긴 프로그램과 연 사람이 탈퇴한 프로그램은 없는 것처럼 404(#117). 운영자에게는 보인다(조직의 미확인과 같다)
-        if (!programView.viewable && !authorityService.isAdmin(viewer)) throw notFound(id)
+        if (!opensTo(programView, viewer)) throw notFound(id)
         return programView
     }
+
+    // 그 프로그램이 viewer에게 열리는지(#117): 링크로 열리는 프로그램(ProgramView.viewable)이거나, 숨겼거나 연 사람이 탈퇴했어도
+    // 운영자와 그 프로그램을 운영하는 사람(program.edit)에게는 열린다. 그 밖에는 없는 것처럼 404다
+    fun opensTo(programView: ProgramView, viewer: User?): Boolean = programView.viewable ||
+        authorityService.isAdmin(viewer) ||
+        (
+            viewer != null &&
+                authorityService.allows(viewer, Permission.PROGRAM_EDIT, Scope.program(programView.program.id))
+            )
 
     // ids 가운데 있는 프로그램을 응답 모양(조직 사슬·태그·활동 개수)으로 id로 찾게 둔다. 활동 목록·상세가 쪽마다 한 번 부른다.
     // now는 활동의 모집 상태를 정한 시각과 같게 부르는 쪽이 넘긴다. 없는 id는 빠진다

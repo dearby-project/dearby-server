@@ -59,7 +59,8 @@
 
 * 조직이 여는 프로그램(지금까지의 모든 프로그램)은 `organizationId` · `organization`이 그대로 있고 `host`는 그 조직의 요약이다. 기존 응답의 칸은 바뀌지 않고 `host`만 더해진다.
 * 사용자가 연 프로그램은 `organizationId: null`, `organization: null`, `host.type: USER`다. 앱이 `organization`을 옵셔널로 읽게 바뀐 뒤에 이 프로그램이 공개 목록에 나온다(iOS #74 · Android #76).
-* 연 사람이 탈퇴하면 그 프로그램은 공개 조회에서 빠진다(아래 "공개 범위와 숨김"). 운영자 조회에서는 `host`가 null이다.
+* 연 사람이 탈퇴하면(또는 프로필이 없으면) 그 프로그램은 공개 조회에서 빠진다(아래 "공개 범위와 숨김"). 그래도 그 프로그램이 보이는 곳(운영자 · 운영하는 사람의 조회, 담은 사람의 내 활동 · 프로필 활동, 내 프로그램)에서는 `host`가 null이다. 화면은 `host`를 null일 수 있게 읽는다.
+* `name`은 프로필 이름이고, 프로필 이름이 비었으면 핸들이다.
 * 시안의 "작성자"(개설자 줄의 역할 · 확인 표시)는 이력(#101)이 생긴 뒤 `host`에 칸을 더한다. 지금은 없다(무소속과 같다).
 
 ## 사용자가 여는 프로그램
@@ -77,6 +78,8 @@
 * 새 회차는 서버 복제 없이 클라이언트가 받은 활동에서 id를 빼고 이름 · 일정을 바꿔 `POST /v1/activities`로 만든다.
 * 이슈 본문의 "연관 프로그램"과 시안의 "작성자"(내 이력의 역할)는 이번 범위 밖이다(이력 #101 뒤).
 * 남용 대비는 운영자 숨김만으로 시작한다(사용자당 개설 수 제한 없음, 조율 세션 답 4).
+* 운영자가 `organizationId` 없이 만들면 운영자 본인이 연 사용자 프로그램이 된다(host는 운영자의 프로필, 개설자 역할은 붙지 않는다: 운영자는 체계 밖이다. 프로필이 없으면 409 `PROFILE_REQUIRED`). 조직 프로그램을 만들 때 `organizationId`를 빠뜨리지 않는다.
+* 소개 세 칸과 `tagIds`의 목록 안에 null을 넣으면 400이다.
 
 ## 공개 범위와 숨김
 
@@ -92,12 +95,13 @@
 | --- | --- | --- | --- |
 | `GET /v1/programs`, `GET /v1/organizations/{id}/programs`(목록 · `totalCount` · 조직의 `activityCounts`) | 나온다 | 빠진다 | 빠진다 |
 | `GET /v1/activities`(홈, `programId` 없이) | 나온다 | 빠진다 | 빠진다 |
-| `GET /v1/programs/{id}`, `GET /v1/activities?programId=`, `GET /v1/programs/{id}/activities`, `GET /v1/activities/{id}` | 열린다 | 열린다 | 404(운영자 토큰이면 `GET /v1/programs/{id}`만 열린다) |
+| `GET /v1/programs/{id}`, `GET /v1/activities?programId=`, `GET /v1/programs/{id}/activities`, `GET /v1/activities/{id}` | 열린다 | 열린다 | 404. 운영자와 그 프로그램을 운영하는 사람(`program.edit`, 개설자 포함)의 토큰이면 열린다 |
 | 내 활동 · 프로필 활동 · 내 프로그램(`GET /v1/my-programs`) | 나온다 | 나온다 | 나온다(본인 기록은 거르지 않는다) |
 
 * 규칙의 기준은 `ProgramView.viewable`(Kotlin)이고 목록 · 개수의 SQL은 `adaptor/persistence/ProgramListing.kt`가 같은 규칙을 한 벌 더 둔다. 바꿀 때는 둘을 함께 바꾼다.
 * "연 사람 탈퇴"는 연 사람의 계정이 탈퇴했거나 프로필이 없는 것이다(`host`를 만들 수 없다).
-* 숨긴 프로그램도 개설자는 고치고 활동을 만들 수 있다(권한 판정은 공개 여부를 보지 않는다).
+* 숨긴 프로그램도 개설자는 보고 고치고 활동을 만들 수 있다(권한 판정은 공개 여부를 보지 않는다).
+* 참가 기록 쓰기(내 활동 담기 · 단계 기록)는 공개 규칙을 보지 않는다: 숨긴 프로그램의 활동도 id를 알면 담을 수 있다(본인 기록이고 다른 사람에게 보이지 않는다). 앱 참여 신청(다음 PR)은 열리는 프로그램만 받는다.
 
 ## 종류
 

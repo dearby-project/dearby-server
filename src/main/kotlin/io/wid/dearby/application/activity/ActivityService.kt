@@ -4,6 +4,7 @@ import io.wid.dearby.application.activity.required.ActivityRepository
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.program.ProgramService
+import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
@@ -53,10 +54,11 @@ class ActivityService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): ActivityView {
+    fun get(id: ActivityId, viewer: User? = null): ActivityView {
         val activityView = view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
-        // 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 없는 것처럼(#117). 링크 공개(LINK_ONLY)는 열린다
-        if (!activityView.program.viewable) throw notFound(id)
+        // 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 없는 것처럼(#117). 링크 공개(LINK_ONLY)는 열리고,
+        // 운영자와 그 프로그램을 운영하는 사람에게는 늘 열린다(ProgramService.opensTo)
+        if (!programService.opensTo(activityView.program, viewer)) throw notFound(id)
         return activityView
     }
 
@@ -93,15 +95,19 @@ class ActivityService(
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun browse(status: RecruitmentStatus?, programId: ProgramId?, page: Int, size: Int): ActivitySummaryPage {
+    fun browse(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        page: Int,
+        size: Int,
+        viewer: User? = null,
+    ): ActivitySummaryPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
+        // 프로그램 화면(programId)은 그 프로그램이 viewer에게 열려야 한다. 열리면 그 활동을 공개 규칙 없이 준다
+        programId?.let { requireOpens(it, viewer, now) }
         val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
-        // 쪽의 프로그램과 거르는 프로그램을 한 번에 읽는다. 거르는 프로그램이 없으면 쪽은 비어 있다
-        val programs = programService.find(summaries.map { it.programId } + listOfNotNull(programId), now)
-        if (programId != null && programs[programId]?.viewable != true) {
-            throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
-        }
+        val programs = programService.find(summaries.map { it.programId }, now)
         return ActivitySummaryPage(
             summaries.map {
                 ActivitySummaryView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
@@ -117,11 +123,10 @@ class ActivityService(
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun listByProgram(programId: ProgramId, page: Int, size: Int): ActivityPage {
+    fun listByProgram(programId: ProgramId, page: Int, size: Int, viewer: User? = null): ActivityPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
-        val program = programService.find(listOf(programId), now)[programId]?.takeIf { it.viewable }
-            ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
+        val program = requireOpens(programId, viewer, now)
         return ActivityPage(
             activityRepository.findPage(programId, offset, size).map {
                 ActivityView(it, program, it.recruitmentStatus(now))
@@ -237,6 +242,11 @@ class ActivityService(
         if (activity != current) activityRepository.update(activity, now())
         return view(activity)
     }
+
+    // 그 프로그램이 viewer에게 열리면 그 프로그램, 아니면(없는 프로그램 포함) 404
+    private fun requireOpens(programId: ProgramId, viewer: User?, now: LocalDateTime): ProgramView =
+        programService.find(listOf(programId), now)[programId]?.takeIf { programService.opensTo(it, viewer) }
+            ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
 
     // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
     private fun schedules(drafts: List<ScheduleDraft>, current: List<Schedule>): List<Schedule> {

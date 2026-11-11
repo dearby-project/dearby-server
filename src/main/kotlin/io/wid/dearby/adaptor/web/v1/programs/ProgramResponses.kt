@@ -35,9 +35,9 @@ data class ProgramResponse(
     val organization: ProgramOrganizationResponse?, // 사용자가 연 프로그램이면 null(#117). 여는 쪽은 host로 그린다
     val activityCounts: ActivityCountsResponse,
     val latestActivityDate: LocalDate?,
-    val host: ProgramHostResponse?, // 여는 쪽(#117). 연 사람이 탈퇴한 프로그램(공개 조회에 안 나온다)만 null
+    val host: ProgramHostResponse?, // 여는 쪽(#117). 연 사람이 탈퇴했거나 프로필이 없으면 null(공개 조회에는 그런 프로그램이 없다)
     val visibility: ProgramVisibility,
-    val hiddenAt: OffsetDateTime?, // 운영자가 숨긴 시각. 공개 조회에는 숨긴 프로그램이 나오지 않으므로 운영자 · 개설자만 값을 본다
+    val hiddenAt: OffsetDateTime?, // 운영자가 숨긴 시각. 공개 조회에는 숨긴 프로그램이 없고, 운영자 · 운영하는 사람과 내 활동 · 프로필에 담은 사람이 값을 본다
     val recommendedFor: List<String>,
     val goodToKnow: List<String>,
     val takeaways: List<String>,
