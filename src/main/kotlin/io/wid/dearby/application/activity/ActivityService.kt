@@ -1,6 +1,7 @@
 package io.wid.dearby.application.activity
 
 import io.wid.dearby.application.activity.required.ActivityRepository
+import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -34,7 +35,11 @@ import java.util.UUID
 // 조회는 활동, 일정, 상태 선택지, 프로그램·조직·태그·개수를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
 // 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다
 @Service
-class ActivityService(private val activityRepository: ActivityRepository, private val programService: ProgramService) {
+class ActivityService(
+    private val activityRepository: ActivityRepository,
+    private val programService: ProgramService,
+    private val recordedOptions: RecordedOptions,
+) {
 
     /**
      * id로 찾은 활동과 그 프로그램, 지금의 모집 상태.
@@ -42,7 +47,33 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): ActivityView = view(activityRepository.findById(id) ?: throw notFound(id))
+    fun get(id: ActivityId): ActivityView =
+        view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+
+    // ids 가운데 있는 활동을 응답 모양(프로그램·모집 상태)으로 id로 찾게 둔다. 내 활동 목록(#104)이 담은 활동을 한 번에 읽는다.
+    // now는 내 활동의 상태를 정한 시각과 같게 부르는 쪽이 넘긴다(서울 시각, 분까지). 없는 id는 빠진다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun find(ids: Collection<ActivityId>, now: LocalDateTime): Map<ActivityId, ActivityView> {
+        val activities = activityRepository.findByIds(ids.distinct())
+        val programs = programService.find(activities.map { it.programId }, now)
+        return activities.associate {
+            it.id to ActivityView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+        }
+    }
+
+    /**
+     * 사용자 기록(내 활동, #104)을 쓰기 전에 부른다: 활동 행을 잠그고(key share) 읽는다. 부른 쪽의 트랜잭션이 끝날 때까지 이 활동의
+     * 고치기·지우기가 기다리므로 읽은 일정·선택지·항목으로 검증하고 저장해도 그 사이에 지워지지 않는다. 사용자끼리는 서로 막지 않는다.
+     * 관리자 고치기와 같은 순서(활동 행 먼저)로 잡아 서로 맞물리지 않게 한다.
+     * @throws NotFoundException 없는 활동일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForRecord(id: ActivityId): Activity = activityRepository.findForKeyShare(id) ?: throw notFound(id)
+
+    // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
+    @Transactional(readOnly = true)
+    fun findIdBySchedule(scheduleId: ScheduleId): ActivityId? = activityRepository.findIdBySchedule(scheduleId)
 
     /**
      * 공개 목록(#97, docs/api/activity.md "공개 목록"): 모집 상태가 status인 활동(null이면 OPEN → UPCOMING → CLOSED를 이어서)의
@@ -126,7 +157,8 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      * 구분 묶음·항목·항목 일정도 같다(id는 원래 있던 부모 안에서만 찾는다).
      * @throws NotFoundException 없는 활동일 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 이 활동에 없는 일정·선택지·묶음·항목 id를 보냈을 때, 프로그램이 없을 때
-     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN)
+     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN), 사용자 단계 기록이 고른 일정을
+     *   지울 때(SCHEDULE_IN_USE), 고른 선택지를 지우거나 종류를 바꿀 때(STATUS_OPTION_IN_USE, Activity.requireKeepsRecorded)
      */
     @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
@@ -149,15 +181,18 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
                 trackGroups = trackGroups(trackGroups, current.trackGroups, baseSchedules),
             )
         }
+        // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
+        current.requireKeepsRecorded(activity, recordedOptions.find(current.allSchedules().map { it.id }))
         activityRepository.update(activity, now())
         return view(activity)
     }
 
     /**
-     * 활동을 지운다. 일정과 상태 선택지도 함께 지워진다.
+     * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다.
      * @throws NotFoundException 없는 활동일 때
+     * @throws ConflictException 그 활동의 참가 기록이 있을 때(HAS_PARTICIPATIONS, #104)
      */
-    @Throws(NotFoundException::class)
+    @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: ActivityId) {
         if (!activityRepository.delete(id)) throw notFound(id)

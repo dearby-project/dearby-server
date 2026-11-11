@@ -86,6 +86,29 @@ data class ActivitySummaryResponse(
     val program: ProgramResponse,
 ) {
     companion object {
+        // 활동 하나를 목록 행의 모양으로 줄인다(내 활동 응답의 activity, #104)
+        fun from(view: ActivityView) = with(view.activity) {
+            ActivitySummaryResponse(
+                id = id,
+                programId = programId,
+                name = name,
+                recruitment = MomentRangeResponse.from(recruitment),
+                period = MomentRangeResponse.from(period),
+                place = place,
+                trackGroups = trackGroups.map { group ->
+                    TrackGroupSummaryResponse(
+                        group.id,
+                        group.label,
+                        group.name,
+                        group.icon,
+                        group.tracks.map { TrackSummary(it.id, it.name, it.overrides.place) },
+                    )
+                },
+                recruitmentStatus = view.recruitmentStatus,
+                program = ProgramResponse.from(view.program),
+            )
+        }
+
         fun from(view: ActivitySummaryView) = with(view.activity) {
             ActivitySummaryResponse(
                 id = id,

@@ -1,11 +1,12 @@
 package io.wid.dearby.domain.activity
 
+import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.program.ProgramId
 
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
 // 한 방향) 종류·태그·커버는 그 프로그램의 것을 쓴다. 모집 중·모집 예정 같은 상태는 값으로 두지 않는다(기간과 지금 시각으로 정한다).
 // 일정(schedules)은 보여 줄 순서대로 든다. 구분(trackGroups, 캠퍼스·트랙)의 항목은 이 값들을 기본값으로 삼아 덮어쓴다(#96).
-// 고른 항목으로 최종 값을 정하는 해석은 앱이 한다(docs/api/activity.md "해석 규칙"). 서버는 저장과 충돌 경고만 한다.
+// 고른 항목으로 최종 값을 정하는 해석(docs/api/activity.md "해석 규칙")은 앱이 각자 하고, 서버도 같은 규칙을 resolve에 한 벌 둔다(#104).
 // 불변이고 바꾸기는 메서드가 새 활동으로 돌려준다(#35). 칸 규칙은 init이 보므로 copy로도 어길 수 없다.
 // 저장된 행을 읽을 때도 같은 init을 거친다: 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행은 조회가 400이 된다)
 data class Activity(
@@ -44,7 +45,7 @@ data class Activity(
         val tracks = trackGroups.flatMap { it.tracks }
         requireValid(isDistinct(trackGroups.map { it.id } + tracks.map { it.id }), "trackGroups")
         // 기본 일정과 항목 일정은 한 표에 있어 id가 서로 겹칠 수 없다. 선택지도 같다
-        val allSchedules = schedules + tracks.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+        val allSchedules = allSchedules()
         requireValid(isDistinct(allSchedules.map { it.id }), "schedules")
         requireValid(isDistinct(allSchedules.flatMap { schedule -> schedule.statusOptions.map { it.id } }), "schedules")
         // 항목 일정이 대신하는 것은 이 활동의 기본 일정이다
@@ -53,6 +54,38 @@ data class Activity(
             tracks.all { track -> track.overrides.schedules.all { it.replaces == null || it.replaces in baseIds } },
             "trackGroups.tracks.overrides.schedules.replaces",
         )
+    }
+
+    // 기본 일정과 항목 일정 모두(기본 일정 순서, 그다음 묶음·항목 순서)
+    fun allSchedules(): List<Schedule> =
+        schedules + trackGroups.flatMap { it.tracks }.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+
+    /**
+     * 고친 활동(edited)이 사용자가 고른 일정·선택지를 지키는지 본다(2026-11-11 사용자 결정). recorded는 사용자 단계 기록이 고른
+     * 선택지 id를 일정마다 모은 것이다(참가 기록, docs/api/participation.md). 고른 사람이 있는 일정은 지울 수 없고, 고른 사람이 있는
+     * 선택지는 지우거나 종류를 바꿀 수 없다. 이름(label)과 일정의 제목·날짜는 바꿀 수 있다(기록에 그대로 보인다).
+     * 한 번에 하나만 알린다: 이 활동의 일정 순서로 처음 걸린 것
+     * @throws ConflictException 고른 사람이 있는 일정을 지울 때(SCHEDULE_IN_USE), 선택지를 지우거나 종류를 바꿀 때(STATUS_OPTION_IN_USE)
+     */
+    @Throws(ConflictException::class)
+    fun requireKeepsRecorded(edited: Activity, recorded: Map<ScheduleId, Set<StatusOptionId>>) {
+        val after = edited.allSchedules().associateBy { it.id }
+        allSchedules().filter { it.id in recorded }.forEach { before ->
+            val schedule = after[before.id] ?: throw ConflictException(
+                "고른 사람이 있는 일정은 지울 수 없습니다: ${before.id}",
+                "Schedule in use: ${before.id}",
+                "SCHEDULE_IN_USE",
+            )
+            before.statusOptions.filter { it.id in recorded.getValue(before.id) }.forEach { option ->
+                if (schedule.statusOptions.none { it.id == option.id && it.kind == option.kind }) {
+                    throw ConflictException(
+                        "고른 사람이 있는 상태 선택지는 지우거나 종류를 바꿀 수 없습니다: ${option.id}",
+                        "Status option in use: ${option.id}",
+                        "STATUS_OPTION_IN_USE",
+                    )
+                }
+            }
+        }
     }
 
     // 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(시안: 어드민 저장 때 충돌 경고). 저장은 막지 않는다.
@@ -68,6 +101,29 @@ data class Activity(
         val groups = trackGroups.filter { group -> group.tracks.any(overrides) }
         if (groups.size < 2) return null
         return TrackConflict(field, replaces, groups.flatMap { group -> group.tracks.filter(overrides).map { it.id } })
+    }
+
+    // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙", 앱과 같은 규칙을 서버에 한 벌 둔다: 내 활동, 캘린더 피드, 알림).
+    // trackIds 가운데 이 활동에 없는 id는 고르지 않은 것으로 보고, 한 묶음의 항목이 둘 이상이면 그 묶음의 항목 순서로 처음 것만 고른 것으로 본다.
+    // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 기본 일정의 순서대로, 그 일정을 대신하는
+    // 일정을 가진 마지막 항목의 것으로 바꾸고(진 항목의 대신하는 일정은 버린다), 고른 항목들의 더하는 일정을 묶음 순서대로 뒤에 붙인다
+    fun resolve(trackIds: Collection<TrackId>): ResolvedActivity {
+        val ids = trackIds.toSet()
+        val chosen = trackGroups.mapNotNull { group -> group.tracks.firstOrNull { it.id in ids } }
+        val overrides = chosen.map { it.overrides }
+        val replaced = schedules.flatMap { base ->
+            overrides.lastOrNull { it.replacing(base.id).isNotEmpty() }?.replacing(base.id) ?: listOf(base)
+        }
+        val added = overrides.flatMap { it.schedules.filter { schedule -> schedule.replaces == null } }
+        return ResolvedActivity(
+            tracks = chosen,
+            place = overrides.mapNotNull { it.place }.lastOrNull() ?: place,
+            eligibility = overrides.mapNotNull { it.eligibility }.lastOrNull() ?: eligibility,
+            fee = overrides.mapNotNull { it.fee }.lastOrNull() ?: fee,
+            benefits = overrides.mapNotNull { it.benefits }.lastOrNull() ?: benefits,
+            period = overrides.mapNotNull { it.period }.lastOrNull() ?: period,
+            schedules = replaced + added.map { it.schedule },
+        )
     }
 
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.

@@ -40,6 +40,7 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.TableField
 import org.jooq.impl.DSL.case_
+import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.select
 import org.springframework.dao.DataIntegrityViolationException
@@ -58,11 +59,24 @@ import java.util.UUID
 @Repository
 class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepository {
 
-    override fun findById(id: ActivityId): Activity? =
-        activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).fetch()).singleOrNull()
+    override fun findByIds(ids: Collection<ActivityId>): List<Activity> =
+        activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.`in`(ids)).fetch())
 
     override fun findForUpdate(id: ActivityId): Activity? =
         activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forUpdate().fetch()).singleOrNull()
+
+    override fun findForKeyShare(id: ActivityId): Activity? =
+        activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forKeyShare().fetch()).singleOrNull()
+
+    // 기본 일정은 activity_id로, 항목 일정은 항목 → 묶음으로 활동을 찾는다
+    override fun findIdBySchedule(scheduleId: ScheduleId): ActivityId? = dslContext
+        .select(coalesce(ACTIVITY_SCHEDULES.ACTIVITY_ID, ACTIVITY_TRACK_GROUPS.ACTIVITY_ID))
+        .from(ACTIVITY_SCHEDULES)
+        .leftJoin(ACTIVITY_TRACKS).on(ACTIVITY_TRACKS.ID.eq(ACTIVITY_SCHEDULES.TRACK_ID))
+        .leftJoin(ACTIVITY_TRACK_GROUPS).on(ACTIVITY_TRACK_GROUPS.ID.eq(ACTIVITY_TRACKS.GROUP_ID))
+        .where(ACTIVITY_SCHEDULES.ID.eq(scheduleId))
+        .fetchOne()
+        ?.value1()
 
     // 만든 시각이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다
     override fun findPage(programId: ProgramId, offset: Long, limit: Int): List<Activity> = activities(
@@ -222,8 +236,17 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         }
     }
 
-    override fun delete(id: ActivityId): Boolean =
+    // 참가 기록이 있으면(activity_participations의 외래 키, #104) 지우지 않는다. 그 외래 키의 이름만 알고 참가 도메인은 모른다
+    override fun delete(id: ActivityId): Boolean = try {
         dslContext.deleteFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).execute() == 1
+    } catch (e: DataIntegrityViolationException) {
+        if (constraintOf(e) != PARTICIPATION_KEY) throw e
+        throw ConflictException(
+            "이 활동을 담은 사용자가 있어 지울 수 없습니다",
+            "Activity has participations: $id",
+            "HAS_PARTICIPATIONS",
+        )
+    }
 
     // 활동 행들의 묶음·항목·일정·선택지를 표마다 한 번씩 읽어 보낸 순서(position)대로 얹는다. 활동 행의 순서는 그대로 둔다.
     // 딸린 표는 활동 id만 바인드하고 그 아래(묶음 → 항목 → 일정 → 선택지)는 하위 질의로 찾는다: 앞 표에서 읽은 id 목록을 다음 표의
@@ -438,6 +461,19 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 "ACTIVITY_NAME_TAKEN",
             )
 
+            // 사용자 단계 기록의 외래 키(#104, 지우기를 막는다). 서비스가 먼저 보므로 여기 오는 일은 드물다
+            RECORDED_SCHEDULE_KEY -> ConflictException(
+                "고른 사람이 있는 일정은 지울 수 없습니다",
+                "Schedule in use: ${activity.id}",
+                "SCHEDULE_IN_USE",
+            )
+
+            RECORDED_OPTION_KEY -> ConflictException(
+                "고른 사람이 있는 상태 선택지는 지우거나 종류를 바꿀 수 없습니다",
+                "Status option in use: ${activity.id}",
+                "STATUS_OPTION_IN_USE",
+            )
+
             else -> e
         }
     }
@@ -510,5 +546,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private companion object {
         const val PROGRAM_KEY = "activities_program_id_fkey"
         const val NAME_KEY = "activities_program_name_key"
+        const val PARTICIPATION_KEY = "activity_participations_activity_id_fkey"
+        const val RECORDED_SCHEDULE_KEY = "activity_participation_stage_records_schedule_id_fkey"
+        const val RECORDED_OPTION_KEY = "activity_participation_stage_records_status_option_id_fkey"
     }
 }
