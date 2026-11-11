@@ -93,7 +93,7 @@ dearby:
   # 이메일 인증 메일(docs/api/email-verification.md "설정"). 보내는 사람과 메일 링크가 여는 웹 주소. 둘 가운데 하나라도 비면 인증 요청만 503 EMAIL_DISABLED
   email:
     from: ${MAIL_FROM:} # "Dearby <주소>"처럼 표시 이름을 붙여도 된다. 구글 SMTP는 로그인한 계정이나 등록한 별칭 주소만 보낸 사람으로 쓴다
-    web-origin: ${DEARBY_WEB_ORIGIN:} # 이 뒤에 /verify-email?token=을 붙인다(운영 https://dearby.wid.io.kr)
+    web-origin: ${DEARBY_WEB_ORIGIN:} # 이 뒤에 /verify-email#token=을 붙인다(운영 https://dearby.wid.io.kr)
   # 파일 저장소(docs/api/uploads.md). 개발·운영 모두 AWS S3이고 버킷을 나눈다(README "파일 저장소(AWS S3)"). S3 호환 저장소도 이 값만 바꿔 끼운다.
   # 버킷·키·공개 주소 가운데 하나라도 비어 있으면 업로드 경로만 503 STORAGE_DISABLED이고 서버는 그대로 뜬다
   storage:

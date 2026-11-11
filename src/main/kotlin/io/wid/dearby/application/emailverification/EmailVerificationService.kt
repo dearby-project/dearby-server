@@ -55,7 +55,7 @@ class EmailVerificationService(
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND). 탈퇴한 계정도 같다
      * @throws ServiceUnavailableException 메일 발송 설정이 없을 때(EMAIL_DISABLED)
      * @throws ConflictException 지금 이메일과 같은 주소이고 이미 인증됐을 때(EMAIL_ALREADY_VERIFIED)
-     * @throws TooManyRequestsException 다시 보내기 간격·사용자 시간당·주소 하루 횟수를 넘었을 때(EMAIL_VERIFICATION_RATE_LIMITED)
+     * @throws TooManyRequestsException 다시 보내기 간격·사용자 하루·주소 하루 횟수를 넘었을 때(EMAIL_VERIFICATION_RATE_LIMITED)
      * @throws UpstreamFailedException 메일 서버가 받지 않았을 때(요청은 남아 횟수에 든다)
      */
     @Throws(
@@ -182,7 +182,7 @@ class EmailVerificationService(
         return profileService.verifyEmail(emailVerification.userId, emailVerification.email)
     }
 
-    // 다시 보내기 60초, 사용자마다 1시간 5번, 받는 주소마다(사용자 무관, EmailVerification.rateKey로 같은 메일함을 묶는다) 하루 10번. 무효·사용한 요청도 센다.
+    // 다시 보내기 60초, 사용자마다 하루 5번, 받는 주소마다(사용자 무관, EmailVerification.rateKey로 같은 메일함을 묶는다) 하루 10번. 무효·사용한 요청도 센다.
     // 걸리면 다시 할 수 있을 때까지 남은 시간을 함께 준다
     private fun checkRate(userId: UserId, address: String, at: OffsetDateTime) {
         val byUser = emailVerificationRepository.requestTimesByUserSince(userId, at - USER_WINDOW)
@@ -190,7 +190,7 @@ class EmailVerificationService(
             EmailVerification.rateKey(address),
             at - EMAIL_WINDOW,
         )
-        // 걸린 제한마다 다시 할 수 있는 시각을 구해 가장 늦은 것을 알린다(60초 뒤 다시 해도 시간당 제한에 또 걸리지 않게)
+        // 걸린 제한마다 다시 할 수 있는 시각을 구해 가장 늦은 것을 알린다(60초 뒤 다시 해도 하루 제한에 또 걸리지 않게)
         val openAt = listOfNotNull(
             byUser.lastOrNull()?.plus(RESEND_INTERVAL),
             byUser.getOrNull(byUser.size - USER_LIMIT)?.plus(USER_WINDOW),
@@ -229,7 +229,7 @@ class EmailVerificationService(
 
     private companion object {
         val RESEND_INTERVAL: Duration = Duration.ofSeconds(60)
-        val USER_WINDOW: Duration = Duration.ofHours(1)
+        val USER_WINDOW: Duration = Retention.EMAIL_VERIFICATION // 하루. 파기 기간보다 길 수 없다(EMAIL_WINDOW와 같다)
         const val USER_LIMIT = 5
         val EMAIL_WINDOW: Duration = Retention.EMAIL_VERIFICATION // 파기 기간과 같아야 한다(그보다 길면 지운 요청을 세지 못한다)
         const val EMAIL_LIMIT = 10

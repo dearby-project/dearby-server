@@ -7,12 +7,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties("dearby.email")
 data class EmailProperties(
     val from: String? = null, // 보내는 사람(MAIL_FROM). "Dearby <주소>"처럼 표시 이름을 붙여도 된다
-    val webOrigin: String? = null, // 메일 링크가 여는 웹 주소(DEARBY_WEB_ORIGIN). 이 뒤에 /verify-email?token=을 붙인다
+    val webOrigin: String? = null, // 메일 링크가 여는 웹 주소(DEARBY_WEB_ORIGIN). 이 뒤에 /verify-email#token=을 붙인다
 ) {
     private val origin: String? get() = webOrigin?.trim()?.trimEnd('/')?.ifEmpty { null }
 
     fun hasWebOrigin(): Boolean = origin != null
 
-    // 메일 링크(웹 /verify-email 페이지). 웹 주소가 없으면 null
-    fun verifyLink(token: String): String? = origin?.let { "$it/verify-email?token=$token" }
+    // 메일 링크(웹 /verify-email 페이지). 토큰은 조각(#)에 두어 웹 서버 접근 로그에 남지 않게 한다. 웹 주소가 없으면 null
+    fun verifyLink(token: String): String? = origin?.let { "$it/verify-email#token=$token" }
 }

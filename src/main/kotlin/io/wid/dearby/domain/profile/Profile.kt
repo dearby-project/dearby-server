@@ -86,13 +86,14 @@ data class Profile(
     }
 
     /**
-     * 이메일을 인증한 주소로 바꾼 프로필(#163): 인증됨으로 표시하고 공개 여부는 지금 이메일의 것을 잇는다(없었으면 비공개).
+     * 이메일을 인증한 주소로 바꾼 프로필(#163): 인증됨으로 표시하고 비공개로 시작한다(2026-11-11 결정: 남이 넣은 주소를 주인이 링크로 인증해도 공개되지 않게).
+     * 사용자가 고치기로 공개를 켠다.
      * 인증 요청과 확인은 application이 끝내고 주소만 넘긴다.
      * @throws InvalidInputException 주소가 형식에 맞지 않을 때
      */
     @Throws(InvalidInputException::class)
     fun verifyEmail(email: String): Profile {
-        val verified = Contact.verifiedEmail(email, isPublic = contact(ContactType.EMAIL)?.isPublic ?: false)
+        val verified = Contact.verifiedEmail(email, isPublic = false)
         return copy(contacts = (contacts.filter { it.type != ContactType.EMAIL } + verified).sortedBy { it.type })
     }
 
