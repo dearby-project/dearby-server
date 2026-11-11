@@ -73,24 +73,25 @@ object OrganizationSources {
         return MedicalSchools(keys(rows), keys(rows.filter { it.first(c.FIELD)?.contains("의약") == true }))
     }
 
-    // 초중고: NEIS 학교기본정보 + 위치표준 좌표(학교ID가 NEIS 표준학교코드와 같은 행만 잇는다. 같은지 확인되지 않아 맞은 수를 로그에 남긴다)
+    // 초중고: NEIS 학교기본정보 + 위치표준 좌표. 위치표준의 학교ID(B000008365 꼴)는 NEIS 표준학교코드(7자리)와 다른 체계라(2026-11-12 실제 파일로 확인)
+    // 먼저 ID로, 안 맞으면 학교명 + 도로명 주소(띄어쓰기 · 문장부호 무시)로, 그래도 안 맞으면 학교명이 위치 파일에 하나뿐일 때만 잇는다. 맞은 수를 로그에 남긴다
     fun schools(rows: List<Map<String, String>>, locations: List<Map<String, String>>?): List<ImportedOrganization> {
         val c = ImportColumns.Neis
         val l = ImportColumns.SchoolLocation
         requireColumns("schools", rows, c.CODE, c.NAME)
         locations?.let { requireColumns("locations-file", it, l.ID, l.LATITUDE, l.LONGITUDE) }
-        val located = locations.orEmpty().mapNotNull { row -> row.first(l.ID)?.let { it to row } }.toMap()
+        val located = SchoolLocations(locations.orEmpty())
         var matched = 0
         val result = rows.mapNotNull { row ->
             val code = row.first(c.CODE) ?: return@mapNotNull null
             val name = row.first(c.NAME) ?: return@mapNotNull null
-            val location = located[code]?.also { matched++ }
+            val location = located.find(code, name, row.first(c.ROAD_ADDRESS))?.also { matched++ }
             guarded(code) {
                 ImportedOrganization(
                     identifiers = listOfNotNull(
                         OrganizationIdentifier.of(OrganizationIdentifierSource.NEIS_SCHOOL_CODE, code),
-                        location?.let {
-                            OrganizationIdentifier.of(OrganizationIdentifierSource.SCHOOL_LOCATION_ID, code)
+                        location?.first(l.ID)?.let {
+                            OrganizationIdentifier.of(OrganizationIdentifierSource.SCHOOL_LOCATION_ID, it)
                         },
                     ),
                     name = name,
@@ -275,6 +276,28 @@ object OrganizationSources {
     }
 
     // 꼭 있어야 하는 열(후보 가운데 하나)이 없거나 행이 없으면 멈춘다. 짐작한 열 이름이 틀려 모든 행을 건너뛰고 0건 성공으로 끝나지 않게
+    // 위치표준 행 찾기: 학교ID → 학교명 + 도로명 주소 → 위치 파일에 하나뿐인 학교명 순(위 schools 주석)
+    private class SchoolLocations(rows: List<Map<String, String>>) {
+        private val l = ImportColumns.SchoolLocation
+        private val byId = rows.mapNotNull { row -> row.first(l.ID)?.let { it to row } }.toMap()
+        private val byNameAndAddress = rows.mapNotNull { row ->
+            val name = row.first(l.NAME) ?: return@mapNotNull null
+            val address = row.first(l.ROAD_ADDRESS) ?: return@mapNotNull null
+            (compact(name) to compact(address)) to row
+        }.toMap()
+        private val byUniqueName = rows.groupBy { row -> row.first(l.NAME)?.let(::compact) }
+            .filterKeys { it != null }
+            .filterValues { it.size == 1 }
+            .mapValues { it.value.single() }
+
+        fun find(code: String, name: String, roadAddress: String?): Map<String, String>? = byId[code]
+            ?: roadAddress?.let { byNameAndAddress[compact(name) to compact(it)] }
+            ?: byUniqueName[compact(name)]
+
+        // 이름 · 주소를 견줄 때 띄어쓰기와 문장부호를 지운다
+        private fun compact(value: String) = value.filter(Char::isLetterOrDigit)
+    }
+
     private fun requireColumns(source: String, rows: List<Map<String, String>>, vararg columns: List<String>) {
         check(rows.isNotEmpty()) { "$source: no rows" }
         val present = rows.flatMap { it.keys }.toSet()

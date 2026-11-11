@@ -15,8 +15,8 @@ object ImportColumns {
         val ESTABLISHMENT = listOf("설립구분")
         val STATUS = listOf("학교상태")
         val HOMEPAGE = listOf("학교홈페이지", "홈페이지")
-        val ROAD_ADDRESS = listOf("도로명주소")
-        val LOT_ADDRESS = listOf("지번주소")
+        val ROAD_ADDRESS = listOf("도로명주소", "도로명 주소") // 2025-11-26 파일은 "도로명 주소"
+        val LOT_ADDRESS = listOf("지번주소", "지번 주소")
         val LATITUDE = listOf("위도")
         val LONGITUDE = listOf("경도")
     }
@@ -47,6 +47,8 @@ object ImportColumns {
     // 전국초중등학교위치표준데이터(data.go.kr 15021148, 표준데이터 CSV · XLS · JSON): 항목 이름은 표준 명세로 확인했다
     object SchoolLocation {
         val ID = listOf("학교ID")
+        val NAME = listOf("학교명")
+        val ROAD_ADDRESS = listOf("소재지도로명주소")
         val LOT_ADDRESS = listOf("소재지지번주소")
         val LATITUDE = listOf("위도")
         val LONGITUDE = listOf("경도")
