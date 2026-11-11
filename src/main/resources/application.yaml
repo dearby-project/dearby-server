@@ -25,7 +25,8 @@ spring:
       connect-timeout: 5s
       read-timeout: 10s
   # 이메일 인증 메일의 메일 서버(docs/api/email-verification.md "설정"). 운영은 구글 계정(Gmail · Google Workspace)의 smtp.gmail.com:587,
-  # STARTTLS, 앱 비밀번호다. MAIL_HOST나 MAIL_USERNAME이 비면 인증 요청만 503 EMAIL_DISABLED이고 서버는 그대로 뜬다.
+  # STARTTLS(강제, 인증서의 호스트 이름 확인), 앱 비밀번호다. MAIL_HOST·MAIL_USERNAME과 아래 dearby.email의 from·web-origin 가운데 하나라도 비면
+  # 인증 요청만 503 EMAIL_DISABLED이고 서버는 그대로 뜬다.
   # 시간 제한은 바깥 호출(위 http.clients)과 같게 연결 5초·읽기와 쓰기 10초다(밀리초)
   mail:
     host: ${MAIL_HOST:}
@@ -36,6 +37,7 @@ spring:
       "[mail.smtp.auth]": true
       "[mail.smtp.starttls.enable]": true
       "[mail.smtp.starttls.required]": true
+      "[mail.smtp.ssl.checkserveridentity]": true
       "[mail.smtp.connectiontimeout]": 5000
       "[mail.smtp.timeout]": 10000
       "[mail.smtp.writetimeout]": 10000

@@ -49,7 +49,7 @@ class EmailVerificationService(
     private val secureRandom = SecureRandom()
 
     /**
-     * 그 주소로 인증 메일(코드와 링크)을 보낸다. 그 사용자의 이전 요청은 무효가 된다. 끝나는 시각을 돌려준다.
+     * 그 주소로 인증 메일(코드와 링크)을 보낸다. 그 사용자의 이전 요청은 무효가 된다. 만든 요청(정리한 주소·끝나는 시각)을 돌려준다.
      * 순서: 주소 형식 → 프로필 → 발송 설정 → 이미 인증된 같은 주소 → 횟수 제한 → 저장(커밋) → 보내기.
      * @throws InvalidInputException 주소가 비었거나 형식에 맞지 않을 때
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND). 탈퇴한 계정도 같다
@@ -66,12 +66,12 @@ class EmailVerificationService(
         TooManyRequestsException::class,
         UpstreamFailedException::class,
     )
-    fun request(userId: UserId, email: String?, language: Language?): OffsetDateTime {
+    fun request(userId: UserId, email: String?, language: Language?): EmailVerification {
         val address = EmailVerification.requireDeliverable(
             Contact.entered(ContactType.EMAIL, email, isPublic = false).value,
         )
         val profile = profileService.myProfile(userId).profile
-        if (!verificationMailer.enabled) throw disabled()
+        if (!verificationMailer.enabled) throw EmailVerificationErrors.disabled()
         val current = profile.contact(ContactType.EMAIL)
         if (current != null && current.isVerified && current.value == address) {
             throw ConflictException(
@@ -102,7 +102,7 @@ class EmailVerificationService(
         verificationMailer.send(
             VerificationMail(address, profile.handle, code, token, emailVerification.expiresAt, language),
         )
-        return emailVerification.expiresAt
+        return emailVerification
     }
 
     /**
@@ -161,6 +161,7 @@ class EmailVerificationService(
                 try {
                     verify(emailVerification, now())
                 } catch (_: NotFoundException) {
+                    // 꼭 다시 던진다: ProfileService.verifyEmail이 이 트랜잭션에 rollback-only를 찍어 정상으로 끝내면 커밋에서 500이 된다
                     throw EmailVerificationErrors.expired(emailVerification.id)
                 }
                 masked(emailVerification.email)
@@ -185,19 +186,17 @@ class EmailVerificationService(
     // 걸리면 다시 할 수 있을 때까지 남은 시간을 함께 준다
     private fun checkRate(userId: UserId, address: String, at: OffsetDateTime) {
         val byUser = emailVerificationRepository.requestTimesByUserSince(userId, at - USER_WINDOW)
-        byUser.lastOrNull()?.let { last ->
-            if (last + RESEND_INTERVAL >
-                at
-            ) {
-                throw rateLimited(last + RESEND_INTERVAL, at)
-            }
-        }
-        if (byUser.size >= USER_LIMIT) throw rateLimited(byUser[byUser.size - USER_LIMIT] + USER_WINDOW, at)
         val byEmail = emailVerificationRepository.requestTimesByEmailKeySince(
             EmailVerification.rateKey(address),
             at - EMAIL_WINDOW,
         )
-        if (byEmail.size >= EMAIL_LIMIT) throw rateLimited(byEmail[byEmail.size - EMAIL_LIMIT] + EMAIL_WINDOW, at)
+        // 걸린 제한마다 다시 할 수 있는 시각을 구해 가장 늦은 것을 알린다(60초 뒤 다시 해도 시간당 제한에 또 걸리지 않게)
+        val openAt = listOfNotNull(
+            byUser.lastOrNull()?.plus(RESEND_INTERVAL),
+            byUser.getOrNull(byUser.size - USER_LIMIT)?.plus(USER_WINDOW),
+            byEmail.getOrNull(byEmail.size - EMAIL_LIMIT)?.plus(EMAIL_WINDOW),
+        ).filter { it > at }.maxOrNull() ?: return
+        throw rateLimited(openAt, at)
     }
 
     private fun rateLimited(openAt: OffsetDateTime, at: OffsetDateTime) = TooManyRequestsException(
@@ -205,12 +204,6 @@ class EmailVerificationService(
         "Email verification rate limited",
         EmailVerificationErrors.RATE_LIMITED,
         Duration.between(at, openAt),
-    )
-
-    private fun disabled() = ServiceUnavailableException(
-        "지금은 인증 메일을 보낼 수 없습니다",
-        "Mail settings (MAIL_HOST·MAIL_USERNAME·MAIL_FROM) missing",
-        ServiceUnavailableException.EMAIL_DISABLED,
     )
 
     private fun newCode(): String =
@@ -238,7 +231,7 @@ class EmailVerificationService(
         val RESEND_INTERVAL: Duration = Duration.ofSeconds(60)
         val USER_WINDOW: Duration = Duration.ofHours(1)
         const val USER_LIMIT = 5
-        val EMAIL_WINDOW: Duration = Duration.ofDays(1)
+        val EMAIL_WINDOW: Duration = Retention.EMAIL_VERIFICATION // 파기 기간과 같아야 한다(그보다 길면 지운 요청을 세지 못한다)
         const val EMAIL_LIMIT = 10
         const val CODE_BOUND = 1_000_000
         const val TOKEN_BYTES = 32 // 256비트

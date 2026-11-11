@@ -8,8 +8,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class EmailProperties(
     val from: String? = null, // 보내는 사람(MAIL_FROM). "Dearby <주소>"처럼 표시 이름을 붙여도 된다
     val webOrigin: String? = null, // 메일 링크가 여는 웹 주소(DEARBY_WEB_ORIGIN). 이 뒤에 /verify-email?token=을 붙인다
-    // 로컬 개발용: 보내지 않고 링크와 코드를 서버 로그에 남긴다(application-local.yaml만 켠다. 운영 설정에는 이 키가 없다)
-    val logOnly: Boolean = false,
 ) {
     private val origin: String? get() = webOrigin?.trim()?.trimEnd('/')?.ifEmpty { null }
 

@@ -1,6 +1,7 @@
 package io.wid.dearby.domain.emailverification
 
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UserId
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -103,6 +104,13 @@ object EmailVerificationErrors {
     const val CODE_TOO_MANY_ATTEMPTS = "EMAIL_CODE_TOO_MANY_ATTEMPTS"
     const val ALREADY_VERIFIED = "EMAIL_ALREADY_VERIFIED"
     const val RATE_LIMITED = "EMAIL_VERIFICATION_RATE_LIMITED"
+
+    // 메일 발송 설정이 없다(503). 서비스와 두 발송기가 함께 쓴다
+    fun disabled() = ServiceUnavailableException(
+        "지금은 인증 메일을 보낼 수 없습니다",
+        "Mail settings (MAIL_HOST·MAIL_USERNAME·MAIL_FROM·DEARBY_WEB_ORIGIN) missing",
+        ServiceUnavailableException.EMAIL_DISABLED,
+    )
 
     // 끝났거나 이미 썼거나 무효인 요청, 없는 링크 토큰, 살아 있는 요청이 없음(400). 다시 요청한다
     fun expired(logSubject: Any) = InvalidInputException(

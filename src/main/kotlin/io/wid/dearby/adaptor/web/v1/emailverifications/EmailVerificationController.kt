@@ -36,8 +36,9 @@ class EmailVerificationController(
         user: User,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
     ): EmailVerificationResponse {
-        val expiresAt = emailVerificationService.request(user.id, request.email, preferredLanguage(acceptLanguage))
-        return EmailVerificationResponse(request.email.orEmpty().trim(), expiresAt)
+        val emailVerification =
+            emailVerificationService.request(user.id, request.email, preferredLanguage(acceptLanguage))
+        return EmailVerificationResponse(emailVerification.email, emailVerification.expiresAt)
     }
 
     // 코드로 인증한다. 성공하면 바뀐 내 프로필(GET /v1/profiles/me와 같은 모양)

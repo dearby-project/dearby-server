@@ -2,8 +2,8 @@ package io.wid.dearby.adaptor.mail
 
 import io.wid.dearby.application.emailverification.required.VerificationMail
 import io.wid.dearby.application.emailverification.required.VerificationMailer
-import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.emailverification.EmailVerificationErrors
 import jakarta.mail.MessagingException
 import jakarta.mail.internet.AddressException
 import jakarta.mail.internet.InternetAddress
@@ -42,9 +42,9 @@ class SmtpVerificationMailer(
     override val enabled: Boolean get() = mailSender != null && from != null && emailProperties.hasWebOrigin()
 
     override fun send(verificationMail: VerificationMail) {
-        val sender = mailSender ?: throw disabled()
-        val sendFrom = from ?: throw disabled()
-        val link = emailProperties.verifyLink(verificationMail.token) ?: throw disabled()
+        val sender = mailSender ?: throw EmailVerificationErrors.disabled()
+        val sendFrom = from ?: throw EmailVerificationErrors.disabled()
+        val link = emailProperties.verifyLink(verificationMail.token) ?: throw EmailVerificationErrors.disabled()
         val content = VerificationMailContent.of(verificationMail, link)
         try {
             val message = sender.createMimeMessage()
@@ -71,7 +71,7 @@ class SmtpVerificationMailer(
     private fun smtpReturnCode(e: Exception): Int? {
         val roots = if (e is MailSendException) listOf<Throwable>(e) + e.messageExceptions else listOf(e)
         return roots.asSequence()
-            .flatMap { root -> generateSequence(root) { (it as? MessagingException)?.nextException ?: it.cause } }
+            .flatMap { root -> generateSequence(root) { it.cause } }
             .firstNotNullOfOrNull(::returnCodeOf)
     }
 
@@ -90,10 +90,4 @@ class SmtpVerificationMailer(
             null
         }
     }
-
-    private fun disabled() = ServiceUnavailableException(
-        "지금은 인증 메일을 보낼 수 없습니다",
-        "Mail settings (MAIL_HOST·MAIL_USERNAME·MAIL_FROM·DEARBY_WEB_ORIGIN) missing",
-        ServiceUnavailableException.EMAIL_DISABLED,
-    )
 }

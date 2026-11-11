@@ -36,13 +36,15 @@ data class VerificationMailContent(val subject: String, val text: String, val ht
             val code = verificationMail.code
             val text = listOf(intro, "$codeLabel: $code", codeHint, "$linkHint\n$link", expiry, ignore)
                 .joinToString("\n\n")
+            val codeStyle = "font-size: 28px; letter-spacing: 4px;"
+            val codeBlock = "${esc(
+                codeLabel,
+            )}<br><strong style=\"$codeStyle\">${esc(code)}</strong><br>${esc(codeHint)}"
             val html = """
                 <!doctype html>
                 <html><body style="font-family: -apple-system, sans-serif; line-height: 1.6; color: #111;">
                 <p>${esc(intro)}</p>
-                <p>${esc(
-                codeLabel,
-            )}<br><strong style="font-size: 28px; letter-spacing: 4px;">${esc(code)}</strong><br>${esc(codeHint)}</p>
+                <p>$codeBlock</p>
                 <p>${esc(linkHint)}<br><a href="${esc(link)}">${esc(link)}</a></p>
                 <p>${esc(expiry)}</p>
                 <p style="color: #666;">${esc(ignore)}</p>

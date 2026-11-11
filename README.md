@@ -82,7 +82,7 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
 
 ### 메일 발송(구글 계정 SMTP)
 
-이메일 인증 메일([docs/api/email-verification.md](docs/api/email-verification.md))은 구글 계정(Gmail · Google Workspace)의 SMTP로 보낸다(2026-11-11 사용자 결정). 값이 비면 인증 요청만 503 `EMAIL_DISABLED`이고 서버는 뜬다. 로컬(`bootRun`, local 프로필)은 보내지 않고 링크와 코드를 서버 로그에 남긴다(`EMAIL_LOG_ONLY`, 기본 true).
+이메일 인증 메일([docs/api/email-verification.md](docs/api/email-verification.md))은 구글 계정(Gmail · Google Workspace)의 SMTP로 보낸다(2026-11-11 사용자 결정). `MAIL_HOST`·`MAIL_USERNAME`·`MAIL_FROM`·`DEARBY_WEB_ORIGIN` 가운데 하나라도 비면 인증 요청만 503 `EMAIL_DISABLED`이고 서버는 뜬다. 로컬(`bootRun`, local 프로필)은 보내지 않고 링크와 코드를 서버 로그에 남긴다(`EMAIL_LOG_ONLY`, 기본 true).
 
 | 키 | 값 |
 | --- | --- |

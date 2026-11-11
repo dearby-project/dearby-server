@@ -88,7 +88,7 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 
 * 코드와 토큰은 원문을 저장하지 않고 HMAC-SHA256 값만 둔다. HMAC 키는 새 환경 변수 없이 access token 서명 키(`JWT_KEY_PATH`의 RSA 개인키)에서 용도 문자열로 가른다(확인 기록 해시 `HmacItemKeyHasher`와 같은 방식).
 * 코드는 요청 id·사용자 id와 함께 해시한다. 6자리라 값만 해시하면 DB가 새었을 때 백만 번이면 맞춰 볼 수 있으므로, DB에 없는 서버 비밀을 섞어 DB만으로는 맞춰 볼 수 없게 한다.
-* 토큰은 그 HMAC 값으로 요청을 찾는다. 비교는 시간 차가 나지 않게 한다.
+* 토큰은 그 HMAC 값으로 DB에서 요청을 찾는다. 코드 비교는 시간 차가 나지 않게 한다(`MessageDigest.isEqual`).
 * 서명 키를 바꾸면 살아 있는 요청(10분)은 모두 맞지 않게 되어 다시 받으면 된다.
 
 ### 횟수 제한
@@ -105,6 +105,7 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 * 받는 주소는 같은 메일함으로 가는 변형을 하나로 센다: 소문자로 바꾸고, 받는 쪽 이름의 `+` 뒤를 떼고, `gmail.com`·`googlemail.com`은 점을 빼고 `gmail.com`으로 맞춘다. 저장하는 주소는 바꾸지 않는다.
 * 요청 받기를 DB 잠금 하나(`pg_advisory_xact_lock`)로 한 줄로 세운다. 동시에 보내도 넘지 않는다(같은 사용자의 동시 요청 둘은 하나가 202, 하나가 429).
 * 틀린 형식(400)·프로필 없음(404)·설정 없음(503)·이미 인증(409)은 세지 않는다.
+* 걸린 제한이 여럿이면 가장 늦게 풀리는 시각까지 남은 초를 준다.
 * 다른 사람의 주소로 보내기: 여러 계정으로 보내도 받는 주소마다 하루 10통을 넘지 않는다. 대신 누군가 그 10번을 먼저 채우면 주인도 하루 동안 그 주소로 인증 메일을 받지 못한다(감수한다).
 * 확인(코드·링크)은 횟수 제한 대신 요청마다 다섯 번 제한이 막는다. 링크 토큰은 256비트라 맞춰 볼 수 없다.
 
@@ -130,7 +131,7 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 
 ## 메일
 
-* 제목 "Dearby 이메일 인증"(영어 "Dearby email verification"). 글 본문과 HTML 본문을 함께 보낸다(multipart/alternative).
+* 제목 "Dearby 이메일 인증"(영어 "Dearby email verification"). 글 본문과 HTML 본문을 함께 보낸다(받는 쪽이 둘 가운데 하나를 고르는 multipart 메일).
 * 본문: 어느 프로필(@핸들)이 이 주소를 넣으려 하는지, 코드, 링크, 10분 동안 한 번만 쓸 수 있다는 것, 직접 요청하지 않았으면 무시하라는 것. 남이 내 주소를 자기 프로필에 넣으려 할 때 받는 사람이 알아보게 하려는 것이다.
 * 링크는 `{DEARBY_WEB_ORIGIN}/verify-email?token=…`이다.
 
@@ -143,7 +144,7 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 * 성공하면 응답의 MyProfile로 화면을 바꾼다. 다른 화면에서 메일 링크로 인증했을 수 있으니 프로필 화면에 돌아올 때 다시 불러온다.
 * 고치기가 400 `EMAIL_CHANGE_REQUIRES_VERIFICATION`이면(다른 기기에서 인증해 이메일이 바뀐 뒤 옛 값을 보낸 경우 등) 내 프로필을 다시 불러온 뒤 다시 고친다. 고치기에서는 이메일 항목을 받은 그대로(같은 값) 보내고, 바꾸기는 인증 흐름으로만 한다.
 * 이메일 연락처에 `verified`가 false면 "인증 안 됨"으로 보이고 인증 버튼을 둔다(같은 주소로 인증 요청). 인증된 연락처만 "인증됨"으로 보인다.
-* 웹 `/verify-email?token=` 페이지: 열면 바로 부르지 않고 "인증하기" 버튼을 보인다(메일 검사기가 미리 열어도 인증되지 않게). 버튼이 웹 서버를 거쳐 `POST /v1/email-verifications/confirm-link`를 부르고, 200이면 `maskedEmail`과 함께 "인증되었습니다", 400이면 "링크가 만료되었거나 이미 썼습니다. 앱에서 다시 받아 주세요"를 보인다. 페이지는 토큰이 다른 곳으로 새지 않게 `Referrer-Policy: no-referrer`를 두고, 바깥 스크립트·이미지를 싣지 않는다. 로그인은 필요 없다.
+* 웹 `/verify-email?token=` 페이지: 열면 바로 부르지 않고 "인증하기" 버튼을 보인다(메일 검사기가 미리 열어도 인증되지 않게). 버튼 위에 "메일에 적힌 프로필(@핸들)이 내 것일 때만 누르세요"를 둔다: 남이 내 주소를 자기 프로필에 넣으려 한 메일이면 누르는 순간 그 프로필에 내 주소가 인증됨으로 붙는다. 버튼이 웹 서버를 거쳐 `POST /v1/email-verifications/confirm-link`를 부르고, 200이면 `maskedEmail`과 함께 "인증되었습니다", 400이면 "링크가 만료되었거나 이미 썼습니다. 앱에서 다시 받아 주세요"를 보인다. 페이지는 토큰이 다른 곳으로 새지 않게 `Referrer-Policy: no-referrer`를 두고, 바깥 스크립트·이미지를 싣지 않는다. 로그인은 필요 없다.
 * 503 `EMAIL_DISABLED`면 이메일 바꾸기를 막고 "지금은 이메일을 바꿀 수 없습니다"를 보인다. 502면 잠시 뒤 다시 받기를 안내한다.
 
 ## 오류
@@ -184,11 +185,12 @@ GET 미리보기(`GET /v1/email-verifications/link?token=`, 버튼 전에 어느
 | `MAIL_PORT` | 포트(기본 587, STARTTLS) |
 | `MAIL_USERNAME` | 로그인할 구글 계정 주소. 비면 인증 요청이 503 |
 | `MAIL_PASSWORD` | 그 계정의 앱 비밀번호 |
-| `MAIL_FROM` | 보내는 사람. `Dearby <noreply@example.com>`처럼 표시 이름을 붙여도 된다. 비었거나 주소로 읽히지 않으면 503(기동할 때 경고) |
+| `MAIL_FROM` | 보내는 사람. `Dearby <noreply@example.com>`처럼 표시 이름을 붙여도 된다. 비었거나 주소로 읽히지 않으면 503(읽히지 않을 때만 기동할 때 경고) |
 | `DEARBY_WEB_ORIGIN` | 메일 링크가 여는 웹 주소. 운영은 `compose.prod.yaml`이 `https://dearby.wid.io.kr`로 둔다. 비면 503 |
 | `EMAIL_LOG_ONLY` | 로컬(local 프로필)에서만 읽는다. 기본 true(보내지 않고 로그에 남김) |
 
-* 접속은 Spring Boot의 메일 설정(`spring.mail.*`)이고 STARTTLS를 켜고 강제한다(`mail.smtp.starttls.required`, 서버가 STARTTLS를 주지 않으면 평문으로 내려가지 않고 실패한다). 시간 제한은 연결 5초·읽기와 쓰기 10초다.
+* 접속은 Spring Boot의 메일 설정(`spring.mail.*`)이고 STARTTLS를 켜고 강제한다(`mail.smtp.starttls.required`, 서버가 STARTTLS를 주지 않으면 평문으로 내려가지 않고 실패한다). 인증서의 호스트 이름도 확인한다(`mail.smtp.ssl.checkserveridentity`). 시간 제한은 연결 5초·읽기와 쓰기 10초다.
+* 503 조건: `MAIL_HOST`·`MAIL_USERNAME`·`MAIL_FROM`·`DEARBY_WEB_ORIGIN` 가운데 하나라도 비었거나 `MAIL_FROM`이 주소로 읽히지 않을 때.
 * 메일 실패는 모두 502다. 구글 한도 오류를 따로 나누지 않는다(실제 발송을 하지 않아 응답 코드를 확인하지 못했다).
 
 ### 운영 메모(구글 계정)

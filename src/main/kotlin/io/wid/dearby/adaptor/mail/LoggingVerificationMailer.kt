@@ -2,7 +2,7 @@ package io.wid.dearby.adaptor.mail
 
 import io.wid.dearby.application.emailverification.required.VerificationMail
 import io.wid.dearby.application.emailverification.required.VerificationMailer
-import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.emailverification.EmailVerificationErrors
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -27,11 +27,7 @@ class LoggingVerificationMailer(private val emailProperties: EmailProperties) : 
     override val enabled: Boolean get() = emailProperties.hasWebOrigin()
 
     override fun send(verificationMail: VerificationMail) {
-        val link = emailProperties.verifyLink(verificationMail.token) ?: throw ServiceUnavailableException(
-            "지금은 인증 메일을 보낼 수 없습니다",
-            "dearby.email.web-origin(DEARBY_WEB_ORIGIN) missing",
-            ServiceUnavailableException.EMAIL_DISABLED,
-        )
+        val link = emailProperties.verifyLink(verificationMail.token) ?: throw EmailVerificationErrors.disabled()
         log.info(
             "Email verification (log only) to {} for @{}: code {} link {} expires {}",
             verificationMail.to,

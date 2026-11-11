@@ -100,11 +100,8 @@ data class Profile(
     // 바꾸기), 빼면 지운다. 다른 주소이거나 없던 이메일을 넣으면 400 EMAIL_CHANGE_REQUIRES_VERIFICATION이다
     private fun requireSameEmail(entered: List<Contact>) {
         val email = entered.firstOrNull { it.type == ContactType.EMAIL } ?: return
-        if (email.value !=
-            contact(ContactType.EMAIL)?.value
-        ) {
-            throw ProfileErrors.emailChangeRequiresVerification(userId)
-        }
+        val current = contact(ContactType.EMAIL)?.value
+        if (email.value != current) throw ProfileErrors.emailChangeRequiresVerification(userId)
     }
 
     // edit와 create가 함께 쓰는 칸 합치기. 넣은 이메일이 지금 값과 같으면 인증 여부를 잇는다(새로 넣은 연락처는 인증 안 됨이다)
