@@ -5,6 +5,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
@@ -23,6 +24,7 @@ data class Participation(
     val trackIds: List<TrackId>,
     val records: List<StageRecord>,
     val savedAt: OffsetDateTime, // 처음 담은 시각
+    val application: Application? = null, // 앱 참여 활동에 한 신청(#117). null이면 본인 기록이다
 ) {
 
     // 담은 방식과 고른 구분을 통째로 바꾼다(지원함 ↔ 찜 ↔ 캘린더에만, 구분 바꾸기). 단계 기록은 그대로 둔다:
@@ -44,6 +46,14 @@ data class Participation(
         statusOptionId: StatusOptionId,
         at: OffsetDateTime,
     ): Participation {
+        // 앱 참여 활동(#117)의 참여는 개설자의 승인이 정한다. 본인 단계 기록과 섞지 않는다
+        if (activity.joining.mode != JoinMode.EXTERNAL) {
+            throw ConflictException(
+                "앱에서 참여하는 활동에는 단계 결과를 남기지 않습니다",
+                "Stage record on app join activity: $activityId",
+                "APP_JOIN_ACTIVITY",
+            )
+        }
         if (saveType != SaveType.APPLIED) {
             throw ConflictException(
                 "지원함으로 담은 활동에만 단계 결과를 남길 수 있습니다",
@@ -65,7 +75,79 @@ data class Participation(
         )
     }
 
+    /**
+     * 개설자(participant.decide)의 승인 · 거절(#117). 승인은 정원(approved: 지금 승인된 수, 이 기록 빼고)을 넘을 수 없다.
+     * 승인 ↔ 거절은 오갈 수 있고 대기로 되돌리지는 않는다.
+     * @throws ConflictException 정원이 찼을 때(FULL)
+     */
+    @Throws(ConflictException::class)
+    fun decide(
+        activity: Activity,
+        status: ApprovalStatus,
+        by: UserId,
+        at: OffsetDateTime,
+        approved: Int,
+    ): Participation {
+        val current = checkNotNull(application) { "신청이 아닌 기록" }
+        require(status != ApprovalStatus.PENDING) { "대기로는 되돌리지 않는다" }
+        if (status == current.status) return this
+        if (status == ApprovalStatus.APPROVED) requireSeat(activity, approved)
+        return copy(application = current.copy(status = status, decidedBy = by, decidedAt = at))
+    }
+
     companion object {
+        /**
+         * 앱 참여 신청(#117, POST /v1/activities/{id}/applications). current는 지금 기록(없으면 null), approved는 지금 승인된 수(이 사람 빼고).
+         * 바로 참여(INSTANT)는 정원 안이면 바로 승인, 개설자 승인(APPROVAL)은 대기다. 이미 대기 · 승인이면 고른 구분만 바꾼다.
+         * 거절된 뒤 다시 신청하면 개설자 승인은 다시 대기가 되고, 바로 참여는 받지 않는다(거절을 우회하지 않게).
+         * 담은 방식은 지원함이 된다(찜이었으면 올린다). 모집 상태는 application이 본다.
+         * @throws ConflictException 앱 참여 활동이 아닐 때(NOT_APP_JOIN), 정원이 찼을 때(FULL), 바로 참여에서 거절된 뒤(APPLICATION_REJECTED)
+         * @throws InvalidInputException 그 활동의 항목이 아닌 trackIds
+         */
+        @Throws(ConflictException::class, InvalidInputException::class)
+        fun apply(
+            current: Participation?,
+            userId: UserId,
+            activity: Activity,
+            trackIds: Collection<TrackId>,
+            at: OffsetDateTime,
+            approved: Int,
+        ): Participation {
+            val mode = activity.joining.mode
+            if (mode == JoinMode.EXTERNAL) {
+                throw ConflictException(
+                    "앱에서 참여하는 활동이 아닙니다(신청 링크로 지원해 주세요)",
+                    "Not app join: ${activity.id}",
+                    "NOT_APP_JOIN",
+                )
+            }
+            val base = (current ?: create(userId, activity, SaveType.APPLIED, trackIds, at))
+                .copy(saveType = SaveType.APPLIED, trackIds = chosen(activity, trackIds))
+            val previous = current?.application
+            if (previous != null && previous.status != ApprovalStatus.REJECTED) return base
+            if (previous != null && mode == JoinMode.INSTANT) {
+                throw ConflictException(
+                    "거절된 신청은 다시 할 수 없습니다",
+                    "Rejected instant application: ${activity.id} $userId",
+                    "APPLICATION_REJECTED",
+                )
+            }
+            val application = if (mode == JoinMode.INSTANT) {
+                requireSeat(activity, approved)
+                Application(ApprovalStatus.APPROVED, at, null, at)
+            } else {
+                Application(ApprovalStatus.PENDING, at, null, null)
+            }
+            return base.copy(application = application)
+        }
+
+        private fun requireSeat(activity: Activity, approved: Int) {
+            val capacity = activity.joining.capacity ?: return
+            if (approved >= capacity) {
+                throw ConflictException("정원이 찼습니다", "Full: ${activity.id} $approved/$capacity", "FULL")
+            }
+        }
+
         // 처음 담는 참가 기록. 시각은 application이 정한다
         @Throws(InvalidInputException::class)
         fun create(
@@ -94,6 +176,17 @@ enum class SaveType {
     BOOKMARKED, // 찜("나중에 볼게요"). 내 활동
     CALENDAR_ONLY, // 캘린더에만 추가: 내 활동에 담지 않고 캘린더 집합에만 넣었다(캘린더 피드는 뒤 이슈)
 }
+
+// 앱 참여 신청의 상태(#117). 대기 → 승인 · 거절, 승인 ↔ 거절. 바로 참여는 신청하면 바로 승인이다
+enum class ApprovalStatus { PENDING, APPROVED, REJECTED }
+
+// 신청 하나: 상태, 신청한 시각, 결정한 사람(바로 참여의 자동 승인과 결정한 사람의 계정이 지워진 경우는 null)과 시각
+data class Application(
+    val status: ApprovalStatus,
+    val appliedAt: OffsetDateTime,
+    val decidedBy: UserId?,
+    val decidedAt: OffsetDateTime?,
+)
 
 // 선발 단계 하나에 사용자가 남긴 결과: 그 일정의 상태 선택지 하나와 남긴 시각
 data class StageRecord(val scheduleId: ScheduleId, val statusOptionId: StatusOptionId, val recordedAt: OffsetDateTime)

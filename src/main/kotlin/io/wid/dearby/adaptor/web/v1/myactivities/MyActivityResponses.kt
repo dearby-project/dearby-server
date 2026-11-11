@@ -11,6 +11,7 @@ import io.wid.dearby.application.participation.ProfileActivities
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.StatusKind
+import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.EndReason
 import io.wid.dearby.domain.participation.NextEvent
 import io.wid.dearby.domain.participation.NextEventType
@@ -39,6 +40,7 @@ data class MyActivityResponse(
     val date: LocalDate,
     val resolved: ResolvedResponse,
     val activity: ActivitySummaryResponse,
+    val approvalStatus: ApprovalStatus?, // 앱 참여 신청의 상태(#117). 신청이 아닌 본인 기록이면 null
 ) {
     companion object {
         fun from(view: ParticipationView) = with(view.state) {
@@ -55,6 +57,7 @@ data class MyActivityResponse(
                 date = date,
                 resolved = ResolvedResponse.from(this),
                 activity = ActivitySummaryResponse.from(view.activity),
+                approvalStatus = view.participation.application?.status,
             )
         }
     }

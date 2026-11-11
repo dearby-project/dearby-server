@@ -22,3 +22,6 @@ enum class ParticipationSort {
     DATE, // 참여 이력(시안 ⑧-0): 날짜 오름차순
     STATUS, // 홈의 내 활동 묶음(시안 ①): 참여 중 → 대기 중 → 선발 중 → 찜 → 끝남, 같은 상태 안에서는 다음 일정이 가까운 순
 }
+
+// 신청자 한 사람과 프로필 사진의 공개 주소(#117 참가자 목록)
+data class ApplicantView(val applicant: Applicant, val imageUrl: String?)

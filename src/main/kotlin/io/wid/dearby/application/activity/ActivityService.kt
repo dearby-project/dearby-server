@@ -11,6 +11,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
@@ -41,6 +42,7 @@ import java.util.UUID
 // 조회는 활동, 일정, 상태 선택지, 프로그램·조직·태그·개수를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
 // 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다
 @Service
+@Suppress("TooManyFunctions") // 부르는 쪽의 용도마다 함수 하나다(조회 · 잠금 · 쓰기)
 class ActivityService(
     private val activityRepository: ActivityRepository,
     private val programService: ProgramService,
@@ -82,6 +84,34 @@ class ActivityService(
     @Throws(NotFoundException::class)
     @Transactional
     fun lockForRecord(id: ActivityId): Activity = activityRepository.findForKeyShare(id) ?: throw notFound(id)
+
+    /**
+     * 앱 참여 신청 · 승인 · 거절(#117) 전에 부른다: 활동 행을 잠그고(for no key update) 읽는다. 신청 · 결정끼리 차례가 정해져 정원 셈이
+     * 어긋나지 않는다. 부른 쪽이 처음부터 이 잠금으로 잡는다(key share로 잡은 뒤 올리면 교착이 날 수 있다).
+     * 그 활동의 프로그램이 viewer에게 열리지 않으면(숨김 · 연 사람 탈퇴) 없는 활동처럼 404다.
+     * @throws NotFoundException 없는 활동이거나 열리지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForApplication(id: ActivityId, viewer: User): Activity {
+        val activity = lockForJoining(id)
+        val program = programService.find(listOf(activity.programId), seoulNow()).getValue(activity.programId)
+        if (!programService.opensTo(program, viewer)) throw notFound(id)
+        return activity
+    }
+
+    /**
+     * 앱 참여 활동의 참가 기록 쓰기(결정, 앱 참여 활동의 담기) 전에 부른다: 활동 행을 lockForApplication과 같은 잠금(for no key update)으로
+     * 잡고 읽는다. 열림 판정은 하지 않는다(숨긴 프로그램에서도 운영하는 사람의 결정과 본인 기록은 된다).
+     * @throws NotFoundException 없는 활동일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForJoining(id: ActivityId): Activity = activityRepository.findForNoKeyUpdate(id) ?: throw notFound(id)
+
+    // 잠그지 않고 읽은 참여 방식(어느 잠금으로 잡을지 고르려고). 없는 활동이면 null
+    @Transactional(readOnly = true)
+    fun joinModeOf(id: ActivityId): JoinMode? = activityRepository.findByIds(listOf(id)).singleOrNull()?.joining?.mode
 
     // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
     @Transactional(readOnly = true)
@@ -189,6 +219,14 @@ class ActivityService(
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         if (activityDraft.programId != current.programId) authorityService.requireAdminToMove(user)
+        // 지원함 기록(본인 기록이나 앱 참여 신청)이 있는 활동은 참여 방식을 바꾸지 않는다(#117): 바깥 지원 기록과 앱 신청이 섞이지 않게
+        if (activityDraft.joining.mode != current.joining.mode && recordedOptions.hasApplied(id)) {
+            throw ConflictException(
+                "지원한 사람이 있는 활동은 참여 방식을 바꿀 수 없습니다",
+                "Join mode change with applications: $id",
+                "HAS_APPLICATIONS",
+            )
+        }
         val baseSchedules = schedules(activityDraft.schedules, current.schedules)
         val activity = with(activityDraft) {
             current.edit(

@@ -3,28 +3,35 @@ package io.wid.dearby.adaptor.persistence
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_STAGE_RECORDS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_TRACKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.activity.required.RecordedOptions
+import io.wid.dearby.application.participation.Applicant
 import io.wid.dearby.application.participation.required.ParticipationRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
+import io.wid.dearby.domain.participation.Application
+import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.participation.StageRecord
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL
 import org.jooq.impl.DSL.noCondition
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 // 참가 기록(activity_participations)과 고른 구분(activity_participation_tracks), 단계 기록(activity_participation_stage_records), #104.
 // 모든 조회·쓰기는 사용자 id로 거른다(남의 기록을 읽거나 바꾸는 길이 없다). 딸린 두 표는 참가 기록 행을 지우면 함께 지워진다.
 // 주인만 보는 기록이라 탈퇴한 주인을 조회에서 따로 거르지 않는다(프로젝트와 같다). 여러 표에 쓰는 일은 ParticipationService의 트랜잭션 안에서 돈다
 @Repository
+@Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
 class JooqParticipationRepository(private val dslContext: DSLContext) :
     ParticipationRepository,
     RecordedOptions {
@@ -47,10 +54,13 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 .set(ACTIVITY_PARTICIPATIONS.SAVE_TYPE, participation.saveType.name)
                 .set(ACTIVITY_PARTICIPATIONS.CREATED_AT, participation.savedAt)
                 .set(ACTIVITY_PARTICIPATIONS.UPDATED_AT, at)
+                .set(applicationValues(participation))
                 .onConflict(ACTIVITY_PARTICIPATIONS.USER_ID, ACTIVITY_PARTICIPATIONS.ACTIVITY_ID)
                 .doUpdate()
                 .set(ACTIVITY_PARTICIPATIONS.SAVE_TYPE, participation.saveType.name)
                 .set(ACTIVITY_PARTICIPATIONS.UPDATED_AT, at)
+                // 신청 칸(#117)은 읽은 기록의 값을 그대로 다시 쓴다(담기 PUT은 신청을 바꾸지 않는다: Participation.save가 그대로 둔다)
+                .set(applicationValues(participation))
                 .execute()
         } catch (e: DataIntegrityViolationException) {
             if (constraintOf(e) != USER_FOREIGN_KEY) throw e
@@ -154,8 +164,83 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 trackIds = trackIds[it.activityId].orEmpty(),
                 records = stageRecords[it.activityId].orEmpty(),
                 savedAt = it.createdAt!!,
+                application = it.approvalStatus?.let { status ->
+                    Application(
+                        ApprovalStatus.valueOf(status),
+                        it.appliedAt!!.withOffsetSameInstant(ZoneOffset.UTC),
+                        it.decidedBy,
+                        it.decidedAt?.withOffsetSameInstant(ZoneOffset.UTC),
+                    )
+                },
             )
         }
+    }
+
+    // 승인된 신청 수(정원 셈, #117). 탈퇴한 사람과 except(결정 · 신청하는 그 사람)는 세지 않는다
+    override fun countApproved(activityId: ActivityId, except: UserId): Int = dslContext.fetchCount(
+        dslContext.selectOne().from(
+            ACTIVITY_PARTICIPATIONS,
+        ).join(USERS).on(USERS.ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID))
+            .where(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
+            .and(ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS.eq(ApprovalStatus.APPROVED.name))
+            .and(ACTIVITY_PARTICIPATIONS.USER_ID.ne(except))
+            .and(USERS.DELETED_AT.isNull),
+    )
+
+    // 그 활동의 신청자(탈퇴하지 않은 사람)와 기본 프로필(이름 · 핸들 · 사진 키, 프로필이 없으면 null). 신청 순
+    override fun findApplicants(activityId: ActivityId): List<Applicant> = applicants(activityId, null)
+
+    override fun findApplicant(activityId: ActivityId, userId: UserId): Applicant? =
+        applicants(activityId, userId).singleOrNull()
+
+    private fun applicants(activityId: ActivityId, userId: UserId?): List<Applicant> = dslContext.select(
+        ACTIVITY_PARTICIPATIONS.USER_ID,
+        PROFILES.HANDLE,
+        PROFILES.NAME,
+        PROFILES.IMAGE_KEY,
+        ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS,
+        ACTIVITY_PARTICIPATIONS.APPLIED_AT,
+        ACTIVITY_PARTICIPATIONS.DECIDED_BY,
+        ACTIVITY_PARTICIPATIONS.DECIDED_AT,
+    )
+        .from(ACTIVITY_PARTICIPATIONS)
+        .join(USERS).on(USERS.ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID))
+        .leftJoin(PROFILES).on(PROFILES.USER_ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID).and(PROFILES.DELETED_AT.isNull))
+        .where(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
+        .and(ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS.isNotNull)
+        .and(userId?.let(ACTIVITY_PARTICIPATIONS.USER_ID::eq) ?: noCondition())
+        .and(USERS.DELETED_AT.isNull)
+        .orderBy(ACTIVITY_PARTICIPATIONS.APPLIED_AT, ACTIVITY_PARTICIPATIONS.USER_ID)
+        .fetch {
+            Applicant(
+                userId = it.value1()!!,
+                handle = it.value2(),
+                name = it.value3()?.ifEmpty { null } ?: it.value2(),
+                imageKey = it.value4(),
+                application = Application(
+                    ApprovalStatus.valueOf(it.value5()!!),
+                    it.value6()!!.withOffsetSameInstant(ZoneOffset.UTC),
+                    it.value7(),
+                    it.value8()?.withOffsetSameInstant(ZoneOffset.UTC),
+                ),
+            )
+        }
+
+    // 활동 고치기가 참여 방식을 바꾸기 전에 읽는다(RecordedOptions, #117): 지원함 기록(본인 기록이든 신청이든)이 하나라도 있는지
+    override fun hasApplied(activityId: ActivityId): Boolean = dslContext.fetchExists(
+        ACTIVITY_PARTICIPATIONS,
+        ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(
+            activityId,
+        ).and(ACTIVITY_PARTICIPATIONS.SAVE_TYPE.eq(SaveType.APPLIED.name)),
+    )
+
+    private fun applicationValues(participation: Participation): Map<Field<*>, Any?> = with(participation.application) {
+        mapOf(
+            ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS to this?.status?.name,
+            ACTIVITY_PARTICIPATIONS.APPLIED_AT to this?.appliedAt,
+            ACTIVITY_PARTICIPATIONS.DECIDED_BY to this?.decidedBy,
+            ACTIVITY_PARTICIPATIONS.DECIDED_AT to this?.decidedAt,
+        )
     }
 
     private companion object {
