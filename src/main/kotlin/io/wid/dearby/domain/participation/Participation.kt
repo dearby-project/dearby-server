@@ -65,10 +65,6 @@ data class Participation(
         )
     }
 
-    // 그 단계의 기록을 지운다(대기로 되돌리기, 탈락 뒤의 되돌리기). 기록이 없으면 그대로다
-    fun clearRecord(scheduleId: ScheduleId): Participation =
-        copy(records = records.filter { it.scheduleId != scheduleId })
-
     companion object {
         // 처음 담는 참가 기록. 시각은 application이 정한다
         @Throws(InvalidInputException::class)
