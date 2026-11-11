@@ -6,6 +6,7 @@
 - 목록에 없는 직무는 자유 글로 받지 않는다. 빠진 직무는 운영자가 더한다.
 - 공통 규칙(경로 `/v1`, JSON camelCase, 오류 본문 ProblemDetail과 `code`, 관리자 지정)은 [조직 API](organization.md) "공통"과 같다.
 - 이름은 언어마다 둔다(2026-11-11 사용자 결정, 아래 "이름의 언어"). 운영자는 언어마다의 글을 넣고, 응답의 `name`은 요청의 `Accept-Language`로 고른 글 하나다.
+- 노드마다 검색용 별칭 `aliases`를 둔다(#173, 아래 "별칭과 검색"). 서버에는 검색 API가 없다.
 
 ## 이름의 언어
 
@@ -15,6 +16,15 @@
   - 서버의 기본 로캘은 쓰지 않는다. 같은 규칙을 프로필 응답의 분류 이름에도 쓰고([프로필 API](profile.md) "직업"), 나중에 자격 키에도 쓴다(서버의 `LocalizedText.pick`과 `preferredLanguage`).
 - 운영자가 고칠 때 모든 언어의 글이 필요하므로 분류 자체(나무의 노드, 만들기 · 고치기 응답)에는 `names: {ko, en}`도 싣는다. 영어가 없으면 `en`은 null이다. 공개 정보라 인가로 가르지 않고 나무에도 늘 싣는다. 조상 사슬(`ancestors`)과 프로필 응답에는 싣지 않는다.
 
+## 별칭과 검색
+
+2026-11-11 사용자 확정(#173): 노드가 32개에서 78개로 늘어 고르기 화면에 검색이 필요하다. 검색은 웹 · 앱이 `GET /v1/job-categories`로 받은 나무 안에서 이름(`names.ko` · `names.en`)과 별칭 `aliases`를 비교해 거른다. 서버 검색 API는 두지 않는다(노드가 적다). 의미가 가까운 말까지 찾는 벡터 검색은 검색이 자주 빗나갈 때 다시 본다.
+
+- `aliases`는 노드마다 글 목록이다(`["서버", "블록체인"]`, 없으면 `[]`). 한국어 · 영어를 가르지 않은 한 목록이다(`Flutter`, `PM`, `퍼블리셔`가 섞인다). 이름과 별칭을 모두 비교하므로 언어를 나눌 이유가 없고, 확정안의 별칭이 그렇게 섞여 있다(`{ko, en}` 두 목록으로 나누면 `Flutter` 같은 말을 임의로 갈라야 한다).
+- 별칭은 노드 사이에 겹쳐도 된다(`XR`이 게임과 3D 디자인 모두에). 이름만 같은 부모 아래 하나다.
+- 응답의 `name`처럼 언어에 따라 고르지 않고 늘 전부 준다. 나무의 노드와 만들기 · 고치기 응답에만 싣고 조상 사슬과 프로필 응답에는 싣지 않는다.
+- 별칭은 고르는 값이 아니라 찾기 위한 글이다. 고쳐도 이미 고른 사람에게는 영향이 없다.
+
 ## 항목
 
 | 칸 | 뜻 | 규칙 |
@@ -23,14 +33,15 @@
 | `parentId` | 부모 분류 | 선택. null이면 맨 위 단계. 없는 분류면 400, 자기 자신이나 그 아래 분류면 400(순환). 깊이는 막지 않는다 |
 | `name` | 이름 | 필수. 요청은 언어마다의 글 `{ko, en?}`이고 응답은 고른 글 하나다(위 "이름의 언어"). `ko`는 필수, `en`은 빼거나 null이나 빈 글(공백만 포함)이면 영어 없음이다. 언어마다 앞뒤 공백을 지우고 30자까지, 한 줄이고 한글은 조합형(NFC)으로 맞춘다. 모르는 언어 키(`ja` 등)는 읽지 않고 버린다. 같은 부모 아래(맨 위 단계끼리 포함)에서는 한국어 이름이 하나만(대소문자 무시, 409 `JOB_CATEGORY_NAME_TAKEN`). 영어 이름은 겹쳐도 된다 |
 | `position` | 형제 사이의 순서 | 필수. 0 이상. 작은 것이 앞이고 같으면 한국어 이름 순 |
+| `aliases` | 검색용 별칭 | 선택. 글 목록(아래 "별칭과 검색"). 하나는 이름과 같은 규칙(앞뒤 공백을 지우고 30자까지, 한 줄, 한글은 NFC)이고 20개까지(넘으면 400, 칸 이름 `aliases`). 빈 글은 버리고 대소문자 무시 중복은 앞의 것만 남긴다. 빼거나 null이면 만들기는 빈 목록, 고치기는 있던 별칭 그대로이고 `[]`이면 비운다 |
 
 ## 엔드포인트
 
 | 메서드 · 경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/job-categories | 없음 | 없음 | 200 나무 `{items: [노드]}` |
-| POST /v1/job-categories | ADMIN | `{parentId?, name: {ko, en?}, position}` | 201 분류 |
-| PUT /v1/job-categories/{id} | ADMIN | `{parentId?, name: {ko, en?}, position}`(전체 바꾸기) | 200 분류 |
+| POST /v1/job-categories | ADMIN | `{parentId?, name: {ko, en?}, position, aliases?}` | 201 분류 |
+| PUT /v1/job-categories/{id} | ADMIN | `{parentId?, name: {ko, en?}, position, aliases?}`(전체 바꾸기, 별칭은 빼면 유지) | 200 분류 |
 | DELETE /v1/job-categories/{id} | ADMIN | 없음 | 204 |
 
 조회와 쓰기 모두 `Accept-Language`로 응답의 `name`을 고른다(위 "이름의 언어").
@@ -38,17 +49,17 @@
 ### 나무: GET /v1/job-categories
 
 ```json
-{"items": [{"id": "115f…", "name": "개발", "names": {"ko": "개발", "en": "Development"}, "position": 0, "children": [{"id": "c241…", "name": "백엔드", "names": {"ko": "백엔드", "en": "Backend"}, "position": 1, "children": []}]}]}
+{"items": [{"id": "115f…", "name": "개발", "names": {"ko": "개발", "en": "Development"}, "position": 0, "aliases": [], "children": [{"id": "c241…", "name": "백엔드", "names": {"ko": "백엔드", "en": "Backend"}, "position": 1, "aliases": ["서버", "블록체인"], "children": []}]}]}
 ```
 
 - 맨 위 단계부터 아래 분류를 `children`에 담아 한 번에 준다. 고르기 화면이 한 번에 그린다. 형제는 `position` 순, 같으면 한국어 이름 순이다(응답 언어와 상관없다).
 - 위 예는 `Accept-Language: ko`일 때다. 고르기 화면은 `name`만 쓴다. `names`는 운영 화면이 고칠 때 쓴다.
-- 운영자가 관리하는 짧은 목록이라(처음 32개) 쪽 나누기와 `totalCount`가 없다.
+- 운영자가 관리하는 짧은 목록이라(처음 32개, #173 뒤 78개) 쪽 나누기와 `totalCount`가 없다.
 
 ### 분류(만들기 · 고치기 응답)
 
 ```json
-{"id": "678d…", "parentId": "c241…", "name": "Server", "names": {"ko": "서버", "en": "Server"}, "position": 0, "ancestors": [{"id": "115f…", "name": "Development"}, {"id": "c241…", "name": "Backend"}]}
+{"id": "678d…", "parentId": "c241…", "name": "Server", "names": {"ko": "서버", "en": "Server"}, "position": 0, "aliases": [], "ancestors": [{"id": "115f…", "name": "Development"}, {"id": "c241…", "name": "Backend"}]}
 ```
 
 `Accept-Language: en`일 때의 예다. `ancestors`는 맨 위부터 바로 위 부모까지의 조상 사슬이고(조직 응답의 `ancestors`와 같은 차례) 맨 위 단계면 빈 목록이다. 사슬의 항목은 `{id, name}`이고 `name`은 고른 언어의 글이다.
@@ -76,8 +87,9 @@
 
 ## 저장
 
-`job_categories`(V28): `id`, `parent_id`(같은 표를 가리키는 외래 키, 기본 no action이라 아래 분류가 있으면 지울 수 없다), `name`(jsonb `{"ko", "en"}`, 영어가 없으면 키가 없다. check는 객체이고 `ko`가 글인지만 보고 길이 · 형식은 서버가 본다), `position`, `created_at`. 유일 색인 `job_categories_parent_name_key`는 `(parent_id, lower(name ->> 'ko'))`이고 `nulls not distinct`라 맨 위 단계끼리도 겹치지 않는다. 같은 순서끼리는 `name ->> 'ko'`를 ICU 한국어 정렬로 줄 세운다.
+`job_categories`(V28): `id`, `parent_id`(같은 표를 가리키는 외래 키, 기본 no action이라 아래 분류가 있으면 지울 수 없다), `name`(jsonb `{"ko", "en"}`, 영어가 없으면 키가 없다. check는 객체이고 `ko`가 글인지만 보고 길이 · 형식은 서버가 본다), `position`, `created_at`, `aliases`(V32: `text[] not null default '{}'`, 개수 · 길이 · 형식은 서버가 본다. 기본값을 남겨 옛 서버로 되돌려도 insert가 깨지지 않는다). 유일 색인 `job_categories_parent_name_key`는 `(parent_id, lower(name ->> 'ko'))`이고 `nulls not distinct`라 맨 위 단계끼리도 겹치지 않는다. 같은 순서끼리는 `name ->> 'ko'`를 ICU 한국어 정렬로 줄 세운다.
 
+- V32(#173)가 새 그룹 엔지니어링 · 설계(Engineering)와 새 노드 46개를 더해 모두 78개(그룹 6, 2단계 52, 3단계 20)로 늘리고, 이름을 바꾼 4개(PM → 프로덕트 매니저, PO → 프로덕트 오너, 그로스 마케팅 → 퍼포먼스 · 그로스 마케팅, 모션 → 모션 · 영상)와 별칭을 반영했다. 지우거나 옮긴 노드는 없고 기존 id는 그대로다. V32는 노드를 V28의 이름(부모 아래 한국어 이름)으로 찾아 별칭만 채우고(position은 운영자가 고쳤을 수 있어 건드리지 않는다), 없으면 새로 넣으며, 이름 바꿈은 새 이름이 없고 옛 이름이 있을 때만 바꾼다(운영자가 이미 바꿨으면 그 노드를 쓴다). 아래는 V28 시점의 목록이다.
 - 초안(#139 본문)을 V28이 두 단계로 영어 이름과 함께 넣었다(아래 목록은 한국어, 영어는 V28 파일에 있다. 예: 개발 Development, 백엔드 Backend, 영업 · 사업 개발 Sales · BizDev). 개발(프론트엔드, 백엔드, 풀스택, iOS, Android, 크로스플랫폼 앱, 게임, 임베디드 · 하드웨어, DevOps · 인프라, 보안, QA), 데이터 · AI(데이터 분석, 데이터 엔지니어, 데이터 사이언티스트, ML 엔지니어, AI 리서처), 기획 · PM(PM, PO, 서비스 기획, 사업 기획), 디자인(프로덕트 디자인, UX 리서치, 그래픽 · 브랜드, 모션), 마케팅 · 비즈니스(그로스 마케팅, 콘텐츠 마케팅, 영업 · 사업 개발). id는 환경마다 다르다(`gen_random_uuid()`).
 - 나무와 조상 사슬은 모든 행을 읽어 메모리에서 만든다. 목록이 수백 개를 넘으면 조직처럼 재귀 CTE로 바꾼다.
 - 현직업(`organization_jobs.job_category_id`, 고른 사람이 없는 짝은 cascade로 함께 지워진다)과 희망 직무(`profile_desired_jobs.job_category_id`)가 이 표를 가리킨다. 저장소는 그 외래 키 이름으로 409를 가린다.
