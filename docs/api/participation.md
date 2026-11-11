@@ -10,7 +10,7 @@
 
 화면 기준은 메인 시안의 ① 홈의 내 활동 묶음, ③ · ④ 활동 상세의 행동 줄(내 활동에 추가 · 캘린더 연동)과 구분 선택, ⑧-0 내 활동 참여 이력, ⑩ 지도, ㉖ 선발 결과 묻기(㉖-b · ㉖-b2 · ㉖-b3 질문, ㉖-d · ㉖-d2 답한 뒤), ㉗-a 내 프로필의 활동 섹션, ㉗-i2 다른 사람 프로필이다.
 
-아직 없는 것: 선발 결과 묻기 알림과 질문 대상 조회, 캘린더 피드(webcal), 참가자 목록과 목록에 나 보이기, 명함의 활동 노출, 앱 안에서 참여를 받는 활동(개설자 승인 · 거절, 확인 주체, 제출 명함과 폼 답변), 단계 인증(증빙), 시간표와 LIVE. 아래 "뒤 이슈가 알아야 할 것"에 붙는 자리를 적었다.
+아직 없는 것: 선발 결과 묻기 알림과 질문 대상 조회, 캘린더 피드(webcal), 참가자 목록과 목록에 나 보이기, 명함의 활동 노출, 앱 안에서 참여를 받는 활동의 제출 명함과 폼 답변(신청 · 승인 · 거절은 아래 "앱 참여 신청", #117), 단계 인증(증빙), 시간표와 LIVE. 아래 "뒤 이슈가 알아야 할 것"에 붙는 자리를 적었다.
 
 ## 저장하는 것
 
@@ -168,6 +168,59 @@
 | 탈락으로 남긴 활동 | 그 단계의 날짜. 그 날짜가 남긴 날보다 뒤이거나 글자 날짜만 있는 단계면 남긴 날(서울) |
 | 그 밖(대기 중 · 선발 중 · 찜 · 캘린더에만) | `next`의 날짜. 다음 일정이 없으면 가장 최근에 지난 일정(모집 · 일정 · 기간)의 날짜, 날짜가 하나도 없는 활동은 담은 날(서울) |
 
+## 앱 참여 신청
+
+2026-11-11 도메인 결정(#117): 앱에서 참여하는 활동(`joinMode` `INSTANT` · `APPROVAL`, [활동 API](activity.md) "참여 방식")도 같은 참가 기록을 쓴다. 신청은 지원함 기록에 승인 상태(`approvalStatus`)를 더한 것이다. 승인 상태가 없는 기록은 지금까지와 같은 본인 기록이다.
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 신청 | `POST /v1/activities/{id}/applications` `{"trackIds": […]}`(본문 생략 가능) | 로그인. 200과 내 활동 |
+| 취소 | `DELETE /v1/my-activities/{activityId}`(기록 지우기) | 로그인 |
+| 신청자 목록 | `GET /v1/activities/{id}/participants` | 운영자 또는 그 활동의 `participant.view`([권한 · 역할 API](role.md)) |
+| 승인 · 거절 · 내보내기 | `PUT /v1/activities/{id}/participants/{userId}/approval` `{"status": "APPROVED"}` · `{"status": "REJECTED"}` | 운영자 또는 `participant.decide` |
+
+신청 규칙:
+
+* 앱 참여 활동만 받는다(`EXTERNAL`이면 409 `NOT_APP_JOIN`). 그 프로그램이 열려야 한다(숨김 · 연 사람 탈퇴면 404, [프로그램 API](program.md) "공개 범위와 숨김").
+* 모집 중(`recruitmentStatus` `OPEN`)일 때만 받는다(아니면 409 `RECRUITMENT_NOT_OPEN`: 닫은 활동, 모집 예정, 마감 지남, 모집 기간이 없는 활동). 모집 상태와 같은 규칙이라 목록에 `CLOSED`로 보이는데 신청이 되는 활동은 없다. 개설자는 앱 참여 활동에 모집 마감을 넣는다.
+* `INSTANT`: 정원 안이면 바로 승인(`APPROVED`), 차면 409 `FULL`. `APPROVAL`: 대기(`PENDING`).
+* 이미 대기 · 승인이면 다시 신청해도 상태는 그대로이고 고른 구분(`trackIds`)만 바꾼다. 거절된 뒤 다시 신청하면 `APPROVAL`은 다시 대기, `INSTANT`는 409 `APPLICATION_REJECTED`(거절을 우회하지 않게).
+* 담은 방식은 지원함이 된다(찜이었으면 올린다). 신청 시각(`appliedAt`)은 신청할 때마다 그 시각이다.
+* 앱 참여 활동에서 `PUT /v1/my-activities`로 신청 없이 지원함으로 담으면 409 `USE_APPLICATION`, 신청한 기록의 담은 방식을 바꾸면 409 `APPLICATION_EXISTS`다(취소는 빼기). 신청한 기록을 지원함 그대로 다시 담는 것(구분 바꾸기)과, 신청 없이 찜 · 캘린더에만 담는 것은 된다.
+* 앱 참여 활동에는 단계 기록을 남기지 않는다(`PUT /v1/stage-records`는 409 `APP_JOIN_ACTIVITY`). 참여는 개설자의 결정이 정한다.
+
+결정 규칙:
+
+| 지금 | 승인(`APPROVED`) | 거절(`REJECTED`) |
+| --- | --- | --- |
+| 대기 | 정원 안이면 승인(차면 409 `FULL`) | 거절 |
+| 승인 | 그대로 | 거절(내보내기) |
+| 거절 | 정원 안이면 승인 | 그대로 |
+
+* 대기로 되돌리기는 없다(`PENDING`을 보내면 400). 정원은 승인된 수다(탈퇴한 사람은 세지 않는다). 정원을 승인된 수보다 작게 고치는 것은 막지 않고, 그 상태에서는 승인이 늘 409 `FULL`이다.
+* 신청이 없거나 그 사람이 탈퇴했으면 404 `APPLICATION_NOT_FOUND`다. 숨긴 프로그램에서도 운영하는 사람은 목록을 보고 결정한다(새 신청만 404).
+* 결정한 사람(`decided_by`)과 시각을 저장한다. 바로 참여의 자동 승인은 결정한 사람이 없다(시각은 신청 시각).
+
+내 활동 응답에서(아래 "내 활동"의 `approvalStatus`):
+
+| `approvalStatus` | `status` | `selectionStatus` | 그 밖 |
+| --- | --- | --- | --- |
+| `PENDING` | `SELECTING`(선발 중) | `REMAINING` | `currentStageId` null(단계 이름 없이 "승인 대기"로 그린다) |
+| `APPROVED` | `WAITING` · `PARTICIPATING`(활동 기간으로) · 기간이 끝나면 `ENDED` | `DONE` | 참가자 |
+| `REJECTED` | `ENDED` | `FAILED` | `endReason` `FAILED`, `date`는 거절된 날(서울). 시안 ㉖-d2의 "되돌리기"는 없다(화면이 `approvalStatus`로 가른다) |
+
+* 새 열거 값을 만들지 않고 기존 값으로 나타냈다(앱의 열거 디코딩을 깨지 않게). 화면은 `approvalStatus`가 있으면 그것으로 "승인 대기 · 거절됨"을 그린다.
+* **참가자**(위 "참가자")는 앱 참여 활동에서는 개설자가 승인한 사람이다(이것은 주최 측 확인이다). 본인 기록 활동은 지금처럼 사용자가 남긴 단계 결과에서 나온다.
+
+신청자(`GET …/participants`의 `items`, 신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다. `totalCount`는 `items` 수):
+
+```json
+{"userId": "94ea…", "handle": "other_t", "name": "김다른", "imageUrl": null, "approvalStatus": "PENDING", "appliedAt": "2026-11-11T13:48:02.12Z", "decidedAt": null}
+```
+
+* 기본 프로필(이름 · 핸들 · 사진)만 싣는다(개설자에게 전달되는 범위, #136의 `participant.view`). 프로필이 없으면 셋이 null, 이름이 비면 핸들이다. 탈퇴한 사람은 빠진다.
+* `userId`는 결정 주소와 역할 부여(`POST …/role-assignments`)에 쓴다.
+
 ## 공통
 
 * 기본 경로 · JSON 이름 · 오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다.
@@ -218,6 +271,7 @@
       {"id": "5d02…", "phase": "ACTIVITY", "title": "교육 시작", "from": {"date": "2027-01-01", "time": null}, "to": null, "dateLabel": null, "statusOptions": [], "record": null}
     ]
   },
+  "approvalStatus": null,
   "activity": {"id": "4e0d…", "programId": "2a06…", "name": "SSAFY 17기", "…": "공개 목록의 활동 요약과 같은 모양"}
 }
 ```
@@ -305,6 +359,15 @@
 | 404 | `MY_ACTIVITY_NOT_FOUND` | 담지 않은 활동의 한 건 조회, 담지 않은 활동의 일정에 단계 기록 |
 | 409 | `NOT_APPLIED` | 찜이나 캘린더에만으로 담은 활동에 단계 기록 남기기 |
 | 409 | `STAGE_NOT_IN_MY_SCHEDULES` | 지금 고른 구분으로 해석한 일정에 없는 일정에 단계 기록 남기기 |
+| 409 | `NOT_APP_JOIN` | 앱 참여 활동이 아닌 곳에 신청(#117) |
+| 409 | `RECRUITMENT_NOT_OPEN` | 모집 중이 아닌 앱 참여 활동에 신청 |
+| 409 | `FULL` | 정원이 참(바로 참여 신청, 승인) |
+| 409 | `APPLICATION_REJECTED` | 바로 참여에서 거절된 뒤 다시 신청 |
+| 409 | `USE_APPLICATION` | 앱 참여 활동을 신청 없이 지원함으로 담음 |
+| 409 | `APPLICATION_EXISTS` | 신청한 기록의 담은 방식 바꾸기 |
+| 409 | `APP_JOIN_ACTIVITY` | 앱 참여 활동에 단계 기록 |
+| 404 | `APPLICATION_NOT_FOUND` | 승인 · 거절할 신청이 없거나 그 사람이 탈퇴함 |
+| 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 | 409 | `SCHEDULE_IN_USE` | 활동 고치기에서 고른 사람이 있는 일정을 뺌(관리자, [활동 API](activity.md)) |
 | 409 | `STATUS_OPTION_IN_USE` | 활동 고치기에서 고른 사람이 있는 선택지를 빼거나 종류를 바꿈(관리자) |
@@ -341,6 +404,14 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 탈퇴([로그인 API](auth.md) "보관과 파기"): 탈퇴해도 바로 지우지 않고, 탈퇴 30일 뒤 하루 한 번 작업이 그 사용자의 `activity_participations` 행을 지운다(딸린 두 표는 함께 지워진다). 주인만 보는 기록이라 그 사이 조회에서 따로 거르지 않는다(프로젝트와 같다). 계정 행이 지워질 때(2년 뒤)에도 남은 행이 있으면 함께 지워진다.
 * 배포 메모(V26): V26이 적용된 DB에 이전 버전(V25까지 아는 서버)을 다시 띄워도 뜨고 기존 조회의 응답이 같다(확인함). 이전 서버로 참가 기록이 있는 활동을 지우거나 고른 사람이 있는 선택지 · 일정을 빼면 409가 아니라 500이다(외래 키가 막아 데이터는 그대로, 확인함). 이전 서버는 선택지 종류 바꾸기를 막지 못한다.
 * 되돌리기(V26): 스키마는 두고 이전 서버로 되돌린다. 스키마까지 되돌리려면 새 테이블 셋을 지우면 되고 그때 사용자 기록은 사라진다.
+
+* V36(#117)은 `activity_participations`에 칸 넷을 더한다: `approval_status`(`PENDING` · `APPROVED` · `REJECTED`, check), `applied_at`, `decided_by`(사용자 외래 키, 계정 행을 지우면 null), `decided_at`. 기존 행은 모두 null(본인 기록)이다. check `activity_participations_application_check`: 신청이면 신청 시각이 있고 지원함이며 결정 시각은 대기가 아닐 때만. 부분 색인 `activity_participations_applications_idx`(`activity_id, applied_at`, 신청만): 정원 셈과 신청자 목록.
+    * 잠금: 신청 · 결정은 활동 행을 `for no key update`로 먼저 잡는다(`ActivityService.lockForApplication`). 신청 · 결정끼리, 관리자 고치기(`for update`)와는 차례가 정해지고 다른 사용자의 담기 · 단계 기록(`for key share`)은 막지 않는다. 그다음 참가 기록 행(`for update`)이다(기존 쓰기와 같은 순서: 활동 행 먼저). 정원 셈은 이 잠금 안에서 하므로 동시에 신청해도 넘지 않는다(동시성은 실행해 보지 않았다).
+    * 담기(PUT)의 upsert는 읽은 기록의 신청 칸을 그대로 다시 쓴다(신청을 바꾸지 않는다).
+    * 활동 고치기에서 참여 방식(`joinMode`)을 바꾸려면 그 활동에 지원함 기록이 없어야 한다(409 `HAS_APPLICATIONS`, 본인 기록 지원함 포함: 바깥 지원 기록과 앱 신청이 섞이지 않게). 활동 쪽 포트 `RecordedOptions.hasApplied`를 참가 기록 저장소가 구현한다.
+    * 신청자 목록의 프로필은 참가 기록 저장소가 `profiles`를 읽기만 해서 얻는다(participation은 profile을 모른다).
+    * 탈퇴 파기는 지금처럼 30일 뒤 참가 기록 행을 지운다(신청도 함께). 그 사이 탈퇴한 사람은 정원 · 신청자 목록 · 결정에서 빠진다.
+    * 배포 메모(V36): 이전 서버(V35까지 아는 서버)를 다시 띄워도 뜬다. 이전 서버는 신청 칸을 모르므로 신청한 기록을 본인 지원함으로 보이고, 이전 서버로 그 기록을 담기(PUT)로 고쳐도 신청 칸은 남는다(update가 그 칸을 건드리지 않는다). 다만 이전 서버로 신청한 기록을 찜으로 바꾸면 check(`save_type = 'APPLIED'`)에 걸려 500이다.
 
 ## 결정과 근거
 
@@ -404,11 +475,11 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 
 | 뒤 작업 | 붙는 자리 | 메모 |
 | --- | --- | --- |
-| 확인 주체(본인 기록 · 개설자 승인) | `activity_participations`에 칸(예: `confirmed_by varchar not null default 'SELF'` + check) | 지금 행은 모두 본인 기록이라 기본값이 맞다. 화면이 개설자 승인과 본인 기록을 섞어 보이지 않게 이 칸으로 가른다 |
-| 앱 안 참여의 개설자 결정(승인 대기 · 승인 · 거절)과 처리한 사람 · 시각 | 같은 표에 null 허용 칸 | 상태 계산에 승인 대기 · 거절을 더한다. 기본 키가 `(user_id, activity_id)`라 거절 뒤 다시 신청은 같은 행을 고친다(거절 이력이 필요하면 표를 더한다) |
+| 확인 주체(본인 기록 · 개설자 승인) | 했다(#117): `approval_status`가 null이면 본인 기록, 있으면 개설자 승인 | 따로 칸을 두지 않았다 |
+| 앱 안 참여의 개설자 결정(승인 대기 · 승인 · 거절)과 처리한 사람 · 시각 | 했다(#117, V36): `approval_status` · `decided_by` · `decided_at` | 거절 뒤 다시 신청은 같은 행을 고친다(거절 이력이 필요하면 표를 더한다) |
 | 참가자 목록에 나 보이기 | 같은 표에 `boolean not null default false` | 오르는 사람은 참가자(`ParticipationState.participant`)이고 나 보이기를 켠 사람이다. `activity_participations(activity_id)` 색인이 이미 있다. 참가자인지는 저장하지 않으므로 그 활동의 지원함 행을 읽어 거른다 |
 | 제출 명함 · 참여 폼 답변 | `(user_id, activity_id)`를 복합 외래 키로 가리키는 새 표(`on delete cascade`) | 참가 기록을 빼거나 탈퇴 파기로 지우면 함께 지워진다 |
-| 신청 시각(찜에서 지원함으로 바꾼 때) | 같은 표에 칸 | 지금 `created_at`은 처음 담은 시각이라 승인 대기열을 신청 순으로 세우려면 칸이 필요하다. 더하기 전 행의 값은 되살릴 수 없다 |
+| 신청 시각 | 했다(#117, V36): `applied_at`(앱 참여 신청에만) | 본인 기록 지원함의 "지원함으로 바꾼 때"는 여전히 없다 |
 | 활동 범위의 역할 부여(fixabley/dearby-server#136) | 참가 기록과 따로 둔 표(`user_id` → users, `activity_id` → activities) 추천 | 운영진처럼 참가자가 아닌 역할이 있고, 참가 기록을 `cascade`로 가리키면 내 활동에서 빼기와 탈퇴 파기가 역할까지 조용히 지운다. 참가 기록을 꼭 가리켜야 하면 복합 외래 키 `(user_id, activity_id)`로 걸 수 있고, 한 칸 키가 필요하면 `id uuid default gen_random_uuid()` + unique를 더하기만 하면 된다. 모델이 막는 곳은 없다 |
 
 * 탈퇴: 새로 사용자 기록 표를 더하면 `ParticipationService.destroyWithdrawn`처럼 30일 파기에 넣는다. `activity_participations`에 외래 키(`cascade`)로 딸리면 함께 지워진다.
