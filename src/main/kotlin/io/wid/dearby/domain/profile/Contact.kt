@@ -48,20 +48,14 @@ data class Contact(
         }
 
         /**
-         * 인증을 거친 이메일(#163). 형식은 entered와 같게 본다(인증 요청 때 이미 본 값이다).
+         * 인증을 거친 이메일(#163)·전화(#164): 비공개로 시작한다. 정리와 형식은 entered와 같다(Firebase가 준 주소와 국제 형식 +82… 번호가 그대로 맞는다).
          * @throws InvalidInputException 값이 비었거나 형식에 맞지 않을 때
          */
         @Throws(InvalidInputException::class)
-        fun verifiedEmail(email: String, isPublic: Boolean): Contact =
-            entered(ContactType.EMAIL, email, isPublic).copy(isVerified = true)
-
-        /**
-         * 인증을 거친 전화번호(#164). 형식은 entered와 같게 본다(Firebase가 준 국제 형식 +82…가 그대로 맞는다).
-         * @throws InvalidInputException 값이 비었거나 형식에 맞지 않을 때
-         */
-        @Throws(InvalidInputException::class)
-        fun verifiedPhone(phone: String, isPublic: Boolean): Contact =
-            entered(ContactType.PHONE, phone, isPublic).copy(isVerified = true)
+        fun verified(type: ContactType, value: String): Contact {
+            check(type.verifiable) { "Not a verifiable contact: $type" }
+            return entered(type, value, isPublic = false).copy(isVerified = true)
+        }
     }
 }
 

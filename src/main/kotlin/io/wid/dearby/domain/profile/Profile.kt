@@ -86,24 +86,14 @@ data class Profile(
     }
 
     /**
-     * 이메일을 인증한 주소로 바꾼 프로필(#163): 인증됨으로 표시하고 비공개로 시작한다(2026-11-11 결정: 남이 넣은 주소를 주인이 링크로 인증해도 공개되지 않게).
-     * 사용자가 고치기로 공개를 켠다.
-     * 인증 요청과 확인은 application이 끝내고 주소만 넘긴다.
-     * @throws InvalidInputException 주소가 형식에 맞지 않을 때
+     * 그 종류 연락처를 인증한 값(Contact.verified, 이메일 #163·전화 #164)으로 바꾼 프로필. 인증됨·비공개로 들어간다
+     * (2026-11-11 결정: 지금 연락처의 공개 여부와 관계없이 비공개로 시작하고 사용자가 고치기로 켠다).
+     * 인증(Firebase ID 토큰 확인)은 application이 끝내고 값만 넘긴다.
      */
-    @Throws(InvalidInputException::class)
-    fun verifyEmail(email: String): Profile = withVerified(Contact.verifiedEmail(email, isPublic = false))
-
-    /**
-     * 전화를 인증한 번호로 바꾼 프로필(#164): 이메일과 같게 인증됨으로 표시하고 비공개로 시작한다(2026-11-11 결정).
-     * 인증(Firebase ID 토큰 확인)은 application이 끝내고 번호만 넘긴다.
-     * @throws InvalidInputException 번호가 형식에 맞지 않을 때
-     */
-    @Throws(InvalidInputException::class)
-    fun verifyPhone(phone: String): Profile = withVerified(Contact.verifiedPhone(phone, isPublic = false))
-
-    private fun withVerified(verified: Contact): Profile =
-        copy(contacts = (contacts.filter { it.type != verified.type } + verified).sortedBy { it.type })
+    fun verifyContact(verified: Contact): Profile {
+        check(verified.isVerified) { "Unverified ${verified.type} contact" }
+        return copy(contacts = (contacts.filter { it.type != verified.type } + verified).sortedBy { it.type })
+    }
 
     // 고치기의 인증 종류 규칙(이메일 #163, 전화 #164): 인증을 거쳐서만 새 값이 된다. 보낸 값이 지금 값과 글자 그대로 같으면 되고(공개 여부만
     // 바꾸기), 빼면 지운다. 다른 값이거나 없던 값을 넣으면 400 EMAIL_CHANGE_REQUIRES_VERIFICATION·PHONE_CHANGE_REQUIRES_VERIFICATION이다

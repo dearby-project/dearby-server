@@ -2,9 +2,10 @@ package io.wid.dearby.adaptor.identity.firebase
 
 import io.wid.dearby.adaptor.identity.claimValidator
 import io.wid.dearby.adaptor.identity.idTokenDecoder
-import io.wid.dearby.application.phoneverification.required.PhoneTokenVerifier
+import io.wid.dearby.application.contactverification.required.ContactTokenVerifier
 import io.wid.dearby.domain.UpstreamFailedException
-import io.wid.dearby.domain.phoneverification.PhoneVerificationErrors
+import io.wid.dearby.domain.contactverification.ContactVerificationErrors
+import io.wid.dearby.domain.profile.ContactType
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.core.env.Environment
@@ -20,18 +21,19 @@ import java.net.URI
 import java.time.Duration
 import java.time.Instant
 
-// Firebase 전화 인증 ID 토큰 확인(#164, docs/api/phone-verification.md "토큰 확인"). Firebase 문서의 "서드파티 JWT 라이브러리로 ID 토큰 확인" 항목을 본다:
+// Firebase ID 토큰 확인(전화 #164, docs/api/phone-verification.md "토큰 확인"). Firebase 문서의 "서드파티 JWT 라이브러리로 ID 토큰 확인" 항목을 본다:
 // RS256 서명(securetoken 공개 키, kid로 고른다), exp(60초 여유), iat·auth_time이 미래가 아님, aud = 프로젝트 id,
-// iss = https://securetoken.google.com/{프로젝트 id}, sub가 비지 않음. 그리고 우리 규칙: firebase.sign_in_provider = phone, auth_time 5분 이내, phone_number 있음.
+// iss = https://securetoken.google.com/{프로젝트 id}, sub가 비지 않음. 그리고 우리 규칙: auth_time 5분 이내, 종류마다의 로그인 방법(firebase.sign_in_provider)과 값 클레임.
+// 공통 클레임은 디코더 하나가 보고(공개 키 캐시도 하나) 종류마다의 클레임은 디코드한 뒤 본다.
 // 공개 키는 처음 쓸 때 받아 Spring·Nimbus 기본 캐시(5분, 모르는 kid면 다시 받기)로 둔다. 응답의 max-age(보통 몇 시간)보다 자주 받아 낡은 키를 쓰지 않는다.
-// 토큰 오류는 로그인처럼 401이 아니라 400 PHONE_TOKEN_INVALID다(로그인한 사용자가 받으므로 세션이 끝난 것으로 읽지 않게)
+// 토큰 오류는 로그인처럼 401이 아니라 400 …_TOKEN_INVALID다(로그인한 사용자가 받으므로 세션이 끝난 것으로 읽지 않게)
 @Component
 @EnableConfigurationProperties(FirebaseProperties::class)
-class FirebasePhoneTokenVerifier(
+class FirebaseTokenVerifier(
     firebaseProperties: FirebaseProperties,
     clientHttpRequestFactory: ClientHttpRequestFactory,
     environment: Environment,
-) : PhoneTokenVerifier {
+) : ContactTokenVerifier {
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val projectId = firebaseProperties.projectId?.trim()?.ifEmpty { null }
@@ -41,20 +43,30 @@ class FirebasePhoneTokenVerifier(
 
     override val enabled: Boolean get() = decoder != null
 
-    override fun verify(idToken: String): String {
-        val decoder = decoder ?: throw PhoneVerificationErrors.disabled()
+    override fun verify(type: ContactType, idToken: String): String {
+        val decoder = decoder ?: throw ContactVerificationErrors.disabled(type)
         val jwt = try {
             decoder.decode(idToken)
         } catch (e: BadJwtException) {
-            throw PhoneVerificationErrors.tokenInvalid(e.message.orEmpty(), e)
+            throw ContactVerificationErrors.tokenInvalid(type, e.message.orEmpty(), e)
         } catch (e: JwtException) {
             throw UpstreamFailedException(
-                "휴대폰 인증을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요",
+                "${ContactVerificationErrors.noun(type)} 인증을 지금 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요",
                 "Firebase ID token not verified: ${e.message}",
                 cause = e,
             )
         }
-        return jwt.getClaimAsString(PHONE_NUMBER)!!
+        // 로그인 방법은 비밀이 아니라 틀린 값을 로그에 함께 남긴다(Firebase가 다른 값을 주면 운영 로그로 알 수 있게)
+        val provider = jwt.getClaimAsMap(FIREBASE)?.get(SIGN_IN_PROVIDER) as? String
+        val (expectedProvider, valueClaim) = when (type) {
+            ContactType.PHONE -> PHONE_PROVIDER to PHONE_NUMBER
+            else -> error("Not a verifiable contact: $type")
+        }
+        if (provider != expectedProvider) {
+            throw ContactVerificationErrors.tokenInvalid(type, "$FIREBASE.$SIGN_IN_PROVIDER=$provider")
+        }
+        return jwt.getClaimAsString(valueClaim)?.takeIf { it.isNotBlank() }
+            ?: throw ContactVerificationErrors.tokenInvalid(type, valueClaim)
     }
 
     // 로컬 확인용 주소는 local 프로필이고 이 컴퓨터(localhost·127.0.0.1·::1)의 주소일 때만 쓴다. 다른 때 값이 있으면 기동을 멈춘다(설정 실수를 숨기지 않는다)
@@ -78,11 +90,14 @@ class FirebasePhoneTokenVerifier(
         const val JWK_SET_URI =
             "https://www.googleapis.com/service_accounts/v1/jwk/" + "securetoken@system.gserviceaccount.com"
         const val ISSUER_PREFIX = "https://securetoken.google.com/"
-        const val PHONE_NUMBER = "phone_number"
         const val AUTH_TIME = "auth_time"
+        const val FIREBASE = "firebase"
+        const val SIGN_IN_PROVIDER = "sign_in_provider"
+        const val PHONE_PROVIDER = "phone"
+        const val PHONE_NUMBER = "phone_number"
         val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "[::1]")
         val CLOCK_SKEW: Duration = Duration.ofSeconds(60) // exp 검사(JwtValidators 기본)와 같은 여유
-        val MAX_AUTH_AGE: Duration = Duration.ofMinutes(5) // 문자 인증을 마친 뒤 이 안에 보내야 한다(#164)
+        val MAX_AUTH_AGE: Duration = Duration.ofMinutes(5) // 인증(문자 코드·이메일 링크)을 마친 뒤 이 안에 보내야 한다
 
         fun decoder(projectId: String, jwkSetUri: String, requestFactory: ClientHttpRequestFactory) = idTokenDecoder(
             jwkSetUri,
@@ -95,11 +110,6 @@ class FirebasePhoneTokenVerifier(
                 notFuture(authTime) && authTime!! >= Instant.now() - MAX_AUTH_AGE
             },
             claimValidator(JwtClaimNames.SUB) { !it.subject.isNullOrBlank() },
-            claimValidator("firebase.sign_in_provider") {
-                it.getClaimAsMap("firebase")?.get("sign_in_provider") ==
-                    "phone"
-            },
-            claimValidator(PHONE_NUMBER) { !it.getClaimAsString(PHONE_NUMBER).isNullOrBlank() },
         )
 
         fun notFuture(at: Instant?) = at != null && at <= Instant.now() + CLOCK_SKEW
