@@ -9,7 +9,7 @@ import java.time.OffsetDateTime
 // 직무 분류 저장소. 구현은 adaptor/persistence
 interface JobCategoryRepository {
 
-    // 모든 분류. 운영자가 관리하는 짧은 목록이라(초안 32개) 나무와 조상 사슬은 application이 이것으로 만든다.
+    // 모든 분류. 운영자가 관리하는 짧은 목록이라(78개) 나무와 조상 사슬은 application이 이것으로 만든다.
     // 순서는 position, 같으면 한국어 이름 순
     fun findAll(): List<JobCategory>
 
