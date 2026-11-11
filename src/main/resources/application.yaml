@@ -24,23 +24,6 @@ spring:
     clients:
       connect-timeout: 5s
       read-timeout: 10s
-  # 이메일 인증 메일의 메일 서버(docs/api/email-verification.md "설정"). 운영은 구글 계정(Gmail · Google Workspace)의 smtp.gmail.com:587,
-  # STARTTLS(강제, 인증서의 호스트 이름 확인), 앱 비밀번호다. MAIL_HOST·MAIL_USERNAME과 아래 dearby.email의 from·web-origin 가운데 하나라도 비면
-  # 인증 요청만 503 EMAIL_DISABLED이고 서버는 그대로 뜬다.
-  # 시간 제한은 바깥 호출(위 http.clients)과 같게 연결 5초·읽기와 쓰기 10초다(밀리초)
-  mail:
-    host: ${MAIL_HOST:}
-    port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:}
-    password: ${MAIL_PASSWORD:}
-    properties:
-      "[mail.smtp.auth]": true
-      "[mail.smtp.starttls.enable]": true
-      "[mail.smtp.starttls.required]": true
-      "[mail.smtp.ssl.checkserveridentity]": true
-      "[mail.smtp.connectiontimeout]": 5000
-      "[mail.smtp.timeout]": 10000
-      "[mail.smtp.writetimeout]": 10000
 
 dearby:
   # 서비스 토큰(docs/api/auth.md). access token은 RS256 JWT, refresh token은 무작위 값(DB에는 해시만)
@@ -90,10 +73,6 @@ dearby:
   # 지운 것 파기(docs/api/auth.md "보관과 파기", #22). 하루 한 번 서울 시각 4시(초 분 시 일 월 요일). 로컬 확인 때는 RETENTION_CRON으로 자주 돌린다
   retention:
     cron: ${RETENTION_CRON:0 0 4 * * *}
-  # 이메일 인증 메일(docs/api/email-verification.md "설정"). 보내는 사람과 메일 링크가 여는 웹 주소. 둘 가운데 하나라도 비면 인증 요청만 503 EMAIL_DISABLED
-  email:
-    from: ${MAIL_FROM:} # "Dearby <주소>"처럼 표시 이름을 붙여도 된다. 구글 SMTP는 로그인한 계정이나 등록한 별칭 주소만 보낸 사람으로 쓴다
-    web-origin: ${DEARBY_WEB_ORIGIN:} # 이 뒤에 /verify-email#token=을 붙인다(운영 https://dearby.wid.io.kr)
   # 휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 휴대폰 인증만 503 PHONE_VERIFICATION_DISABLED
   firebase:
     project-id: ${FIREBASE_PROJECT_ID:}

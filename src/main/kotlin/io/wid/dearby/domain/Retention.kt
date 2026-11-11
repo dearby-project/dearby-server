@@ -21,10 +21,6 @@ object Retention {
     // 지원팀 문의를 처리 표시(처리함·닫음)한 날부터 두는 기간(2026-11-10 사용자 결정, #75). 처리 전 문의는 지우지 않는다
     val INQUIRY: Period = Period.ofYears(1)
 
-    // 이메일 인증 요청을 만든 때부터 두는 기간(#163). 받는 주소마다 하루 횟수 제한을 이 표로 세므로 하루보다 짧으면 안 된다.
-    // 남의 주소일 수 있어 그보다 길게 두지 않는다. 탈퇴 여부와 관계없이 지운다
-    val EMAIL_VERIFICATION: Duration = Duration.ofDays(1)
-
     // 휴대폰 인증 기록(쓴 Firebase ID 토큰의 해시)을 만든 때부터 두는 기간(#164). 같은 토큰 다시 쓰기(토큰 수명 1시간)와
     // 사용자마다 하루 횟수를 이 표로 보므로 하루보다 짧으면 안 된다. 탈퇴 여부와 관계없이 지운다
     val PHONE_VERIFICATION: Duration = Duration.ofDays(1)

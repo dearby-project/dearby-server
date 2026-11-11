@@ -34,8 +34,6 @@ services:
       # 애플 .p8은 secrets/apple/key.p8에 두고 .env.production의 APPLE_PRIVATE_KEY_PATH를 /secrets/apple/key.p8로 채운다.
       # FCM 서비스 계정 키는 secrets/push/fcm-sender.json에 두고 FCM_SERVICE_ACCOUNT_PATH를 /secrets/push/fcm-sender.json으로 채운다
       JWT_KEY_PATH: /secrets/jwt/private.pem
-      # 이메일 인증 메일의 링크가 여는 웹 주소(docs/api/email-verification.md). 비밀이 아니라 기본값을 여기 둔다
-      DEARBY_WEB_ORIGIN: ${DEARBY_WEB_ORIGIN:-https://dearby.wid.io.kr}
     volumes:
       - ./secrets:/secrets
     ports:

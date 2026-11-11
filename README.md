@@ -84,21 +84,6 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
 
 휴대폰 인증([docs/api/phone-verification.md](docs/api/phone-verification.md))은 Firebase 전화 인증 ID 토큰을 확인한다(2026-11-11 사용자 결정). 서버 설정은 `FIREBASE_PROJECT_ID` 하나이고 비밀이 아니다. 비면 휴대폰 인증만 503 `PHONE_VERIFICATION_DISABLED`이고 서버는 뜬다. Firebase 콘솔에서 할 일은 이슈 #164 댓글에 있다.
 
-### 메일 발송(구글 계정 SMTP)
-
-이메일 인증 메일([docs/api/email-verification.md](docs/api/email-verification.md))은 구글 계정(Gmail · Google Workspace)의 SMTP로 보낸다(2026-11-11 사용자 결정). `MAIL_HOST`·`MAIL_USERNAME`·`MAIL_FROM`·`DEARBY_WEB_ORIGIN` 가운데 하나라도 비면 인증 요청만 503 `EMAIL_DISABLED`이고 서버는 뜬다. 로컬(`bootRun`, local 프로필)은 보내지 않고 링크와 코드를 서버 로그에 남긴다(`EMAIL_LOG_ONLY`, 기본 true).
-
-| 키 | 값 |
-| --- | --- |
-| `MAIL_HOST` | `smtp.gmail.com` |
-| `MAIL_PORT` | `587`(STARTTLS, 서버가 강제한다) |
-| `MAIL_USERNAME` | 보내는 구글 계정 주소 |
-| `MAIL_PASSWORD` | 그 계정의 앱 비밀번호(2단계 인증을 켜야 만들 수 있다). 문서·채팅·커밋에 적지 않는다 |
-| `MAIL_FROM` | `Dearby <보내는 주소>`. 주소는 로그인한 계정이거나 Gmail에 등록한 별칭이어야 한다 |
-| `DEARBY_WEB_ORIGIN` | 메일 링크의 웹 주소. 운영은 `compose.prod.yaml`이 `https://dearby.wid.io.kr`로 둔다 |
-
-구글 하루 발송 한도(개인 약 500통, Workspace 약 2,000통)를 넘으면 한동안 보내지 못하고 인증 요청이 502다. 자체 도메인 주소로 보내면 그 도메인의 SPF·DKIM(DNS TXT)을 구글 기준으로 맞춘다.
-
 ## 운영 배포
 
 운영은 이 저장소의 별도 배포 폴더(이 Mac의 git worktree)에서 `compose.prod.yaml`로 돌린다. 앱은 `127.0.0.1:${APP_PORT}`(기본 58866)에서만 열리고 바깥은 nginx가 `api.dearby.wid.io.kr`을 넘긴다. DB와 키는 배포 폴더의 `data/prod-postgres`·`secrets/`에 남는다(Git 제외).
@@ -116,8 +101,7 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
 
 - `application/<도메인>`: 서비스와 데이터 타입. 컨트롤러는 서비스를 직접 부르고, auth는 user를 직접 부른다(한 방향). user는 auth를 참조하지 않는다. profile과 user는 서로 부르지 않는다(가입 시각은 프로필을 만든 시각이고, 지워진 계정은 프로필을 만들 때 사용자 FK 위반으로 안다. 디스코드 연락처의 사용자 이름은 프로필 저장소가 `user_identities`를 읽기만 해서 채운다, #49). project는 주인 사용자로 user만 참조할 수 있고(한 방향) profile과는 서로 참조하지 않는다. verification(불러온 항목의 확인 기록 #82, GitHub 기여 수 기록 #84)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다. 목록을 돌려주는 project(Play Console·App Store Connect)와 profile(GitHub 저장소 목록, GitHub 기여 수)이 기록을 남기고 project가 저장할 때 찾아본다(한 방향). report는 신고 도메인마다 대상 찾기 구현을 두고 프로필 신고는 profile을 부른다(한 방향). user·profile은 report를 모른다. notification(알림)은 사용자 id만 참조하고 다른 도메인을 부르지 않는다(계정을 지우면 기기 토큰은 FK로 함께 지워진다, #53). inquiry(지원팀 문의)도 사용자 id만 참조하고 다른 도메인을 부르지 않는다(#70). program(프로그램)은 organization(여는 조직의 요약)과 tag(태그 사전)를 한 방향으로 부르고 그 둘은 program을 모른다(#94). profile은 직업(#139)으로 organization(현직업의 조직, 이름으로 더하는 미확인 조직)과 job(직무 분류)을 한 방향으로 부르고 그 둘은 profile을 모른다. job은 다른 도메인을 참조하지 않는다. 미확인 조직 합치기에서 조직별 직업을 옮기는 일은 organization의 포트 `OrganizationJobTransfer`를 프로필 저장소가 구현한다(활동의 `RecordedOptions`와 같은 방식). tag는 다른 도메인을 참조하지 않는다. activity(활동과 일정)는 program을 한 방향으로 부르고 program은 activity를 모른다(#95). 프로그램 응답의 활동 개수·최근 활동 날짜와 조직별 프로그램의 최근 활동 순은 프로그램 저장소가 `activities` 표를 읽기만 해서 정한다(#97, 모집 상태의 SQL은 `adaptor/persistence/RecruitmentConditions.kt` 한 벌을 활동 저장소와 함께 쓴다). participation(참가 기록: 사용자와 활동의 관계 하나와 단계 기록, #104)은 activity를 한 방향으로 부르고(담은 활동 읽기, 쓰기 전의 활동 행 잠금, 구분 해석 `Activity.resolve`) 사용자는 id로만 참조한다. activity는 participation을 모른다(활동 고치기가 고른 사람이 있는 일정·선택지를 지키려고 읽는 것은 activity의 포트 `RecordedOptions`를 참가 기록 저장소가 구현한다). 프로필의 활동 섹션(`GET /v1/profiles/me/activities`)도 participation이 주고 profile과는 서로 참조하지 않는다. 프로그램이 있는 조직, 활동이 있는 프로그램, 참가 기록이 있는 활동, 사용자가 고른 일정·선택지, 붙인 곳이 있는 태그의 삭제는 DB 외래 키가 막는다(조직·프로그램·활동 저장소는 그 외래 키의 이름만 알아 409 `HAS_PROGRAMS`·`HAS_ACTIVITIES`·`HAS_PARTICIPATIONS`·`SCHEDULE_IN_USE`·`STATUS_OPTION_IN_USE`로 바꾼다). 탈퇴는 `users.deleted_at`에만 찍히고(#22) profile·project·notification의 저장소가 그 칸을 읽기만 해서 탈퇴한 주인의 것을 뺀다(participation은 주인만 보는 기록이라 조회에서 거르지 않고 파기할 때만 읽는다).
-- `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·organization(만든 사람 비우기, #139)·project·participation·verification·notification·report·inquiry·emailverification을 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
-- emailverification(이메일 인증, #163)은 profile을 한 방향으로 부른다(지금 이메일·핸들 읽기, 인증한 주소 반영 `ProfileService.verifyEmail`). profile은 emailverification을 모른다. 메일 보내기는 포트 `VerificationMailer`를 `adaptor/mail`이 구현하고(SMTP, 로컬은 로그), 코드·토큰 해시는 포트 `VerificationSecretHasher`를 `adaptor/security`가 구현한다.
+- `application/retention`: 지운 것 파기(#22, [docs/api/auth.md](docs/api/auth.md) "보관과 파기")의 순서만 잡는다. auth·user·profile·organization(만든 사람 비우기, #139)·project·participation·verification·notification·report·inquiry를 한 방향으로 부르고 그쪽은 retention을 모른다. 기간은 `domain/Retention`, 대상은 도메인마다의 서비스가 정한다. 하루 한 번 `adaptor/scheduling`의 `RetentionScheduler`가 PostgreSQL advisory lock을 잡고 부른다.
 - phoneverification(휴대폰 인증, #164)은 profile을 한 방향으로 부른다(지금 전화 읽기, 인증한 번호 반영 `ProfileService.verifyPhone`). profile은 phoneverification을 모른다. Firebase ID 토큰 확인은 포트 `PhoneTokenVerifier`를 `adaptor/identity/firebase`가 구현한다.
 - upload는 다른 도메인과 따로 둔다. 파일을 받는 도메인(profile·program·organization·project, #130)이 `UploadService.attachAndSave`를 한 방향으로 부르고 upload는 그 도메인들을 모른다. 올린 파일의 기록은 DB에 두지 않고 저장소의 키(`tmp/{용도}/{사용자}/{업로드 id}`)로 주인과 용도를 가린다. 붙인 업로드 id만 `attached_uploads`에 남겨 한 번만 붙게 한다. `attachAndSave`는 받는 쪽의 저장을 트랜잭션으로 감싸므로(미리 한 번 해 보고 되돌린 뒤, 트랜잭션 밖에서 붙이고, 다시 저장) 받는 쪽의 만들기·고치기 메서드에는 `@Transactional`을 붙이지 않는다.
 - `application/<도메인>/required`: 거꾸로 참조해야 하는 곳의 인터페이스(adaptor가 구현하는 포트, 다른 도메인이 구현하는 것). 한 방향으로 참조하는 곳에는 인터페이스를 두지 않고 구체 클래스를 쓴다. 저장소·관련 앱 링크 처리(App Store 공개 조회)·Play Console 앱 목록(`GooglePlayAppLister`)·App Store Connect 앱 목록(`AppStoreConnectAppLister`)·토큰 서명·GitHub 계정 확인·저장소 목록·가져오기·기여 수 세기(소셜 링크 GitHub 연결의 `GitHubAccountVerifier`·`GitHubRepositoryLister`·`GitHubRepositoryImporter`·`GitHubContributionCounter`)·알림 보내기(`PushSender`)·확인 기록 항목 키 해시(`ItemKeyHasher`)·파일 저장소(`ObjectStorage`) 포트는 adaptor가, 로그인 제공자 포트 `LoginProvider`와 그 증표·외부 계정·제공자 토큰(`ProviderCredential`·`ExternalIdentity`·`ProviderToken`)은 `adaptor/identity`가, user의 `IdentityProfile`은 auth의 `ExternalIdentity`가 구현한다.
@@ -126,7 +110,6 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 - 언어마다의 글(운영자가 넣는 이름, 지금은 직무 분류 이름)은 `domain/LocalizedText.kt`의 `LocalizedText`(한국어 필수, 영어 선택)로 두고, 응답의 글 하나는 `adaptor/web/AcceptLanguage.kt`의 `preferredLanguage`(요청의 `Accept-Language`)와 `LocalizedText.pick`(고른 언어, 없으면 영어, 그다음 한국어)으로 고른다. 서버의 기본 로캘은 쓰지 않는다. 자격 키처럼 새로 언어를 나누는 글도 이 둘을 쓴다.
 - `adaptor/sociallink/<서비스>`: 연결해서 넣는 소셜 링크의 그 서비스 호출(GitHub 토큰 교환·사용자 조회). 로그인 제공자가 아니라서 `adaptor/identity`와 나눈다.
 - `adaptor/push/fcm`: 알림 보내기(`PushSender`)의 Firebase Cloud Messaging HTTP v1 구현. 서비스 계정 키로 OAuth access token을 받는다.
-- `adaptor/mail`: 인증 메일 보내기(`VerificationMailer`)의 SMTP 구현(Spring Boot 메일 설정 `spring.mail.*`)과 로컬 개발용 로그 구현, 메일 문구(한국어·영어, 글과 HTML).
 - `adaptor/storage`: 파일 저장소 포트의 S3 구현(AWS SDK for Java v2). S3 호환 저장소는 `dearby.storage`의 주소·지역·키·path-style만 바꿔 쓴다.
 - `adaptor/persistence`: application 저장소 포트의 jOOQ 구현. 외부 로그인에만 쓰는 저장(`sign_in_states`·`apple_tokens`)은 그것을 쓰는 `adaptor/identity`에 둔다.
 - `adaptor/web`: 컨트롤러는 로그인한 사용자를 `User` 파라미터로 받는다(2026-11-09 사용자 요청, #23). `UserArgumentResolver`가 access token만으로 `User(id, roles)`를 만들고 DB는 보지 않는다. 비로그인으로도 부르는 `@PermitAll` 핸들러는 `User?`로 받는다. `User`는 다른 인자 뒤에 둔다: 인자는 순서대로 읽으므로 형식이 틀린 요청은 토큰이 없어도 400이 먼저 나온다(지금까지의 동작).

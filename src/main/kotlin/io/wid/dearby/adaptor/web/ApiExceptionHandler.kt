@@ -53,9 +53,7 @@ class ApiExceptionHandler {
     }
 
     @ExceptionHandler(InvalidInputException::class)
-    fun invalidInput(e: InvalidInputException) = problem(HttpStatus.BAD_REQUEST, e.detail, e, e.code).apply {
-        e.properties.forEach(::setProperty)
-    }
+    fun invalidInput(e: InvalidInputException) = problem(HttpStatus.BAD_REQUEST, e.detail, e, e.code)
 
     @ExceptionHandler(AuthenticationFailedException::class)
     fun authenticationFailed(e: AuthenticationFailedException) = problem(HttpStatus.UNAUTHORIZED, e.detail, e)
