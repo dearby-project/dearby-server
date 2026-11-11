@@ -37,9 +37,19 @@ class ProgramController(private val programService: ProgramService) {
     ) = ProgramListResponse.from(programService.list(page, size))
 
     // 없으면 404, id가 UUID 모양이 아니면 400
+    // 숨긴 프로그램과 연 사람이 탈퇴한 프로그램은 404(#117). 운영자 토큰이면 보인다
     @PermitAll
     @GetMapping("/programs/{id}")
-    fun get(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.get(id))
+    fun get(@PathVariable("id") id: UUID, user: User?) = ProgramResponse.from(programService.get(id, user))
+
+    // 운영자의 숨기기 · 숨김 풀기(#117). 200과 프로그램. 없는 프로그램 404
+    @RolesAllowed(UserRole.Name.ADMIN)
+    @PutMapping("/programs/{id}/hidden")
+    fun hide(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.setHidden(id, hidden = true))
+
+    @RolesAllowed(UserRole.Name.ADMIN)
+    @DeleteMapping("/programs/{id}/hidden")
+    fun unhide(@PathVariable("id") id: UUID) = ProgramResponse.from(programService.setHidden(id, hidden = false))
 
     // 그 조직에 바로 딸린 프로그램의 최근 활동 순 목록(하위 조직의 프로그램은 빼고)과 활동 개수 합. page·size는 목록과 같다.
     // 없는 조직 404

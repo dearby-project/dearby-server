@@ -2,19 +2,25 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
+import io.wid.dearby.application.program.ProgramOpener
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramImage
+import io.wid.dearby.domain.program.ProgramIntro
 import io.wid.dearby.domain.program.ProgramKind
+import io.wid.dearby.domain.program.ProgramVisibility
 import io.wid.dearby.domain.tag.TagId
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -29,6 +35,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 // 프로그램과 붙인 태그(programs·program_tags). 외래 키(조직·태그, 활동의 program_id)와 같은 조직 안 같은 이름(유일 색인) 위반은
 // 제약 이름으로 가려 도메인 오류로 바꾼다.
@@ -55,7 +62,7 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
     // 조직별 목록은 그 앞에 최근 활동 순(프로그램마다 활동 기준일의 최댓값, 내림차순, 없으면 끝)을 둔다
     override fun findPage(organizationId: OrganizationId?, offset: Long, limit: Int): List<Program> = programs(
         dslContext.selectFrom(PROGRAMS)
-            .where(of(organizationId))
+            .where(of(organizationId)).and(ProgramListing.listed())
             .orderBy(
                 listOfNotNull(
                     organizationId?.let { latestActivityDate().desc().nullsLast() },
@@ -68,7 +75,21 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
             .fetch(),
     )
 
-    override fun count(organizationId: OrganizationId?): Int = dslContext.fetchCount(PROGRAMS, of(organizationId))
+    override fun count(organizationId: OrganizationId?): Int =
+        dslContext.fetchCount(PROGRAMS, of(organizationId).and(ProgramListing.listed()))
+
+    // 연 사람의 프로필(이름 · 핸들 · 사진 키). 탈퇴했거나 프로필이 없으면 빠진다(ProgramListing의 hostActive와 같다)
+    override fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener> = if (userIds.isEmpty()) {
+        emptyMap()
+    } else {
+        dslContext.select(PROFILES.USER_ID, PROFILES.NAME, PROFILES.HANDLE, PROFILES.IMAGE_KEY)
+            .from(PROFILES).join(USERS).on(USERS.ID.eq(PROFILES.USER_ID))
+            .where(PROFILES.USER_ID.`in`(userIds))
+            .and(PROFILES.DELETED_AT.isNull)
+            .and(USERS.DELETED_AT.isNull)
+            .fetch()
+            .associate { it.value1()!! to ProgramOpener(it.value2() ?: it.value3()!!, it.value3()!!, it.value4()) }
+    }
 
     // 프로그램 id로 묶은 집계 한 번(쪽마다). 셈의 규칙은 활동의 공개 목록과 같다(RecruitmentConditions)
     override fun findActivityStats(
@@ -95,7 +116,8 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
                 .from(ACTIVITIES)
                 .where(
                     ACTIVITIES.PROGRAM_ID.`in`(
-                        select(PROGRAMS.ID).from(PROGRAMS).where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)),
+                        select(PROGRAMS.ID).from(PROGRAMS)
+                            .where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)).and(ProgramListing.listed()),
                     ),
                 )
                 .fetchSingle(),
@@ -197,6 +219,12 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         PROGRAMS.LOGO_WIDTH to program.logo?.width,
         PROGRAMS.LOGO_HEIGHT to program.logo?.height,
         PROGRAMS.WEBSITE_URL to program.websiteUrl,
+        PROGRAMS.OPENED_BY to program.openedBy,
+        PROGRAMS.VISIBILITY to program.visibility.name,
+        PROGRAMS.HIDDEN_AT to program.hiddenAt,
+        PROGRAMS.RECOMMENDED_FOR to program.intro.recommendedFor.toTypedArray(),
+        PROGRAMS.GOOD_TO_KNOW to program.intro.goodToKnow.toTypedArray(),
+        PROGRAMS.TAKEAWAYS to program.intro.takeaways.toTypedArray(),
     )
 
     private fun translated(program: Program, write: () -> Unit) = try {
@@ -217,13 +245,19 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
                 "PROGRAM_NAME_TAKEN",
             )
 
+            OPENER_NAME_KEY -> ConflictException(
+                "같은 이름으로 연 프로그램이 이미 있습니다",
+                "Program name taken by opener: ${program.openedBy} ${program.name}",
+                "PROGRAM_NAME_TAKEN",
+            )
+
             else -> e
         }
     }
 
     private fun ProgramsRecord.toProgram(tagIds: List<TagId>) = Program(
         id = id!!,
-        organizationId = organizationId!!,
+        organizationId = organizationId,
         name = name!!,
         kind = ProgramKind.valueOf(kind!!),
         description = description,
@@ -232,12 +266,21 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         logo = logoUrl?.let { ProgramImage(it, logoWidth!!, logoHeight!!) },
         websiteUrl = websiteUrl,
         tagIds = tagIds,
+        openedBy = openedBy,
+        visibility = ProgramVisibility.valueOf(visibility!!),
+        hiddenAt = hiddenAt?.withOffsetSameInstant(ZoneOffset.UTC),
+        intro = ProgramIntro(
+            recommendedFor!!.map { it!! },
+            goodToKnow!!.map { it!! },
+            takeaways!!.map { it!! },
+        ),
     )
 
     private companion object {
         const val ORGANIZATION_KEY = "programs_organization_id_fkey"
         const val TAG_KEY = "program_tags_tag_id_fkey"
         const val NAME_KEY = "programs_organization_name_key"
+        const val OPENER_NAME_KEY = "programs_opener_name_key" // 사용자가 연 프로그램의 이름(V33)
         const val ACTIVITY_KEY = "activities_program_id_fkey" // 활동이 프로그램을 가리키는 외래 키(V23)
     }
 }

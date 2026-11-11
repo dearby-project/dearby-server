@@ -53,8 +53,12 @@ class ActivityService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): ActivityView =
-        view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+    fun get(id: ActivityId): ActivityView {
+        val activityView = view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+        // 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 없는 것처럼(#117). 링크 공개(LINK_ONLY)는 열린다
+        if (!activityView.program.viewable) throw notFound(id)
+        return activityView
+    }
 
     // ids 가운데 있는 활동을 응답 모양(프로그램·모집 상태)으로 id로 찾게 둔다. 내 활동 목록(#104)이 담은 활동을 한 번에 읽는다.
     // now는 내 활동의 상태를 정한 시각과 같게 부르는 쪽이 넘긴다(서울 시각, 분까지). 없는 id는 빠진다
@@ -95,7 +99,7 @@ class ActivityService(
         val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
         // 쪽의 프로그램과 거르는 프로그램을 한 번에 읽는다. 거르는 프로그램이 없으면 쪽은 비어 있다
         val programs = programService.find(summaries.map { it.programId } + listOfNotNull(programId), now)
-        if (programId != null && programId !in programs) {
+        if (programId != null && programs[programId]?.viewable != true) {
             throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
         }
         return ActivitySummaryPage(
@@ -116,7 +120,7 @@ class ActivityService(
     fun listByProgram(programId: ProgramId, page: Int, size: Int): ActivityPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
-        val program = programService.find(listOf(programId), now)[programId]
+        val program = programService.find(listOf(programId), now)[programId]?.takeIf { it.viewable }
             ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
         return ActivityPage(
             activityRepository.findPage(programId, offset, size).map {

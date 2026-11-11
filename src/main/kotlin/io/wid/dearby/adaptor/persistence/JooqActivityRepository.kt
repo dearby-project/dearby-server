@@ -9,6 +9,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDUL
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_STATUS_OPTIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
@@ -41,8 +42,10 @@ import org.jooq.Field
 import org.jooq.TableField
 import org.jooq.impl.DSL.case_
 import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
@@ -131,7 +134,14 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ?: RecruitmentConditions.open(now)
                 .or(RecruitmentConditions.upcoming(now))
                 .or(RecruitmentConditions.closedListed(now))
-        return programId?.let { byStatus.and(ACTIVITIES.PROGRAM_ID.eq(it)) } ?: byStatus
+        // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만, 프로그램 화면(programId)은 링크로 열리는
+        // 프로그램(LINK_ONLY 포함)이면 그 활동을 준다. 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 어디에도 나오지 않는다
+        val program = selectOne().from(PROGRAMS).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+        return if (programId == null) {
+            byStatus.and(exists(program.and(ProgramListing.listed())))
+        } else {
+            byStatus.and(ACTIVITIES.PROGRAM_ID.eq(programId)).and(exists(program.and(ProgramListing.viewable())))
+        }
     }
 
     // 목록 행에 쓰는 활동의 일부: 활동 행, 구분 묶음, 항목(이름과 덮어쓴 장소)만 읽는다. 일정·선택지는 읽지 않는다.

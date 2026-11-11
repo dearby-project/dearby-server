@@ -232,7 +232,8 @@ class AuthorityService(private val authorityRepository: AuthorityRepository) {
         if (!authority.allows(Permission.ROLE_MANAGE, chain)) authority.require(Permission.ROLE_ASSIGN, chain)
     }
 
-    private fun isAdmin(user: User?) = Authority(user, emptyList()).admin
+    // 운영자(계정 역할 ADMIN)인지. 비로그인이면 false
+    fun isAdmin(user: User?) = Authority(user, emptyList()).admin
 
     // 판정받는 사람과 chain 위의 부여. 토큰의 사용자는 탈퇴를 모르므로 계정 행을 읽어 더한다. 운영자와 비로그인은 부여를 읽지 않는다
     private fun authorityOf(user: User?, chain: ScopeChain): Authority = when {
