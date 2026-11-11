@@ -4,11 +4,13 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICI
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_STAGE_RECORDS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
+import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.participation.required.ParticipationRepository
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.participation.StageRecord
@@ -23,7 +25,9 @@ import java.time.OffsetDateTime
 // 모든 조회·쓰기는 사용자 id로 거른다(남의 기록을 읽거나 바꾸는 길이 없다). 딸린 두 표는 참가 기록 행을 지우면 함께 지워진다.
 // 주인만 보는 기록이라 탈퇴한 주인을 조회에서 따로 거르지 않는다(프로젝트와 같다). 여러 표에 쓰는 일은 ParticipationService의 트랜잭션 안에서 돈다
 @Repository
-class JooqParticipationRepository(private val dslContext: DSLContext) : ParticipationRepository {
+class JooqParticipationRepository(private val dslContext: DSLContext) :
+    ParticipationRepository,
+    RecordedOptions {
 
     override fun findAll(userId: UserId): List<Participation> = participations(userId, null, forUpdate = false)
 
@@ -102,6 +106,17 @@ class JooqParticipationRepository(private val dslContext: DSLContext) : Particip
                 ),
             )
             .execute()
+
+    // 활동 고치기가 읽는다(RecordedOptions). 일정 id 색인으로 찾는다
+    override fun find(scheduleIds: Collection<ScheduleId>): Map<ScheduleId, Set<StatusOptionId>> = dslContext
+        .selectDistinct(
+            ACTIVITY_PARTICIPATION_STAGE_RECORDS.SCHEDULE_ID,
+            ACTIVITY_PARTICIPATION_STAGE_RECORDS.STATUS_OPTION_ID,
+        )
+        .from(ACTIVITY_PARTICIPATION_STAGE_RECORDS)
+        .where(ACTIVITY_PARTICIPATION_STAGE_RECORDS.SCHEDULE_ID.`in`(scheduleIds))
+        .fetchGroups({ it.value1()!! }, { it.value2()!! })
+        .mapValues { it.value.toSet() }
 
     private fun own(userId: UserId, activityId: ActivityId) =
         ACTIVITY_PARTICIPATIONS.USER_ID.eq(userId).and(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))

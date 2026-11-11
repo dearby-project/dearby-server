@@ -41,7 +41,11 @@ create index activity_participation_tracks_track_id_idx on activity_participatio
 
 -- 단계 기록: 선발 단계(일정)마다 사용자가 스스로 남긴 결과(그 일정의 상태 선택지 하나). 주최 측 확인이 아니다. 기록이 없으면 대기다.
 -- 일정은 기본 일정과 항목 일정이 같은 표라 외래 키 하나로 가리킨다. 지금 고른 구분의 해석 결과에 없는 일정의 기록도 지우지 않고 둔다
--- (조회가 뺀다). 참가 기록을 지우면 함께 지워지고, 관리자가 일정이나 선택지를 지우면 그 기록도 지워진다(그 단계는 대기로 돌아간다)
+-- (조회가 뺀다). 참가 기록을 지우면 함께 지워진다.
+-- 고른 사람이 있는 일정·선택지는 지울 수 없다(2026-11-11 사용자 결정): 두 외래 키는 기본(no action)이라 일정·선택지 행을 지우는
+-- 문장이 끝날 때 막힌다. 일정을 지우면 V23의 외래 키가 그 선택지를 함께 지우려 하므로 어느 쪽이든 같은 문장에서 걸린다.
+-- 활동 고치기는 서비스가 먼저 보고 409(SCHEDULE_IN_USE·STATUS_OPTION_IN_USE)로 막고 이 외래 키는 마지막 방어다.
+-- 선택지의 종류를 바꾸는 것도 서비스가 막는다(행은 그대로라 외래 키로는 못 막는다). 활동 지우기는 참가 기록의 외래 키가 먼저 막는다
 create table activity_participation_stage_records
 (
     user_id          uuid                     not null,
@@ -53,9 +57,9 @@ create table activity_participation_stage_records
     constraint activity_participation_stage_records_participation_fkey foreign key (user_id, activity_id)
         references activity_participations (user_id, activity_id) on delete cascade,
     constraint activity_participation_stage_records_schedule_id_fkey foreign key (schedule_id)
-        references activity_schedules (id) on delete cascade,
+        references activity_schedules (id),
     constraint activity_participation_stage_records_status_option_id_fkey foreign key (status_option_id)
-        references activity_schedule_status_options (id) on delete cascade
+        references activity_schedule_status_options (id)
 );
 create index activity_participation_stage_records_participation_idx
     on activity_participation_stage_records (user_id, activity_id);

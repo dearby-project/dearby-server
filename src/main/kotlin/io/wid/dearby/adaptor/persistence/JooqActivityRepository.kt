@@ -461,6 +461,19 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 "ACTIVITY_NAME_TAKEN",
             )
 
+            // 사용자 단계 기록의 외래 키(#104, 지우기를 막는다). 서비스가 먼저 보므로 여기 오는 일은 드물다
+            RECORDED_SCHEDULE_KEY -> ConflictException(
+                "고른 사람이 있는 일정은 지울 수 없습니다",
+                "Schedule in use: ${activity.id}",
+                "SCHEDULE_IN_USE",
+            )
+
+            RECORDED_OPTION_KEY -> ConflictException(
+                "고른 사람이 있는 상태 선택지는 지우거나 종류를 바꿀 수 없습니다",
+                "Status option in use: ${activity.id}",
+                "STATUS_OPTION_IN_USE",
+            )
+
             else -> e
         }
     }
@@ -534,5 +547,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         const val PROGRAM_KEY = "activities_program_id_fkey"
         const val NAME_KEY = "activities_program_name_key"
         const val PARTICIPATION_KEY = "activity_participations_activity_id_fkey"
+        const val RECORDED_SCHEDULE_KEY = "activity_participation_stage_records_schedule_id_fkey"
+        const val RECORDED_OPTION_KEY = "activity_participation_stage_records_status_option_id_fkey"
     }
 }

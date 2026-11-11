@@ -1,6 +1,7 @@
 package io.wid.dearby.application.activity
 
 import io.wid.dearby.application.activity.required.ActivityRepository
+import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -34,7 +35,11 @@ import java.util.UUID
 // 조회는 활동, 일정, 상태 선택지, 프로그램·조직·태그·개수를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
 // 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다
 @Service
-class ActivityService(private val activityRepository: ActivityRepository, private val programService: ProgramService) {
+class ActivityService(
+    private val activityRepository: ActivityRepository,
+    private val programService: ProgramService,
+    private val recordedOptions: RecordedOptions,
+) {
 
     /**
      * id로 찾은 활동과 그 프로그램, 지금의 모집 상태.
@@ -152,7 +157,8 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
      * 구분 묶음·항목·항목 일정도 같다(id는 원래 있던 부모 안에서만 찾는다).
      * @throws NotFoundException 없는 활동일 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 이 활동에 없는 일정·선택지·묶음·항목 id를 보냈을 때, 프로그램이 없을 때
-     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN)
+     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN), 사용자 단계 기록이 고른 일정을
+     *   지울 때(SCHEDULE_IN_USE), 고른 선택지를 지우거나 종류를 바꿀 때(STATUS_OPTION_IN_USE, Activity.requireKeepsRecorded)
      */
     @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
@@ -175,6 +181,8 @@ class ActivityService(private val activityRepository: ActivityRepository, privat
                 trackGroups = trackGroups(trackGroups, current.trackGroups, baseSchedules),
             )
         }
+        // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
+        current.requireKeepsRecorded(activity, recordedOptions.find(current.allSchedules().map { it.id }))
         activityRepository.update(activity, now())
         return view(activity)
     }

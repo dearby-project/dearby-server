@@ -56,7 +56,8 @@ interface ActivityRepository {
      * 활동의 값을 모두 바꾼다. findForUpdate로 잠근 활동을 고친 것을 넘긴다. 일정·상태 선택지·묶음·항목은 id가 같은 행을 그대로 두고 고치며
      * (그 행을 가리키는 다른 표의 행이 남는다), 새 id는 넣고, 넘긴 활동에 없는 행은 지운다.
      * @throws InvalidInputException 프로그램이 없을 때
-     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN)
+     * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN), 사용자가 고른 일정·선택지를
+     *   지울 때(SCHEDULE_IN_USE·STATUS_OPTION_IN_USE. 서비스가 먼저 보므로 외래 키가 막는 마지막 방어다)
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     fun update(activity: Activity, at: OffsetDateTime)

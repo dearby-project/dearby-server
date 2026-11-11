@@ -1,5 +1,6 @@
 package io.wid.dearby.domain.activity
 
+import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.program.ProgramId
 
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
@@ -44,7 +45,7 @@ data class Activity(
         val tracks = trackGroups.flatMap { it.tracks }
         requireValid(isDistinct(trackGroups.map { it.id } + tracks.map { it.id }), "trackGroups")
         // 기본 일정과 항목 일정은 한 표에 있어 id가 서로 겹칠 수 없다. 선택지도 같다
-        val allSchedules = schedules + tracks.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+        val allSchedules = allSchedules()
         requireValid(isDistinct(allSchedules.map { it.id }), "schedules")
         requireValid(isDistinct(allSchedules.flatMap { schedule -> schedule.statusOptions.map { it.id } }), "schedules")
         // 항목 일정이 대신하는 것은 이 활동의 기본 일정이다
@@ -53,6 +54,38 @@ data class Activity(
             tracks.all { track -> track.overrides.schedules.all { it.replaces == null || it.replaces in baseIds } },
             "trackGroups.tracks.overrides.schedules.replaces",
         )
+    }
+
+    // 기본 일정과 항목 일정 모두(기본 일정 순서, 그다음 묶음·항목 순서)
+    fun allSchedules(): List<Schedule> =
+        schedules + trackGroups.flatMap { it.tracks }.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+
+    /**
+     * 고친 활동(edited)이 사용자가 고른 일정·선택지를 지키는지 본다(2026-11-11 사용자 결정). recorded는 사용자 단계 기록이 고른
+     * 선택지 id를 일정마다 모은 것이다(참가 기록, docs/api/participation.md). 고른 사람이 있는 일정은 지울 수 없고, 고른 사람이 있는
+     * 선택지는 지우거나 종류를 바꿀 수 없다. 이름(label)과 일정의 제목·날짜는 바꿀 수 있다(기록에 그대로 보인다).
+     * 한 번에 하나만 알린다: 이 활동의 일정 순서로 처음 걸린 것
+     * @throws ConflictException 고른 사람이 있는 일정을 지울 때(SCHEDULE_IN_USE), 선택지를 지우거나 종류를 바꿀 때(STATUS_OPTION_IN_USE)
+     */
+    @Throws(ConflictException::class)
+    fun requireKeepsRecorded(edited: Activity, recorded: Map<ScheduleId, Set<StatusOptionId>>) {
+        val after = edited.allSchedules().associateBy { it.id }
+        allSchedules().filter { it.id in recorded }.forEach { before ->
+            val schedule = after[before.id] ?: throw ConflictException(
+                "고른 사람이 있는 일정은 지울 수 없습니다: ${before.id}",
+                "Schedule in use: ${before.id}",
+                "SCHEDULE_IN_USE",
+            )
+            before.statusOptions.filter { it.id in recorded.getValue(before.id) }.forEach { option ->
+                if (schedule.statusOptions.none { it.id == option.id && it.kind == option.kind }) {
+                    throw ConflictException(
+                        "고른 사람이 있는 상태 선택지는 지우거나 종류를 바꿀 수 없습니다: ${option.id}",
+                        "Status option in use: ${option.id}",
+                        "STATUS_OPTION_IN_USE",
+                    )
+                }
+            }
+        }
     }
 
     // 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(시안: 어드민 저장 때 충돌 경고). 저장은 막지 않는다.
