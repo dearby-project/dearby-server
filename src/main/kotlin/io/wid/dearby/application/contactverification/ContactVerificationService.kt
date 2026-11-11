@@ -97,11 +97,7 @@ class ContactVerificationService(
     private fun requireNotVerified(userId: UserId, verified: Contact) {
         val current = profileService.myProfile(userId).profile.contact(verified.type)
         if (current != null && current.isVerified && current.value == verified.value) {
-            throw ConflictException(
-                "이미 인증한 ${verified.type.label}입니다",
-                "${verified.type} already verified for user $userId",
-                ContactVerificationErrors.alreadyVerifiedCode(verified.type),
-            )
+            throw ContactVerificationErrors.alreadyVerified(verified.type, userId)
         }
     }
 
@@ -117,12 +113,7 @@ class ContactVerificationService(
     private fun checkRate(userId: UserId, type: ContactType, at: OffsetDateTime) {
         val times = contactVerificationRepository.verificationTimesSince(userId, type, at - USER_WINDOW)
         val openAt = times.getOrNull(times.size - USER_LIMIT)?.plus(USER_WINDOW)?.takeIf { it > at } ?: return
-        throw TooManyRequestsException(
-            "${ContactVerificationErrors.noun(type)} 인증을 너무 자주 했습니다. 잠시 뒤 다시 시도해 주세요",
-            "$type verification rate limited for user $userId",
-            ContactVerificationErrors.rateLimitedCode(type),
-            Duration.between(at, openAt),
-        )
+        throw ContactVerificationErrors.rateLimited(type, userId, Duration.between(at, openAt))
     }
 
     // 토큰 원문은 두지 않는다. Firebase ID 토큰에는 jti가 없어 토큰 전체의 해시를 고유값으로 쓴다(서명이 들어 있어 같은 해시는 같은 토큰이다)

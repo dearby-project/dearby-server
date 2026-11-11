@@ -1,9 +1,12 @@
 package io.wid.dearby.domain.contactverification
 
+import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.ServiceUnavailableException
+import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.profile.ContactType
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -44,10 +47,6 @@ data class ContactVerification(
 object ContactVerificationErrors {
     const val PHONE_NUMBER_NOT_SUPPORTED = "PHONE_NUMBER_NOT_SUPPORTED"
 
-    fun alreadyVerifiedCode(type: ContactType) = "${type.name}_ALREADY_VERIFIED"
-
-    fun rateLimitedCode(type: ContactType) = "${type.name}_VERIFICATION_RATE_LIMITED"
-
     // Firebase 프로젝트 설정이 없다(503). code는 EMAIL_VERIFICATION_DISABLED·PHONE_VERIFICATION_DISABLED
     fun disabled(type: ContactType) = ServiceUnavailableException(
         "지금은 ${noun(type)} 인증을 할 수 없습니다",
@@ -69,6 +68,21 @@ object ContactVerificationErrors {
         "이미 쓴 인증입니다. 다시 인증해 주세요",
         "$type ID token reused by user $userId",
         "${type.name}_TOKEN_ALREADY_USED",
+    )
+
+    // 지금 연락처와 같은 값이고 이미 인증됐다(409)
+    fun alreadyVerified(type: ContactType, userId: UserId) = ConflictException(
+        "이미 인증한 ${type.label}입니다",
+        "$type already verified for user $userId",
+        "${type.name}_ALREADY_VERIFIED",
+    )
+
+    // 사용자·종류마다의 하루 횟수를 넘었다(429). retryAfter는 가장 이른 기록이 하루를 넘길 때까지 남은 시간
+    fun rateLimited(type: ContactType, userId: UserId, retryAfter: Duration) = TooManyRequestsException(
+        "${noun(type)} 인증을 너무 자주 했습니다. 잠시 뒤 다시 시도해 주세요",
+        "$type verification rate limited for user $userId",
+        "${type.name}_VERIFICATION_RATE_LIMITED",
+        retryAfter,
     )
 
     // 한국(+82) 번호가 아니다(400)

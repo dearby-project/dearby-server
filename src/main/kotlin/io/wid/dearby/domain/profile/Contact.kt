@@ -52,10 +52,8 @@ data class Contact(
          * @throws InvalidInputException 값이 비었거나 형식에 맞지 않을 때
          */
         @Throws(InvalidInputException::class)
-        fun verified(type: ContactType, value: String): Contact {
-            check(type.verifiable) { "Not a verifiable contact: $type" }
-            return entered(type, value, isPublic = false).copy(isVerified = true)
-        }
+        fun verified(type: ContactType, value: String): Contact =
+            entered(type, value, isPublic = false).copy(isVerified = true)
     }
 }
 
