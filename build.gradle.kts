@@ -8,12 +8,12 @@ buildscript {
 }
 
 plugins {
-    kotlin("jvm") version "2.3.21"
-    kotlin("plugin.spring") version "2.3.21"
-    id("org.springframework.boot") version "4.1.1"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.spring") version "2.4.21"
+    id("org.springframework.boot") version "4.1.2"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.flywaydb.flyway") version "12.4.0"
-    id("org.jooq.jooq-codegen-gradle") version "3.21.7"
+    id("org.jooq.jooq-codegen-gradle") version "3.21.9"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     id("dev.detekt") version "2.0.0-alpha.6"
 }
@@ -54,7 +54,7 @@ dependencies {
     implementation(platform("software.amazon.awssdk:bom:2.57.11"))
     implementation("software.amazon.awssdk:s3")
     // 로고 자동 받기(#176)의 홈페이지 HTML 읽기: 글자 코드 판별(학교 사이트는 EUC-KR이 많다)과 header · nav 안 img 찾기
-    implementation("org.jsoup:jsoup:1.18.3")
+    implementation("org.jsoup:jsoup:1.24.1")
     // 자동 테스트는 권한 판정 · 부여 규칙만 둔다(#136, 2026-11-11 사용자 합의). 그 밖의 테스트는 쓰지 않는다
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
