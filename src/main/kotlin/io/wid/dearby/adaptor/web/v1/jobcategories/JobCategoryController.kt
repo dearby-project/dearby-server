@@ -53,7 +53,7 @@ class JobCategoryController(private val jobCategoryService: JobCategoryService) 
         @Valid @RequestBody request: JobCategoryRequest,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
     ) = JobCategoryResponse.from(
-        jobCategoryService.create(request.parentId, request.name.toLocalizedText(), request.position),
+        jobCategoryService.create(request.parentId, request.name.toLocalizedText(), request.position, request.aliases),
         preferredLanguage(acceptLanguage),
     )
 
@@ -65,7 +65,13 @@ class JobCategoryController(private val jobCategoryService: JobCategoryService) 
         @Valid @RequestBody request: JobCategoryRequest,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
     ) = JobCategoryResponse.from(
-        jobCategoryService.update(id, request.parentId, request.name.toLocalizedText(), request.position),
+        jobCategoryService.update(
+            id,
+            request.parentId,
+            request.name.toLocalizedText(),
+            request.position,
+            request.aliases,
+        ),
         preferredLanguage(acceptLanguage),
     )
 
@@ -76,11 +82,17 @@ class JobCategoryController(private val jobCategoryService: JobCategoryService) 
     fun delete(@PathVariable("id") id: UUID) = jobCategoryService.delete(id)
 }
 
-// 만들기·고치기 본문. parentId가 null이면 맨 위 단계, position은 0 이상(작을수록 앞)
+// 만들기·고치기 본문. parentId가 null이면 맨 위 단계, position은 0 이상(작을수록 앞). aliases는 검색 전용 글 목록(20개까지, 하나는 30자까지):
+// 빼거나 null이면 만들기는 빈 목록, 고치기는 있던 별칭 그대로이고 빈 목록이면 비운다
 data class JobCategoryRequest(
     val parentId: UUID? = null,
     @field:Valid val name: LocalizedTextBody,
     @field:PositiveOrZero val position: Int,
+    @field:Size(max = JobCategory.ALIASES_MAX_COUNT) val aliases: List<
+        @Size(max = JobCategory.NAME_MAX_LENGTH)
+        String,
+        >? =
+        null,
 )
 
 // 언어마다의 이름 {ko, en}: 한국어는 필수, 영어는 선택(빼거나 null이나 빈 글이면 영어 없음). 언어마다 앞뒤 공백을 지운 30자까지, 한 줄.
@@ -107,6 +119,7 @@ data class JobCategoryResponse(
     val name: String,
     val names: LocalizedText,
     val position: Int,
+    val aliases: List<String>,
     val ancestors: List<JobCategorySummaryResponse>,
 ) {
     companion object {
@@ -117,6 +130,7 @@ data class JobCategoryResponse(
                 name.pick(language),
                 name,
                 position,
+                aliases,
                 path.ancestors.map { JobCategorySummaryResponse.from(it, language) },
             )
         }
@@ -129,11 +143,19 @@ data class JobCategoryNodeResponse(
     val name: String,
     val names: LocalizedText,
     val position: Int,
+    val aliases: List<String>,
     val children: List<JobCategoryNodeResponse>,
 ) {
     companion object {
         fun from(node: JobCategoryNode, language: Language?): JobCategoryNodeResponse = with(node.category) {
-            JobCategoryNodeResponse(id, name.pick(language), name, position, node.children.map { from(it, language) })
+            JobCategoryNodeResponse(
+                id,
+                name.pick(language),
+                name,
+                position,
+                aliases,
+                node.children.map { from(it, language) },
+            )
         }
     }
 }

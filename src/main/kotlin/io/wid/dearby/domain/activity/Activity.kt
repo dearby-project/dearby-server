@@ -2,6 +2,8 @@ package io.wid.dearby.domain.activity
 
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.program.ProgramId
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
 
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
 // 한 방향) 종류·태그·커버는 그 프로그램의 것을 쓴다. 모집 중·모집 예정 같은 상태는 값으로 두지 않는다(기간과 지금 시각으로 정한다).
@@ -24,6 +26,8 @@ data class Activity(
     val benefits: List<String>, // 혜택 낱말들
     val schedules: List<Schedule>, // 기본 일정
     val trackGroups: List<TrackGroup>,
+    val joining: Joining = Joining.EXTERNAL, // 참여 방식 · 정원 · 최소 인원(#117)
+    val closedAt: OffsetDateTime? = null, // 개설자가 모집을 닫은 시각(#117). 닫으면 모집 상태가 CLOSED다
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
@@ -144,6 +148,7 @@ data class Activity(
         benefits: List<String>,
         schedules: List<Schedule>,
         trackGroups: List<TrackGroup>,
+        joining: Joining,
     ): Activity = create(
         id,
         programId,
@@ -159,7 +164,17 @@ data class Activity(
         benefits,
         schedules,
         trackGroups,
-    )
+        joining,
+    ).copy(closedAt = closedAt)
+
+    // 모집을 닫은 활동. 이미 닫았으면 그대로다(닫은 시각을 바꾸지 않는다)
+    fun close(at: OffsetDateTime): Activity = if (closedAt != null) this else copy(closedAt = at)
+
+    // 다시 연 활동. 모집 상태는 다시 모집 기간으로 정한다
+    fun reopen(): Activity = copy(closedAt = null)
+
+    // 지금의 모집 상태(닫았으면 CLOSED)
+    fun recruitmentStatus(now: LocalDateTime) = RecruitmentStatus.of(recruitment, now, closedAt != null)
 
     companion object {
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
@@ -192,6 +207,7 @@ data class Activity(
             benefits: List<String>,
             schedules: List<Schedule>,
             trackGroups: List<TrackGroup>,
+            joining: Joining = Joining.EXTERNAL,
         ) = Activity(
             id = id,
             programId = programId,
@@ -207,6 +223,7 @@ data class Activity(
             benefits = benefits.map(::cleaned),
             schedules = schedules,
             trackGroups = trackGroups,
+            joining = joining,
         )
 
         private fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)

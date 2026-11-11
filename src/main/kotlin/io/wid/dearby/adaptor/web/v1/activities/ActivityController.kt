@@ -37,12 +37,13 @@ class ActivityController(private val activityService: ActivityService) {
         @RequestParam("programId", required = false) programId: UUID?,
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
-    ) = ActivitySummaryListResponse.from(activityService.browse(recruitmentStatus, programId, page, size))
+        user: User?,
+    ) = ActivitySummaryListResponse.from(activityService.browse(recruitmentStatus, programId, page, size, user))
 
     // 없으면 404, id가 UUID 모양이 아니면 400
     @PermitAll
     @GetMapping("/activities/{id}")
-    fun get(@PathVariable("id") id: UUID) = ActivityResponse.from(activityService.get(id))
+    fun get(@PathVariable("id") id: UUID, user: User?) = ActivityResponse.from(activityService.get(id, user))
 
     // 그 프로그램에 딸린 활동을 최근에 만든 순으로. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400, 없는 프로그램 404
     @PermitAll
@@ -51,7 +52,8 @@ class ActivityController(private val activityService: ActivityService) {
         @PathVariable("id") programId: UUID,
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
-    ) = ActivityListResponse.from(activityService.listByProgram(programId, page, size))
+        user: User?,
+    ) = ActivityListResponse.from(activityService.listByProgram(programId, page, size, user))
 
     // 201과 만든 활동. 없는 프로그램 400, 그 프로그램에 같은 이름의 활동이 있으면 409 ACTIVITY_NAME_TAKEN
     // 운영자이거나 그 프로그램에서 activity.create가 있어야 한다(#136, 없으면 403). 운영자가 아닌 사람은 개설자 역할을 받는다
@@ -67,6 +69,17 @@ class ActivityController(private val activityService: ActivityService) {
     @PutMapping("/activities/{id}")
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityRequest, user: User) =
         ActivityResponse.from(activityService.update(user, id, request.toDraft()))
+
+    // 모집 닫기 · 다시 열기(#117). 200과 활동. 운영자이거나 activity.edit이 있어야 한다. 없는 활동 404
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PutMapping("/activities/{id}/closed")
+    fun close(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setClosed(user, id, closed = true))
+
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @DeleteMapping("/activities/{id}/closed")
+    fun reopen(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setClosed(user, id, closed = false))
 
     // 없는 활동 404. 운영자나 개설자만(#136)
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)

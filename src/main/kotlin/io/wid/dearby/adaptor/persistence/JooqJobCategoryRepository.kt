@@ -8,13 +8,13 @@ import io.wid.dearby.domain.LocalizedText
 import io.wid.dearby.domain.job.JobCategory
 import io.wid.dearby.domain.job.JobCategoryId
 import org.jooq.DSLContext
-import org.jooq.Record5
+import org.jooq.Record6
 import org.jooq.impl.DSL
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 직무 분류(job_categories, V28). 같은 한국어 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
+// 직무 분류(job_categories, V28 · 별칭 V33). 같은 한국어 이름(유일 색인)과 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 이름은 jsonb {"ko", "en"}이고 jOOQ 식으로 쓰고 읽는다(영어가 없으면 키를 넣지 않는다).
 // 분류를 지우면 고른 사람이 없는 조직별 직업(organization_jobs)은 cascade로 함께 지워지고, 고른 사람이 있으면 현직업의 외래 키가 막는다
 @Repository
@@ -35,6 +35,7 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
                 .set(JOB_CATEGORIES.PARENT_ID, category.parentId)
                 .set(JOB_CATEGORIES.NAME, category.name.toJsonb())
                 .set(JOB_CATEGORIES.POSITION, category.position)
+                .set(JOB_CATEGORIES.ALIASES, category.aliases.toTypedArray())
                 .set(JOB_CATEGORIES.CREATED_AT, createdAt)
                 .execute()
         }
@@ -46,6 +47,7 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
                 .set(JOB_CATEGORIES.PARENT_ID, category.parentId)
                 .set(JOB_CATEGORIES.NAME, category.name.toJsonb())
                 .set(JOB_CATEGORIES.POSITION, category.position)
+                .set(JOB_CATEGORIES.ALIASES, category.aliases.toTypedArray())
                 .where(JOB_CATEGORIES.ID.eq(category.id))
                 .execute()
         }
@@ -91,12 +93,23 @@ class JooqJobCategoryRepository(private val dslContext: DSLContext) : JobCategor
         }
     }
 
-    private fun selectCategories() =
-        dslContext.select(JOB_CATEGORIES.ID, JOB_CATEGORIES.PARENT_ID, NAME_KO, NAME_EN, JOB_CATEGORIES.POSITION)
-            .from(JOB_CATEGORIES)
+    private fun selectCategories() = dslContext.select(
+        JOB_CATEGORIES.ID,
+        JOB_CATEGORIES.PARENT_ID,
+        NAME_KO,
+        NAME_EN,
+        JOB_CATEGORIES.POSITION,
+        JOB_CATEGORIES.ALIASES,
+    ).from(JOB_CATEGORIES)
 
-    private fun Record5<JobCategoryId?, JobCategoryId?, String?, String?, Int?>.toJobCategory() =
-        JobCategory(value1()!!, value2(), LocalizedText(value3()!!, value4()), value5()!!)
+    private fun Record6<JobCategoryId?, JobCategoryId?, String?, String?, Int?, Array<String?>?>.toJobCategory() =
+        JobCategory(
+            value1()!!,
+            value2(),
+            LocalizedText(value3()!!, value4()),
+            value5()!!,
+            value6().orEmpty().filterNotNull(),
+        )
 
     // 영어가 없으면(null) 키를 넣지 않는다(jsonb_strip_nulls)
     private fun LocalizedText.toJsonb() =

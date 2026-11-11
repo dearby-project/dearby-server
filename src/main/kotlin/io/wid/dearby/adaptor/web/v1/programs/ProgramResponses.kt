@@ -4,13 +4,17 @@ import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.adaptor.web.v1.tags.TagResponse
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.program.ActivityCounts
+import io.wid.dearby.application.program.HostType
 import io.wid.dearby.application.program.OrganizationProgramPage
+import io.wid.dearby.application.program.ProgramHost
 import io.wid.dearby.application.program.ProgramPage
 import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.program.ProgramImage
 import io.wid.dearby.domain.program.ProgramKind
 import io.wid.dearby.domain.program.ProgramMode
+import io.wid.dearby.domain.program.ProgramVisibility
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 
 // 프로그램 하나(조회·만들기·고치기 응답과 목록의 항목이 같은 모양이다). mode는 kind가 정하는 목록(프로그램·이벤트)이다.
@@ -28,9 +32,15 @@ data class ProgramResponse(
     val logo: ProgramImage?,
     val websiteUrl: String?,
     val tags: List<TagResponse>,
-    val organization: ProgramOrganizationResponse,
+    val organization: ProgramOrganizationResponse?, // 사용자가 연 프로그램이면 null(#117). 여는 쪽은 host로 그린다
     val activityCounts: ActivityCountsResponse,
     val latestActivityDate: LocalDate?,
+    val host: ProgramHostResponse?, // 여는 쪽(#117). 연 사람이 탈퇴했거나 프로필이 없으면 null(공개 조회에는 그런 프로그램이 없다)
+    val visibility: ProgramVisibility,
+    val hiddenAt: OffsetDateTime?, // 운영자가 숨긴 시각. 공개 조회에는 숨긴 프로그램이 없고, 운영자 · 운영하는 사람과 내 활동 · 프로필에 담은 사람이 값을 본다
+    val recommendedFor: List<String>,
+    val goodToKnow: List<String>,
+    val takeaways: List<String>,
 ) {
     companion object {
         fun from(programView: ProgramView) = with(programView.program) {
@@ -45,11 +55,33 @@ data class ProgramResponse(
                 logo = logo,
                 websiteUrl = websiteUrl,
                 tags = programView.tags.map(TagResponse::from),
-                organization = ProgramOrganizationResponse.from(programView.organization),
+                organization = programView.organization?.let(ProgramOrganizationResponse::from),
                 activityCounts = ActivityCountsResponse.from(programView.activityStats.counts),
                 latestActivityDate = programView.activityStats.latestActivityDate,
+                host = programView.host?.let(ProgramHostResponse::from),
+                visibility = visibility,
+                hiddenAt = hiddenAt,
+                recommendedFor = intro.recommendedFor,
+                goodToKnow = intro.goodToKnow,
+                takeaways = intro.takeaways,
             )
         }
+    }
+}
+
+// 여는 쪽(docs/api/program.md "여는 쪽(host)")
+data class ProgramHostResponse(
+    val type: HostType,
+    val id: UUID?,
+    val name: String,
+    val logoUrl: String?,
+    val brandColor: String?,
+    val initial: String,
+    val handle: String?,
+) {
+    companion object {
+        fun from(host: ProgramHost) =
+            ProgramHostResponse(host.type, host.id, host.name, host.logoUrl, host.brandColor, host.initial, host.handle)
     }
 }
 
