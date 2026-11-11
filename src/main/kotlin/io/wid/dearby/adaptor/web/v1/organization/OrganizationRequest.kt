@@ -27,7 +27,8 @@ import java.util.UUID
 // 형식은 Organization 규칙의 값으로 인가보다 먼저 본다(@Valid). 정리와 나머지 규칙은 Organization이 맡는다.
 // kind부터는 #176에서 더한 칸이고 안 보내면 그대로 둔다(옛 본문이 가져온 값을 지우지 않게): null을 보내면 비우고 값이면 바꾼다.
 // 식별 번호 · 연도별 표시는 목록을 보내면 통째로 바꾼다(null이나 빈 목록이면 모두 지운다). 모르는 종류 · 출처 이름은 400.
-// 새 칸의 형식은 Optional이라 @Valid가 보지 않고 도메인(OrganizationAttributes 등)이 400으로 막는다
+// 새 칸의 형식은 Optional이라 @Valid가 보지 않고 도메인(OrganizationAttributes 등)이 400으로 막는다.
+// autoLogoBlocked는 자동 로고 막기(운영자만, 빼거나 null이면 그대로). 자동 로고 주소(autoIconUrl · wideLogoUrl)는 받지 않는다(보내도 무시한다)
 data class OrganizationRequest(
     @field:NotBlank @field:Size(max = Organization.NAME_MAX_LENGTH) val name: String,
     val parentId: UUID? = null,
@@ -44,6 +45,7 @@ data class OrganizationRequest(
     val coordinates: Optional<CoordinatesBody>? = null,
     val identifiers: Optional<List<IdentifierBody>>? = null,
     val designations: Optional<List<DesignationBody>>? = null,
+    val autoLogoBlocked: Boolean? = null,
 ) {
     // 로고 주소와 업로드 id는 함께 보내지 않는다(400 "요청 값이 올바르지 않습니다: logoUrlOrUploadId")
     @get:AssertTrue
@@ -64,6 +66,7 @@ data class OrganizationRequest(
         coordinates = coordinates?.map { Coordinates(it.latitude, it.longitude) },
         identifiers = identifiers?.orElse(emptyList())?.map { it.requireElement("identifiers").toIdentifier() },
         designations = designations?.orElse(emptyList())?.map { it.requireElement("designations").toDesignation() },
+        autoLogoBlocked = autoLogoBlocked,
     )
 }
 

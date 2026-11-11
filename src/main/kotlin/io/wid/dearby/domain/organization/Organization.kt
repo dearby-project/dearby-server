@@ -19,6 +19,7 @@ data class Organization(
     val initial: String,
     val verified: Boolean,
     val attributes: OrganizationAttributes = OrganizationAttributes.NONE,
+    val autoLogo: AutoLogo = AutoLogo.NONE,
 ) {
     init {
         requireValid(name.isNotEmpty() && name == name.trim() && name.length <= NAME_MAX_LENGTH, "name")
@@ -31,7 +32,8 @@ data class Organization(
     // 이름·로고·색·첫 글자를 바꾼 조직. 만들 때와 같은 규칙으로 정리한다. 상위 조직은 moveUnder로, 종류 · 주소 등은 describe로 바꾸고
     // 확인 여부는 그대로다
     fun edit(name: String, logoUrl: String?, brandColor: String?, initial: String?): Organization =
-        create(id, name, parentId, logoUrl, brandColor, initial).copy(verified = verified, attributes = attributes)
+        create(id, name, parentId, logoUrl, brandColor, initial)
+            .copy(verified = verified, attributes = attributes, autoLogo = autoLogo)
 
     // 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표를 바꾼 조직(#176). 칸 규칙은 OrganizationAttributes가 본다
     fun describe(attributes: OrganizationAttributes): Organization = copy(attributes = attributes)
@@ -55,6 +57,10 @@ data class Organization(
         return copy(parentId = parentId)
     }
 
+    // 자동 로고를 막거나(두 로고를 비운다) 막기를 푼 조직(#176). 막기를 풀면 다음 받기 작업이 다시 받는다
+    fun blockAutoLogo(blocked: Boolean): Organization =
+        if (blocked == autoLogo.blocked) this else copy(autoLogo = if (blocked) AutoLogo.BLOCKED else AutoLogo.NONE)
+
     // 운영자가 확인한 조직. 이미 확인됐으면 그대로다
     fun verify(): Organization = copy(verified = true)
 
@@ -69,6 +75,10 @@ data class Organization(
     // ancestors는 최상위부터 바로 위 상위 조직까지로 application이 모아 넘긴다. 단계 수는 세지 않는다
     fun displayLogoUrl(ancestors: List<Organization>): String? =
         logoUrl ?: ancestors.lastOrNull { it.logoUrl != null }?.logoUrl
+
+    // 보여 줄 자동 아이콘(#176): 이 조직의 것, 없으면 가장 가까운 상위 조직의 것(학과 · 단과대학은 학교 것을 이어 쓴다)
+    fun displayAutoIconUrl(ancestors: List<Organization>): String? =
+        autoLogo.iconUrl ?: ancestors.lastOrNull { it.autoLogo.iconUrl != null }?.autoLogo?.iconUrl
 
     companion object {
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)

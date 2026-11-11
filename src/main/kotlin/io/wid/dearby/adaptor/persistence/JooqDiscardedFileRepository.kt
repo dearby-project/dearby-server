@@ -36,7 +36,12 @@ class JooqDiscardedFileRepository(private val dslContext: DSLContext) : Discarde
         if (dslContext.fetchExists(PROFILES, PROFILES.IMAGE_KEY.eq(key))) return true
         if (url == null) return false
         return dslContext.fetchExists(PROGRAMS, PROGRAMS.COVER_URL.eq(url).or(PROGRAMS.LOGO_URL.eq(url))) ||
-            dslContext.fetchExists(ORGANIZATIONS, ORGANIZATIONS.LOGO_URL.eq(url)) ||
+            dslContext.fetchExists(
+                ORGANIZATIONS,
+                ORGANIZATIONS.LOGO_URL.eq(
+                    url,
+                ).or(ORGANIZATIONS.AUTO_ICON_URL.eq(url)).or(ORGANIZATIONS.AUTO_WIDE_LOGO_URL.eq(url)),
+            ) ||
             dslContext.fetchExists(PROJECT_RELATED_APPS, PROJECT_RELATED_APPS.ICON_URL.eq(url))
     }
 }

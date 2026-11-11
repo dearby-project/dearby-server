@@ -161,14 +161,19 @@ class OrganizationService(
             if (organizationDraft.parentId != current.parentId) authorityService.requireAdminToMove(user)
             val attributes = organizationDraft.attributesOver(current.attributes)
             if (classifies(organizationDraft, current, attributes)) authorityService.requireAdminToClassify(user)
+            val blocked = organizationDraft.autoLogoBlocked ?: current.autoLogo.blocked
+            if (blocked != current.autoLogo.blocked) authorityService.requireAdminToClassify(user)
             val organization = with(organizationDraft) {
                 current.edit(name, logoUrl(attached), brandColor, initial)
                     .moveUnder(parentId, parentPath(parentId))
                     .describe(attributes)
+                    .blockAutoLogo(blocked)
             }
             organizationRepository.update(organization)
             saveRecords(id, organizationDraft)
-            discarded = uploadService.discard(listOf(current.logoUrl), listOf(organization.logoUrl))
+            // 막기를 풀면 받기 기록을 지워 다음 받기 작업이 다시 받는다
+            if (current.autoLogo.blocked && !blocked) organizationRepository.forgetLogoFetch(id)
+            discarded = uploadService.discard(current.logoUrls(), organization.logoUrls())
             withRecords(detail(organization))
         }
         uploadService.deleteDiscarded(discarded)
@@ -186,7 +191,7 @@ class OrganizationService(
     fun delete(id: OrganizationId) {
         val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
         if (!organizationRepository.delete(id)) throw notFound(id)
-        uploadService.discard(listOf(current.logoUrl))
+        uploadService.discard(current.logoUrls())
     }
 
     /**
@@ -219,7 +224,7 @@ class OrganizationService(
         source.requireMergeableInto(target)
         organizationJobTransfer.transfer(sourceId, targetId)
         check(organizationRepository.delete(sourceId)) { "Merge source vanished: $sourceId" }
-        uploadService.discard(listOf(source.logoUrl))
+        uploadService.discard(source.logoUrls())
     }
 
     // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정이 만든 조직의 만든 사람을 비운다. 사용자가 더한 미확인 조직은 다른 사람이 고르고
@@ -291,8 +296,12 @@ class OrganizationService(
         return organizations.map { view(it, pathUpFrom(it.parentId, rows)) }
     }
 
-    private fun view(organization: Organization, ancestors: List<Organization>) =
-        OrganizationView(organization, organization.displayLogoUrl(ancestors), ancestors.map { it.name })
+    private fun view(organization: Organization, ancestors: List<Organization>) = OrganizationView(
+        organization,
+        organization.displayLogoUrl(ancestors),
+        ancestors.map { it.name },
+        organization.displayAutoIconUrl(ancestors),
+    )
 
     // 최상위부터 새 상위 조직까지(Organization.moveUnder가 순환과 확인 여부를 본다). 없는 상위 조직이면 빈 목록이고 저장할 때 외래 키가 400으로 막는다
     private fun parentPath(parentId: OrganizationId?): List<Organization> =
@@ -330,6 +339,9 @@ class OrganizationService(
     // 올린 로고면 붙인 공개 주소, 아니면 보낸 주소
     private fun OrganizationDraft.logoUrl(attached: Map<UploadId, AttachedFile>) =
         logoUploadId?.let { attached.getValue(it).url } ?: logoUrl
+
+    // 저장소에 있는 이 조직의 로고 파일 주소: 운영자가 올린 로고와 자동 로고 둘
+    private fun Organization.logoUrls() = listOf(logoUrl, autoLogo.iconUrl, autoLogo.wideUrl)
 
     private fun notFound(id: OrganizationId) = NotFoundException("조직을 찾을 수 없습니다", "Organization not found: $id")
 

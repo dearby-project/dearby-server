@@ -3,6 +3,8 @@ package io.wid.dearby.adaptor.web.v1.organization
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.organization.OrganizationPage
 import io.wid.dearby.application.organization.OrganizationView
+import io.wid.dearby.domain.organization.AutoLogo
+import java.time.OffsetDateTime
 import java.util.UUID
 
 // 조직 하나(조회·만들기·고치기 응답). ancestors는 최상위부터 바로 위 상위 조직까지라 경로 줄(삼성 › 삼성전자)은 ancestors 뒤에
@@ -10,7 +12,8 @@ import java.util.UUID
 // logoUrl은 보여 줄 로고이고 logoInherited가 true면 상위 조직의 로고다(이 조직에 저장한 로고는 없다). 고치기는 전체 바꾸기라
 // 이때 logoUrl을 그대로 보내면 상위 로고가 이 조직의 로고로 저장된다. verified는 확인 여부다(#139, 공개 조회에서는 늘 true이고
 // false는 관리자만 본다). 칸은 ancestors 뒤에 더했다. kind부터는 #176에서 더한 칸이다: 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표 ·
-// 식별 번호 · 연도별 표시(비어 있으면 null이나 빈 목록)
+// 식별 번호 · 연도별 표시(비어 있으면 null이나 빈 목록). autoIconUrl(보여 줄 자동 아이콘, 상위 것을 이어 쓸 수 있다) · wideLogoUrl(이 조직의
+// 가로 로고) · autoLogo(출처)는 로고 자동 받기의 칸이다
 data class OrganizationResponse(
     val id: UUID,
     val name: String,
@@ -27,6 +30,9 @@ data class OrganizationResponse(
     val coordinates: CoordinatesBody?,
     val identifiers: List<IdentifierBody>,
     val designations: List<DesignationBody>,
+    val autoIconUrl: String?,
+    val wideLogoUrl: String?,
+    val autoLogo: AutoLogoResponse,
 ) {
     companion object {
         // logoUrl·logoInherited는 OrganizationView의 값이다(organization.logoUrl은 저장한 로고)
@@ -47,6 +53,9 @@ data class OrganizationResponse(
                 coordinates = organization.attributes.coordinates?.let(CoordinatesBody::from),
                 identifiers = organizationDetail.identifiers.map(IdentifierBody::from),
                 designations = organizationDetail.designations.map(DesignationBody::from),
+                autoIconUrl = autoIconUrl,
+                wideLogoUrl = organization.autoLogo.wideUrl,
+                autoLogo = AutoLogoResponse.from(organization.autoLogo),
             )
         }
     }
@@ -65,6 +74,7 @@ data class OrganizationSummaryResponse(
     val kind: String?,
     val homepageDomain: String?,
     val ancestorNames: List<String>,
+    val autoIconUrl: String?,
 ) {
     companion object {
         fun from(organizationView: OrganizationView) = with(organizationView) {
@@ -77,8 +87,22 @@ data class OrganizationSummaryResponse(
                 organization.attributes.kind?.name,
                 organization.attributes.homepageDomain,
                 ancestorNames,
+                autoIconUrl,
             )
         }
+    }
+}
+
+// 자동 로고의 출처(#176): 받은 이미지의 원래 주소 · 받은 시각 · 막았는지. 받은 방식은 늘 자동이다
+data class AutoLogoResponse(
+    val iconSourceUrl: String?,
+    val wideSourceUrl: String?,
+    val fetchedAt: OffsetDateTime?,
+    val blocked: Boolean,
+) {
+    companion object {
+        fun from(autoLogo: AutoLogo) =
+            AutoLogoResponse(autoLogo.iconSourceUrl, autoLogo.wideSourceUrl, autoLogo.fetchedAt, autoLogo.blocked)
     }
 }
 

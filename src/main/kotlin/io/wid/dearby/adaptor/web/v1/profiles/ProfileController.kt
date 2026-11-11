@@ -298,6 +298,7 @@ data class CurrentJobOrganizationResponse(
     val verified: Boolean,
     val kind: String?,
     val homepageDomain: String?,
+    val autoIconUrl: String?,
 )
 
 // 현직업 하나: 조직과 고른 직무 분류(없으면 null). 화면의 경로 줄은 조직 사슬 › 조직 · 분류 이름(삼성 › 삼성전자 · 백엔드)
@@ -315,6 +316,7 @@ data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, 
                     verified = organization.organization.verified,
                     kind = organization.organization.attributes.kind?.name,
                     homepageDomain = organization.organization.attributes.homepageDomain,
+                    autoIconUrl = organization.autoIconUrl,
                 ),
                 view.job?.let { JobCategoryRefResponse.from(it, language) },
             )
