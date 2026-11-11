@@ -127,9 +127,9 @@ create index profile_desired_jobs_job_category_id_idx on profile_desired_jobs (j
 alter table profiles
     add column employment_status varchar(20),
     add constraint profiles_employment_status_check
-        check (employment_status in ('EMPLOYED', 'STUDENT', 'UNEMPLOYED', 'FREELANCE')),
-    -- 내용을 파기한 프로필(V14 profiles_content_check)은 지금 상태도 비어 있다
-    add constraint profiles_destroyed_employment_status_check check (deleted_at is null or employment_status is null);
+        check (employment_status in ('EMPLOYED', 'STUDENT', 'UNEMPLOYED', 'FREELANCE'));
+-- 내용을 파기한 프로필은 지금 상태도 비우지만(서버의 파기 작업) DB check는 두지 않는다: 옛 서버로 되돌려도 그 파기 작업이
+-- 이 칸을 몰라 실패하지 않게 한다
 
 -- 운영 데이터 삭제(위 머리 주석): 자유 글 직업을 비우고 직업 공개 여부를 끈다
 update profiles

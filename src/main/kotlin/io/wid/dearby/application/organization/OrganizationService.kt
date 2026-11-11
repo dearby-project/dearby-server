@@ -160,15 +160,17 @@ class OrganizationService(
 
     /**
      * 미확인 조직 sourceId를 targetId에 합친다(#139): 조직별 직업을 옮기고(현직업은 target의 조직으로 보인다) source를 지운다.
-     * 둘 다 잠그고 읽는다. 같은 이름의 미확인 조직이 여러 개 생긴 경우(오타·다른 표기)를 운영자가 정리한다.
+     * 둘 다 id 순으로 잠그고 읽는다. 같은 이름의 미확인 조직이 여러 개 생긴 경우(오타·다른 표기)를 운영자가 정리한다.
      * @throws NotFoundException source가 없을 때
      * @throws InvalidInputException target이 없을 때, source가 확인된 조직일 때, 같은 조직일 때
      */
     @Throws(NotFoundException::class, InvalidInputException::class)
     @Transactional
     fun merge(sourceId: OrganizationId, targetId: OrganizationId) {
-        val source = organizationRepository.findForUpdate(sourceId) ?: throw notFound(sourceId)
-        val target = organizationRepository.findForUpdate(targetId)
+        // 프로필 저장(조직 행 for share)과 교착하지 않게 두 조직을 id 순으로 잠근다
+        val locked = listOf(sourceId, targetId).distinct().sorted().associateWith(organizationRepository::findForUpdate)
+        val source = locked[sourceId] ?: throw notFound(sourceId)
+        val target = locked[targetId]
             ?: throw InvalidInputException("합칠 조직을 찾을 수 없습니다", "Merge target not found: $targetId")
         source.requireMergeableInto(target)
         organizationJobTransfer.transfer(sourceId, targetId)

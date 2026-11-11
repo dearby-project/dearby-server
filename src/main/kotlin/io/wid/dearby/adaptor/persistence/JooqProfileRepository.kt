@@ -102,6 +102,13 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         } catch (_: DuplicateKeyException) {
             throw ProfileErrors.handle(HandleProblem.TAKEN, profile.handle)
         }
+        val storedOrganizationIds = dslContext.select(ORGANIZATION_JOBS.ORGANIZATION_ID)
+            .from(PROFILE_CURRENT_JOBS)
+            .join(ORGANIZATION_JOBS).on(ORGANIZATION_JOBS.ID.eq(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID))
+            .where(PROFILE_CURRENT_JOBS.USER_ID.eq(profile.userId))
+            .fetch(ORGANIZATION_JOBS.ORGANIZATION_ID)
+            .filterNotNull()
+        lockOrganizations(profile, storedOrganizationIds)
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.eq(profile.userId)).execute()
@@ -184,6 +191,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
     // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께), 링크(넣은 순서가 position, 0부터),
     // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다), 현직업(고른 순서가 position), 희망 직무(고른 순서)
     private fun insertItems(profile: Profile) {
+        lockOrganizations(profile, emptyList())
         insertJobs(profile)
         profile.socialLinks.forEach {
             val pageUrl = it.type.kind == SocialLinkKind.PAGE_URL
@@ -216,19 +224,25 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         }
     }
 
-    // 현직업의 조직 행을 공유 잠금으로 읽어 합치기·지우기와 차례를 정하고(없으면 그 사이 합쳐지거나 지워진 것이라 400), 조직별 직업을
-    // 찾거나 만든 뒤(on conflict do nothing) 현직업을 넣는다
-    private fun insertJobs(profile: Profile) {
+    // 현직업을 지우고 다시 쓰기 전에 옛 현직업과 새 현직업의 조직 행을 id 순으로 공유 잠금(for share)한다. 미확인 조직 합치기도 두 조직을
+    // id 순으로 for update로 잠그므로(OrganizationService.merge) 둘이 차례로 처리되고 교착하지 않는다. 새 현직업의 조직이 없으면
+    // 그 사이 합쳐지거나 지워진 것이라 400이다
+    private fun lockOrganizations(profile: Profile, storedOrganizationIds: List<OrganizationId>) {
         val organizationIds = profile.currentJobs.map { it.organizationId }.distinct()
-        if (organizationIds.isNotEmpty()) {
-            val locked = dslContext.select(ORGANIZATIONS.ID).from(ORGANIZATIONS)
-                .where(ORGANIZATIONS.ID.`in`(organizationIds))
-                .forShare()
-                .fetch(ORGANIZATIONS.ID)
-            if (locked.size != organizationIds.size) {
-                throw InvalidInputException("조직을 찾을 수 없습니다", "Organization vanished in $organizationIds")
-            }
+        val lockIds = (organizationIds + storedOrganizationIds).distinct()
+        if (lockIds.isEmpty()) return
+        val locked = dslContext.select(ORGANIZATIONS.ID).from(ORGANIZATIONS)
+            .where(ORGANIZATIONS.ID.`in`(lockIds))
+            .orderBy(ORGANIZATIONS.ID)
+            .forShare()
+            .fetch(ORGANIZATIONS.ID)
+        if (!locked.containsAll(organizationIds)) {
+            throw InvalidInputException("조직을 찾을 수 없습니다", "Organization vanished in $organizationIds")
         }
+    }
+
+    // 조직별 직업을 찾거나 만든 뒤(on conflict do nothing) 현직업을 넣고 희망 직무를 넣는다. 조직 행은 lockOrganizations가 먼저 잠갔다
+    private fun insertJobs(profile: Profile) {
         profile.currentJobs.forEachIndexed { position, job ->
             dslContext.insertInto(PROFILE_CURRENT_JOBS)
                 .set(PROFILE_CURRENT_JOBS.USER_ID, profile.userId)
@@ -301,7 +315,10 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             employmentStatus = record.employmentStatus?.let(EmploymentStatus::valueOf),
             currentJobs = currentJobs,
             desiredJobs = desiredJobs,
-            jobPublic = record.jobPublic!!,
+            // 직업이 비었는데 공개가 켜진 행(옛 서버로 되돌린 동안 자유 글로 켠 것)은 끈 것으로 읽는다(Profile의 불변식)
+            jobPublic =
+            record.jobPublic!! &&
+                (record.employmentStatus != null || currentJobs.isNotEmpty() || desiredJobs.isNotEmpty()),
             bio = record.bio,
             bioPublic = record.bioPublic!!,
             socialLinks = socialLinks,
