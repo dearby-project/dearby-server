@@ -4,9 +4,13 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
+import org.springframework.web.client.RestClientResponseException
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 import java.util.zip.ZipInputStream
 import javax.xml.stream.XMLInputFactory
 import javax.xml.stream.XMLStreamConstants
@@ -28,50 +32,56 @@ class OpenApiClients(
     fun neisSchools(): List<Map<String, String>> {
         require(neisApiKey.isNotBlank()) { "NEIS_API_KEY or dearby.import.file is required for schools" }
         val rows = mutableListOf<Map<String, String>>()
-        var page = 1
-        while (true) {
-            val body = restClient.get()
-                .uri(
-                    "https://open.neis.go.kr/hub/schoolInfo?KEY={key}&Type=json&pIndex={page}&pSize={size}",
-                    neisApiKey,
-                    page,
-                    NEIS_PAGE,
-                )
-                .retrieve()
-                .body(String::class.java)
-                .orEmpty()
-            val pageRows = RecordFiles.json(body)
-            rows += pageRows
-            if (pageRows.size < NEIS_PAGE) break
+        var page = 0
+        do {
             page++
-        }
+            val pageRows = neisPage(page)
+            rows += pageRows
+        } while (pageRows.size == NEIS_PAGE)
         log.info("Import schools: fetched {} NEIS rows in {} pages", rows.size, page)
         return rows
     }
 
+    // NEIS 한 쪽. 키 오류 · 트래픽 초과도 HTTP 200에 RESULT 코드로 온다: INFO-000(정상)이면 행, INFO-200(자료 없음)이면 빈 목록,
+    // 그 밖이면 멈춘다
+    private fun neisPage(page: Int): List<Map<String, String>> {
+        val body = fetch(
+            "NEIS",
+            "https://open.neis.go.kr/hub/schoolInfo?KEY={key}&Type=json&pIndex={page}&pSize={size}",
+            String::class.java,
+            neisApiKey,
+            page,
+            NEIS_PAGE,
+        ).orEmpty()
+        return when (val code = RecordFiles.tree(body).findValue("RESULT")?.get("CODE")?.asString()) {
+            "INFO-000" -> RecordFiles.json(body)
+            "INFO-200" -> emptyList()
+            else -> error("NEIS result $code on page $page")
+        }
+    }
+
     // 상장사(종목 코드가 있는 고유번호)의 기업개황. corpCodeFile은 corpCode.xml 응답(ZIP) 또는 그 안의 XML,
     // companiesDir은 기업개황 JSON을 corp_code.json으로 두는 폴더다: 있으면 읽고, 없으면 API로 받아 거기 저장한다(하루 한도를 넘겨도
-    // 다음 날 이어 받게). 요청 제한 초과(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고만 적었다)면 받은 데까지만 쓴다
+    // 다음 날 이어 받게, 받은 지 30일이 지난 것은 다시 받는다). 요청 제한 초과(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고만 적었다)면 받은 데까지만 쓴다
     fun dartCompanies(corpCodeFile: String?, companiesDir: String?): List<Map<String, String>> {
         val listed = listedCorpCodes(corpCodeFile?.let { Files.readAllBytes(Path.of(it)) } ?: downloadCorpCodes())
+        check(listed.isNotEmpty()) { "No listed corp codes in corpCode.xml (an error response?)" }
         log.info("Import companies: {} listed corp codes", listed.size)
         val dir = companiesDir?.let(Path::of)?.also(Files::createDirectories)
         val companies = mutableListOf<Map<String, String>>()
         var fetched = 0
         for (corpCode in listed) {
-            val cached = dir?.resolve("$corpCode.json")?.takeIf(Files::exists)
+            val cached = dir?.resolve("$corpCode.json")?.takeIf(::fresh)
             val text = cached?.let(Files::readString) ?: run {
                 requireKey()
                 fetched++
-                restClient.get()
-                    .uri(
-                        "https://opendart.fss.or.kr/api/company.json?crtfc_key={key}&corp_code={code}",
-                        openDartApiKey,
-                        corpCode,
-                    )
-                    .retrieve()
-                    .body(String::class.java)
-                    .orEmpty()
+                fetch(
+                    "OpenDART company",
+                    "https://opendart.fss.or.kr/api/company.json?crtfc_key={key}&corp_code={code}",
+                    String::class.java,
+                    openDartApiKey,
+                    corpCode,
+                ).orEmpty()
             }
             // 기업개황 응답에는 corp_code가 없다(요청 인자에만 있다)
             val json = flat(text) + (ImportColumns.DartCompany.CORP_CODE to corpCode)
@@ -86,7 +96,10 @@ class OpenApiClients(
                     break
                 }
 
-                else -> log.warn("Import companies: {} status {}", corpCode, json[ImportColumns.DartCompany.STATUS])
+                "013" -> log.warn("Import companies: {} has no company data", corpCode)
+
+                // 키 · IP 문제(010 · 011 · 012 · 901 등)는 회사마다 같으므로 바로 멈춘다
+                else -> error("OpenDART status ${json[ImportColumns.DartCompany.STATUS]} for $corpCode")
             }
         }
         log.info("Import companies: {} companies ({} fetched from OpenDART)", companies.size, fetched)
@@ -95,11 +108,12 @@ class OpenApiClients(
 
     private fun downloadCorpCodes(): ByteArray {
         requireKey()
-        return restClient.get()
-            .uri("https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key={key}", openDartApiKey)
-            .retrieve()
-            .body(ByteArray::class.java)
-            ?: error("Empty corpCode.xml response")
+        return fetch(
+            "OpenDART corpCode",
+            "https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key={key}",
+            ByteArray::class.java,
+            openDartApiKey,
+        ) ?: error("Empty corpCode.xml response")
     }
 
     // ZIP이면 안의 첫 파일(CORPCODE.xml)을 읽는다
@@ -146,11 +160,26 @@ class OpenApiClients(
     // 기업개황 응답은 평평한 객체 하나다
     private fun flat(text: String): Map<String, String> = RecordFiles.flat(RecordFiles.tree(text))
 
+    // 키가 주소에 들어가므로 RestClient 예외(메시지에 주소 전체가 든다)를 상태만 담은 예외로 바꾼다
+    @Suppress("SwallowedException") // 원래 예외를 남기면 키가 로그에 찍힌다
+    private fun <T : Any> fetch(name: String, uri: String, type: Class<T>, vararg variables: Any): T? = try {
+        restClient.get().uri(uri, *variables).retrieve().body(type)
+    } catch (e: RestClientResponseException) {
+        error("$name request failed: HTTP ${e.statusCode.value()}")
+    } catch (e: RestClientException) {
+        error("$name request failed: ${e.javaClass.simpleName}")
+    }
+
+    // 받은 지 CACHE_DAYS일이 지난 기업개황은 다시 받는다(시장 이동 · 주소 · 홈페이지가 바뀐다)
+    private fun fresh(path: Path) = Files.exists(path) &&
+        Files.getLastModifiedTime(path).toInstant().isAfter(Instant.now().minus(Duration.ofDays(CACHE_DAYS)))
+
     private fun requireKey() = require(openDartApiKey.isNotBlank()) {
         "OPENDART_API_KEY is required to fetch from OpenDART (or pass dearby.import.file and dearby.import.companies-dir)"
     }
 
     private companion object {
         const val NEIS_PAGE = 1000
+        const val CACHE_DAYS = 30L
     }
 }

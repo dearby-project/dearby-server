@@ -23,7 +23,7 @@ object RecordFiles {
 
     // 확장자로 형식을 고른다: .json · .xml · .xlsx, 그 밖은 CSV
     fun read(path: Path): List<Map<String, String>> = when (path.toString().substringAfterLast('.').lowercase()) {
-        "json" -> json(Files.readString(path))
+        "json" -> json(text(path))
         "xml" -> OtherFormats.xml(Files.readAllBytes(path))
         "xlsx" -> OtherFormats.xlsx(Files.readAllBytes(path))
         else -> csv(text(path))
@@ -32,7 +32,7 @@ object RecordFiles {
     // 여러 파일(API 응답을 쪽마다 저장한 것 등)을 이어 읽는다
     fun read(paths: List<String>): List<Map<String, String>> = paths.flatMap { read(Path.of(it)) }
 
-    fun json(text: String): List<Map<String, String>> = json(jsonMapper.readTree(text))
+    fun json(text: String): List<Map<String, String>> = json(jsonMapper.readTree(text.removePrefix("\uFEFF")))
 
     fun json(root: JsonNode): List<Map<String, String>> =
         objectArrays(root).maxByOrNull { it.size() }?.values()?.map(::flat).orEmpty()
@@ -110,7 +110,7 @@ object RecordFiles {
 
         private fun plainChar(c: Char, next: Char?): Int {
             when (c) {
-                '"' -> quoted = true
+                '"' -> if (cell.isEmpty()) quoted = true else cell.append(c)
                 ',' -> endCell()
                 '\r', '\n' -> endRow()
                 else -> cell.append(c)

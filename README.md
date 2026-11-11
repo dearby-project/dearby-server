@@ -108,7 +108,8 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 | `agencies` | `--dearby.import.file=<행정표준코드 기관코드 StanOrgCd2 응답 JSON · XML>`(쪽마다 쉼표로 여러 파일), 선택 `--dearby.import.max-depth=`(기본 2) | 없음(위와 같다) |
 
 - 키는 환경 변수(`.env.local`이나 셸)로만 준다. 문서 · 채팅 · 커밋에 적지 않는다. OpenDART 인증키는 약관상 제3자에게 쓰게 하지 않는다.
-- `companies-dir`에는 받은 기업개황을 `corp_code.json`으로 저장하고, 다음 실행은 저장된 것을 먼저 읽는다. OpenDART 하루 한도를 넘기면(status 020) 받은 데까지만 가져오고 다음 날 같은 명령으로 이어 간다.
+- `companies-dir`에는 받은 기업개황을 `corp_code.json`으로 저장하고, 다음 실행은 받은 지 30일이 안 된 것을 먼저 읽는다(시장 이동 · 주소 · 홈페이지가 바뀌므로 그보다 오래된 것은 다시 받는다). 요청 제한을 넘기면(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고 적었다) 받은 데까지만 가져오고 같은 명령으로 이어 간다. 키 · IP 문제 같은 다른 오류 코드는 바로 멈춘다. NEIS도 RESULT 코드가 정상 · 자료 없음이 아니면 멈춘다.
+- API 키는 요청 주소에 들어가므로 호출 실패는 서비스 이름과 HTTP 상태만 로그에 남긴다.
 - 형식은 확장자로 고른다: `.xlsx`(첫 시트, 첫 줄이 열 이름), `.json` · `.xml`(API 응답을 그대로 저장한 것. 안에서 가장 많이 되풀이되는 행 요소를 읽는다), 그 밖은 CSV(UTF-8이나 CP949). 공정위 · 행정표준코드 API는 이 저장소가 부르지 않는다: 요청 주소의 작업 경로가 명세 페이지에 없어 실제로 확인하기 전에 코드를 두지 않았다. 행정표준코드 전체자료 파일(15092039)은 모든 코드를 묶은 TXT라 쓰지 않는다. 열 이름은 `adaptor/importing/ImportColumns.kt`의 표 한곳에서 본다. "확인 필요"가 붙은 이름은 실제 파일을 보기 전에 짐작한 것이다.
 - 운영 DB에 넣는 일은 로컬 결과를 사용자에게 보이고 따로 승인받은 뒤 한다(#176). 그때는 배포된 것과 같은 이미지로 `docker compose -f compose.prod.yaml --env-file .env.production run --rm -v <파일 폴더>:/import:ro app --server.port=0 --dearby.import.source=…`처럼 돌린다. 파일 경로는 `/import/…`이고 `companies-dir`는 쓰기가 되는 폴더여야 한다.
 

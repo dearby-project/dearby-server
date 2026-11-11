@@ -34,23 +34,11 @@ data class ImportedOrganization(
     }
 }
 
-// 가져오기가 지난번에 쓴 값(organizations.import_snapshot). 다음 가져오기는 지금 값이 이 값과 같을 때만 새 값으로 바꾼다
-data class ImportSnapshot(
-    val name: String? = null,
-    val parentId: String? = null,
-    val kind: String? = null,
-    val schoolKind: String? = null,
-    val establishment: String? = null,
-    val hasMedicalSchool: Boolean? = null,
-    val schoolUnit: String? = null,
-    val homepageDomain: String? = null,
-    val roadAddress: String? = null,
-    val lotAddress: String? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-)
+// 가져오기가 지난번에 쓴 값(organizations.import_snapshot): 칸 이름(ImportFields) → 글자. 다음 가져오기는 지금 값이 이 값과 같을 때만 새 값으로 바꾼다
+typealias ImportSnapshot = Map<String, String>
 
-// 한 번 돌린 결과(로그와 PR 확인용). keptEdited는 사람이 고친 값이라 바꾸지 않은 칸의 수다
+// 한 번 돌린 결과(로그와 PR 확인용). keptEdited는 사람이 고친 값이라 바꾸지 않은 칸의 수, parentsMissing은 상위 조직을 찾지 못한 수,
+// parentsSkipped는 순환 · 미확인 상위라 잇지 않은 수다
 data class ImportResult(
     var created: Int = 0,
     var updated: Int = 0,
@@ -60,4 +48,5 @@ data class ImportResult(
     var identifierConflicts: Int = 0,
     var parentsLinked: Int = 0,
     var parentsMissing: Int = 0,
+    var parentsSkipped: Int = 0,
 )

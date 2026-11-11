@@ -24,6 +24,7 @@ object OrganizationSources {
         departments: List<Map<String, String>>?,
     ): List<ImportedOrganization> {
         val c = ImportColumns.University
+        requireColumns("universities", rows, c.CODE, c.NAME)
         val medical = departments?.let(::medicalSchools)
         val seen = mutableSetOf<String>()
         var repeated = 0
@@ -66,6 +67,7 @@ object OrganizationSources {
 
     private fun medicalSchools(rows: List<Map<String, String>>): MedicalSchools {
         val c = ImportColumns.Department
+        requireColumns("departments-file", rows, c.SCHOOL_CODE, c.FIELD)
         fun keys(rows: List<Map<String, String>>) =
             rows.flatMap { listOfNotNull(it.first(c.SCHOOL_CODE), it.first(c.SCHOOL_NAME)) }.toSet()
         return MedicalSchools(keys(rows), keys(rows.filter { it.first(c.FIELD)?.contains("의약") == true }))
@@ -75,6 +77,8 @@ object OrganizationSources {
     fun schools(rows: List<Map<String, String>>, locations: List<Map<String, String>>?): List<ImportedOrganization> {
         val c = ImportColumns.Neis
         val l = ImportColumns.SchoolLocation
+        requireColumns("schools", rows, c.CODE, c.NAME)
+        locations?.let { requireColumns("locations-file", it, l.ID, l.LATITUDE, l.LONGITUDE) }
         val located = locations.orEmpty().mapNotNull { row -> row.first(l.ID)?.let { it to row } }.toMap()
         var matched = 0
         val result = rows.mapNotNull { row ->
@@ -149,6 +153,8 @@ object OrganizationSources {
     ): List<ImportedOrganization> {
         val g = ImportColumns.BusinessGroup
         val a = ImportColumns.Affiliate
+        requireColumns("business-groups", groups, g.CODE, g.NAME, g.TYPE)
+        requireColumns("affiliates-file", affiliates, a.GROUP_CODE, a.NAME, a.CORPORATE_NUMBER)
         val groupRows = groups.mapNotNull { row ->
             val code = row.first(g.CODE) ?: return@mapNotNull null
             val name = row.first(g.NAME) ?: return@mapNotNull null
@@ -199,6 +205,8 @@ object OrganizationSources {
     // 바로 위 기관(상위기관코드)으로 잇고, 위 기관이 걸러졌으면 잇지 않는다
     fun agencies(rows: List<Map<String, String>>, maxDepth: Int): List<ImportedOrganization> {
         val c = ImportColumns.Agency
+        // 차수 · 폐지구분을 못 찾으면 과 · 팀 · 폐지 기관까지 공개 조직으로 들어가므로 꼭 있어야 한다
+        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS)
         return rows.mapNotNull { row ->
             val code = row.first(c.CODE) ?: return@mapNotNull null
             val name = row.first(c.NAME) ?: return@mapNotNull null
@@ -223,6 +231,7 @@ object OrganizationSources {
     // 단과대학 · 학과는 출처에 번호가 없을 수 있어 학교코드와 이름으로 식별 번호를 만든다(MOE_SCHOOL_UNIT, 학과코드가 있으면 그것)
     fun departments(rows: List<Map<String, String>>): List<ImportedOrganization> {
         val c = ImportColumns.Department
+        requireColumns("departments", rows, c.SCHOOL_CODE, c.NAME)
         val colleges = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
         val departments = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
         rows.forEach { row ->
@@ -263,6 +272,14 @@ object OrganizationSources {
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
         val hash = java.util.HexFormat.of().formatHex(digest).take(UNIT_HASH_LENGTH)
         return OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_UNIT, "$schoolCode:$type:$hash")
+    }
+
+    // 꼭 있어야 하는 열(후보 가운데 하나)이 없거나 행이 없으면 멈춘다. 짐작한 열 이름이 틀려 모든 행을 건너뛰고 0건 성공으로 끝나지 않게
+    private fun requireColumns(source: String, rows: List<Map<String, String>>, vararg columns: List<String>) {
+        check(rows.isNotEmpty()) { "$source: no rows" }
+        val present = rows.flatMap { it.keys }.toSet()
+        val missing = columns.filter { names -> names.none { it in present } }
+        check(missing.isEmpty()) { "$source: missing columns $missing (found $present)" }
     }
 
     // 대학 세부 종류: 학교구분 · 학제 글자로 고른다. 과학기술원 · 사관학교 · 경찰대학은 이름으로 고른다

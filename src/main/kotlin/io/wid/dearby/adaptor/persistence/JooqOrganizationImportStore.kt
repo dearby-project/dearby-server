@@ -39,7 +39,12 @@ class JooqOrganizationImportStore(private val dslContext: DSLContext, private va
         .from(ORGANIZATIONS)
         .where(ORGANIZATIONS.ID.eq(id))
         .fetchOne(ORGANIZATIONS.IMPORT_SNAPSHOT)
-        ?.let { jsonMapper.readValue(it.data(), ImportSnapshot::class.java) }
+        ?.let { snapshot ->
+            jsonMapper.readTree(snapshot.data()).properties().associate { (key, value) ->
+                key to
+                    value.asString()
+            }
+        }
 
     override fun saveSnapshot(id: OrganizationId, snapshot: ImportSnapshot) {
         dslContext.update(ORGANIZATIONS)
@@ -70,6 +75,7 @@ class JooqOrganizationImportStore(private val dslContext: DSLContext, private va
             )
             .doUpdate()
             .set(ORGANIZATION_DESIGNATIONS.SOURCE_URL, designation.sourceUrl)
+            .where(ORGANIZATION_DESIGNATIONS.SOURCE_URL.isDistinctFrom(designation.sourceUrl))
             .execute()
     }
 }
