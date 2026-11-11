@@ -68,6 +68,17 @@ class ActivityController(private val activityService: ActivityService) {
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityRequest, user: User) =
         ActivityResponse.from(activityService.update(user, id, request.toDraft()))
 
+    // 모집 닫기 · 다시 열기(#117). 200과 활동. 운영자이거나 activity.edit이 있어야 한다. 없는 활동 404
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PutMapping("/activities/{id}/closed")
+    fun close(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setClosed(user, id, closed = true))
+
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @DeleteMapping("/activities/{id}/closed")
+    fun reopen(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setClosed(user, id, closed = false))
+
     // 없는 활동 404. 운영자나 개설자만(#136)
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/activities/{id}")
