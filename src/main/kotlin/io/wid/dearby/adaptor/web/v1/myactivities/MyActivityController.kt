@@ -3,6 +3,7 @@ package io.wid.dearby.adaptor.web.v1.myactivities
 import io.wid.dearby.application.myactivity.MyActivityService
 import io.wid.dearby.application.myactivity.MyActivitySort
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.myactivity.MyActivityStatus
 import io.wid.dearby.domain.myactivity.SaveType
 import io.wid.dearby.domain.user.User
@@ -95,12 +96,8 @@ class MyActivityController(private val myActivityService: MyActivityService) {
 // 묶음마다 하나까지라 활동의 묶음 수(5)를 넘을 수 없다
 data class MyActivityRequest(
     val saveType: SaveType,
-    @field:Size(max = MAX_TRACK_IDS) val trackIds: List<UUID> = emptyList(),
-) {
-    private companion object {
-        const val MAX_TRACK_IDS = 5 // Activity.MAX_TRACK_GROUP_COUNT
-    }
-}
+    @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT) val trackIds: List<UUID> = emptyList(),
+)
 
 // 단계 기록 본문: 그 일정의 상태 선택지 id
 data class StageRecordRequest(val statusOptionId: UUID)

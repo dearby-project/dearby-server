@@ -173,9 +173,8 @@ class MyActivityService(
     // 단계 기록을 쓰기 전: 그 일정의 활동을 잠그고 읽은 뒤 내 담은 기록 행을 잠그고 읽는다(활동 → 담은 기록 순서)
     private fun locked(userId: UserId, scheduleId: ScheduleId): Pair<Activity, MyActivity> {
         val activityId = activityService.findIdBySchedule(scheduleId) ?: throw scheduleNotFound(scheduleId)
+        // 활동을 잠그기 전에 그 일정이 지워졌으면 해석된 일정에 없으므로 남기기는 409, 지우기는 지울 것이 없다
         val activity = activityService.lockForRecord(activityId)
-        // 활동을 잠그기 전에 그 일정이 지워졌을 수 있다
-        if (!activity.hasSchedule(scheduleId)) throw scheduleNotFound(scheduleId)
         val myActivity = myActivityRepository.findForUpdate(userId, activityId) ?: throw notSaved(activityId)
         return activity to myActivity
     }

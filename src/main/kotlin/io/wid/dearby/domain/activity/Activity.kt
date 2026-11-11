@@ -93,12 +93,6 @@ data class Activity(
         )
     }
 
-    // 이 활동의 일정(기본 일정이나 항목 일정)인지
-    fun hasSchedule(scheduleId: ScheduleId): Boolean = schedules.any { it.id == scheduleId } ||
-        trackGroups.any { group ->
-            group.tracks.any { track -> track.overrides.schedules.any { it.schedule.id == scheduleId } }
-        }
-
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.
     // schedules에서 이 활동의 일정과 id가 같은 것은 그 일정을 고친 것이고, 나머지는 새 일정이며, 빠진 일정은 지워진다
     fun edit(
