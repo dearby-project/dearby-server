@@ -120,7 +120,7 @@ data class ParticipationState(
             }
         }
 
-        // 해석된 일정에 붙은 기록. 선택지는 그 일정의 것만 인정한다(선택지를 지우면 기록도 함께 지워지므로 늘 찾는다)
+        // 해석된 일정에 붙은 기록. 선택지는 그 일정의 것만 인정한다(고른 선택지는 지우거나 다른 일정으로 옮길 수 없으므로 늘 찾는다)
         private fun records(resolved: ResolvedActivity, participation: Participation): Map<ScheduleId, RecordedStatus> {
             val byId = participation.records.associateBy { it.scheduleId }
             return resolved.schedules.mapNotNull { schedule ->
