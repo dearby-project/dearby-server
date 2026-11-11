@@ -14,6 +14,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation
 import software.amazon.awssdk.core.exception.SdkException
+import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
@@ -109,6 +110,11 @@ class S3ObjectStorage(private val storageProperties: StorageProperties) :
             if (e.statusCode() != HttpStatus.PRECONDITION_FAILED.value()) throw e
             false
         }
+    }
+
+    override fun put(key: String, bytes: ByteArray, contentType: String) = call("put") {
+        client().putObject({ it.bucket(bucket()).key(key).contentType(contentType) }, RequestBody.fromBytes(bytes))
+        Unit
     }
 
     override fun delete(key: String) = call("delete") {
