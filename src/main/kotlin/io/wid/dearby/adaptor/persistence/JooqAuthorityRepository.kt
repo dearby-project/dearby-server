@@ -187,8 +187,10 @@ class JooqAuthorityRepository(private val dslContext: DSLContext) : AuthorityRep
 
     override fun lockFounders(scope: Scope): List<GrantId> =
         dslContext.select(ROLE_ASSIGNMENTS.ID).from(ROLE_ASSIGNMENTS)
+            .join(USERS).on(USERS.ID.eq(ROLE_ASSIGNMENTS.USER_ID))
             .where(ROLE_ASSIGNMENTS.ROLE_ID.eq(Role.FOUNDER_ID)).and(assignedAt(scope))
-            .forUpdate()
+            .and(USERS.DELETED_AT.isNull)
+            .forUpdate().of(ROLE_ASSIGNMENTS)
             .fetch { it.value1()!! }
 
     // 프로그램: 그 프로그램에 받은 부여, 또는 그 프로그램의 조직이 부여받은 조직이거나 그 아래 조직

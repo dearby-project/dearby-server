@@ -55,6 +55,7 @@ class Authority(private val user: User?, private val grants: List<Grant>) {
     /**
      * role을 chain.target 범위에 부여할 수 있는지. 역할은 그 범위나 위쪽 범위에 정의된 것이어야 하고(다른 계층의 역할은 400),
      * 부여하는 사람은 role.assign이 있고 그 범위에서 가진 권한이 역할의 권한을 모두 덮어야 한다(자기보다 큰 권한은 줄 수 없다).
+     * 개설자 역할은 개설자(위쪽 범위 포함)나 운영자만 준다.
      * 운영자가 관리하는 범위(collected)에서는 운영자만 부여한다.
      * @throws InvalidInputException 역할이 이 범위에서 보이지 않을 때
      * @throws ForbiddenException 부여할 수 없을 때
@@ -65,10 +66,11 @@ class Authority(private val user: User?, private val grants: List<Grant>) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: roleId", "Role ${role.id} not visible at ${chain.target}")
         }
         requireCanGive(role.granted, Permission.ROLE_ASSIGN, chain)
+        requireFounderToGive(role, chain)
     }
 
     /**
-     * grant를 회수할 수 있는지. 부여와 같은 권한이 필요하다(자기보다 큰 역할은 회수할 수 없다). 개설자 역할이면 같은 범위에
+     * grant를 회수할 수 있는지. 부여와 같은 권한이 필요하다(자기보다 큰 역할은 회수할 수 없고 개설자는 개설자만 거둔다). 개설자 역할이면 같은 범위에
      * 다른 개설자가 있어야 한다(마지막 개설자는 운영자도 내리지 않는다: 개설자를 먼저 더한다).
      * otherFounders는 같은 범위에 개설자 역할을 받은 다른 부여 수다.
      * @throws ForbiddenException 회수할 수 없을 때
@@ -77,6 +79,7 @@ class Authority(private val user: User?, private val grants: List<Grant>) {
     @Throws(ForbiddenException::class, ConflictException::class)
     fun requireCanRevoke(grant: Grant, chain: ScopeChain, otherFounders: Int) {
         requireCanGive(grant.role.granted, Permission.ROLE_ASSIGN, chain)
+        requireFounderToGive(grant.role, chain)
         if (grant.role.founder && otherFounders == 0) {
             throw ConflictException("마지막 개설자는 내릴 수 없습니다", "Last founder at ${grant.scope}", "LAST_FOUNDER")
         }
@@ -97,6 +100,11 @@ class Authority(private val user: User?, private val grants: List<Grant>) {
         if (chain.collected) throw denied("collected scope ${chain.target}")
         val held = permissions(chain)
         if (needed !in held || !held.containsAll(given)) throw denied("${needed.key} over $given at ${chain.target}")
+    }
+
+    // 개설자는 13개 권한보다 크다(지우기, 마지막 개설자 보호). 권한을 모두 모은 사람이라도 개설자가 아니면 개설자를 주거나 거두지 못한다
+    private fun requireFounderToGive(role: Role, chain: ScopeChain) {
+        if (role.founder && !founderIn(chain)) throw denied("founder role by non-founder at ${chain.target}")
     }
 
     private fun grantsIn(chain: ScopeChain) = grants.filter { it.userId == user?.id && it.scope in chain }

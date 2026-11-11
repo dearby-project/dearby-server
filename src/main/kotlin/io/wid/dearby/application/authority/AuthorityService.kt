@@ -6,7 +6,6 @@ import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
-import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.authority.Authority
 import io.wid.dearby.domain.authority.Grant
 import io.wid.dearby.domain.authority.GrantId
@@ -16,7 +15,6 @@ import io.wid.dearby.domain.authority.RoleId
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.authority.ScopeChain
 import io.wid.dearby.domain.authority.ScopeLevel
-import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -106,15 +104,6 @@ class AuthorityService(private val authorityRepository: AuthorityRepository) {
         val authority = authorityOf(user, chain)
         return MyPermissions(authority.permissions(chain), authority.founderIn(chain))
     }
-
-    // 목록 조회용 SQL 판정(user가 permission을 가진 프로그램 · 활동). 운영자는 전부라 부르는 쪽이 거르지 않는다
-    @Transactional(readOnly = true)
-    fun programIdsAllowing(userId: UserId, permission: Permission): List<ProgramId> =
-        authorityRepository.findProgramIdsAllowing(userId, permission)
-
-    @Transactional(readOnly = true)
-    fun activityIdsAllowing(userId: UserId, permission: Permission): List<ActivityId> =
-        authorityRepository.findActivityIdsAllowing(userId, permission)
 
     /**
      * 그 범위에서 보이는 역할: 개설자 역할, 위쪽 범위에 정의한 역할, 이 범위에 정의한 역할(계승은 조회다).

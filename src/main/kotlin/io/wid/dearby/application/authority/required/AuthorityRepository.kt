@@ -59,7 +59,7 @@ interface AuthorityRepository {
 
     fun deleteAssignment(id: GrantId)
 
-    // 그 범위에 바로 한 개설자 부여를 잠그고(select for update) 센다. 개설자 둘이 동시에 서로를 내려도 한 명은 남는다
+    // 그 범위에 바로 한 개설자 부여 가운데 탈퇴하지 않은 사람의 것을 잠그고(select for update) 읽는다. 개설자 둘이 동시에 서로를 내려도 한 명은 남는다
     fun lockFounders(scope: Scope): List<GrantId>
 
     // 목록 조회용 SQL 판정: userId가 permission을 가진 프로그램 · 활동의 id. AuthorityService.allows와 결과가 같아야 한다
