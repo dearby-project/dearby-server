@@ -28,17 +28,19 @@
 | GET /v1/social-links/github/repositories?page= | USER | 없음 | 200 `{items: [{fullName, private, owned, fork, createdAt, pushedAt}], nextPage}`(공개 저장소) |
 | POST /v1/social-links/github/repositories | USER | `{code, codeVerifier?, redirectUri}` | 200 같은 모양(GitHub App에 내어 준 저장소, 비공개·조직 포함) |
 | POST /v1/social-links/github/contributions | USER | `{fullNames}` | 200 `{items: [{fullName, commitCount, issueCount, pullRequestCount, importRequired}]}`(저장소마다 내 기여 수) |
-| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public}` |
+| PATCH /v1/contacts/discord | USER | `{public}` | 200 `{type, value, externalId, public, verified}` |
+
+이메일 연락처를 새 주소로 바꾸는 것은 [이메일 인증 API](email-verification.md)로 한다(#163): `POST /v1/profiles/me/email-verifications`. 전화 연락처를 새 번호로 바꾸는 것은 [휴대폰 인증 API](phone-verification.md)로 한다(#164): `POST /v1/profiles/me/phone-verifications`.
 
 고치기는 PATCH 하나다. PUT은 없다(`PUT /v1/profiles/me`는 405). GitHub는 사용자 이름을 입력받지 않고 연결해서 넣는다(아래 "GitHub 연결"). 주소의 종류 이름(`github`)이 토큰 사용자의 그 소셜 링크를 가리킨다(`/v1/identities/{provider}`와 같은 방식). 디스코드 연락처도 입력받지 않고 연결한 디스코드 계정에서 가져오며 `/v1/contacts/discord`는 공개 여부만 바꾼다(아래 "연락처").
 
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": null, "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false}], "joinedAt": "2026-10-20T01:47:09.112816+09:00", "imageUrl": "https://dearby-uploads-prod.s3.ap-northeast-2.amazonaws.com/public/profile-images/22e233da-3c61-487e-93d6-ae7a85d61f62.jpg", "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "0858…", "name": "삼성전자", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼", "ancestors": [{"id": "6685…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼"}], "verified": true}, "job": {"id": "c241…", "name": "iOS", "ancestors": [{"id": "115f…", "name": "개발"}]}}], "desiredJobs": [{"id": "fb6b…", "name": "PM", "ancestors": [{"id": "5098…", "name": "기획 · PM"}]}]}
+{"handle": "doyun", "name": "김도윤", "job": null, "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false, "verified": true}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false, "verified": null}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true, "verified": null}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false, "verified": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00", "imageUrl": "https://dearby-uploads-prod.s3.ap-northeast-2.amazonaws.com/public/profile-images/22e233da-3c61-487e-93d6-ae7a85d61f62.jpg", "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "0858…", "name": "삼성전자", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼", "ancestors": [{"id": "6685…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼"}], "verified": true}, "job": {"id": "c241…", "name": "iOS", "ancestors": [{"id": "115f…", "name": "개발"}]}}], "desiredJobs": [{"id": "fb6b…", "name": "PM", "ancestors": [{"id": "5098…", "name": "기획 · PM"}]}]}
 ```
 
-- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처").
+- 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처"). 이메일·전화만 `verified`(인증한 값인지, 이메일 #163·전화 #164)가 true·false이고 다른 종류는 null이다.
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
 - 직업은 `employmentStatus`(지금 상태) · `currentJobs`(현직업) · `desiredJobs`(희망 직무)다(#139, 아래 "직업"). 두 목록은 늘 배열이고 고른 순서로 온다. 자유 글 `job`은 늘 null이다(곧 없앤다, 아래 "자유 글 직업").
@@ -81,6 +83,8 @@ MyProfile:
 
 `socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram·line·whatsapp)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
+이메일은 고치기로 새 주소가 되지 않는다(#163, 아래 "이메일 바꾸기"): `contacts`의 이메일이 지금 값과 글자 그대로 다르거나 없던 이메일을 넣으면 400 `EMAIL_CHANGE_REQUIRES_VERIFICATION`이다. 같은 값이면 인증 여부가 그대로 남고, 공개 여부 바꾸기와 이메일 지우기(빼고 보내기)는 된다.
+
 - 빈 본문(`{}` 또는 본문 없음)은 아무것도 바꾸지 않고 200이다.
 - 항목 규칙(아래 "항목")은 지금 값에 보낸 칸을 합친 결과에 적용한다.
 - `handle`을 보내면 아래 "핸들" 규칙(형식·예약어·사용 중)을 적용한다. 지금 핸들과 같으면(대소문자만 다른 경우 포함) 핸들은 그대로다. 바꾸면 옛 핸들은 바로 풀린다(아래 "핸들 바꾸기").
@@ -119,7 +123,7 @@ MyProfile:
 | `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업(지금 상태 · 현직업 · 희망 직무가 모두 빔)·소개는 늘 `false` | |
 | `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
-| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram·line·whatsapp)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false` | ㉗-b 연락처, ㉗-j 연락처·링크 |
+| `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram·line·whatsapp)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false`. `verified`·`externalId`는 보내도 보지 않는다. 고치기에서 이메일·전화는 지금 값만(아래 "이메일 바꾸기"·"전화 바꾸기") | ㉗-b 연락처, ㉗-j 연락처·링크 |
 
 - 문자열은 앞뒤 공백을 지워 저장하고, 비운 선택 항목은 null이 된다. 이름을 비우면 400이다.
 - 글자 수는 유니코드 문자(code point) 단위다. 이모지 하나는 1자지만 여러 문자를 합친 이모지(가족·피부색)는 여러 자로 센다.
@@ -260,7 +264,7 @@ MyProfile:
 - `externalId`는 연결 종류(디스코드)의 그 계정 id다(#59). 입력 종류(email·phone·instagram·line·whatsapp)는 null이다. 요청의 `externalId`는 보지 않는다.
 - 응답에는 이 순서로 온다. 종류마다 하나라 여섯까지다. 모르는 종류(`kakaotalk` 등)는 400이다. 카카오톡은 넣지 않는다(사용자 결정). LINE·WhatsApp은 메신저·통화가 주류인 서비스라 연락처로 더했다(#89, 2026-11-10 사용자 결정). 서버는 값만 저장하고 링크는 클라이언트가 붙인다.
 - 같은 종류를 둘 이상 보내면 400이다. 시안 ㉗-b의 "연락처 추가"는 아직 넣지 않은 종류를 고르는 것으로 본다(아래 "정한 것").
-- 이메일·전화의 본인 확인(시안의 "인증됨")은 아직 없다. 메일·문자 발송을 붙일 때 따로 한다. 지금은 남의 주소·번호도 넣을 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
+- 이메일은 인증을 거쳐 바꾼다(#163, 아래 "이메일 바꾸기"). 응답의 `verified`가 true인 이메일만 시안의 "인증됨"으로 보인다. 만들기에서 넣은 이메일과 V29 전에 넣은 이메일은 인증 안 됨이다. 전화도 인증을 거쳐 바꾼다(#164, 아래 "전화 바꾸기"). `verified`가 true인 전화만 "인증됨"으로 보인다. 만들기에서 넣은 전화와 V29 전에 넣은 전화는 인증 안 됨이고 남의 번호일 수 있으니 화면에서 확인된 연락처처럼 보이지 않게 한다.
 - 값은 앞뒤 공백을 지워 저장한다. Instagram은 앞의 `@` 하나도 뗀다. 이메일·전화·Instagram은 대소문자를 보낸 그대로 둔다.
 - LINE은 앞의 `@` 하나, 이어서 `~` 하나도 떼고(둘 뒤의 공백도 지운다)(`@lineid` → `lineid`) 소문자로 바꿔 저장한다. LINE ID가 소문자만 쓰므로 정보를 잃지 않고, 모바일 키보드가 첫 글자를 대문자로 바꿔도 막지 않으려는 것이다.
 - WhatsApp은 `+`, 공백, 하이픈, 괄호를 모두 떼 숫자만 저장한다(`+82 10-1234-5678` → `821012345678`).
@@ -278,7 +282,7 @@ MyProfile:
 | `whatsapp` | 숫자 7~15개, 맨 앞은 0이 아님(`[1-9][0-9]{6,14}`). 입력의 `+`·공백·하이픈·괄호는 뗀 뒤 본다 | WhatsApp 도움말(click to chat)이 말하는 `wa.me` 번호 꼴: 국제 형식이고 맨 앞의 0과 `+`, 괄호, 하이픈이 없다. 예로 한국 010-1234-5678은 `821012345678`이다. 길이는 국제 번호(E.164)의 7~15자리를 쓴다(7은 PHONE과 같은 하한이다) |
 | `discord` | 확인하지 않는다 | 디스코드가 준 `username`을 그대로 보여 준다 |
 
-- 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
+- 전화번호는 받은 그대로 둔다(나라 번호를 붙이거나 하이픈을 고치지 않는다). 휴대폰 인증으로 넣은 번호는 Firebase가 준 국제 형식(`+821012345678`) 그대로다. 화면은 `+82`로 시작하는 번호를 국내 표기로 바꿔 보인다. 앱은 걸기·문자 주소(`tel:`)를 만들 때 숫자와 `+`만 남긴다.
 - WhatsApp 값이 0으로 시작하면 400이다(국제 형식이 아니다). 오류 문장이 나라 번호부터 넣으라고 안내한다. 서버는 나라 번호를 붙여 주지 않는다(`010-1234-5678`이 한국 번호인지 알 수 없다).
 - 형식을 좁히면 이미 저장한 값을 불러오지 못할 수 있다. 그때는 마이그레이션으로 행을 고친다.
 
@@ -292,7 +296,24 @@ MyProfile:
 | `whatsapp` | `https://wa.me/{숫자}` | WhatsApp 공식 도움말 click to chat. 한국 010-1234-5678은 `https://wa.me/821012345678` |
 
 - LINE ID는 사용자가 정한 영문 소문자 ID이고 설정하면 바꾸거나 지울 수 없다(위 도움말). 설정하지 않은 사람은 LINE ID가 없으니 `line` 연락처를 넣을 수 없다.
-- WhatsApp 값은 전화번호라 공개로 켜면 번호가 그대로 남에게 드러난다. 앱은 켜기 전에 안내한다. 이메일·전화와 마찬가지로 본인 확인은 없다.
+- WhatsApp 값은 전화번호라 공개로 켜면 번호가 그대로 남에게 드러난다. 앱은 켜기 전에 안내한다. 전화와 마찬가지로 본인 확인은 없다.
+
+#### 이메일 바꾸기
+
+2026-11-11 사용자 요청(#163, 같은 날 Firebase로 바꿈): 이메일은 Firebase 이메일 링크 로그인을 마친 뒤 받은 ID 토큰으로 바뀐다. 주소는 토큰의 것이고 인증됨·비공개로 시작한다. 인증 전에는 기존 이메일이 그대로다. 흐름·규칙·오류는 [이메일 인증 API](email-verification.md)에 있다.
+
+- 고치기(`PATCH /v1/profiles/me`)로 다른 주소를 넣거나 없던 이메일을 넣으면 400 `EMAIL_CHANGE_REQUIRES_VERIFICATION`이다. 같은 값(대소문자까지)·공개 여부 바꾸기·지우기는 된다.
+- 만들기(`POST /v1/profiles`)는 이메일을 받고 인증 안 됨으로 저장한다. 프로필이 있어야 인증을 요청할 수 있어서다.
+- 인증되면 이메일 연락처가 새 주소로 바뀌고 `verified: true`다. 새 주소는 기존 이메일의 공개 여부와 관계없이 비공개로 시작한다(2026-11-11 결정).
+- 인증 여부는 공개 프로필에도 실린다(공개로 켠 이메일만).
+
+#### 전화 바꾸기
+
+2026-11-11 사용자 요청(#164): 전화는 Firebase 전화 인증(문자 코드)을 마친 뒤 받은 ID 토큰으로 바뀐다. 번호는 토큰의 것(국제 형식 `+821012345678`, 한국만)이고 인증됨·비공개로 시작한다. 흐름·규칙·오류는 [휴대폰 인증 API](phone-verification.md)에 있다.
+
+- 고치기로 다른 번호를 넣거나 없던 번호를 넣으면 400 `PHONE_CHANGE_REQUIRES_VERIFICATION`이다. 같은 값(글자 그대로, 표기가 다르면 다른 값)·공개 여부 바꾸기·지우기는 된다.
+- 만들기는 전화를 받고 인증 안 됨으로 저장한다(이메일과 같다).
+- 인증 여부는 공개 프로필에도 실린다(공개로 켠 전화만).
 
 #### 디스코드
 
@@ -310,7 +331,7 @@ MyProfile:
 시안과 이슈에 숫자·규칙이 없어 2026-11-09에 정했고, 같은 날 사용자가 앞의 둘(종류마다 하나, 전화 규칙)을 확인했다. 뒤의 둘은 근거가 없거나 노출이 늘지 않아 조율 세션이 정했다(#51).
 
 - 종류마다 하나: 이슈의 종류(이메일·전화·Instagram·디스코드)가 하나씩이고 시안 ㉗-j도 이메일·전화를 하나씩 켜고 끈다. 디스코드는 연결 계정이 하나뿐이다. 여러 개(개인·학교 이메일 등)가 필요해지면 응답은 이미 배열이라 모양을 바꾸지 않고 규칙과 저장 키만 바꾼다.
-- 전화는 나라를 가리지 않는다: 형식 검사는 오타를 막는 것이고, 한국 번호만 받으면 외국 번호를 쓰는 참여자를 막는다. 나라별 번호 규칙은 따로 라이브러리가 있어야 정확히 볼 수 있다. 문자 인증을 붙일 때 국제 형식(E.164)으로 맞출지 정한다.
+- 전화는 나라를 가리지 않는다: 형식 검사는 오타를 막는 것이고, 한국 번호만 받으면 외국 번호를 쓰는 참여자를 막는다. 나라별 번호 규칙은 따로 라이브러리가 있어야 정확히 볼 수 있다. 문자 인증(#164)을 붙이면서 인증한 번호만 국제 형식(E.164)으로 두기로 했다. 직접 넣는 번호는 지금처럼 받은 그대로다.
 - Instagram 사용자 이름의 마침표 위치(처음·끝·연속)는 막지 않는다: 공식 규칙을 확인하지 못해 근거 없이 막지 않는다.
 - 디스코드를 끊었다가 같은 계정을 다시 연결할 때의 공개 여부는 위 "연결 해제"대로 둔다: 같은 계정이라 노출이 새로 늘지 않는다.
 
@@ -670,11 +691,11 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": null, "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912"}], "imageUrl": null, "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "1c2d…", "name": "토스", "logoUrl": null, "brandColor": null, "initial": "토", "ancestors": [], "verified": false}, "job": {"id": "a4b1…", "name": "프로덕트 디자인", "ancestors": [{"id": "a4b0…", "name": "디자인"}]}}], "desiredJobs": []}
+{"handle": "harin_j", "name": "정하린", "job": null, "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null, "verified": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912", "verified": null}], "imageUrl": null, "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "1c2d…", "name": "토스", "logoUrl": null, "brandColor": null, "initial": "토", "ancestors": [], "verified": false}, "job": {"id": "a4b1…", "name": "프로덕트 디자인", "ancestors": [{"id": "a4b0…", "name": "디자인"}]}}], "desiredJobs": []}
 ```
 
 - 핸들·이름·사진(`imageUrl`, 없으면 null)은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 지금 상태 · 소개는 null, 현직업 · 희망 직무는 빈 배열이다(비어 있는 것과 구분하지 않는다). `job`은 늘 null이다.
-- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드").
+- `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드"). 연락처의 `verified`는 내 프로필과 같다(이메일·전화만 true·false, #163·#164).
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
@@ -683,7 +704,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V29__contact_verification.sql`은 `profile_contacts.is_verified`(기존 행 false, EMAIL·PHONE 행만 true일 수 있다)와 연락처 인증 기록(`contact_verifications`, [휴대폰 인증 API](phone-verification.md) "저장")을 더했다(#163·#164). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
@@ -693,7 +714,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 | `profile_desired_jobs` | `(user_id, position)` 기본 키, `job_category_id`(no action), `(user_id, job_category_id)` 유일. 고칠 때 지우고 다시 넣는다 |
 | `profile_social_links` | `(user_id, type)` 기본 키. `type`은 `GITHUB`·`LINKEDIN`·`BEHANCE`·`PINTEREST`·`THREADS`·`TIKTOK`·`FACEBOOK`·`X`·`NOTION`, `username`(100자까지, Notion은 null), `url`(Notion 페이지 주소 500자까지, 다른 종류는 null), `external_id`(연결 종류의 그 서비스 계정 id: GitHub 사용자 id, 입력 종류는 null), `is_public`. 고칠 때 소셜 링크 행을 지우고 다시 넣는다(GITHUB 행은 연결·공개 여부·끊기만 바꾼다) |
 | `profile_links` | `(user_id, position)` 기본 키. `position`은 넣은 순서(0부터), `url`, `title`(없으면 null), `is_public`. 고칠 때 지우고 다시 넣는다 |
-| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`. 고칠 때 지우고 다시 넣는다. DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
+| `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`, `is_verified`(EMAIL·PHONE 행만 true일 수 있다, #163·#164). 고칠 때 지우고 다시 넣는다(같은 값의 이메일·전화는 인증 여부를 이어 넣는다). DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
 - 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 탈퇴는 되돌릴 수 없어 다시 보이지 않는다(#71).
 - 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·지금 상태·소개·공개 여부, 소셜 링크·링크·연락처·현직업·희망 직무 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
@@ -705,6 +726,8 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 | --- | --- | --- |
 | 400 | | 읽을 수 없는 본문(모르는 `employmentStatus` 포함), 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 현직업: 조직 id와 이름을 함께 보내거나 둘 다 뺌 · 없는 조직 · 없는 직무 분류 · 같은 현직업 두 번 · 6개 이상 · 무직인데 현직업이 있음 · 조직 이름이 비었거나 100자를 넘음, 희망 직무: 없는 분류 · 정리한 뒤 6개 이상, 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
+| 400 | `EMAIL_CHANGE_REQUIRES_VERIFICATION` | 고치기에서 이메일을 다른 주소로 바꾸거나 없던 이메일을 넣음. [이메일 인증 API](email-verification.md)로 바꾼다 |
+| 400 | `PHONE_CHANGE_REQUIRES_VERIFICATION` | 고치기에서 전화를 다른 번호로 바꾸거나 없던 번호를 넣음. [휴대폰 인증 API](phone-verification.md)로 바꾼다 |
 | 400 | `UPLOAD_NOT_FOUND` | 사진: 올린 파일이 없음(올리지 않음, 다른 사람·다른 용도의 업로드, 이미 붙인 업로드, 지워짐). 새로 올린다 |
 | 400 | `UPLOAD_MISMATCH` | 사진: 올린 파일의 종류·크기·앞부분이 맞지 않음. 새로 올린다 |
 | 400 | `HANDLE_RESERVED` | 예약어 |

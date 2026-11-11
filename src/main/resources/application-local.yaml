@@ -2,3 +2,9 @@
 spring:
   config:
     import: optional:file:.env.local[.properties]
+
+dearby:
+  # 이메일·휴대폰 인증을 로컬 시험 키로 확인할 때만(docs/api/phone-verification.md "로컬에서 확인하기"): 이 컴퓨터에서 띄운 공개 키(JWKS) 주소.
+  # local 프로필이고 localhost·127.0.0.1·[::1] 주소일 때만 쓰고, 그 밖에 값이 있으면 서버가 뜨지 않는다. 운영 설정에는 이 칸이 없다
+  firebase:
+    local-jwk-set-uri: ${FIREBASE_LOCAL_JWK_SET_URI:}

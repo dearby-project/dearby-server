@@ -10,8 +10,10 @@ import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UnprocessableException
 import io.wid.dearby.domain.UpstreamFailedException
 import org.slf4j.LoggerFactory
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
+import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -68,8 +70,17 @@ class ApiExceptionHandler {
     @ExceptionHandler(UnprocessableException::class)
     fun unprocessable(e: UnprocessableException) = problem(HttpStatus.UNPROCESSABLE_CONTENT, e.detail, e, e.code)
 
+    // 남은 시간을 알면 Retry-After 헤더(초)와 본문의 retryAfterSeconds로 함께 알린다. 모르면 지금까지와 같은 본문이다
     @ExceptionHandler(TooManyRequestsException::class)
-    fun tooManyRequests(e: TooManyRequestsException) = problem(HttpStatus.TOO_MANY_REQUESTS, e.detail, e, e.code)
+    fun tooManyRequests(e: TooManyRequestsException): ResponseEntity<ProblemDetail> {
+        val problemDetail = problem(HttpStatus.TOO_MANY_REQUESTS, e.detail, e, e.code)
+        val seconds = e.retryAfter?.let { (it.toMillis() + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND }
+            ?: return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(problemDetail)
+        problemDetail.setProperty("retryAfterSeconds", seconds)
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, seconds.toString())
+            .body(problemDetail)
+    }
 
     @ExceptionHandler(UpstreamFailedException::class)
     fun upstreamFailed(e: UpstreamFailedException) = problem(HttpStatus.BAD_GATEWAY, e.detail, e)
@@ -82,5 +93,9 @@ class ApiExceptionHandler {
     private fun problem(status: HttpStatus, detail: String, e: RuntimeException, code: String? = null): ProblemDetail {
         log.info("{} {}", status.value(), e.message)
         return ProblemDetail.forStatusAndDetail(status, detail).apply { code?.let { setProperty("code", it) } }
+    }
+
+    private companion object {
+        const val MILLIS_PER_SECOND = 1000L
     }
 }

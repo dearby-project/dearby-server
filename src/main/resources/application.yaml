@@ -73,6 +73,9 @@ dearby:
   # 지운 것 파기(docs/api/auth.md "보관과 파기", #22). 하루 한 번 서울 시각 4시(초 분 시 일 월 요일). 로컬 확인 때는 RETENTION_CRON으로 자주 돌린다
   retention:
     cron: ${RETENTION_CRON:0 0 4 * * *}
+  # 이메일·휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 두 인증만 503 EMAIL_·PHONE_VERIFICATION_DISABLED
+  firebase:
+    project-id: ${FIREBASE_PROJECT_ID:}
   # 파일 저장소(docs/api/uploads.md). 개발·운영 모두 AWS S3이고 버킷을 나눈다(README "파일 저장소(AWS S3)"). S3 호환 저장소도 이 값만 바꿔 끼운다.
   # 버킷·키·공개 주소 가운데 하나라도 비어 있으면 업로드 경로만 503 STORAGE_DISABLED이고 서버는 그대로 뜬다
   storage:
