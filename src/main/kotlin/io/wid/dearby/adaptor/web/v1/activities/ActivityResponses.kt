@@ -96,6 +96,9 @@ data class ActivitySummaryResponse(
     val trackGroups: List<TrackGroupSummaryResponse>,
     val recruitmentStatus: RecruitmentStatus,
     val program: ProgramResponse,
+    val joinMode: JoinMode, // 참여 방식(상세와 같은 값)
+    val capacity: Int?, // 정원(앱 참여에만, 없으면 제한 없음)
+    val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각
 ) {
     companion object {
         // 활동 하나를 목록 행의 모양으로 줄인다(내 활동 응답의 activity, #104)
@@ -118,6 +121,9 @@ data class ActivitySummaryResponse(
                 },
                 recruitmentStatus = view.recruitmentStatus,
                 program = ProgramResponse.from(view.program),
+                joinMode = joining.mode,
+                capacity = joining.capacity,
+                closedAt = closedAt,
             )
         }
 
@@ -132,6 +138,9 @@ data class ActivitySummaryResponse(
                 trackGroups = trackGroups.map(TrackGroupSummaryResponse::from),
                 recruitmentStatus = view.recruitmentStatus,
                 program = ProgramResponse.from(view.program),
+                joinMode = joinMode,
+                capacity = capacity,
+                closedAt = closedAt,
             )
         }
     }
