@@ -406,7 +406,7 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 되돌리기(V26): 스키마는 두고 이전 서버로 되돌린다. 스키마까지 되돌리려면 새 테이블 셋을 지우면 되고 그때 사용자 기록은 사라진다.
 
 * V36(#117)은 `activity_participations`에 칸 넷을 더한다: `approval_status`(`PENDING` · `APPROVED` · `REJECTED`, check), `applied_at`, `decided_by`(사용자 외래 키, 계정 행을 지우면 null), `decided_at`. 기존 행은 모두 null(본인 기록)이다. check `activity_participations_application_check`: 신청이면 신청 시각이 있고 지원함이며 결정 시각은 대기가 아닐 때만. 부분 색인 `activity_participations_applications_idx`(`activity_id, applied_at`, 신청만): 정원 셈과 신청자 목록.
-    * 잠금: 신청 · 결정은 활동 행을 `for no key update`로 먼저 잡는다(`ActivityService.lockForApplication`). 신청 · 결정끼리, 관리자 고치기(`for update`)와는 차례가 정해지고 다른 사용자의 담기 · 단계 기록(`for key share`)은 막지 않는다. 그다음 참가 기록 행(`for update`)이다(기존 쓰기와 같은 순서: 활동 행 먼저). 정원 셈은 이 잠금 안에서 하므로 동시에 신청해도 넘지 않는다(동시성은 실행해 보지 않았다).
+    * 잠금: 신청 · 결정은 활동 행을 `for no key update`로 먼저 잡는다(`ActivityService.lockForApplication`). 신청 · 결정끼리, 관리자 고치기(`for update`)와는 차례가 정해지고 다른 사용자의 담기 · 단계 기록(`for key share`)은 막지 않는다. 그다음 참가 기록 행(`for update`)이다(기존 쓰기와 같은 순서: 활동 행 먼저). 정원 셈은 이 잠금 안에서 하므로 동시에 신청해도 넘지 않는다(로컬 확인: 정원 2인 바로 참여에 동시 신청 5건을 세 번 → 매번 승인 2 · 409 `FULL` 3, DB 승인 행 2. 승인 방식에서 동시 승인 3건을 세 번 → 매번 승인 2 · `FULL` 1. 500 · 교착 없음).
     * 담기(PUT)의 upsert는 읽은 기록의 신청 칸을 그대로 다시 쓴다(신청을 바꾸지 않는다).
     * 활동 고치기에서 참여 방식(`joinMode`)을 바꾸려면 그 활동에 지원함 기록이 없어야 한다(409 `HAS_APPLICATIONS`, 본인 기록 지원함 포함: 바깥 지원 기록과 앱 신청이 섞이지 않게). 활동 쪽 포트 `RecordedOptions.hasApplied`를 참가 기록 저장소가 구현한다.
     * 신청자 목록의 프로필은 참가 기록 저장소가 `profiles`를 읽기만 해서 얻는다(participation은 profile을 모른다).
