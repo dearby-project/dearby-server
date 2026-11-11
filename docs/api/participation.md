@@ -204,6 +204,7 @@
   "resolved": {
     "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": 37.5013, "lng": 127.0396},
     "eligibility": ["만 29세 이하"],
+    "preferredEligibility": ["서울 거주자"],
     "fee": "무료",
     "benefits": ["월 지원금"],
     "period": {"from": {"date": "2027-01-01", "time": null}, "to": {"date": "2027-07-30", "time": null}},
@@ -226,7 +227,7 @@
 | `activityId` | 담은 활동. `activity.id`와 같다 |
 | `saveType` · `trackIds` · `savedAt` | 위 "저장하는 것". `trackIds`는 지금 그 활동에 있는 고른 항목(묶음 순서) |
 | `status` · `selectionStatus` · `endReason` · `currentStageId` · `next` · `date` | 위 "계산하는 것". 저장한 값이 아니라 응답을 만든 시각의 값이다 |
-| `resolved` | 고른 구분으로 해석한 값: `place` · `eligibility` · `fee` · `benefits` · `period` · `schedules`. 칸의 모양은 활동과 같다 |
+| `resolved` | 고른 구분으로 해석한 값: `place` · `eligibility`(필수) · `preferredEligibility`(우대, #138) · `fee` · `benefits` · `period` · `schedules`. 칸의 모양은 활동과 같다 |
 | `resolved.schedules[].record` | 그 일정에 내가 남긴 기록(없으면 null). 지원함일 때만 실린다. `kind` · `label`은 그 선택지의 지금 값이다 |
 | `activity` | 그 활동의 요약. [활동 API](activity.md) 공개 목록의 항목과 같은 모양이다: 기본 `period` · `place`, 구분의 요약(`trackGroups`), `recruitment`, `recruitmentStatus`, `program` |
 

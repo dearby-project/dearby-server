@@ -1,6 +1,6 @@
 # dearby-server
 
-Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 활동 API([docs/api/activity.md](docs/api/activity.md)), 참가 기록(내 활동) API([docs/api/participation.md](docs/api/participation.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md))가 있다.
+Dearby 백엔드 서버. Kotlin·Spring Boot·jOOQ·Flyway·PostgreSQL 17. 지금은 로그인(디스코드·구글·애플)·내 계정(탈퇴 포함) API([docs/api/auth.md](docs/api/auth.md)), 조직 API([docs/api/organization.md](docs/api/organization.md)), 프로그램·태그 API([docs/api/program.md](docs/api/program.md)), 활동 API(일정, 구분, 자격의 필수·우대 조건, [docs/api/activity.md](docs/api/activity.md)), 참가 기록(내 활동) API([docs/api/participation.md](docs/api/participation.md)), 프로필 API([docs/api/profile.md](docs/api/profile.md)), 내 프로젝트 API([docs/api/project.md](docs/api/project.md)), 신고 API([docs/api/report.md](docs/api/report.md)), 지원팀 문의 API([docs/api/inquiry.md](docs/api/inquiry.md)), 알림 API(FCM 기기 토큰·시험 알림, [docs/api/notification.md](docs/api/notification.md)), 파일 업로드 API([docs/api/uploads.md](docs/api/uploads.md))가 있다.
 
 필요한 것: JDK 25, Docker
 

@@ -141,6 +141,7 @@ class ActivityService(
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
                 eligibility = eligibility,
+                preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
                 schedules = baseSchedules,
@@ -175,6 +176,7 @@ class ActivityService(
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
                 eligibility = eligibility,
+                preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
                 schedules = baseSchedules,
@@ -264,6 +266,7 @@ class ActivityService(
             overrides = TrackOverrides.create(
                 place = overrides.place,
                 eligibility = overrides.eligibility,
+                preferredEligibility = overrides.preferredEligibility,
                 fee = overrides.fee,
                 benefits = overrides.benefits,
                 period = overrides.period,

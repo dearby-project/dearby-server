@@ -18,7 +18,8 @@ data class Activity(
     val place: Place?,
     val applyUrl: String?, // 신청 링크
     val officialUrl: String?, // 공식 안내
-    val eligibility: List<String>, // 자격 카드의 줄들
+    val eligibility: List<String>, // 자격 카드의 필수 조건 줄들
+    val preferredEligibility: List<String>, // 자격 카드의 우대 조건 줄들(#138)
     val fee: String?, // 참여비("무료", "30만 원")
     val benefits: List<String>, // 혜택 낱말들
     val schedules: List<Schedule>, // 기본 일정
@@ -30,10 +31,8 @@ data class Activity(
         requireValid(!period.endsBeforeStart(), "period")
         requireValid(applyUrl == null || isUrl(applyUrl), "applyUrl")
         requireValid(officialUrl == null || isUrl(officialUrl), "officialUrl")
-        requireValid(
-            eligibility.size <= MAX_ELIGIBILITY_COUNT && eligibility.all { isOneLine(it, ELIGIBILITY_MAX_LENGTH) },
-            "eligibility",
-        )
+        requireValid(isEligibility(eligibility), "eligibility")
+        requireValid(isEligibility(preferredEligibility), "preferredEligibility")
         requireValid(fee == null || isOneLine(fee, FEE_MAX_LENGTH), "fee")
         requireValid(
             benefits.size <= MAX_BENEFIT_COUNT && benefits.all { isOneLine(it, BENEFIT_MAX_LENGTH) },
@@ -119,6 +118,9 @@ data class Activity(
             tracks = chosen,
             place = overrides.mapNotNull { it.place }.lastOrNull() ?: place,
             eligibility = overrides.mapNotNull { it.eligibility }.lastOrNull() ?: eligibility,
+            preferredEligibility = overrides.mapNotNull {
+                it.preferredEligibility
+            }.lastOrNull() ?: preferredEligibility,
             fee = overrides.mapNotNull { it.fee }.lastOrNull() ?: fee,
             benefits = overrides.mapNotNull { it.benefits }.lastOrNull() ?: benefits,
             period = overrides.mapNotNull { it.period }.lastOrNull() ?: period,
@@ -137,6 +139,7 @@ data class Activity(
         applyUrl: String?,
         officialUrl: String?,
         eligibility: List<String>,
+        preferredEligibility: List<String>,
         fee: String?,
         benefits: List<String>,
         schedules: List<Schedule>,
@@ -151,6 +154,7 @@ data class Activity(
         applyUrl,
         officialUrl,
         eligibility,
+        preferredEligibility,
         fee,
         benefits,
         schedules,
@@ -163,7 +167,7 @@ data class Activity(
         const val URL_MAX_LENGTH = 500 // activities.apply_url·official_url
         const val URL_PATTERN = "^https://[^\\s\\p{Cntrl}]+$" // 공백과 제어 문자(DB가 받지 않는 NUL 포함)가 없는 https 주소
         const val MAX_ELIGIBILITY_COUNT = 20
-        const val ELIGIBILITY_MAX_LENGTH = 100 // activities.eligibility의 한 줄
+        const val ELIGIBILITY_MAX_LENGTH = 100 // activities.eligibility·preferred_eligibility의 한 줄
         const val FEE_MAX_LENGTH = 50 // activities.fee
         const val MAX_BENEFIT_COUNT = 10
         const val BENEFIT_MAX_LENGTH = 30 // activities.benefits의 한 낱말
@@ -183,6 +187,7 @@ data class Activity(
             applyUrl: String?,
             officialUrl: String?,
             eligibility: List<String>,
+            preferredEligibility: List<String>,
             fee: String?,
             benefits: List<String>,
             schedules: List<Schedule>,
@@ -197,6 +202,7 @@ data class Activity(
             applyUrl = applyUrl,
             officialUrl = officialUrl,
             eligibility = eligibility.map(::cleaned),
+            preferredEligibility = preferredEligibility.map(::cleaned),
             fee = fee?.let(::cleaned)?.ifEmpty { null },
             benefits = benefits.map(::cleaned),
             schedules = schedules,
@@ -204,5 +210,9 @@ data class Activity(
         )
 
         private fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
+
+        // 자격 줄 목록(필수·우대 같은 규칙): MAX_ELIGIBILITY_COUNT줄까지, 줄마다 ELIGIBILITY_MAX_LENGTH자까지의 한 줄
+        private fun isEligibility(lines: List<String>) =
+            lines.size <= MAX_ELIGIBILITY_COUNT && lines.all { isOneLine(it, ELIGIBILITY_MAX_LENGTH) }
     }
 }

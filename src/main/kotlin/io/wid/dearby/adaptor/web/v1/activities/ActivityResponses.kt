@@ -38,7 +38,8 @@ data class ActivityResponse(
     val place: Place?,
     val applyUrl: String?,
     val officialUrl: String?,
-    val eligibility: List<String>,
+    val eligibility: List<String>, // 필수 조건
+    val preferredEligibility: List<String>, // 우대 조건(#138). 없으면 빈 목록
     val fee: String?,
     val benefits: List<String>,
     val schedules: List<ScheduleResponse>,
@@ -60,6 +61,7 @@ data class ActivityResponse(
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
                 eligibility = eligibility,
+                preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
                 schedules = schedules.map(ScheduleResponse::from),
@@ -72,7 +74,7 @@ data class ActivityResponse(
     }
 }
 
-// 공개 목록(GET /v1/activities)의 항목(#97): 목록 행에 보이는 만큼. 일정·자격·참여비·혜택·링크·trackConflicts는 싣지 않는다(상세에서).
+// 공개 목록(GET /v1/activities)의 항목(#97): 목록 행에 보이는 만큼. 일정·자격(필수·우대)·참여비·혜택·링크·trackConflicts는 싣지 않는다(상세에서).
 // 구분은 묶음과 항목 이름, 항목이 덮어쓴 장소만 싣는다(상세의 trackGroups와 다른 모양이다: 항목에 overrides 대신 place)
 data class ActivitySummaryResponse(
     val id: UUID,
@@ -221,6 +223,7 @@ data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOve
                 overrides = TrackOverridesResponse(
                     place = place,
                     eligibility = eligibility,
+                    preferredEligibility = preferredEligibility,
                     fee = fee,
                     benefits = benefits,
                     period = period?.let(MomentRangeResponse::from),
@@ -235,6 +238,7 @@ data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOve
 data class TrackOverridesResponse(
     val place: Place?,
     val eligibility: List<String>?,
+    val preferredEligibility: List<String>?,
     val fee: String?,
     val benefits: List<String>?,
     val period: MomentRangeResponse?,

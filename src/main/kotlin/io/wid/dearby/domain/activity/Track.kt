@@ -56,6 +56,7 @@ data class Track(val id: TrackId, val name: String, val overrides: TrackOverride
 data class TrackOverrides(
     val place: Place?,
     val eligibility: List<String>?,
+    val preferredEligibility: List<String>?,
     val fee: String?,
     val benefits: List<String>?,
     val period: MomentRange?,
@@ -66,6 +67,11 @@ data class TrackOverrides(
             eligibility == null ||
                 isLines(eligibility, Activity.MAX_ELIGIBILITY_COUNT, Activity.ELIGIBILITY_MAX_LENGTH),
             "trackGroups.tracks.overrides.eligibility",
+        )
+        requireValid(
+            preferredEligibility == null ||
+                isLines(preferredEligibility, Activity.MAX_ELIGIBILITY_COUNT, Activity.ELIGIBILITY_MAX_LENGTH),
+            "trackGroups.tracks.overrides.preferredEligibility",
         )
         requireValid(
             fee == null || isOneLine(fee, Activity.FEE_MAX_LENGTH),
@@ -93,6 +99,7 @@ data class TrackOverrides(
     fun overrides(field: TrackField): Boolean = when (field) {
         TrackField.PLACE -> place != null
         TrackField.ELIGIBILITY -> eligibility != null
+        TrackField.PREFERRED_ELIGIBILITY -> preferredEligibility != null
         TrackField.FEE -> fee != null
         TrackField.BENEFITS -> benefits != null
         TrackField.PERIOD -> period != null
@@ -101,11 +108,12 @@ data class TrackOverrides(
     companion object {
         const val MAX_SCHEDULE_COUNT = 10
 
-        // 글 칸을 정리하고(NFC, 앞뒤 공백) 빈 값을 null로 맞춘 덮어쓰기: 참여비 빈 글자, 빈 자격·혜택 목록,
+        // 글 칸을 정리하고(NFC, 앞뒤 공백) 빈 값을 null로 맞춘 덮어쓰기: 참여비 빈 글자, 빈 자격(필수·우대)·혜택 목록,
         // 시작과 끝을 모두 모르는 기간은 덮어쓰지 않는 것이다(장소는 Place.create가 이미 null로 맞춘다)
         fun create(
             place: Place?,
             eligibility: List<String>?,
+            preferredEligibility: List<String>?,
             fee: String?,
             benefits: List<String>?,
             period: MomentRange?,
@@ -113,6 +121,7 @@ data class TrackOverrides(
         ) = TrackOverrides(
             place = place,
             eligibility = eligibility?.map(::cleaned)?.ifEmpty { null },
+            preferredEligibility = preferredEligibility?.map(::cleaned)?.ifEmpty { null },
             fee = fee?.let(::cleaned)?.ifEmpty { null },
             benefits = benefits?.map(::cleaned)?.ifEmpty { null },
             period = period?.takeIf { it != MomentRange.UNKNOWN },
@@ -131,6 +140,7 @@ data class ResolvedActivity(
     val tracks: List<Track>,
     val place: Place?,
     val eligibility: List<String>,
+    val preferredEligibility: List<String>,
     val fee: String?,
     val benefits: List<String>,
     val period: MomentRange,
@@ -140,7 +150,8 @@ data class ResolvedActivity(
 // 항목이 통째로 덮어쓰는 칸(일정 밖). key는 JSON의 칸 이름이다(trackConflicts.field)
 enum class TrackField(val key: String) {
     PLACE("place"),
-    ELIGIBILITY("eligibility"),
+    ELIGIBILITY("eligibility"), // 필수 조건
+    PREFERRED_ELIGIBILITY("preferredEligibility"), // 우대 조건(#138). 필수 조건과 따로 덮어쓴다
     FEE("fee"),
     BENEFITS("benefits"),
     PERIOD("period"),
@@ -171,6 +182,6 @@ enum class TrackGroupIcon {
     BOOK, // 책
 }
 
-// 비지 않은 글 줄 목록(덮어쓴 자격·혜택): maxCount개까지, 줄마다 maxLength자까지의 한 줄
+// 비지 않은 글 줄 목록(덮어쓴 자격(필수·우대)·혜택): maxCount개까지, 줄마다 maxLength자까지의 한 줄
 private fun isLines(lines: List<String>, maxCount: Int, maxLength: Int) =
     lines.size in 1..maxCount && lines.all { isOneLine(it, maxLength) }
