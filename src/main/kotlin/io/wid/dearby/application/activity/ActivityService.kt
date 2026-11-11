@@ -3,6 +3,7 @@ package io.wid.dearby.application.activity
 import io.wid.dearby.application.activity.required.ActivityRepository
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.authority.AuthorityService
+import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.ConflictException
@@ -131,19 +132,36 @@ class ActivityService(
         page: Int,
         size: Int,
         viewer: User? = null,
+        filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
     ): ActivitySummaryPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
         // 프로그램 화면(programId)은 그 프로그램이 viewer에게 열려야 한다. 열리면 그 활동을 공개 규칙 없이 준다
         programId?.let { requireOpens(it, viewer, now) }
-        val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
+        val summaries = activityRepository.findSummaries(status, programId, now, offset, size, filter)
         val programs = programService.find(summaries.map { it.programId }, now)
         return ActivitySummaryPage(
             summaries.map {
                 ActivitySummaryView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
             },
-            activityRepository.countSummaries(status, programId, now),
+            activityRepository.countSummaries(status, programId, now, filter),
         )
+    }
+
+    /**
+     * 운영자용 활동 목록 조건(#182)을 정리한다. q는 NFC로 맞추고 앞뒤 공백을 지우며 비면 검색하지 않는다. 프로그램 쪽 조건은 프로그램 목록과 같다.
+     * @throws InvalidInputException q가 100자를 넘을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun adminFilter(
+        includeHiddenPrograms: Boolean,
+        includeLinkOnlyPrograms: Boolean,
+        programHost: ProgramHostType?,
+        includeClosed: Boolean,
+        query: String?,
+    ): ActivityBrowseFilter {
+        val normalized = programService.adminFilter(includeHiddenPrograms, includeLinkOnlyPrograms, programHost, query)
+        return ActivityBrowseFilter(normalized.copy(query = null), normalized.query, includeClosed)
     }
 
     /**

@@ -490,6 +490,19 @@
 * `page`는 0부터(기본 0), `size`는 1~100(기본 20)이다. 범위 밖이면 400, 마지막 쪽을 넘긴 `page`는 빈 `items`다. `totalCount`는 쪽과 관계없이 조건에 맞는 활동 수다.
 * `CLOSED`는 지난 3년 안의 것만이다(위 "지난 활동 묶음").
 
+운영자용 조건(#182, 어드민 활동 관리): 아래 다섯 조건은 하나라도 보내면(값이 기본값과 같거나 `q`가 빈 글이어도) 운영자만 쓴다. 토큰이 없으면 401, ADMIN이 아니면 403이다([프로그램 API](program.md) "운영자용 목록"과 같은 규칙). 안 보내면 공개 목록 그대로다.
+
+| 조건 | 뜻 |
+| --- | --- |
+| `includeHiddenPrograms=true` | 숨긴 프로그램과 연 사람이 탈퇴한 프로그램의 활동을 더한다 |
+| `includeLinkOnlyPrograms=true` | `LINK_ONLY` 프로그램의 활동을 더한다 |
+| `programHost=ORGANIZATION`·`USER` | 활동이 딸린 프로그램을 여는 쪽으로 거른다. 모르는 값은 400 |
+| `includeClosed=true` | `CLOSED`의 "지난 3년 안" 한도를 풀어 오래전에 닫힌 활동까지 넣는다(기본 묶음 `recruitmentStatus` 없음과 `CLOSED` 모두) |
+| `q` | 활동 이름 검색: 프로그램 `q`와 같은 규칙(포함·대소문자 무시·앞뒤 공백 제거·100자 초과 400) |
+
+* 프로그램 쪽 세 조건(`includeHiddenPrograms`·`includeLinkOnlyPrograms`·`programHost`)은 `programId` 없이 부를 때만 적용된다(`programId`가 있으면 그 프로그램 하나라 거르지 않는다). 운영자는 숨긴 프로그램도 열 수 있다.
+* 순서·`page`·`size`·`totalCount` 규칙은 그대로다. 마이그레이션은 없다.
+
 순서(묶음마다, 같은 날짜 안에서는 프로그램끼리 붙인다. 시안 ① "마감이 가까운 순이고 같은 날짜 안에서는 프로그램끼리 붙습니다"):
 
 | 묶음 | 순서 |
