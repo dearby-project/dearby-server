@@ -1,0 +1,348 @@
+{
+  "_comment": "손으로 쓴 시드(#176, docs/api/organization.md \"가져오기\"). 연합동아리 후보 42곳(2026-11-11 조사, 모음 사이트는 자동 수집 금지라 손으로)과 대학 공시에서 빠지는 군 · 경찰 대학. sourceConfirmed는 공식 페이지를 확인했는지이고 false는 출처 미확인이다. homepageDomain은 공식 주소를 확인한 곳만 쓴다(틀린 도메인은 남의 로고를 그린다). key는 바꾸지 않는다(다시 돌릴 때 같은 조직을 찾는 열쇠)",
+  "organizations": [
+    {
+      "key": "club-likelion-univ",
+      "name": "멋쟁이사자처럼 대학",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-sopt",
+      "name": "SOPT",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-yapp",
+      "name": "YAPP",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-dnd",
+      "name": "DND",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-depromeet",
+      "name": "디프만",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-nexters",
+      "name": "넥스터즈",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": true
+    },
+    {
+      "key": "club-ceos",
+      "name": "CEOS",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-umc",
+      "name": "UMC",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-gdg-on-campus",
+      "name": "GDG on Campus",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-cotato",
+      "name": "코테이토",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-mashup",
+      "name": "매쉬업",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-cmc",
+      "name": "CMC",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-sipe",
+      "name": "SIPE",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-ject",
+      "name": "JECT",
+      "kind": "CLUB",
+      "field": "IT",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-kusitms",
+      "name": "큐시즘",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-enactus-korea",
+      "name": "인액터스 코리아",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-some",
+      "name": "SoME",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": true
+    },
+    {
+      "key": "club-yca",
+      "name": "YCA",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-ylc",
+      "name": "YLC",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-eic",
+      "name": "EIC",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-gfc",
+      "name": "GFC",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-medilux",
+      "name": "MEDILUX",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-insight",
+      "name": "인사이트",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-munch",
+      "name": "MUNCH",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-ichor",
+      "name": "이코르",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-okoflo",
+      "name": "오코플로",
+      "kind": "CLUB",
+      "field": "경영 · 창업",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-uic",
+      "name": "UIC",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-suri",
+      "name": "SURI",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": true
+    },
+    {
+      "key": "club-ufic",
+      "name": "UFIC",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-winning-fund",
+      "name": "위닝펀드",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-the-hunters",
+      "name": "더헌터스",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-tobigs",
+      "name": "투빅스",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-vitamin",
+      "name": "비타민",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-boaz",
+      "name": "BOAZ",
+      "kind": "CLUB",
+      "field": "금융 · 데이터",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-unsa",
+      "name": "UNSA",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-aiesec-korea",
+      "name": "AIESEC in Korea",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-univ-rcy",
+      "name": "대학RCY",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-peace-butterfly-network",
+      "name": "평화나비네트워크",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-univ-climate-action",
+      "name": "대학생기후행동",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-nadaum",
+      "name": "나다움",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "club-actory",
+      "name": "ACTORY",
+      "kind": "CLUB",
+      "field": "봉사 · 국제",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-rokma",
+      "name": "육군사관학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-rokna",
+      "name": "해군사관학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-rokafa",
+      "name": "공군사관학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-kafna",
+      "name": "국군간호사관학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-kndu",
+      "name": "국방대학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-police-univ",
+      "name": "경찰대학",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    },
+    {
+      "key": "school-kaay",
+      "name": "육군3사관학교",
+      "kind": "SCHOOL",
+      "schoolKind": "MILITARY_POLICE_ACADEMY",
+      "establishment": "NATIONAL",
+      "sourceConfirmed": false
+    }
+  ]
+}

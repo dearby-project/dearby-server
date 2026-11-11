@@ -1,0 +1,123 @@
+package io.wid.dearby.adaptor.importing
+
+import io.wid.dearby.application.organization.importing.ImportedOrganization
+import io.wid.dearby.application.organization.importing.OrganizationImportService
+import io.wid.dearby.domain.organization.Establishment
+import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.SchoolKind
+import org.slf4j.LoggerFactory
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.boot.SpringApplication
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.ConfigurableApplicationContext
+import org.springframework.stereotype.Component
+import java.nio.file.Path
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.system.exitProcess
+
+// 조직 가져오기 작업(#176, docs/api/organization.md "가져오기", README "조직 가져오기"). dearby.import.source가 있을 때만 켜지고
+// 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 띄우지 않는다(--spring.main.web-application-type=none으로 부른다).
+// 출처: universities · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고,
+// 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다
+@Component
+@ConditionalOnProperty("dearby.import.source")
+@EnableConfigurationProperties(OrganizationImportProperties::class)
+class OrganizationImportRunner(
+    private val properties: OrganizationImportProperties,
+    private val organizationImportService: OrganizationImportService,
+    private val openApiClients: OpenApiClients,
+    private val context: ConfigurableApplicationContext,
+) : ApplicationRunner {
+
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    override fun run(args: ApplicationArguments) {
+        val code = try {
+            val rows = rows()
+            log.info("Import {}: read {} organizations", properties.source, rows.size)
+            val result = organizationImportService.import(rows.asSequence())
+            log.info("Import {} done: {}", properties.source, result)
+            0
+        } catch (e: IllegalArgumentException) {
+            log.error("Import {} failed: {}", properties.source, e.message)
+            1
+        } catch (e: IllegalStateException) {
+            log.error("Import {} failed: {}", properties.source, e.message)
+            1
+        }
+        exitProcess(SpringApplication.exit(context, { code }))
+    }
+
+    private fun rows(): List<ImportedOrganization> = with(properties) {
+        when (source) {
+            "universities" -> OrganizationSources.universities(read(required(file)), departmentsFile?.let(::read))
+
+            "schools" -> OrganizationSources.schools(
+                file?.let(::read) ?: openApiClients.neisSchools(),
+                locationsFile?.let(::read),
+            )
+
+            "companies" -> openApiClients.dartCompanies(file, companiesDir).mapNotNull {
+                OrganizationSources.company(it, year())
+            }
+
+            "business-groups" -> OrganizationSources.businessGroups(
+                read(required(file)),
+                read(required(affiliatesFile, "dearby.import.affiliates-file")),
+                year(),
+            )
+
+            "agencies" -> OrganizationSources.agencies(read(required(file)), maxDepth)
+
+            "seed" -> seed()
+
+            else -> throw IllegalArgumentException("Unknown import source: $source")
+        }
+    }
+
+    // 손으로 쓴 시드(organization-import/seed.json). file을 주면 그 파일을 쓴다
+    private fun seed(): List<ImportedOrganization> {
+        val text = properties.file?.let { RecordFiles.text(Path.of(it)) }
+            ?: javaClass.getResource("/organization-import/seed.json")!!.readText()
+        return RecordFiles.tree(text)["organizations"].values().map { item ->
+            fun text(name: String) = item[name]?.takeUnless { it.isNull }?.asString()
+            ImportedOrganization(
+                identifiers = listOf(
+                    OrganizationIdentifier.of(OrganizationIdentifierSource.DEARBY_SEED, text("key")!!),
+                ),
+                name = text("name")!!,
+                kind = OrganizationKind.valueOf(text("kind")!!),
+                schoolKind = text("schoolKind")?.let(SchoolKind::valueOf),
+                establishment = text("establishment")?.let(Establishment::valueOf),
+                homepageDomain = homepageDomainOf(text("homepageDomain")),
+            )
+        }
+    }
+
+    private fun read(path: String) = RecordFiles.read(Path.of(path))
+
+    private fun required(value: String?, name: String = "dearby.import.file") =
+        requireNotNull(value) { "$name is required for ${properties.source}" }
+
+    private fun year() = properties.year ?: LocalDate.now(ZoneId.of("Asia/Seoul")).year
+}
+
+// 가져오기 실행 인자(--dearby.import.*). year는 연도별 표시의 기준 연도(없으면 서울 시각의 올해),
+// maxDepth는 정부기관의 차수 한도(최상위가 1)
+@ConfigurationProperties("dearby.import")
+data class OrganizationImportProperties(
+    val source: String,
+    val file: String? = null,
+    val departmentsFile: String? = null,
+    val locationsFile: String? = null,
+    val affiliatesFile: String? = null,
+    val companiesDir: String? = null,
+    val year: Int? = null,
+    val maxDepth: Int = 2,
+)
