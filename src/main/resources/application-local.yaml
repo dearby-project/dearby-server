@@ -2,3 +2,10 @@
 spring:
   config:
     import: optional:file:.env.local[.properties]
+
+# 이메일 인증 메일(docs/api/email-verification.md "로컬에서 확인하기"): 로컬에서는 보내지 않고 받는 주소·코드·링크를 서버 로그에 남긴다.
+# 실제 메일 서버로 보내 볼 때만 EMAIL_LOG_ONLY=false와 MAIL_*을 넣는다. 웹 주소는 웹 개발 서버
+dearby:
+  email:
+    log-only: ${EMAIL_LOG_ONLY:true}
+    web-origin: ${DEARBY_WEB_ORIGIN:http://localhost:3000}

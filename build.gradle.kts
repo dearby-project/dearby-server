@@ -53,6 +53,8 @@ dependencies {
     // 파일 저장소(S3 호환, docs/api/uploads.md): 업로드 주소 서명(S3Presigner)과 올린 파일 확인·옮기기(S3Client)
     implementation(platform("software.amazon.awssdk:bom:2.57.11"))
     implementation("software.amazon.awssdk:s3")
+    // 이메일 인증 메일(docs/api/email-verification.md): SMTP 발송(JavaMailSender, spring.mail.*). 운영은 구글 계정의 smtp.gmail.com
+    implementation("org.springframework.boot:spring-boot-starter-mail")
     flywayMigration("org.postgresql:postgresql")
     jooqCodegen("org.postgresql:postgresql")
 }
