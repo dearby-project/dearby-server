@@ -92,7 +92,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             .fetch { it.toOrganization() }
     }
 
-    override fun create(organization: Organization, createdAt: OffsetDateTime, createdBy: UserId) {
+    override fun create(organization: Organization, createdAt: OffsetDateTime, createdBy: UserId?) {
         translated(organization) {
             dslContext.insertInto(ORGANIZATIONS)
                 .set(ORGANIZATIONS.ID, organization.id)

@@ -25,8 +25,9 @@ enum class OrganizationIdentifierSource(val format: Regex, val digitsOnly: Boole
     MOE_SCHOOL_CODE(Regex("^[0-9A-Za-z]{1,20}$"), false), // 교육부 대학 학교코드
     NEIS_SCHOOL_CODE(Regex("^\\d{7}$"), true), // NEIS 표준학교코드
     SCHOOL_LOCATION_ID(Regex("^[0-9A-Za-z]{1,20}$"), false), // 전국초중등학교위치표준데이터 학교ID
-    AGENCY_CODE(Regex("^\\d{7}$"), true), // 행정표준코드 기관코드
+    AGENCY_CODE(Regex("^\\d{1,20}$"), true), // 행정표준코드 기관코드(자릿수는 실제 파일로 확인 필요)
     FTC_BUSINESS_GROUP_CODE(Regex("^[0-9A-Za-z]{1,20}$"), false), // 공정위 기업집단 코드
+    DEARBY_SEED(Regex("^[a-z0-9]+(-[a-z0-9]+)*$"), false), // 손으로 쓴 시드 파일의 키(연합동아리 · 공시 제외 학교)
 }
 
 // 연도별 표시(#176): 그해 기준의 기록(대기업집단 소속 · 상장 시장 · 벤처 확인 · 유니콘 등)이고 영구 딱지가 아니다.
