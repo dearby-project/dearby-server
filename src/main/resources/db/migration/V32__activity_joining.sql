@@ -10,7 +10,7 @@ alter table activities
     -- 개설자가 모집을 닫은 시각. 닫으면 모집 기간과 관계없이 모집 상태가 CLOSED다(다시 열면 null)
     add column closed_at        timestamp with time zone,
     add constraint activities_join_mode_check check (join_mode in ('EXTERNAL', 'INSTANT', 'APPROVAL')),
-    add constraint activities_capacity_check check (
+    add constraint activities_joining_check check (
         (join_mode <> 'EXTERNAL' or (capacity is null and min_participants is null))
             and (capacity is null or capacity between 1 and 10000)
             and (min_participants is null or (min_participants >= 1 and (capacity is null or min_participants <= capacity)))

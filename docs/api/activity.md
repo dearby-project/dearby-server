@@ -61,9 +61,9 @@
 | `INSTANT` | 앱에서 바로 참여한다 |
 | `APPROVAL` | 앱에서 신청하고 개설자가 승인 · 거절한다 |
 
-* 요청에서 빼면 `EXTERNAL`이다. 고치기(PUT)는 전체 바꾸기라 이 칸을 모르고 보내면 `EXTERNAL`로 돌아간다(받은 활동을 고쳐 그대로 보낸다).
+* 요청에서 빼면 `EXTERNAL`이다. 고치기(PUT)는 전체 바꾸기라 이 칸을 모르고 보내면 `EXTERNAL`로 돌아간다(받은 활동을 고쳐 그대로 보낸다). 참여 신청이 생기면(다음 PR) 신청이 있는 활동의 참여 방식 바꾸기는 409로 막는다.
 * `capacity`(정원) · `minParticipants`(최소 인원)는 앱 참여(`INSTANT` · `APPROVAL`)에만 받는다. `EXTERNAL`에 넣으면 400(`detail` "요청 값이 올바르지 않습니다: joinMode"). 없으면 제한 없음이다.
-* 정원은 1~10000, 최소 인원은 1 이상 정원 이하(같아도 된다)다. 어기면 400(`capacity` · `minParticipants`). 형식 검사라 토큰이 없어도 400이다.
+* 정원은 1~10000, 최소 인원은 1 이상 정원 이하(같아도 된다)다. 어기면 400(`capacity` · `minParticipants`). 이 400은 로그인 토큰이 있어야 나온다(토큰이 없으면 401이 먼저다). 권한 판정(403)보다는 먼저다.
 * 앱에서 참여 신청 · 승인 · 거절하는 API와 정원을 세는 것은 다음 PR이다(참가 기록에 승인 상태를 더한다). 최소 인원 미달 처리는 fixabley/dearby-server#144다. 지금은 저장하고 돌려줄 뿐이다.
 * 모르는 값(소문자 포함)은 읽을 수 없는 본문 400이다. 값은 늘 수 있으니 화면은 모르는 값을 `EXTERNAL`처럼 다룬다.
 
@@ -77,6 +77,8 @@
 * 고치기(PUT 본문)는 닫힘을 바꾸지 않는다(본문에 이 칸이 없다).
 * 닫은 활동은 공개 목록의 `OPEN` · `UPCOMING` 묶음에서 빠지고 `CLOSED` 묶음에 들고, 프로그램의 `activityCounts`도 같다(아래 "모집 상태"의 SQL과 `RecruitmentStatus.of`가 함께 본다).
 * `closedAt`은 UTC ISO 8601(`2026-11-11T13:06:26.569873Z`)이다.
+* 지난 활동 묶음의 순서는 기준일(활동 기간 끝 등) 내림차순 그대로라, 모집 예정이나 기간이 앞으로인 활동을 닫으면 `CLOSED` 묶음의 맨 앞에 온다. 프로그램의 `activityCounts.closed`에도 든다(화면의 "지난 활동"은 이 묶음의 이름일 뿐이다).
+* 내 활동의 다음 일정(`next`, [참가 기록 API](participation.md))은 닫은 활동의 모집 시작 · 마감을 내지 않는다.
 
 ## 날짜와 시각
 
@@ -630,7 +632,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 * 배포 메모(V27): V27이 적용된 DB에 이전 버전(V26까지 아는 서버)을 다시 띄워도 뜨고, 기존 API의 응답이 V27 적용 뒤의 응답에서 `preferredEligibility`만 뺀 것과 같다(확인함). 다른 것은 활동 응답의 `trackConflicts`에 `preferredEligibility` 충돌이 실리지 않는 것 하나다. 이전 서버로 활동을 받은 그대로 고쳐도 활동과 항목의 우대 조건은 남는다(그 칸을 쓰지 않는다, 확인함). 이전 서버가 만든 활동·항목의 우대 조건은 null(빈 목록, 덮어쓰지 않음)이다. 되돌리기는 스키마를 두고 이전 서버로 되돌린다.
 * 조회도 저장된 행으로 도메인 객체를 만들며 규칙을 다시 본다. 뒤에 길이나 개수 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행 하나가 그 활동의 조회와 그 행이 든 목록을 400으로 만든다).
 
-* V32(#117)는 `activities`에 칸 넷을 더한다: `join_mode`(not null, 기본 `EXTERNAL`, check), `capacity` · `min_participants`(null 허용), `closed_at`(null 허용). 기존 행의 값은 바꾸지 않는다(기본값이 지금까지의 뜻이다). "EXTERNAL이면 정원 · 최소 인원 없음", "정원 1~10000", "최소 인원은 1 이상 정원 이하"는 DB check(`activities_capacity_check`)로도 막는다. 모집 상태의 SQL(`RecruitmentConditions`)이 `closed_at`을 함께 본다.
+* V32(#117)는 `activities`에 칸 넷을 더한다: `join_mode`(not null, 기본 `EXTERNAL`, check), `capacity` · `min_participants`(null 허용), `closed_at`(null 허용). 기존 행의 값은 바꾸지 않는다(기본값이 지금까지의 뜻이다). "EXTERNAL이면 정원 · 최소 인원 없음", "정원 1~10000", "최소 인원은 1 이상 정원 이하"는 DB check(`activities_joining_check`)로도 막는다. 모집 상태의 SQL(`RecruitmentConditions`)이 `closed_at`을 함께 본다.
 * 배포 메모(V32): 이전 서버(V31까지 아는 서버)를 다시 띄워도 뜨고 기존 응답은 그대로다(새 칸을 모른다). 이전 서버는 닫힘을 모르므로 닫은 활동도 모집 기간대로 `OPEN`으로 보이고, 이전 서버로 앱 참여 활동을 고쳐도 새 칸은 남는다(쓰지 않는 칸이다). 되돌리기는 스키마를 두고 이전 서버로 되돌린다.
 
 ## 결정과 근거
