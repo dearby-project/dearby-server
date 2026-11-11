@@ -41,4 +41,7 @@ interface InquiryRepository {
 
     // before 전에 처리 표시한 문의를 지우고 그 수를 돌려준다(#75). 처리 전(PENDING) 문의는 처리 시각이 없어 지우지 않는다
     fun deleteReviewedBefore(before: OffsetDateTime): Int
+
+    // before 전에 접수한 처리 전(PENDING) 문의를 지우고 그 수를 돌려준다(#167)
+    fun deletePendingCreatedBefore(before: OffsetDateTime): Int
 }

@@ -9,6 +9,7 @@ import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
 import io.wid.dearby.application.report.ReportService
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.application.user.UserService
 import io.wid.dearby.application.verification.VerifiedItemService
 import org.springframework.stereotype.Service
@@ -30,10 +31,11 @@ class RetentionService(
     private val reportService: ReportService,
     private val inquiryService: InquiryService,
     private val contactVerificationService: ContactVerificationService,
+    private val uploadService: UploadService,
 ) {
 
     // 탈퇴한 계정에 남은 연결(#71 전에 탈퇴한 계정)을 먼저 끊는다(제공자 토큰 폐기는 살아 있는 연결로 찾는다). 계정 행 삭제(2년)는 FK로 딸린 행을 함께
-    // 지우므로 어느 순서여도 같다
+    // 지우므로 어느 순서여도 같다. 공개 파일(#167)은 마지막에 대기열째 저장소에서 지운다: 앞의 파기가 넣은 키와 지난번에 지우지 못한 키
     fun run(at: OffsetDateTime) {
         authService.finishWithdrawals()
         profileService.destroyWithdrawn(at)
@@ -46,5 +48,6 @@ class RetentionService(
         reportService.destroyExpired(at)
         inquiryService.destroyExpired(at)
         contactVerificationService.destroyExpired(at)
+        uploadService.deleteDiscarded()
     }
 }

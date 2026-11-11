@@ -32,6 +32,9 @@ interface ProjectRepository {
     // 지운 것으로 표시한다(at, 30일 뒤 destroy가 행을 지운다). 없거나 이미 지웠거나 다른 사용자의 것이면 false
     fun delete(userId: UserId, projectId: ProjectId, at: OffsetDateTime): Boolean
 
+    // destroy가 지울 프로젝트의 관련 앱 아이콘 주소
+    fun findIconUrlsToDestroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): List<String>
+
     // deletedBefore 전에 지운 프로젝트와 withdrawnBefore 전에 탈퇴한 계정의 프로젝트 행을 지우고(딸린 행은 FK cascade) 그 수를 돌려준다
     fun destroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): Int
 }

@@ -87,12 +87,13 @@ class InquiryService(private val inquiryRepository: InquiryRepository) {
         return if (reviewed == inquiry) inquiry else inquiryRepository.updateReview(reviewed)
     }
 
-    // 하루 한 번 파기(#75): 처리 표시한 지 1년 지난 문의. 처리 전 문의는 남는다.
+    // 하루 한 번 파기(#75): 처리 표시한 지 1년 지난 문의와 접수한 지 3년 지난 처리 전 문의(#167).
     // 처리한 문의를 다른 상태로 고치면 처리 시각이 바뀌어 그날부터 다시 센다
     @Transactional
     fun destroyExpired(at: OffsetDateTime) {
         val deleted = inquiryRepository.deleteReviewedBefore(at - Retention.INQUIRY)
-        log.info("Retention inquiries: deleted {} inquiries", deleted)
+        val deletedPending = inquiryRepository.deletePendingCreatedBefore(at - Retention.PENDING_INQUIRY)
+        log.info("Retention inquiries: deleted {} reviewed, {} pending inquiries", deleted, deletedPending)
     }
 
     private fun rateLimited(by: String) = TooManyRequestsException(

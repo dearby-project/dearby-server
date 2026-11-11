@@ -85,6 +85,10 @@ class JooqInquiryRepository(private val dslContext: DSLContext) : InquiryReposit
     override fun deleteReviewedBefore(before: OffsetDateTime): Int =
         dslContext.deleteFrom(INQUIRIES).where(INQUIRIES.REVIEWED_AT.lt(before)).execute()
 
+    override fun deletePendingCreatedBefore(before: OffsetDateTime): Int = dslContext.deleteFrom(INQUIRIES)
+        .where(INQUIRIES.STATUS.eq(InquiryStatus.PENDING.name), INQUIRIES.CREATED_AT.lt(before))
+        .execute()
+
     private fun withStatus(status: InquiryStatus?): Condition =
         if (status == null) DSL.noCondition() else INQUIRIES.STATUS.eq(status.name)
 

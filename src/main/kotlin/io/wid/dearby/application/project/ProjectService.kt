@@ -121,7 +121,7 @@ class ProjectService(
      * 정해지면 바꾸고(센 커밋과 PR이 둘 다 0이면 없앤다) 알 수 없으면 저장한 값을 그대로 둔다.
      * 저장소의 기여 수는 새로 센 기록에 숫자가 있는 칸만 바꾸고 나머지는 저장한 숫자를 그대로 둔다.
      * 관련 앱의 아이콘은 icon이 없으면 저장한 아이콘을 그대로 두고, 지우기면 떼고, 올린 아이콘이면 붙여 바꾼다(#130).
-     * 아이콘은 주인 확인(authorized) 뒤에만 붙인다.
+     * 아이콘은 주인 확인(authorized) 뒤에만 붙인다. 바꾸거나 떼거나 관련 앱째 뺀 올린 아이콘은 커밋 뒤 저장소에서 지운다(UploadService.discard).
      * @throws NotFoundException 없는 프로젝트일 때
      * @throws ForbiddenException 다른 사용자의 프로젝트일 때
      * @throws InvalidInputException 만들기와 같다
@@ -138,12 +138,16 @@ class ProjectService(
     fun update(userId: UserId, projectId: ProjectId, projectDraft: ProjectDraft): Project {
         val savedProject = authorized(userId, projectId)
         val project = project(projectId, userId, projectDraft, savedProject)
-        return uploadService.attachAndSave(userId, iconUploads(projectDraft)) { attached ->
+        var discarded = emptyList<String>()
+        val saved = uploadService.attachAndSave(userId, iconUploads(projectDraft)) { attached ->
             val withIcons = project.withUploadedIcons(projectDraft, attached)
             // 인가 뒤에 다른 요청이 지웠으면 false
             if (!projectRepository.replace(withIcons)) throw notFound(projectId)
+            discarded = uploadService.discard(savedProject.iconUrls(), withIcons.iconUrls())
             withIcons
         }
+        uploadService.deleteDiscarded(discarded)
+        return saved
     }
 
     /**
@@ -158,10 +162,14 @@ class ProjectService(
         if (!projectRepository.delete(userId, projectId, now())) throw notFound(projectId)
     }
 
-    // 하루 한 번 파기(#22): 지운 지 30일 지난 프로젝트와 탈퇴한 지 30일 지난 계정의 프로젝트
+    // 하루 한 번 파기(#22): 지운 지 30일 지난 프로젝트와 탈퇴한 지 30일 지난 계정의 프로젝트.
+    // 관련 앱의 올린 아이콘은 지울 대기열에 넣는다(#167, 하루 작업의 끝에서 저장소에서 지운다)
     @Transactional
     fun destroyDeleted(at: OffsetDateTime) {
-        val destroyed = projectRepository.destroy(at - Retention.DELETED_ITEM, at - Retention.WITHDRAWN_CONTENT)
+        val deletedBefore = at - Retention.DELETED_ITEM
+        val withdrawnBefore = at - Retention.WITHDRAWN_CONTENT
+        uploadService.discard(projectRepository.findIconUrlsToDestroy(deletedBefore, withdrawnBefore))
+        val destroyed = projectRepository.destroy(deletedBefore, withdrawnBefore)
         log.info("Retention projects: destroyed {} projects", destroyed)
     }
 
@@ -329,6 +337,8 @@ class ProjectService(
             else -> relatedApp
         }
     }
+
+    private fun Project.iconUrls() = relatedApps.map { it.iconUrl }
 
     // 관련 앱마다 올린 아이콘(APP_ICON)의 업로드 id. 같은 id가 두 앱에 있으면 attachAndSave가 400으로 막는다
     private fun iconUploads(projectDraft: ProjectDraft) = projectDraft.relatedAppLinks.mapNotNull { link ->

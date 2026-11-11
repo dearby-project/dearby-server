@@ -54,6 +54,9 @@ enum class UploadPurpose(val pathName: String, val fileTypes: Set<FileType>, val
     }
 
     companion object {
+        // 어느 용도의 공개 키(public/{용도 경로}/…)인지. 지울 공개 파일을 고를 때 이 밖의 키는 건드리지 않는다(#167)
+        fun isPublicKey(key: String) = entries.any { key.startsWith("$PUBLIC_PREFIX${it.pathName}/") }
+
         // 버킷 설정과 짝이다(docs/api/uploads.md "버킷 준비"): tmp/는 수명 규칙으로 지우고 public/은 누구나 읽는다
         private const val TEMPORARY_PREFIX = "tmp/"
         private const val PUBLIC_PREFIX = "public/"

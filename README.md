@@ -68,12 +68,12 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
    ```json
    {"Version": "2012-10-17", "Statement": [
      {"Sid": "Temporary", "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::<버킷>/tmp/*"},
-     {"Sid": "Publish", "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::<버킷>/public/*"},
+     {"Sid": "Publish", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::<버킷>/public/*"},
      {"Sid": "MissingIs404", "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<버킷>"}
    ]}
    ```
 
-   서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. `public/*`에는 DeleteObject가 없어 바뀐 사진·로고·아이콘과 탈퇴한 계정의 사진이 남는다. 지우게 되면 `public/*`에 DeleteObject를 더한다([docs/api/uploads.md](docs/api/uploads.md) "나중에").
+   서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. `public/*`의 DeleteObject는 바꾸거나 뗀 사진·로고·아이콘과 탈퇴한 계정의 파일을 지우는 데 쓴다(#167). 이 권한이 없으면 지우기가 403으로 실패해 파일이 남고, 서버는 로그만 남긴 채 지울 키를 대기열에 두었다가 하루 한 번 다시 지운다([docs/api/uploads.md](docs/api/uploads.md) "공개 파일 지우기").
 7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`·`STORAGE_PATH_STYLE`은 두지 않는다(S3 호환 저장소를 쓸 때만 넣는다).
 
 나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 업로드 코드는 그대로다. 프로필 사진은 공개 키(`AttachedFile.key`)만 저장하고 응답에서 주소를 조합해 이 전환을 따라간다. 프로그램 커버·로고, 조직 로고, 관련 앱 아이콘은 이미 바깥 주소를 담던 칸에 공개 주소 전체를 저장하므로(#130, 까닭은 [docs/api/uploads.md](docs/api/uploads.md) "키와 주소 가운데 무엇을 저장하나") 전환할 때 그 칸의 앞부분을 한 번 바꾼다. `STORAGE_PUBLIC_BASE_URL`은 https 주소여야 한다(프로그램·조직의 주소 규칙).
@@ -94,7 +94,7 @@ TEST_DB_PORT=… ./gradlew bootJar               # jOOQ 코드 생성 DB가 필�
 docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 ```
 
-새 버전은 main에 병합하면 나간다(#85): main의 ci가 통과하면 `deploy` 워크플로가 같은 Mac의 self-hosted 러너에서 `scripts/deploy-prod.sh <커밋>`을 돌린다. 스크립트는 운영 DB를 `~/.dearby-server-backups`에 백업하고, 배포 폴더(`~/.dearby-server-deploy`)를 그 커밋으로 옮겨 `bootJar`와 위 `up -d --build`를 다시 한 뒤 바깥 주소로 확인한다(기대한 상태 코드가 아니면 실패). 병합이 곧 배포이므로 마이그레이션이 든 변경은 병합 전에 확인한다. 손으로 돌릴 때는 Actions의 Run workflow나 이 Mac에서 같은 스크립트를 부른다. 비밀 값은 GitHub에 두지 않고 배포 폴더의 `.env.production`에만 둔다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
+새 버전은 main에 병합하면 나간다(#85): main의 ci가 통과하면 `deploy` 워크플로가 같은 Mac의 self-hosted 러너에서 `scripts/deploy-prod.sh <커밋>`을 돌린다. 스크립트는 운영 DB를 `~/.dearby-server-backups`에 백업하고(만든 지 30일 지난 백업은 이때 지운다. 방금 만든 백업은 늘 남는다, #167), 배포 폴더(`~/.dearby-server-deploy`)를 그 커밋으로 옮겨 `bootJar`와 위 `up -d --build`를 다시 한 뒤 바깥 주소로 확인한다(기대한 상태 코드가 아니면 실패). 병합이 곧 배포이므로 마이그레이션이 든 변경은 병합 전에 확인한다. 손으로 돌릴 때는 Actions의 Run workflow나 이 Mac에서 같은 스크립트를 부른다. 비밀 값은 GitHub에 두지 않고 배포 폴더의 `.env.production`에만 둔다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
 
 ## 구조
 
