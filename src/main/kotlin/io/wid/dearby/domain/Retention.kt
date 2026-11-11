@@ -23,4 +23,8 @@ object Retention {
 
     // 처리하지 않은 지원팀 문의를 접수한 날부터 두는 기간(2026-11-11 조율 세션 결정, #167)
     val PENDING_INQUIRY: Period = Period.ofYears(3)
+
+    // 연락처 인증 기록(쓴 Firebase ID 토큰의 해시)을 만든 때부터 두는 기간(이메일 #163, 전화 #164). 같은 토큰 다시 쓰기(토큰 수명 1시간)와
+    // 사용자마다 하루 횟수를 이 표로 보므로 하루보다 짧으면 안 된다. 탈퇴 여부와 관계없이 지운다
+    val CONTACT_VERIFICATION: Duration = Duration.ofDays(1)
 }

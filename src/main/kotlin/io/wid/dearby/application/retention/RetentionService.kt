@@ -1,6 +1,7 @@
 package io.wid.dearby.application.retention
 
 import io.wid.dearby.application.auth.AuthService
+import io.wid.dearby.application.contactverification.ContactVerificationService
 import io.wid.dearby.application.inquiry.InquiryService
 import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.organization.OrganizationService
@@ -29,6 +30,7 @@ class RetentionService(
     private val notificationService: NotificationService,
     private val reportService: ReportService,
     private val inquiryService: InquiryService,
+    private val contactVerificationService: ContactVerificationService,
     private val uploadService: UploadService,
 ) {
 
@@ -45,6 +47,7 @@ class RetentionService(
         userService.destroyExpired(at)
         reportService.destroyExpired(at)
         inquiryService.destroyExpired(at)
+        contactVerificationService.destroyExpired(at)
         uploadService.deleteDiscarded()
     }
 }
