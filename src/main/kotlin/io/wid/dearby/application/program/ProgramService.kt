@@ -1,6 +1,7 @@
 package io.wid.dearby.application.program
 
 import io.wid.dearby.application.authority.AuthorityService
+import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.application.tag.TagService
@@ -16,6 +17,7 @@ import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
+import io.wid.dearby.domain.program.ProgramVisibility
 import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
@@ -53,7 +55,20 @@ class ProgramService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ProgramId): ProgramView = view(programRepository.findById(id) ?: throw notFound(id))
+    fun get(id: ProgramId, viewer: User? = null): ProgramView {
+        val programView = view(programRepository.findById(id) ?: throw notFound(id))
+        if (!opensTo(programView, viewer)) throw notFound(id)
+        return programView
+    }
+
+    // 그 프로그램이 viewer에게 열리는지(#117): 링크로 열리는 프로그램(ProgramView.viewable)이거나, 숨겼거나 연 사람이 탈퇴했어도
+    // 운영자와 그 프로그램을 운영하는 사람(program.edit)에게는 열린다. 그 밖에는 없는 것처럼 404다
+    fun opensTo(programView: ProgramView, viewer: User?): Boolean = programView.viewable ||
+        authorityService.isAdmin(viewer) ||
+        (
+            viewer != null &&
+                authorityService.allows(viewer, Permission.PROGRAM_EDIT, Scope.program(programView.program.id))
+            )
 
     // ids 가운데 있는 프로그램을 응답 모양(조직 사슬·태그·활동 개수)으로 id로 찾게 둔다. 활동 목록·상세가 쪽마다 한 번 부른다.
     // now는 활동의 모집 상태를 정한 시각과 같게 부르는 쪽이 넘긴다. 없는 id는 빠진다
@@ -119,11 +134,14 @@ class ProgramService(
         ServiceUnavailableException::class,
     )
     fun create(user: User, programDraft: ProgramDraft): ProgramView {
-        authorityService.requireToCreateIn(
-            user,
-            Permission.PROGRAM_CREATE,
-            Scope.organization(programDraft.organizationId),
-        )
+        val organizationId = programDraft.organizationId
+        if (organizationId != null) {
+            authorityService.requireToCreateIn(user, Permission.PROGRAM_CREATE, Scope.organization(organizationId))
+        } else if (user.id !in programRepository.findOpeners(listOf(user.id))) {
+            // 사용자가 여는 프로그램(#117)은 로그인한 누구나 연다. host가 프로필이라 프로필이 있어야 한다
+            throw ConflictException("프로필을 먼저 만들어 주세요", "Profile required to open: ${user.id}", "PROFILE_REQUIRED")
+        }
+        requireUploadedImages(user, programDraft, null)
         return uploadService.attachAndSave(user.id, uploads(programDraft)) { attached ->
             val program = with(programDraft) {
                 Program.create(
@@ -137,9 +155,13 @@ class ProgramService(
                     logo?.toImage(attached),
                     websiteUrl,
                     tagIds,
+                ).copy(
+                    openedBy = if (organizationId == null) user.id else null,
+                    visibility = visibility ?: defaultVisibility(organizationId),
+                    intro = intro,
                 )
             }
-            requireVerifiedOrganization(program.organizationId)
+            program.organizationId?.let(::requireVerifiedOrganization)
             programRepository.create(program, now())
             authorityService.grantFounderIfMember(user, Scope.program(program.id))
             view(program)
@@ -170,6 +192,7 @@ class ProgramService(
         val programView = uploadService.attachAndSave(user.id, uploads(programDraft)) { attached ->
             val current = programRepository.findForUpdate(id) ?: throw notFound(id)
             if (programDraft.organizationId != current.organizationId) authorityService.requireAdminToMove(user)
+            requireUploadedImages(user, programDraft, current)
             val program = with(programDraft) {
                 current.edit(
                     organizationId,
@@ -181,9 +204,11 @@ class ProgramService(
                     logo?.toImage(attached),
                     websiteUrl,
                     tagIds,
+                    visibility ?: current.visibility,
+                    intro,
                 )
             }
-            requireVerifiedOrganization(program.organizationId)
+            program.organizationId?.let(::requireVerifiedOrganization)
             programRepository.update(program, now())
             discarded = uploadService.discard(current.imageUrls(), program.imageUrls())
             view(program)
@@ -207,6 +232,36 @@ class ProgramService(
         if (!programRepository.delete(id)) throw notFound(id)
         uploadService.discard(current.imageUrls())
     }
+
+    /**
+     * 운영자가 숨기거나(hidden) 숨김을 푼다(#117). 숨긴 프로그램은 공개 조회 어디에도 나오지 않는다(개설자의 내 프로그램과 운영자에게는 보인다).
+     * @throws NotFoundException 없는 프로그램일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun setHidden(id: ProgramId, hidden: Boolean): ProgramView {
+        val current = programRepository.findForUpdate(id) ?: throw notFound(id)
+        val program = if (hidden) current.hide(now()) else current.unhide()
+        if (program != current) programRepository.update(program, now())
+        return view(program)
+    }
+
+    // 운영자가 아니면 커버 · 로고를 임의 주소가 아니라 올린 파일(업로드 id)로만 받는다(program.md "뒤 이슈": 사용자가 올리는 이미지).
+    // 고치기에서 지금 저장된 주소를 그대로 보내는 것은 된다(받은 응답을 그대로 보내는 고치기)
+    private fun requireUploadedImages(user: User, programDraft: ProgramDraft, current: Program?) {
+        if (authorityService.isAdmin(user)) return
+        listOf(
+            Triple(programDraft.cover, current?.cover, "cover"),
+            Triple(programDraft.logo, current?.logo, "logo"),
+        ).forEach { (draft, kept, field) ->
+            if (draft?.url != null && draft.url != kept?.url) {
+                throw InvalidInputException("요청 값이 올바르지 않습니다: $field.url", "Image url by non-admin ${user.id}")
+            }
+        }
+    }
+
+    private fun defaultVisibility(organizationId: OrganizationId?) =
+        if (organizationId == null) ProgramVisibility.LINK_ONLY else ProgramVisibility.PUBLIC
 
     private fun Program.imageUrls() = listOf(cover?.url, logo?.url)
 
@@ -239,18 +294,43 @@ class ProgramService(
     // (만들기·고치기는 방금 쓴 행의 외래 키가 그 조직·태그를 잡고 있다)
     private fun views(programs: List<Program>, now: LocalDateTime): List<ProgramView> {
         if (programs.isEmpty()) return emptyList()
-        val organizations = organizationService.findDetails(programs.map { it.organizationId })
+        val organizations = organizationService.findDetails(programs.mapNotNull { it.organizationId })
+        val openers = programRepository.findOpeners(programs.mapNotNull { it.openedBy })
         val tags = tagService.find(programs.flatMap { it.tagIds })
         val stats = programRepository.findActivityStats(programs.map { it.id }, now)
         return programs.map { program ->
+            val organization = program.organizationId?.let(organizations::getValue)
             ProgramView(
                 program,
-                organizations.getValue(program.organizationId),
+                organization,
+                organization?.let(::organizationHost) ?: program.openedBy?.let(openers::get)?.let(::userHost),
                 program.tagIds.map(tags::getValue),
                 stats[program.id] ?: ProgramActivityStats.NONE,
             )
         }
     }
+
+    private fun organizationHost(detail: OrganizationDetail) = with(detail.organization) {
+        ProgramHost(
+            HostType.ORGANIZATION,
+            organization.id,
+            organization.name,
+            logoUrl,
+            organization.brandColor,
+            organization.initial,
+            null,
+        )
+    }
+
+    private fun userHost(opener: ProgramOpener) = ProgramHost(
+        HostType.USER,
+        null,
+        opener.name,
+        uploadService.publicUrl(opener.imageKey),
+        null,
+        String(Character.toChars(opener.name.codePointAt(0))),
+        opener.handle,
+    )
 
     // 쪽 번호·크기를 확인하고 그 쪽 첫 프로그램의 위치를 돌려준다(목록·조직별 목록 공통)
     private fun offsetOf(page: Int, size: Int): Long {

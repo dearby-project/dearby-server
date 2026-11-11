@@ -53,21 +53,22 @@ class JooqAuthorityRepository(private val dslContext: DSLContext) : AuthorityRep
             ScopeLevel.ORGANIZATION -> emptyList<Scope>() to scope.id
 
             ScopeLevel.PROGRAM -> {
-                val organizationId = dslContext.select(PROGRAMS.ORGANIZATION_ID).from(PROGRAMS)
-                    .where(PROGRAMS.ID.eq(scope.id)).fetchOne()?.value1() ?: return null
-                listOf(scope) to organizationId
+                val row = dslContext.select(PROGRAMS.ORGANIZATION_ID).from(PROGRAMS)
+                    .where(PROGRAMS.ID.eq(scope.id)).fetchOne() ?: return null
+                listOf(scope) to row.value1()
             }
 
             ScopeLevel.ACTIVITY -> {
                 val row = dslContext.select(ACTIVITIES.PROGRAM_ID, PROGRAMS.ORGANIZATION_ID)
                     .from(ACTIVITIES).join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
                     .where(ACTIVITIES.ID.eq(scope.id)).fetchOne() ?: return null
-                listOf(scope, Scope.program(row.value1()!!)) to row.value2()!!
+                listOf(scope, Scope.program(row.value1()!!)) to row.value2()
             }
         }
+        // 사용자가 연 프로그램(조직 없음, #117)과 그 활동은 사슬이 프로그램에서 끝나고 수집한 범위가 아니다(개설자가 역할을 만들고 준다).
+        // 조직이 여는 프로그램은 수집한 범위다(운영자가 관리한다)
+        if (organizationId == null) return ScopeChain(head, collected = false)
         val organizations = organizationPath(organizationId) ?: return null
-        // 지금은 모든 프로그램을 조직이 연다(수집한 프로그램, 운영자가 관리). 사용자가 여는 프로그램이 생기면(#117) 그 프로그램과
-        // 활동의 사슬은 collected가 false다
         return ScopeChain(head + organizations.map { Scope.organization(it) }, collected = true)
     }
 
