@@ -49,12 +49,15 @@ internal object RecruitmentConditions {
         ACTIVITIES.RECRUIT_FROM_DATE,
     )
 
-    // 모든 조건은 null이 아니라 참·거짓으로 끝나게 짠다(not으로 뒤집어 CLOSED를 만든다)
-    fun upcoming(now: LocalDateTime): Condition = ACTIVITIES.RECRUIT_FROM_DATE.isNotNull
+    // 모든 조건은 null이 아니라 참·거짓으로 끝나게 짠다(not으로 뒤집어 CLOSED를 만든다). 개설자가 닫은 활동(closed_at, #117)은
+    // 모집 중도 모집 예정도 아니다(RecruitmentStatus.of의 closed)
+    fun upcoming(now: LocalDateTime): Condition = ACTIVITIES.CLOSED_AT.isNull
+        .and(ACTIVITIES.RECRUIT_FROM_DATE.isNotNull)
         .and(ACTIVITIES.RECRUIT_FROM_DATE.ge(now.toLocalDate()))
         .and(start.gt(now))
 
-    fun open(now: LocalDateTime): Condition = ACTIVITIES.RECRUIT_TO_DATE.isNotNull
+    fun open(now: LocalDateTime): Condition = ACTIVITIES.CLOSED_AT.isNull
+        .and(ACTIVITIES.RECRUIT_TO_DATE.isNotNull)
         .and(ACTIVITIES.RECRUIT_TO_DATE.ge(now.toLocalDate()))
         .and(end.ge(now))
         .and(ACTIVITIES.RECRUIT_FROM_DATE.isNull.or(start.le(now)))

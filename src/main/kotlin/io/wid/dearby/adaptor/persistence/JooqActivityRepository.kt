@@ -9,6 +9,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDUL
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_STATUS_OPTIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
@@ -17,6 +18,8 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
@@ -41,12 +44,15 @@ import org.jooq.Field
 import org.jooq.TableField
 import org.jooq.impl.DSL.case_
 import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 // 활동과 그 일정·상태 선택지(activities·activity_schedules·activity_schedule_status_options), 구분 묶음과 항목
@@ -131,7 +137,19 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ?: RecruitmentConditions.open(now)
                 .or(RecruitmentConditions.upcoming(now))
                 .or(RecruitmentConditions.closedListed(now))
-        return programId?.let { byStatus.and(ACTIVITIES.PROGRAM_ID.eq(it)) } ?: byStatus
+        // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만 준다. 프로그램 화면(programId)은
+        // 그 프로그램이 부르는 사람에게 열리는지 서비스가 먼저 보므로(ActivityService.browse) 여기서는 거르지 않는다
+        return if (programId == null) {
+            byStatus.and(
+                exists(
+                    selectOne().from(
+                        PROGRAMS,
+                    ).where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID)).and(ProgramListing.listed()),
+                ),
+            )
+        } else {
+            byStatus.and(ACTIVITIES.PROGRAM_ID.eq(programId))
+        }
     }
 
     // 목록 행에 쓰는 활동의 일부: 활동 행, 구분 묶음, 항목(이름과 덮어쓴 장소)만 읽는다. 일정·선택지는 읽지 않는다.
@@ -165,6 +183,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 it.period(),
                 it.place(),
                 groups[it.id].orEmpty(),
+                it.closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
             )
         }
     }
@@ -413,6 +432,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.PREFERRED_ELIGIBILITY to activity.preferredEligibility.toTypedArray(),
         ACTIVITIES.FEE to activity.fee,
         ACTIVITIES.BENEFITS to activity.benefits.toTypedArray(),
+        ACTIVITIES.JOIN_MODE to activity.joining.mode.name,
+        ACTIVITIES.CAPACITY to activity.joining.capacity,
+        ACTIVITIES.MIN_PARTICIPANTS to activity.joining.minParticipants,
+        ACTIVITIES.CLOSED_AT to activity.closedAt,
     )
 
     private fun values(schedule: Schedule, position: Int): Map<Field<*>, Any?> = mapOf(
@@ -496,6 +519,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         benefits = benefits!!.map { it!! },
         schedules = schedules,
         trackGroups = trackGroups,
+        joining = Joining(JoinMode.valueOf(joinMode!!), capacity, minParticipants),
+        // 응답이 서버 · DB 시간대에 따라 달라지지 않게 UTC로 맞춘다(만들 때 넣는 값과 같은 모양)
+        closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
     )
 
     private fun ActivitySchedulesRecord.toSchedule(statusOptions: List<StatusOption>) = Schedule(

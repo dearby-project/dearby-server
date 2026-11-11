@@ -17,7 +17,7 @@ data class OrganizationIdentifier(val source: OrganizationIdentifierSource, val 
 }
 
 // 식별 번호의 출처. 같은 학교라도 출처마다 번호가 같은지 확인되지 않아(NEIS 코드 · 위치표준 학교ID · 교육부 학교코드) 따로 둔다.
-// 늘릴 때 DB는 바꾸지 않는다(V34: 출처 이름 check 없음). 저장된 이름을 그대로 읽으므로 이름을 바꾸거나 지우지 않는다(늘리기만)
+// 늘릴 때 DB는 바꾸지 않는다(V37: 출처 이름 check 없음). 저장된 이름을 그대로 읽으므로 이름을 바꾸거나 지우지 않는다(늘리기만)
 enum class OrganizationIdentifierSource(val format: Regex, val digitsOnly: Boolean) {
     DART_CORP_CODE(Regex("^\\d{8}$"), true), // OpenDART 고유번호
     CORPORATE_REGISTRATION_NUMBER(Regex("^\\d{13}$"), true), // 법인등록번호
@@ -45,7 +45,7 @@ data class OrganizationDesignation(val kind: OrganizationDesignationKind, val ye
     }
 }
 
-// 연도별 표시의 종류. 중견 · 중소는 공식 명단이 없어 두지 않는다. 늘릴 때 DB는 바꾸지 않는다(V34). 출처와 같이 늘리기만 한다
+// 연도별 표시의 종류. 중견 · 중소는 공식 명단이 없어 두지 않는다. 늘릴 때 DB는 바꾸지 않는다(V37). 출처와 같이 늘리기만 한다
 enum class OrganizationDesignationKind {
     CROSS_SHAREHOLDING_RESTRICTED_GROUP, // 상호출자제한기업집단(기업집단 조직에)
     DISCLOSURE_GROUP, // 공시대상기업집단(기업집단 조직에)

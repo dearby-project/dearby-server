@@ -4,7 +4,9 @@ import io.wid.dearby.application.program.ProgramDraft
 import io.wid.dearby.application.program.ProgramImageDraft
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramImage
+import io.wid.dearby.domain.program.ProgramIntro
 import io.wid.dearby.domain.program.ProgramKind
+import io.wid.dearby.domain.program.ProgramVisibility
 import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Max
@@ -15,12 +17,14 @@ import jakarta.validation.constraints.Size
 import java.util.UUID
 
 // 만들기·고치기 본문(POST /v1/programs, PUT /v1/programs/{id}). 고치기도 전체 바꾸기라 빠진 칸은 지워진다.
-// organizationId·name·kind는 꼭 넣는다(빠졌거나 모르는 kind면 읽을 수 없는 본문 400). brandColor는 #RRGGBB(대소문자 무관,
+// name·kind는 꼭 넣는다(빠졌거나 모르는 kind면 읽을 수 없는 본문 400). organizationId를 빼거나 null이면 사용자가 여는 프로그램이다(#117).
+// visibility는 PUBLIC · LINK_ONLY(빼면 만들기는 조직 PUBLIC · 사용자 LINK_ONLY, 고치기는 지금 값 그대로).
+// recommendedFor · goodToKnow · takeaways는 소개 세 칸(칸마다 10줄, 줄마다 100자, 빼면 빈 목록). brandColor는 #RRGGBB(대소문자 무관,
 // 대문자로 저장), cover·logo는 없거나 주소(또는 업로드 id)·너비·높이를 모두 넣는다. websiteUrl은 공식 사이트의 https 주소다.
 // 형식은 Program 규칙의 값으로 인가보다 먼저 본다(@Valid).
 // 정리와 나머지 규칙(겹친 tagIds 등)은 Program이 맡는다
 data class ProgramRequest(
-    val organizationId: UUID,
+    val organizationId: UUID? = null,
     @field:NotBlank @field:Size(max = Program.NAME_MAX_LENGTH) val name: String,
     val kind: ProgramKind,
     @field:Size(max = Program.DESCRIPTION_MAX_LENGTH) val description: String? = null,
@@ -31,6 +35,10 @@ data class ProgramRequest(
     @field:Pattern(regexp = Program.WEBSITE_URL_PATTERN)
     val websiteUrl: String? = null,
     @field:Size(max = Program.MAX_TAG_COUNT) val tagIds: List<UUID> = emptyList(),
+    val visibility: ProgramVisibility? = null,
+    @field:Size(max = ProgramIntro.MAX_LINES) val recommendedFor: List<String> = emptyList(),
+    @field:Size(max = ProgramIntro.MAX_LINES) val goodToKnow: List<String> = emptyList(),
+    @field:Size(max = ProgramIntro.MAX_LINES) val takeaways: List<String> = emptyList(),
 ) {
     fun toDraft() = ProgramDraft(
         organizationId = organizationId,
@@ -42,6 +50,8 @@ data class ProgramRequest(
         logo = logo?.toDraft(),
         websiteUrl = websiteUrl,
         tagIds = tagIds,
+        visibility = visibility,
+        intro = ProgramIntro.create(recommendedFor, goodToKnow, takeaways),
     )
 }
 

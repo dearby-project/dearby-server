@@ -22,6 +22,7 @@ import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -52,13 +53,20 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     override fun findForUpdate(id: OrganizationId): Organization? =
         dslContext.selectFrom(ORGANIZATIONS).where(ORGANIZATIONS.ID.eq(id)).forUpdate().fetchOne()?.toOrganization()
 
-    // 이름 검색(#176)은 ILIKE '%글자%'(jOOQ가 %·_를 이스케이프한다)이고 이름이 그 글자로 시작하는 조직을 앞에 둔다.
+    // 이름 검색(#176)은 ILIKE '%글자%'(jOOQ가 %·_를 이스케이프한다)이고 이름이 그 글자로 시작하는 조직을 앞에 둔다. 그다음 학교 안의
+    // 단위(단과대학 · 대학원 · 학과)를 학교 · 회사 등 뒤에 둔다(학과가 수만 개라 목록 · 검색을 덮지 않게).
     // 색인 없이 확인 여부로 거른 행을 훑는다: 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
     override fun findPage(verified: Boolean, query: String?, offset: Long, limit: Int): List<Organization> {
         val prefixFirst = query?.let {
             `when`(ORGANIZATIONS.NAME.startsWithIgnoreCase(it), inline(0)).otherwise(inline(1))
         }
-        return findPageWhere(pageCondition(verified, query), offset, limit, listOfNotNull(prefixFirst?.asc()))
+        val subUnitLast = `when`(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS), inline(1)).otherwise(inline(0))
+        return findPageWhere(
+            pageCondition(verified, query),
+            offset,
+            limit,
+            listOfNotNull(prefixFirst?.asc(), subUnitLast.asc()),
+        )
     }
 
     override fun count(verified: Boolean, query: String?): Int =
@@ -256,6 +264,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.SCHOOL_KIND to organization.attributes.school?.kind?.name,
         ORGANIZATIONS.ESTABLISHMENT to organization.attributes.school?.establishment?.name,
         ORGANIZATIONS.HAS_MEDICAL_SCHOOL to organization.attributes.school?.hasMedicalSchool,
+        ORGANIZATIONS.SCHOOL_UNIT to organization.attributes.school?.unit?.name,
         ORGANIZATIONS.HOMEPAGE_DOMAIN to organization.attributes.homepageDomain,
         ORGANIZATIONS.ROAD_ADDRESS to organization.attributes.address?.road,
         ORGANIZATIONS.LOT_ADDRESS to organization.attributes.address?.lot,
@@ -300,6 +309,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
                 schoolKind?.let(SchoolKind::valueOf),
                 establishment?.let(Establishment::valueOf),
                 hasMedicalSchool,
+                schoolUnit?.let(SchoolUnit::valueOf),
             ),
             homepageDomain = homepageDomain,
             address = if (roadAddress == null && lotAddress == null) null else Address(roadAddress, lotAddress),
@@ -318,7 +328,8 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         const val PROGRAM_KEY = "programs_organization_id_fkey" // 프로그램이 조직을 가리키는 외래 키(V22)
         const val UNVERIFIED_NAME_KEY = "organizations_unverified_name_key" // 미확인 조직의 같은 이름(V28)
         const val CURRENT_JOB_KEY = "profile_current_jobs_organization_job_id_fkey" // 현직업이 조직별 직업을 가리키는 외래 키(V28)
-        const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V34)
+        val SUB_UNITS = listOf("COLLEGE", "GRADUATE_SCHOOL", "DEPARTMENT")
+        const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V37)
         const val HIERARCHY_LOCK = "organizations.parent_id"
     }
 }

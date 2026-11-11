@@ -4,6 +4,7 @@ import io.wid.dearby.application.activity.required.ActivityRepository
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.program.ProgramService
+import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
@@ -53,8 +54,13 @@ class ActivityService(
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun get(id: ActivityId): ActivityView =
-        view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+    fun get(id: ActivityId, viewer: User? = null): ActivityView {
+        val activityView = view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: throw notFound(id))
+        // 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 없는 것처럼(#117). 링크 공개(LINK_ONLY)는 열리고,
+        // 운영자와 그 프로그램을 운영하는 사람에게는 늘 열린다(ProgramService.opensTo)
+        if (!programService.opensTo(activityView.program, viewer)) throw notFound(id)
+        return activityView
+    }
 
     // ids 가운데 있는 활동을 응답 모양(프로그램·모집 상태)으로 id로 찾게 둔다. 내 활동 목록(#104)이 담은 활동을 한 번에 읽는다.
     // now는 내 활동의 상태를 정한 시각과 같게 부르는 쪽이 넘긴다(서울 시각, 분까지). 없는 id는 빠진다
@@ -63,7 +69,7 @@ class ActivityService(
         val activities = activityRepository.findByIds(ids.distinct())
         val programs = programService.find(activities.map { it.programId }, now)
         return activities.associate {
-            it.id to ActivityView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+            it.id to ActivityView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
         }
     }
 
@@ -89,18 +95,22 @@ class ActivityService(
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun browse(status: RecruitmentStatus?, programId: ProgramId?, page: Int, size: Int): ActivitySummaryPage {
+    fun browse(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        page: Int,
+        size: Int,
+        viewer: User? = null,
+    ): ActivitySummaryPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
+        // 프로그램 화면(programId)은 그 프로그램이 viewer에게 열려야 한다. 열리면 그 활동을 공개 규칙 없이 준다
+        programId?.let { requireOpens(it, viewer, now) }
         val summaries = activityRepository.findSummaries(status, programId, now, offset, size)
-        // 쪽의 프로그램과 거르는 프로그램을 한 번에 읽는다. 거르는 프로그램이 없으면 쪽은 비어 있다
-        val programs = programService.find(summaries.map { it.programId } + listOfNotNull(programId), now)
-        if (programId != null && programId !in programs) {
-            throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
-        }
+        val programs = programService.find(summaries.map { it.programId }, now)
         return ActivitySummaryPage(
             summaries.map {
-                ActivitySummaryView(it, programs.getValue(it.programId), RecruitmentStatus.of(it.recruitment, now))
+                ActivitySummaryView(it, programs.getValue(it.programId), it.recruitmentStatus(now))
             },
             activityRepository.countSummaries(status, programId, now),
         )
@@ -113,14 +123,13 @@ class ActivityService(
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun listByProgram(programId: ProgramId, page: Int, size: Int): ActivityPage {
+    fun listByProgram(programId: ProgramId, page: Int, size: Int, viewer: User? = null): ActivityPage {
         val offset = offsetOf(page, size)
         val now = seoulNow()
-        val program = programService.find(listOf(programId), now)[programId]
-            ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
+        val program = requireOpens(programId, viewer, now)
         return ActivityPage(
             activityRepository.findPage(programId, offset, size).map {
-                ActivityView(it, program, RecruitmentStatus.of(it.recruitment, now))
+                ActivityView(it, program, it.recruitmentStatus(now))
             },
             activityRepository.count(programId),
         )
@@ -155,6 +164,7 @@ class ActivityService(
                 benefits = benefits,
                 schedules = baseSchedules,
                 trackGroups = trackGroups(trackGroups, emptyList(), baseSchedules),
+                joining = joining,
             )
         }
         activityRepository.create(activity, now())
@@ -195,6 +205,7 @@ class ActivityService(
                 benefits = benefits,
                 schedules = baseSchedules,
                 trackGroups = trackGroups(trackGroups, current.trackGroups, baseSchedules),
+                joining = joining,
             )
         }
         // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
@@ -215,6 +226,27 @@ class ActivityService(
         authorityService.requireFounder(user, Scope.activity(id))
         if (!activityRepository.delete(id)) throw notFound(id)
     }
+
+    /**
+     * 모집을 닫거나(closed) 다시 연다(#117). 닫으면 모집 기간과 관계없이 모집 상태가 CLOSED다. 운영자이거나 activity.edit이 있어야 한다.
+     * 이미 닫힌 활동을 닫거나 열린 활동을 열면 그대로다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional
+    fun setClosed(user: User, id: ActivityId, closed: Boolean): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val activity = if (closed) current.close(now()) else current.reopen()
+        if (activity != current) activityRepository.update(activity, now())
+        return view(activity)
+    }
+
+    // 그 프로그램이 viewer에게 열리면 그 프로그램, 아니면(없는 프로그램 포함) 404
+    private fun requireOpens(programId: ProgramId, viewer: User?, now: LocalDateTime): ProgramView =
+        programService.find(listOf(programId), now)[programId]?.takeIf { programService.opensTo(it, viewer) }
+            ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
 
     // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
     private fun schedules(drafts: List<ScheduleDraft>, current: List<Schedule>): List<Schedule> {
@@ -302,7 +334,7 @@ class ActivityService(
     private fun view(activity: Activity): ActivityView {
         val now = seoulNow()
         val program = programService.find(listOf(activity.programId), now).getValue(activity.programId)
-        return ActivityView(activity, program, RecruitmentStatus.of(activity.recruitment, now))
+        return ActivityView(activity, program, activity.recruitmentStatus(now))
     }
 
     // 쪽 번호·크기를 확인하고 그 쪽 첫 활동의 위치를 돌려준다

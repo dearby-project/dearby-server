@@ -45,8 +45,10 @@ class AuthorityDatabaseTest {
     private val ssafy18 = UUID.randomUUID()
     private val academy1 = UUID.randomUUID()
     private val bootcamp1 = UUID.randomUUID()
-    private val programs = listOf(ssafy, academy, bootcamp)
-    private val activities = listOf(ssafy17, ssafy18, academy1, bootcamp1)
+    private val study = UUID.randomUUID() // 사용자(other)가 연 프로그램(조직 없음, 수집한 범위가 아님, #117)
+    private val study1 = UUID.randomUUID()
+    private val programs = listOf(ssafy, academy, bootcamp, study)
+    private val activities = listOf(ssafy17, ssafy18, academy1, bootcamp1, study1)
 
     private val member = User(UUID.randomUUID(), listOf(UserRole.USER))
     private val other = User(UUID.randomUUID(), listOf(UserRole.USER))
@@ -77,6 +79,15 @@ class AuthorityDatabaseTest {
         activity(ssafy18, ssafy)
         activity(academy1, academy)
         activity(bootcamp1, bootcamp)
+        dsl.insertInto(PROGRAMS)
+            .set(PROGRAMS.ID, study)
+            .set(PROGRAMS.OPENED_BY, other.id)
+            .set(PROGRAMS.NAME, "스터디")
+            .set(PROGRAMS.KIND, "STUDY")
+            .set(PROGRAMS.CREATED_AT, OffsetDateTime.now())
+            .set(PROGRAMS.UPDATED_AT, OffsetDateTime.now())
+            .execute()
+        activity(study1, study)
     }
 
     @AfterEach
@@ -126,6 +137,13 @@ class AuthorityDatabaseTest {
             OffsetDateTime.now(),
         )
         service.assign(admin, Scope.program(bootcamp), other.id, repository.findRole(Role.FOUNDER_ID)!!.id)
+        // 사용자가 연 프로그램: 개설자(other)가 수집한 범위가 아닌 곳에서 직접 역할을 만들고 member에게 준다
+        repository.createAssignment(
+            Grant(UUID.randomUUID(), other.id, repository.findRole(Role.FOUNDER_ID)!!, Scope.program(study)),
+            OffsetDateTime.now(),
+        )
+        val helper = service.createRole(other, Scope.program(study), "도우미", setOf(Permission.PARTICIPANT_VIEW))
+        service.assign(other, Scope.activity(study1), member.id, helper.id)
 
         Permission.entries.forEach { permission ->
             listOf(member, other).forEach { user ->
@@ -147,7 +165,7 @@ class AuthorityDatabaseTest {
             repository.findProgramIdsAllowing(member.id, Permission.PROGRAM_EDIT).toSet(),
         )
         assertEquals(
-            setOf(academy1, bootcamp1),
+            setOf(academy1, bootcamp1, study1),
             repository.findActivityIdsAllowing(member.id, Permission.PARTICIPANT_VIEW).toSet(),
         )
 

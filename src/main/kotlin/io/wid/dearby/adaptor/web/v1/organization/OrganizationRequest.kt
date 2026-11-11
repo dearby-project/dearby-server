@@ -13,6 +13,7 @@ import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
@@ -66,21 +67,24 @@ data class OrganizationRequest(
     )
 }
 
-// 학교 세부(#176): kind는 SchoolKind, establishment는 NATIONAL · PUBLIC · PRIVATE 이름. 칸마다 비워도 되고 모두 비우면 학교 세부 없음(null)
+// 학교 세부(#176): kind는 SchoolKind, establishment는 NATIONAL · PUBLIC · PRIVATE, unit은 INSTITUTION · COLLEGE · GRADUATE_SCHOOL ·
+// DEPARTMENT 이름. 칸마다 비워도 되고 모두 비우면 학교 세부 없음(null). 본체가 아닌 단위에는 kind · establishment · hasMedicalSchool을 두지 않는다
 data class SchoolBody(
     val kind: String? = null,
     val establishment: String? = null,
     val hasMedicalSchool: Boolean? = null,
+    val unit: String? = null,
 ) {
     fun toSchool() = SchoolDetails.of(
         kind?.let { enumOf<SchoolKind>(it, "school") },
         establishment?.let { enumOf<Establishment>(it, "school") },
         hasMedicalSchool,
+        unit?.let { enumOf<SchoolUnit>(it, "school") },
     )
 
     companion object {
         fun from(school: SchoolDetails) =
-            SchoolBody(school.kind?.name, school.establishment?.name, school.hasMedicalSchool)
+            SchoolBody(school.kind?.name, school.establishment?.name, school.hasMedicalSchool, school.unit?.name)
     }
 }
 

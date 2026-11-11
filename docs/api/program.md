@@ -38,6 +38,71 @@
 * 고치기는 전체 바꾸기라 받은 응답의 `{url, width, height}`를 그대로 보내면 그 이미지가 그대로 남는다(업로드로 넣은 이미지도). 바꾸는 칸만 `{uploadId, width, height}`로 보낸다.
 * 크기는 화면이 저해상도 이미지를 가릴 때 쓴다. ㉒ 대기열 카드는 커버의 짧은 변이 600px 미만이면 커버를 쓰지 않는다(아래 "썸네일과 커버").
 
+## 여는 쪽(host)
+
+2026-11-11 사용자 결정(#117, 1안): 프로그램은 조직이 열거나 사용자가 연다. 사용자가 연 프로그램은 조직이 없어 `organizationId` · `organization`이 null이고, 응답의 `host`가 여는 쪽을 늘 담는다. 앱 · 웹은 조직 줄 · 썸네일 · 개설자 줄을 `host`로 그린다(`organization`은 조직 사슬 `ancestors`가 필요한 곳에만 쓴다).
+
+```json
+"host": {"type": "ORGANIZATION", "id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "handle": null}
+"host": {"type": "USER", "id": null, "name": "김도윤", "logoUrl": "https://…/public/profile-images/22e2….jpg", "brandColor": null, "initial": "김", "handle": "doyun"}
+```
+
+| 칸 | 타입 | null | 뜻 |
+| --- | --- | --- | --- |
+| `type` | `ORGANIZATION` · `USER` | 아니오 | 여는 쪽. 모르는 값은 `ORGANIZATION`처럼 다룬다 |
+| `id` | UUID | `USER`면 null | 조직 id(`organization.id`와 같다). 사용자 id는 싣지 않는다(사용자는 `handle`로 가리킨다) |
+| `name` | 글 | 아니오 | 조직 이름, 또는 연 사람의 프로필 이름 |
+| `logoUrl` | https 주소 | 예 | 조직: 보여 줄 로고(상위 조직에서 이어 쓴 로고 포함, `organization.logoUrl`과 같다). 사용자: 프로필 사진(`imageUrl`) |
+| `brandColor` | `#RRGGBB` | 예 | 조직의 브랜드 색. 사용자는 늘 null |
+| `initial` | 한 글자 | 아니오 | 썸네일 대체 글자: 조직의 첫 글자, 사용자는 프로필 이름의 첫 글자 |
+| `handle` | 글 | `ORGANIZATION`이면 null | 사용자의 프로필 주소 핸들(웹 `/users/{handle}`, [프로필 API](profile.md)) |
+
+* 조직이 여는 프로그램(지금까지의 모든 프로그램)은 `organizationId` · `organization`이 그대로 있고 `host`는 그 조직의 요약이다. 기존 응답의 칸은 바뀌지 않고 `host`만 더해진다.
+* 사용자가 연 프로그램은 `organizationId: null`, `organization: null`, `host.type: USER`다. 앱이 `organization`을 옵셔널로 읽게 바뀐 뒤에 이 프로그램이 공개 목록에 나온다(iOS #74 · Android #76).
+* 연 사람이 탈퇴하면(또는 프로필이 없으면) 그 프로그램은 공개 조회에서 빠진다(아래 "공개 범위와 숨김"). 그래도 그 프로그램이 보이는 곳(운영자 · 운영하는 사람의 조회, 담은 사람의 내 활동 · 프로필 활동, 내 프로그램)에서는 `host`가 null이다. 화면은 `host`를 null일 수 있게 읽는다.
+* `name`은 프로필 이름이고, 프로필 이름이 비었으면 핸들이다.
+* 시안의 "작성자"(개설자 줄의 역할 · 확인 표시)는 이력(#101)이 생긴 뒤 `host`에 칸을 더한다. 지금은 없다(무소속과 같다).
+
+## 사용자가 여는 프로그램
+
+2026-11-11 사용자 결정(#117): 사용자가 연 프로그램은 운영자 승인 없이 공개 범위대로 바로 보인다.
+
+* 만들기(`POST /v1/programs`)에서 `organizationId`를 빼거나 null로 보내면 사용자가 여는 프로그램이다. 로그인한 누구나 열 수 있고(권한이 필요 없다) 만든 사람이 그 프로그램의 개설자 역할을 받는다([권한 · 역할 API](role.md)). 프로필이 없으면 409 `PROFILE_REQUIRED`다(`host`가 프로필이다).
+* 사용자가 연 프로그램은 수집한 범위가 아니다: 개설자가 역할을 만들고 공동 운영자에게 준다(role.md "수집한 범위").
+* 이름은 연 사람마다 하나다(대소문자 무시, 409 `PROGRAM_NAME_TAKEN`). 다른 사람의 프로그램과는 같아도 된다.
+* 조직이 여는 프로그램과 사용자가 연 프로그램은 서로 바꿀 수 없다(고치기에서 `organizationId`를 null ↔ 값으로 바꾸면 운영자가 아니면 403, 운영자도 400 `organizationId`). 권한 사슬과 개설자의 뜻이 바뀌기 때문이다.
+* 운영자가 아니면 커버 · 로고를 임의 주소(`url`)로 넣을 수 없고 업로드 id로만 넣는다(400 `cover.url` · `logo.url`). 고치기에서 지금 저장된 주소를 그대로 보내는 것은 된다(받은 응답을 그대로 보내는 고치기). 조직 범위에서 권한을 받은 사람도 같다.
+* 소개 세 칸(둘째 시안 L②-d, 모두 선택): `recommendedFor`(이런 분께 추천해요) · `goodToKnow`(미리 알면 좋아요) · `takeaways`(얻어 가는 것). 칸마다 글 줄 목록(10줄까지, 줄마다 앞뒤 공백을 지운 한 줄 100자까지, 빈 줄은 400)이고 빼면 빈 목록이다. 비면 상세에 그 묶음이 없다. 조직 프로그램에도 쓸 수 있다.
+* 소개 글은 지금의 `description`(한 줄 200자)이다. 링크는 `websiteUrl`이다.
+* 지우기는 지금처럼 바로 지운다(되살리는 경로 없음, 2026-11-11 조율 세션 답). README "사용자 리소스는 soft delete" 규칙과 다르다: 활동이 있으면 409 `HAS_ACTIVITIES`, 참가 기록이 있는 활동은 409 `HAS_PARTICIPATIONS`라 참여 이력은 사라지지 않는다.
+* 새 회차는 서버 복제 없이 클라이언트가 받은 활동에서 id를 빼고 이름 · 일정을 바꿔 `POST /v1/activities`로 만든다.
+* 이슈 본문의 "연관 프로그램"과 시안의 "작성자"(내 이력의 역할)는 이번 범위 밖이다(이력 #101 뒤).
+* 남용 대비는 운영자 숨김만으로 시작한다(사용자당 개설 수 제한 없음, 조율 세션 답 4).
+* 운영자가 `organizationId` 없이 만들면 운영자 본인이 연 사용자 프로그램이 된다(host는 운영자의 프로필, 개설자 역할은 붙지 않는다: 운영자는 체계 밖이다. 프로필이 없으면 409 `PROFILE_REQUIRED`). 조직 프로그램을 만들 때 `organizationId`를 빠뜨리지 않는다.
+* 소개 세 칸과 `tagIds`의 목록 안에 null을 넣으면 400이다.
+
+## 공개 범위와 숨김
+
+| `visibility` | 뜻 |
+| --- | --- |
+| `PUBLIC` | 발견(목록 · 개수)에 바로 나온다 |
+| `LINK_ONLY` | 링크(id)로만 열린다. 목록 · 개수 · 홈에 나오지 않는다. 사용자가 여는 프로그램의 기본값(시안 ㉙-b2 · L②-b "링크를 받은 사람만") |
+
+* 만들기에서 빼면 조직 프로그램은 `PUBLIC`(지금까지와 같다), 사용자 프로그램은 `LINK_ONLY`다. 고치기에서 빼면 지금 값 그대로다(전체 바꾸기의 예외: 이 칸을 모르는 관리 화면이 공개 범위를 바꾸지 않게). 개설자만 보는 비공개는 두지 않는다.
+* 운영자는 숨길 수 있다(`PUT /v1/programs/{id}/hidden`, 풀기는 `DELETE`, ADMIN만). 응답의 `hiddenAt`이 숨긴 시각이다. 숨김은 프로그램 단위다(회차 하나만 숨기기 없음).
+
+| 조회 | PUBLIC | LINK_ONLY | 숨김 · 연 사람 탈퇴 |
+| --- | --- | --- | --- |
+| `GET /v1/programs`, `GET /v1/organizations/{id}/programs`(목록 · `totalCount` · 조직의 `activityCounts`) | 나온다 | 빠진다 | 빠진다 |
+| `GET /v1/activities`(홈, `programId` 없이) | 나온다 | 빠진다 | 빠진다 |
+| `GET /v1/programs/{id}`, `GET /v1/activities?programId=`, `GET /v1/programs/{id}/activities`, `GET /v1/activities/{id}` | 열린다 | 열린다 | 404. 운영자와 그 프로그램을 운영하는 사람(`program.edit`, 개설자 포함)의 토큰이면 열린다 |
+| 내 활동 · 프로필 활동 · 내 프로그램(`GET /v1/my-programs`) | 나온다 | 나온다 | 나온다(본인 기록은 거르지 않는다) |
+
+* 규칙의 기준은 `ProgramView.viewable`(Kotlin)이고 목록 · 개수의 SQL은 `adaptor/persistence/ProgramListing.kt`가 같은 규칙을 한 벌 더 둔다. 바꿀 때는 둘을 함께 바꾼다.
+* "연 사람 탈퇴"는 연 사람의 계정이 탈퇴했거나 프로필이 없는 것이다(`host`를 만들 수 없다).
+* 숨긴 프로그램도 개설자는 보고 고치고 활동을 만들 수 있다(권한 판정은 공개 여부를 보지 않는다).
+* 참가 기록 쓰기(내 활동 담기 · 단계 기록)는 공개 규칙을 보지 않는다: 숨긴 프로그램의 활동도 id를 알면 담을 수 있다(본인 기록이고 다른 사람에게 보이지 않는다). 앱 참여 신청(다음 PR)은 열리는 프로그램만 받는다.
+
 ## 종류
 
 시안 ⑭·⑭-b의 필터 시트는 종류를 두 목록으로 나눈다("어드민 필터 구성은 두 목록(kinds.program · kinds.event)을 따로 가집니다"). 프로그램마다 종류 하나를 두고, 어느 목록인지(`mode`)는 종류가 정한다.
@@ -100,11 +165,13 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount}` |
-| GET /v1/programs/{id} | 없음 | 없음 | 200 프로그램 |
+| GET /v1/programs/{id} | 없음(운영자면 숨긴 것도) | 없음 | 200 프로그램 |
 | GET /v1/organizations/{id}/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
-| POST /v1/programs | ADMIN 또는 `program.create`(#136) | 프로그램 본문 | 201 프로그램 |
+| POST /v1/programs | ADMIN 또는 `program.create`(#136), `organizationId` 없으면 로그인한 누구나(#117) | 프로그램 본문 | 201 프로그램 |
+| PUT · DELETE /v1/programs/{id}/hidden | ADMIN | 없음 | 200 프로그램(#117) |
 | PUT /v1/programs/{id} | ADMIN 또는 `program.edit` | 프로그램 본문 | 200 프로그램 |
 | DELETE /v1/programs/{id} | ADMIN 또는 개설자 | 없음 | 204 |
+| GET /v1/my-programs | 로그인 | 없음 | 200 `{items: [프로그램], totalCount}` |
 | GET /v1/tags?page=&size= | 없음 | 없음 | 200 `{items: [태그], totalCount}` |
 | POST /v1/tags | ADMIN | `{name}` | 201 태그 |
 | PUT /v1/tags/{id} | ADMIN | `{name}` | 200 태그 |
@@ -127,14 +194,23 @@
     {"id": "320f…", "name": "데이터·AI"},
     {"id": "4eb7…", "name": "웹·앱"}
   ],
-  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "kind": "COMPANY", "homepageDomain": "samsung.com"}
+  "organization": {"id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "kind": "COMPANY", "homepageDomain": "samsung.com"},
+  "activityCounts": {"open": 1, "upcoming": 0, "closed": 0},
+  "latestActivityDate": "2026-12-18",
+  "host": {"type": "ORGANIZATION", "id": "1062…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": "#1428A0", "initial": "삼", "handle": null},
+  "visibility": "PUBLIC",
+  "hiddenAt": null,
+  "recommendedFor": [],
+  "goodToKnow": [],
+  "takeaways": []
 }
 ```
 
 * 한 건과 목록의 항목, 만들기·고치기 응답, 활동 응답 안의 `program`이 같은 모양이다(시안 설명 글의 ProgramSummary). 예시의 끝 세 칸은 #97이 더했다.
+* `host` · `visibility` · `hiddenAt` · `recommendedFor` · `goodToKnow` · `takeaways`(#117)는 끝에 더했다. 사용자가 연 프로그램은 `organization`이 null이다(위 "여는 쪽(host)").
 * `tags`는 붙인 순서다.
 * `organization.logoUrl`은 조직 API처럼 보여 줄 로고다(그 조직의 로고, 없으면 가장 가까운 상위 조직의 로고).
-* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약(다섯 칸과 #176의 `kind`·`homepageDomain`)이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
+* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약(다섯 칸과 #176의 `kind`·`homepageDomain`·`ancestorNames`)이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
 
 ### 활동 개수
 
@@ -161,6 +237,14 @@
 * `page`·`size` 규칙은 목록과 같다. `totalCount`는 그 조직에 바로 딸린 프로그램 수다.
 * `activityCounts`(#97)는 그 조직에 바로 딸린 모든 프로그램의 `activityCounts` 합이다(쪽의 합이 아니다). ⑦의 개수 줄 "3 프로그램 · 0 모집 중 · 5 지난 활동"은 `totalCount` · `activityCounts.open` · `activityCounts.closed`다. 하위 조직의 프로그램은 세지 않는다(시안의 삼성전자는 하위 조직이 없어 판별할 수 없어 목록과 같은 결로 정했다).
 * 없는 조직이나 미확인 조직이면 404, 프로그램이 없으면 빈 `items`, `totalCount` 0, 개수 모두 0이다.
+
+### GET /v1/my-programs
+
+내가 운영하는 프로그램(#117 개설자 보기). 받은 역할로 `program.edit`을 가진 프로그램 전부다(개설자 포함, 조직이나 상위 조직에서 받은 역할도). 권한 판정의 목록용 SQL([권한 · 역할 API](role.md) "판정")을 쓴다.
+
+* 이름 순(같으면 id 순)이고 쪽을 나누지 않는다(`page` · `size` 없음, `totalCount`는 `items` 수). 한 사람이 운영하는 프로그램은 많지 않다고 보았다.
+* 운영자도 자기가 받은 역할만 나온다(운영자의 전체 권한으로 모든 프로그램이 나오지 않는다).
+* 항목은 프로그램 응답 그대로다. 토큰이 없으면 401.
 
 ### POST /v1/programs
 
@@ -217,7 +301,8 @@
 | 401 | | 쓰기에 토큰이 없음·잘못됨·만료, 잘못되거나 만료된 Bearer(조회 포함) |
 | 403 | | 권한이 없는 토큰으로 쓰기(#136: 프로그램은 `program.create` · `program.edit` · 개설자, 태그는 ADMIN), 관리자가 아닌데 다른 조직으로 옮김 |
 | 404 | | 없는 프로그램, 없는 태그(`/v1/tags/{id}`), 없는 조직이나 미확인 조직(`/v1/organizations/{id}/programs`) |
-| 409 | `PROGRAM_NAME_TAKEN` | 그 조직에 같은 이름의 프로그램이 있음(만들기, 이름이나 조직을 바꾸는 고치기) |
+| 409 | `PROGRAM_NAME_TAKEN` | 그 조직에 같은 이름의 프로그램이 있음(만들기, 이름이나 조직을 바꾸는 고치기), 사용자가 연 프로그램은 연 사람마다 같은 이름(#117) |
+| 409 | `PROFILE_REQUIRED` | 프로필 없이 사용자 프로그램 만들기(#117) |
 | 409 | `TAG_NAME_TAKEN` | 같은 이름의 태그가 있음(만들기·이름 바꾸기) |
 | 409 | `TAG_IN_USE` | 붙인 곳이 있는 태그 지우기 |
 | 409 | `HAS_ACTIVITIES` | 활동이 있는 프로그램 지우기 |
@@ -238,6 +323,11 @@ V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 업로드로 넣은 커버·로고도 같은 `cover_url`·`logo_url`에 공개 주소 전체로 저장한다(#130, 까닭은 [업로드 API](uploads.md) "키와 주소 가운데 무엇을 저장하나"). 스키마는 그대로다. 바꾸거나 뗀 옛 이미지의 파일은 저장 직후, 지운 프로그램의 파일은 다음 하루 작업이 저장소에서 지운다(다른 곳이 같은 주소를 쓰면 남긴다, [업로드 API](uploads.md) "공개 파일 지우기").
 * 고치기는 프로그램 행을 잠그고(select for update) 읽은 뒤 도메인 메서드로 바꿔 저장한다(#35). 업로드 id가 있으면 같은 저장을 먼저 한 번 해 보고 되돌린 뒤 트랜잭션 밖에서 붙이고 다시 저장한다([업로드 API](uploads.md) "붙이기"). 그래서 같은 이름 충돌 같은 실패는 붙이기 전에 409로 끝난다. 붙인 태그를 다시 쓰기 전에 붙일 태그 행을 먼저 잡는다(for key share). 잡지 않으면 계속 붙여 둘 태그를 지우려는 요청과 서로를 기다려 교착이 났다(같은 태그로 고치기와 그 태그 지우기를 동시에 300번씩 보내 500이 13번 나오는 것을 확인했고, 고친 뒤에는 200과 409만 나온다).
 * 조회는 프로그램, 조직, 태그를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE READ). 읽는 사이에 프로그램을 옮기고 옛 조직을 지워도 응답이 깨지지 않는다. 다른 서비스가 자기 트랜잭션 안에서 프로그램 조회를 부르면 그쪽 트랜잭션의 격리 수준을 따른다.
+
+* V34(#117)은 `programs`의 `organization_id` not null을 풀고 칸을 더한다: `opened_by`(사용자를 가리키는 외래 키, 계정 행을 지우면 null), `visibility`(not null, 기본 `PUBLIC`, check), `hidden_at`, `recommended_for` · `good_to_know` · `takeaways`(글 배열, 기본 빈 배열). 기존 행의 값은 바꾸지 않는다(모두 조직 프로그램 · PUBLIC · 숨김 없음). check `programs_host_check`(조직과 연 사람이 함께 있지 않다), 유일 색인 `programs_opener_name_key`(`(opened_by, lower(name))`, 조직 없는 행만).
+    * 연 사람의 이름 · 핸들 · 사진은 프로그램 저장소가 `profiles` · `users`를 읽기만 해서 얻는다(program은 profile 도메인을 모른다). 사진 주소는 업로드의 공개 주소 규칙으로 키에서 만든다.
+    * 배포 메모(V34): 이전 서버(V33까지 아는 서버)를 다시 띄워도 뜬다. 다만 이전 서버는 `organization_id`를 필수로 읽으므로 사용자가 연 프로그램이 생긴 뒤에는 그 행이 든 조회가 500이 된다(되돌리려면 사용자 프로그램을 먼저 숨기는 것으로는 부족하고 지워야 한다). 숨김 · 공개 범위도 모른다.
+    * 병합 순서: 앱이 `organization`을 옵셔널로 읽는 판(iOS #74 · Android #76)이 먼저 나가야 한다. 그 전에 사용자 프로그램이 PUBLIC으로 생기면 옛 앱 판은 목록 전체를 읽지 못한다.
 
 ## 결정과 근거
 
@@ -276,4 +366,4 @@ V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 발견: `GET /v1/programs`는 이름 순 관리 목록이다. 발견의 순서·검색·필터는 이 주소의 뜻을 바꾸지 말고 따로 둔다. 필터 구성이 태그 id를 담으면 지워진 태그를 어떻게 다룰지 정한다(지금은 프로그램에 붙은 태그만 지우기를 막는다).
 * 팔로우·대기열: 대상은 프로그램 id와 태그 id다. 외래 키 없이 id만 담는 행은 프로그램·태그를 지울 때의 정리를 정해야 한다. 태그를 가리키는 외래 키를 더하면 태그 지우기는 그대로 409 `TAG_IN_USE`가 된다.
 * 파일 저장(#130, 했다): `cover`·`logo`가 `uploadId`를 받는다(용도 `PROGRAM_COVER`·`PROGRAM_LOGO`). 서버가 이미지 크기를 재지 않으므로 크기는 올리는 쪽이 계속 보낸다.
-* 직접 개설: 사용자가 여는 프로그램을 이 표에 둘지 정할 때 `organization_id`(지금은 필수), 응답의 `organization`, 누구나 읽는 `GET /v1/programs`에 승인 전·링크 공개 프로그램이 섞이는 문제를 함께 본다. 사용자가 올리는 이미지는 임의 주소가 아니라 업로드 id로만 받아야 한다.
+* 직접 개설(#117, 했다): 위 "사용자가 여는 프로그램" · "공개 범위와 숨김". 발견의 검색 · 필터를 만들 때도 `ProgramListing.listed`를 쓴다.
