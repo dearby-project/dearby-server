@@ -55,27 +55,38 @@ enum class SchoolKind {
     OTHER,
 }
 
+// 학교 안의 단위: 학교 본체, 단과대학, 대학원, 학과 · 학부. 본체가 아닌 단위는 학교(또는 단과대학 · 대학원)의 하위 조직이다
+enum class SchoolUnit { INSTITUTION, COLLEGE, GRADUATE_SCHOOL, DEPARTMENT }
+
 // 설립 구분: 국립 · 공립 · 사립
 enum class Establishment { NATIONAL, PUBLIC, PRIVATE }
 
-// 학교 세부. 칸마다 모를 수 있지만 셋 다 비울 수는 없다(SchoolDetails.of가 null로 접는다). hasMedicalSchool은 의학 계열(대학알리미 대계열 "의약")이 있는지의 꼬리표다
+// 학교 세부. 칸마다 모를 수 있지만 모두 비울 수는 없다(SchoolDetails.of가 null로 접는다). hasMedicalSchool은 의학 계열(대학알리미 대계열 "의약")이
+// 있는지의 꼬리표다. unit은 학교 안의 단위이고(null이면 모름, 기존 학교는 본체로 본다) 세부 종류 · 설립 구분 · 의학 계열은 학교 본체에만 둔다
 data class SchoolDetails(
     val kind: SchoolKind? = null,
     val establishment: Establishment? = null,
     val hasMedicalSchool: Boolean? = null,
+    val unit: SchoolUnit? = null,
 ) {
     init {
-        requireValid(kind != null || establishment != null || hasMedicalSchool != null, "school")
+        requireValid(listOf(kind, establishment, hasMedicalSchool, unit).any { it != null }, "school")
+        val institution = unit == null || unit == SchoolUnit.INSTITUTION
+        requireValid(institution || (kind == null && establishment == null && hasMedicalSchool == null), "school")
     }
 
     companion object {
         // 세 칸이 모두 비면 학교 세부 없음(null). 저장소가 읽을 때와 같은 모양이 되게 한다
-        fun of(kind: SchoolKind?, establishment: Establishment?, hasMedicalSchool: Boolean?): SchoolDetails? =
-            if (kind == null && establishment == null && hasMedicalSchool == null) {
-                null
-            } else {
-                SchoolDetails(kind, establishment, hasMedicalSchool)
-            }
+        fun of(
+            kind: SchoolKind?,
+            establishment: Establishment?,
+            hasMedicalSchool: Boolean?,
+            unit: SchoolUnit? = null,
+        ): SchoolDetails? = if (listOf(kind, establishment, hasMedicalSchool, unit).all { it == null }) {
+            null
+        } else {
+            SchoolDetails(kind, establishment, hasMedicalSchool, unit)
+        }
     }
 }
 

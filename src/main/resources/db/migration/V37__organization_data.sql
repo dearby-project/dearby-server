@@ -11,6 +11,9 @@ alter table organizations
     add column school_kind        varchar(30),
     add column establishment      varchar(10),
     add column has_medical_school boolean,
+    -- 학교 안의 단위: INSTITUTION(학교 본체) · COLLEGE(단과대학) · GRADUATE_SCHOOL(대학원) · DEPARTMENT(학과 · 학부).
+    -- 단과대학 · 대학원 · 학과는 학교의 하위 조직(parent_id)이고 세부 종류 · 설립 구분 · 의학 계열은 학교 본체에만 둔다
+    add column school_unit        varchar(20),
     -- 홈페이지 도메인(소문자 호스트 이름만, 예 samsung.com). 회사 로고는 클라이언트가 이 도메인으로 Brandfetch 주소를 만든다(저장 · 캐시 안 함)
     add column homepage_domain    varchar(253),
     add column road_address       varchar(200), -- 도로명 주소
@@ -23,9 +26,12 @@ alter table organizations
         'ELEMENTARY', 'MIDDLE', 'HIGH', 'SPECIAL', 'UNIVERSITY', 'JUNIOR_COLLEGE', 'CYBER_UNIVERSITY',
         'GRADUATE_SCHOOL', 'SCIENCE_TECH_INSTITUTE', 'MILITARY_POLICE_ACADEMY', 'OTHER')),
     add constraint organizations_establishment_check check (establishment in ('NATIONAL', 'PUBLIC', 'PRIVATE')),
+    add constraint organizations_school_unit_check check (school_unit in ('INSTITUTION', 'COLLEGE', 'GRADUATE_SCHOOL', 'DEPARTMENT')),
+    add constraint organizations_school_unit_details_check check (
+        school_unit is null or school_unit = 'INSTITUTION' or num_nonnulls(school_kind, establishment, has_medical_school) = 0),
     -- 학교 세부는 학교에만 둔다(kind가 null이어도 막게 is not distinct from)
     add constraint organizations_school_check check (
-        kind is not distinct from 'SCHOOL' or num_nonnulls(school_kind, establishment, has_medical_school) = 0),
+        kind is not distinct from 'SCHOOL' or num_nonnulls(school_kind, establishment, has_medical_school, school_unit) = 0),
     add constraint organizations_homepage_domain_check check (
         homepage_domain ~ '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$'),
     add constraint organizations_coordinates_check check (

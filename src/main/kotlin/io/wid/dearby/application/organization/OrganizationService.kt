@@ -292,7 +292,7 @@ class OrganizationService(
     }
 
     private fun view(organization: Organization, ancestors: List<Organization>) =
-        OrganizationView(organization, organization.displayLogoUrl(ancestors))
+        OrganizationView(organization, organization.displayLogoUrl(ancestors), ancestors.map { it.name })
 
     // 최상위부터 새 상위 조직까지(Organization.moveUnder가 순환과 확인 여부를 본다). 없는 상위 조직이면 빈 목록이고 저장할 때 외래 키가 400으로 막는다
     private fun parentPath(parentId: OrganizationId?): List<Organization> =

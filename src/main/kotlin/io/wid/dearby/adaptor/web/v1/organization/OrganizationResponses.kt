@@ -54,7 +54,8 @@ data class OrganizationResponse(
 
 // 목록·상위·하위 조직 요약: 썸네일(로고, 없으면 색 바탕 첫 글자)과 이름. 그 조직 화면은 id로 연다.
 // logoUrl은 상세처럼 상위 조직의 로고를 이어 쓴 값일 수 있다(보여 주기만 하므로 logoInherited는 싣지 않는다).
-// kind · homepageDomain(#176)은 썸네일용이다: 로고가 없으면 클라이언트가 도메인으로 회사 로고(Brandfetch)를, 그것도 없으면 종류 아이콘을 그린다
+// kind · homepageDomain(#176)은 썸네일용이다: 로고가 없으면 클라이언트가 도메인으로 회사 로고(Brandfetch)를, 그것도 없으면 종류 아이콘을 그린다.
+// ancestorNames(#176)는 최상위부터 바로 위 상위 조직까지의 이름이다(목록 · 검색의 "서울대학교 › 공과대학 › 컴퓨터공학부")
 data class OrganizationSummaryResponse(
     val id: UUID,
     val name: String,
@@ -63,6 +64,7 @@ data class OrganizationSummaryResponse(
     val initial: String,
     val kind: String?,
     val homepageDomain: String?,
+    val ancestorNames: List<String>,
 ) {
     companion object {
         fun from(organizationView: OrganizationView) = with(organizationView) {
@@ -74,6 +76,7 @@ data class OrganizationSummaryResponse(
                 organization.initial,
                 organization.attributes.kind?.name,
                 organization.attributes.homepageDomain,
+                ancestorNames,
             )
         }
     }

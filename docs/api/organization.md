@@ -41,11 +41,14 @@
 
 ### 학교 세부
 
-`{"kind": 세부 종류, "establishment": 설립 구분, "hasMedicalSchool": 의학 계열 있음}`, 칸마다 null이어도 된다. 셋 다 비우면(`{}`) 학교 세부 없음(null)으로 저장한다.
+`{"kind": 세부 종류, "establishment": 설립 구분, "hasMedicalSchool": 의학 계열 있음, "unit": 단위}`, 칸마다 null이어도 된다. 모두 비우면(`{}`) 학교 세부 없음(null)으로 저장한다.
 
 - `kind`: `ELEMENTARY`(초) · `MIDDLE`(중) · `HIGH`(고) · `SPECIAL`(특수) · `UNIVERSITY`(대학교: 일반 · 산업 · 교육 · 기술 · 방송통신 대학) · `JUNIOR_COLLEGE`(전문대학. "2년제"가 아니다, 수업 연한은 학과 속성) · `CYBER_UNIVERSITY`(사이버대학) · `GRADUATE_SCHOOL`(대학원대학) · `SCIENCE_TECH_INSTITUTE`(과학기술원: KAIST · GIST · DGIST · UNIST · KENTECH) · `MILITARY_POLICE_ACADEMY`(군 · 경찰 대학) · `OTHER`(기타)
 - `establishment`: `NATIONAL`(국립) · `PUBLIC`(공립) · `PRIVATE`(사립)
 - `hasMedicalSchool`: 의학 계열(대학알리미 표준분류 대계열 "의약")이 있는지의 꼬리표
+- `unit`: 학교 안의 단위. `INSTITUTION`(학교 본체) · `COLLEGE`(단과대학) · `GRADUATE_SCHOOL`(대학원) · `DEPARTMENT`(학과 · 학부). null은 모름이고 기존 학교는 본체로 본다. 단과대학 · 대학원 · 학과는 학교의 하위 조직(`parentId`)이다: 학교 › 단과대학 › 학과 · 학부, 학교 › 대학원(2026-11-11 사용자 요청). 단과대학을 모르는 학과는 학교 바로 아래에 둔다.
+- `kind`·`establishment`·`hasMedicalSchool`은 학교 본체(`unit`이 `INSTITUTION`이거나 null)에만 둔다. 다른 단위에 보내면 400. 학교의 `hasMedicalSchool`은 그 학교 학과의 표준분류 대계열에 "의약"이 있는지로 가져오기가 정한다.
+- 하위 단위는 학교의 로고를 이어 쓴다(위 "로고 이어 쓰기"와 같은 규칙).
 - 종류가 `SCHOOL`이 아닌 조직에 보내면 400. 고치기에서 종류를 학교 밖으로 바꾸며 `school`을 보내지 않으면 학교 세부를 함께 비운다.
 
 ### 식별 번호
@@ -191,7 +194,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 - `ancestors`는 상위 조직 사슬이다. 프로그램 응답의 `organization.ancestors`도 같은 사슬이다([프로그램 API](program.md), #97). 최상위가 맨 앞이고 마지막이 바로 위 상위 조직이며, 최상위 조직이면 빈 목록이다. ⑦의 경로 줄(삼성 › 삼성전자)은 `ancestors` 뒤에 이 조직을 붙인 순서이고, ⑥의 드롭다운(이 조직부터 위로)은 그 반대 순서다.
 - 하위 조직은 싣지 않는다. ⑦의 하위 조직 칸은 `GET /v1/organizations/{id}/children`으로 쪽을 나눠 받는다(2026-11-09 사용자 결정, #29).
-- 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`에 썸네일 칸 `kind`·`homepageDomain`(#176)만 싣는다.
+- 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`에 썸네일 칸 `kind`·`homepageDomain`과 상위 이름 사슬 `ancestorNames`(#176)만 싣는다. `ancestorNames`는 최상위부터 바로 위 상위 조직까지의 이름이고(최상위면 빈 목록) 목록 · 검색에서 "서울대학교 › 공과대학 › 컴퓨터공학부"처럼 이름 앞에 붙여 그린다. 같은 이름의 학과가 여러 학교에 있어 이름만으로는 고를 수 없기 때문이다.
 - `kind`부터의 칸(#176)은 `verified` 뒤에 더했다. 비어 있으면 null이나 빈 목록이다. `identifiers`·`designations`는 조직 상세(조회 · 만들기 · 고치기 · 확인)에만 있고 요약 · 프로그램 응답에는 없다.
 - `verified`(#139)는 확인 여부이고 `ancestors` 뒤에 더했다. 공개 조회에서는 늘 `true`이고 `false`는 관리자만 본다(위 "미확인 조직").
 - `logoUrl`은 보여 줄 로고이고 `logoInherited`는 그것이 상위 조직의 로고인지다(위 "로고 이어 쓰기"). 예시의 삼성전자는 저장한 로고가 없어 삼성의 로고를 보여 준다.
@@ -199,10 +202,10 @@ API만 있고 화면은 뒤로 미뤘다.
 ### GET /v1/organizations
 
 - 확인된 조직만 준다(미확인 조직은 `verified=false`로 관리자만, 위 "미확인 조직").
-- 이름 순이다: 한글 가나다순, 그다음 영문 ABC순. 이름이 같으면 id 순이라 쪽을 넘겨도 겹치거나 빠지지 않는다.
+- 이름 순이다: 한글 가나다순, 그다음 영문 ABC순. 이름이 같으면 id 순이라 쪽을 넘겨도 겹치거나 빠지지 않는다. 다만 학교 안의 단위(단과대학 · 대학원 · 학과)는 그 밖의 조직 뒤에 따로 이름 순으로 온다(#176: 학과가 2만 곳 안팎이라 학교 · 회사를 덮지 않게).
 - `page`는 0부터(기본 0), `size`는 1~100(기본 20)이다. 범위 밖이거나 숫자가 아니면 400, 마지막 쪽을 넘긴 `page`는 빈 `items`다.
 - `totalCount`는 쪽과 관계없는 전체 조직 수다(확인된 조직만 센다).
-- `q`는 이름 검색이다(#176): 이름에 그 글자가 든 조직만 주고(대소문자 무시, `%`·`_`도 글자 그대로) 이름이 그 글자로 시작하는 조직을 앞에, 그 안은 위의 이름 순이다. 앞뒤 공백을 지우고 한글은 조합형으로 맞추며 비면 검색하지 않는다. 100자를 넘으면 400. `totalCount`도 맞는 조직만 센다. 공개 목록은 지금처럼 확인된 조직만이고 운영자는 `verified=false`와 함께 써 미확인 조직을 찾는다.
+- `q`는 이름 검색이다(#176): 이름에 그 글자가 든 조직만 주고(대소문자 무시, `%`·`_`도 글자 그대로) 이름이 그 글자로 시작하는 조직을 앞에 두고, 그 안에서 위처럼 학교 안의 단위를 뒤에 둔 이름 순이다. 앞뒤 공백을 지우고 한글은 조합형으로 맞추며 비면 검색하지 않는다. 100자를 넘으면 400. `totalCount`도 맞는 조직만 센다. 공개 목록은 지금처럼 확인된 조직만이고 운영자는 `verified=false`와 함께 써 미확인 조직을 찾는다.
 
 ### GET /v1/organizations/{id}
 
@@ -249,7 +252,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 ## 저장
 
-`organizations`(V3, V8, V28, V37): `id`, `name`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`, `verified`(V28, 기존 행은 `true`), V37의 `kind`·`school_kind`·`establishment`·`has_medical_school`·`homepage_domain`·`road_address`·`lot_address`·`latitude`·`longitude`(모두 비어도 된다, 아래), `created_by`(V28, 만든 사람. 기존 행은 null이고 운영자 · 사용자가 만들 때 넣는다. 어느 응답에도 싣지 않는다. 탈퇴 30일 뒤 파기 작업과 계정 행 삭제 때 비운다). 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)와 `description`은 V8에서 지웠다(description은 시안에 없는 칸).
+`organizations`(V3, V8, V28, V37): `id`, `name`, `parent_id`(같은 표를 가리키는 외래 키, 자기 자신은 안 된다), `logo_url`, `brand_color`, `initial`, `created_at`, `verified`(V28, 기존 행은 `true`), V37의 `kind`·`school_kind`·`establishment`·`has_medical_school`·`school_unit`·`homepage_domain`·`road_address`·`lot_address`·`latitude`·`longitude`(모두 비어도 된다, 아래), `created_by`(V28, 만든 사람. 기존 행은 null이고 운영자 · 사용자가 만들 때 넣는다. 어느 응답에도 싣지 않는다. 탈퇴 30일 뒤 파기 작업과 계정 행 삭제 때 비운다). 색·첫 글자의 형식은 DB check로도 막는다. V3의 `slug`(유일 키·형식 check 포함)와 `description`은 V8에서 지웠다(description은 시안에 없는 칸).
 
 - 미확인 이름 유일 색인 `organizations_unverified_name_key`는 `lower(name)`(정렬 `"C"`)에 `where not verified`를 건 부분 색인이다. 사용자가 이름으로 더할 때 `on conflict do nothing`으로 넣고 그 행을 읽는다. `verified`의 기본값 `true`는 남겨 두었다: 옛 서버로 되돌려도 운영자의 조직 만들기가 실패하지 않게 하려는 것이고, 지금 서버는 늘 값을 넣는다.
 - 현직업(`profile_current_jobs`)이 조직별 직업(`organization_jobs`, 조직을 지우면 cascade)을 가리켜 고른 사람이 있는 조직은 지울 수 없다. 합치기에서 조직별 직업을 옮기는 일은 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현한다(조직은 profile을 모른다).

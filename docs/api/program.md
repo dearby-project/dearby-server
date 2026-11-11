@@ -210,7 +210,7 @@
 * `host` · `visibility` · `hiddenAt` · `recommendedFor` · `goodToKnow` · `takeaways`(#117)는 끝에 더했다. 사용자가 연 프로그램은 `organization`이 null이다(위 "여는 쪽(host)").
 * `tags`는 붙인 순서다.
 * `organization.logoUrl`은 조직 API처럼 보여 줄 로고다(그 조직의 로고, 없으면 가장 가까운 상위 조직의 로고).
-* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약(다섯 칸과 #176의 `kind`·`homepageDomain`)이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
+* `organization.ancestors`는 [조직 API](organization.md)의 조직 응답과 같은 상위 조직 사슬이다: 최상위가 맨 앞, 마지막이 바로 위 상위 조직, 최상위 조직이면 빈 목록. 항목은 조직 요약(다섯 칸과 #176의 `kind`·`homepageDomain`·`ancestorNames`)이고 각자 보여 줄 로고를 싣는다. ⑥의 드롭다운(이 조직부터 위로)은 `organization` 뒤에 `ancestors`를 거꾸로 붙인 순서라 조직 조회를 따로 부르지 않는다.
 
 ### 활동 개수
 
