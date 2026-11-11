@@ -29,3 +29,6 @@ data class OrganizationRequest(
 
     fun toDraft() = OrganizationDraft(name, parentId, logoUrl, brandColor, initial, logoUploadId)
 }
+
+// 확인하기 본문(PATCH /v1/organizations/{id}, #139). 확인을 되돌리지 않으므로 true만 받는다(false는 400, 빠짐은 읽을 수 없는 본문 400)
+data class OrganizationVerifyRequest(val verified: Boolean)

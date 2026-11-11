@@ -8,7 +8,8 @@ import java.util.UUID
 // 조직 하나(조회·만들기·고치기 응답). ancestors는 최상위부터 바로 위 상위 조직까지라 경로 줄(삼성 › 삼성전자)은 ancestors 뒤에
 // 이 조직을 붙이면 되고, 마지막이 바로 위 상위 조직이다. 하위 조직은 싣지 않는다(GET /v1/organizations/{id}/children).
 // logoUrl은 보여 줄 로고이고 logoInherited가 true면 상위 조직의 로고다(이 조직에 저장한 로고는 없다). 고치기는 전체 바꾸기라
-// 이때 logoUrl을 그대로 보내면 상위 로고가 이 조직의 로고로 저장된다
+// 이때 logoUrl을 그대로 보내면 상위 로고가 이 조직의 로고로 저장된다. verified는 확인 여부다(#139, 공개 조회에서는 늘 true이고
+// false는 관리자만 본다). 칸은 ancestors 뒤에 더했다
 data class OrganizationResponse(
     val id: UUID,
     val name: String,
@@ -17,6 +18,7 @@ data class OrganizationResponse(
     val brandColor: String?,
     val initial: String,
     val ancestors: List<OrganizationSummaryResponse>,
+    val verified: Boolean,
 ) {
     companion object {
         // logoUrl·logoInherited는 OrganizationView의 값이다(organization.logoUrl은 저장한 로고)
@@ -29,6 +31,7 @@ data class OrganizationResponse(
                 brandColor = organization.brandColor,
                 initial = organization.initial,
                 ancestors = organizationDetail.ancestors.map(OrganizationSummaryResponse::from),
+                verified = organization.verified,
             )
         }
     }

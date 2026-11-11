@@ -2,17 +2,26 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProfileContactsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProfilesRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_JOBS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_CONTACTS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_CURRENT_JOBS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_DESIRED_JOBS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_LINKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_SOCIAL_LINKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USER_IDENTITIES
+import io.wid.dearby.application.organization.required.OrganizationJobTransfer
 import io.wid.dearby.application.profile.required.ProfileRepository
 import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.profile.Contact
 import io.wid.dearby.domain.profile.ContactType
+import io.wid.dearby.domain.profile.CurrentJob
+import io.wid.dearby.domain.profile.EmploymentStatus
 import io.wid.dearby.domain.profile.HandleProblem
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.profile.ProfileErrors
@@ -30,13 +39,19 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
+import java.util.UUID
 
 // 프로필 집합(profiles와 소셜 링크 profile_social_links·링크 profile_links·연락처 profile_contacts). 고칠 때 프로필 행을 바꾸고
 // 소셜 링크·링크·연락처는 지우고 다시 넣는다(몇 줄 안 된다). 고치기는 모두 findForUpdate로 프로필 행을 잠근 뒤라 같은 프로필의 저장이 섞이지 않는다.
 // 디스코드 연락처는 연결된 디스코드 계정(user_identities, 읽기만)의 사용자 이름이고 profile_contacts에는 공개 여부만 둔다(#49).
-// 탈퇴한 계정의 프로필과 내용을 파기한 프로필은 찾지 않는다(LIVE, #22). 핸들 사용 중 확인만 그 행도 본다
+// 탈퇴한 계정의 프로필과 내용을 파기한 프로필은 찾지 않는다(LIVE, #22). 핸들 사용 중 확인만 그 행도 본다.
+// 직업(#139): 현직업(profile_current_jobs)은 조직별 직업(organization_jobs, 조직 × 직무 분류의 짝)을 가리키고 그 짝은 저장할 때 없으면
+// 만든다. 희망 직무(profile_desired_jobs)는 분류 id다. 현직업을 쓰기 전에 그 조직 행들을 공유 잠금으로 읽어(for share) 미확인 조직
+// 합치기(OrganizationJobTransfer, 조직 행을 for update로 잠근다)와 차례를 정한다. 합치기의 짝 옮기기도 조직별 직업을 만드는 이 저장소가 한다
 @Repository
-class JooqProfileRepository(private val dslContext: DSLContext) : ProfileRepository {
+class JooqProfileRepository(private val dslContext: DSLContext) :
+    ProfileRepository,
+    OrganizationJobTransfer {
 
     override fun find(userId: UserId): Profile? =
         dslContext.selectFrom(PROFILES).where(PROFILES.USER_ID.eq(userId), LIVE).fetchOne()?.let(::toProfile)
@@ -90,6 +105,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.eq(profile.userId)).execute()
         dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.eq(profile.userId)).execute()
+        dslContext.deleteFrom(PROFILE_CURRENT_JOBS).where(PROFILE_CURRENT_JOBS.USER_ID.eq(profile.userId)).execute()
+        dslContext.deleteFrom(PROFILE_DESIRED_JOBS).where(PROFILE_DESIRED_JOBS.USER_ID.eq(profile.userId)).execute()
         insertItems(profile)
     }
 
@@ -104,9 +121,12 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.`in`(targets)).execute()
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.`in`(targets)).execute()
         dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.`in`(targets)).execute()
+        dslContext.deleteFrom(PROFILE_CURRENT_JOBS).where(PROFILE_CURRENT_JOBS.USER_ID.`in`(targets)).execute()
+        dslContext.deleteFrom(PROFILE_DESIRED_JOBS).where(PROFILE_DESIRED_JOBS.USER_ID.`in`(targets)).execute()
         return dslContext.update(PROFILES)
             .setNull(PROFILES.NAME)
             .setNull(PROFILES.JOB)
+            .setNull(PROFILES.EMPLOYMENT_STATUS)
             .setNull(PROFILES.BIO)
             .set(PROFILES.JOB_PUBLIC, false)
             .set(PROFILES.BIO_PUBLIC, false)
@@ -116,11 +136,45 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .execute()
     }
 
-    // 만들기·고치기가 함께 쓰는 프로필 행 값(사용자 id·시각 밖의 모든 칸)
+    // source의 짝(s)과 같은 분류(분류 없음끼리 포함)의 target 짝(t)이 있는 경우를 먼저 정리하고 나머지 짝은 target으로 옮긴다.
+    // 순서: 둘 다 고른 사람의 source 쪽 현직업 지우기 → 남은 현직업을 t로 → s 지우기 → 나머지 s를 target으로
+    override fun transfer(sourceId: OrganizationId, targetId: OrganizationId) {
+        val s = ORGANIZATION_JOBS.`as`("s")
+        val t = ORGANIZATION_JOBS.`as`("t")
+        val twins = s.ORGANIZATION_ID.eq(sourceId)
+            .and(t.ORGANIZATION_ID.eq(targetId))
+            .and(t.JOB_CATEGORY_ID.isNotDistinctFrom(s.JOB_CATEGORY_ID))
+        val current = PROFILE_CURRENT_JOBS
+        val other = PROFILE_CURRENT_JOBS.`as`("other")
+        dslContext.deleteFrom(current)
+            .using(s, t)
+            .where(
+                current.ORGANIZATION_JOB_ID.eq(s.ID),
+                twins,
+                DSL.exists(
+                    DSL.selectOne().from(
+                        other,
+                    ).where(other.USER_ID.eq(current.USER_ID), other.ORGANIZATION_JOB_ID.eq(t.ID)),
+                ),
+            )
+            .execute()
+        dslContext.update(current)
+            .set(current.ORGANIZATION_JOB_ID, t.ID)
+            .from(s, t)
+            .where(current.ORGANIZATION_JOB_ID.eq(s.ID), twins)
+            .execute()
+        dslContext.deleteFrom(s).using(t).where(twins).execute()
+        dslContext.update(ORGANIZATION_JOBS)
+            .set(ORGANIZATION_JOBS.ORGANIZATION_ID, targetId)
+            .where(ORGANIZATION_JOBS.ORGANIZATION_ID.eq(sourceId))
+            .execute()
+    }
+
+    // 만들기·고치기가 함께 쓰는 프로필 행 값(사용자 id·시각 밖의 모든 칸). 자유 글 직업(job)은 쓰지 않는다(V28이 비웠다, #139)
     private fun values(profile: Profile): Map<Field<*>, Any?> = mapOf(
         PROFILES.HANDLE to profile.handle,
         PROFILES.NAME to profile.name,
-        PROFILES.JOB to profile.job,
+        PROFILES.EMPLOYMENT_STATUS to profile.employmentStatus?.name,
         PROFILES.JOB_PUBLIC to profile.jobPublic,
         PROFILES.BIO to profile.bio,
         PROFILES.BIO_PUBLIC to profile.bioPublic,
@@ -128,8 +182,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
     )
 
     // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께), 링크(넣은 순서가 position, 0부터),
-    // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다)
+    // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다), 현직업(고른 순서가 position), 희망 직무(고른 순서)
     private fun insertItems(profile: Profile) {
+        insertJobs(profile)
         profile.socialLinks.forEach {
             val pageUrl = it.type.kind == SocialLinkKind.PAGE_URL
             dslContext.insertInto(PROFILE_SOCIAL_LINKS)
@@ -161,6 +216,50 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
         }
     }
 
+    // 현직업의 조직 행을 공유 잠금으로 읽어 합치기·지우기와 차례를 정하고(없으면 그 사이 합쳐지거나 지워진 것이라 400), 조직별 직업을
+    // 찾거나 만든 뒤(on conflict do nothing) 현직업을 넣는다
+    private fun insertJobs(profile: Profile) {
+        val organizationIds = profile.currentJobs.map { it.organizationId }.distinct()
+        if (organizationIds.isNotEmpty()) {
+            val locked = dslContext.select(ORGANIZATIONS.ID).from(ORGANIZATIONS)
+                .where(ORGANIZATIONS.ID.`in`(organizationIds))
+                .forShare()
+                .fetch(ORGANIZATIONS.ID)
+            if (locked.size != organizationIds.size) {
+                throw InvalidInputException("조직을 찾을 수 없습니다", "Organization vanished in $organizationIds")
+            }
+        }
+        profile.currentJobs.forEachIndexed { position, job ->
+            dslContext.insertInto(PROFILE_CURRENT_JOBS)
+                .set(PROFILE_CURRENT_JOBS.USER_ID, profile.userId)
+                .set(PROFILE_CURRENT_JOBS.POSITION, position)
+                .set(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID, organizationJobId(job))
+                .execute()
+        }
+        profile.desiredJobs.forEachIndexed { position, jobCategoryId ->
+            dslContext.insertInto(PROFILE_DESIRED_JOBS)
+                .set(PROFILE_DESIRED_JOBS.USER_ID, profile.userId)
+                .set(PROFILE_DESIRED_JOBS.POSITION, position)
+                .set(PROFILE_DESIRED_JOBS.JOB_CATEGORY_ID, jobCategoryId)
+                .execute()
+        }
+    }
+
+    // 조직별 직업(조직 × 분류의 짝) id. 없으면 만든다. 짝의 유일 키(분류 없음끼리도 같다고 본다) 충돌은 이미 있는 것이라 넣지 않는다
+    private fun organizationJobId(job: CurrentJob): UUID {
+        val pair = ORGANIZATION_JOBS.ORGANIZATION_ID.eq(job.organizationId)
+            .and(ORGANIZATION_JOBS.JOB_CATEGORY_ID.isNotDistinctFrom(job.jobCategoryId))
+        dslContext.insertInto(ORGANIZATION_JOBS)
+            .set(ORGANIZATION_JOBS.ID, UUID.randomUUID())
+            .set(ORGANIZATION_JOBS.ORGANIZATION_ID, job.organizationId)
+            .set(ORGANIZATION_JOBS.JOB_CATEGORY_ID, job.jobCategoryId)
+            .onConflictDoNothing()
+            .execute()
+        return dslContext.select(
+            ORGANIZATION_JOBS.ID,
+        ).from(ORGANIZATION_JOBS).where(pair).fetchSingle(ORGANIZATION_JOBS.ID)!!
+    }
+
     private fun toProfile(record: ProfilesRecord): Profile {
         val userId = record.userId!!
         val socialLinks = dslContext.selectFrom(PROFILE_SOCIAL_LINKS)
@@ -184,11 +283,24 @@ class JooqProfileRepository(private val dslContext: DSLContext) : ProfileReposit
             .associateBy { ContactType.valueOf(it.type!!) }
         val enteredContacts = storedContacts.filterKeys { !it.connected }
             .map { (type, row) -> Contact(type, row.value!!, row.isPublic!!, externalId = null) }
+        val currentJobs = dslContext.select(ORGANIZATION_JOBS.ORGANIZATION_ID, ORGANIZATION_JOBS.JOB_CATEGORY_ID)
+            .from(PROFILE_CURRENT_JOBS)
+            .join(ORGANIZATION_JOBS).on(ORGANIZATION_JOBS.ID.eq(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID))
+            .where(PROFILE_CURRENT_JOBS.USER_ID.eq(userId))
+            .orderBy(PROFILE_CURRENT_JOBS.POSITION)
+            .fetch { CurrentJob(it.value1()!!, it.value2()) }
+        val desiredJobs = dslContext.select(PROFILE_DESIRED_JOBS.JOB_CATEGORY_ID)
+            .from(PROFILE_DESIRED_JOBS)
+            .where(PROFILE_DESIRED_JOBS.USER_ID.eq(userId))
+            .orderBy(PROFILE_DESIRED_JOBS.POSITION)
+            .fetch { it.value1()!! }
         return Profile(
             userId = userId,
             handle = record.handle!!,
             name = record.name!!,
-            job = record.job,
+            employmentStatus = record.employmentStatus?.let(EmploymentStatus::valueOf),
+            currentJobs = currentJobs,
+            desiredJobs = desiredJobs,
             jobPublic = record.jobPublic!!,
             bio = record.bio,
             bioPublic = record.bioPublic!!,

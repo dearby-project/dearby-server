@@ -1,11 +1,13 @@
 package io.wid.dearby.application.organization
 
+import io.wid.dearby.application.organization.required.OrganizationJobTransfer
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.application.upload.AttachedFile
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
@@ -13,13 +15,17 @@ import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-// 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기. 다른 도메인(user·profile·project)을 참조하지 않는다.
+// 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기·확인·합치기, 사용자가 이름으로 더하는 미확인 조직(#139).
+// 다른 도메인(user·profile·project)을 참조하지 않는다(profile이 이 서비스를 한 방향으로 부른다).
+// 미확인 조직은 공개 조회(get·list·children)에 나오지 않는다(findDetails는 확인 여부를 담아 주고 부르는 쪽이 거른다). 상위 조직은 확인된 조직만이고(Organization.moveUnder) 프로그램은
+// 확인된 조직에만 붙으므로(ProgramService) 상위 조직 사슬과 프로그램 응답에도 미확인 조직이 들어가지 않는다.
 // 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
 // 상위 조직은 여러 단계일 수 있다. 하위 조직이 있는 조직의 삭제는 DB 외래 키가 막는다(저장소가 409로 바꾼다).
 // 조회 결과의 로고는 보여 줄 로고다: 위쪽 조직들을 한 번에 읽어 넘기면 Organization.displayLogoUrl이 정한다.
@@ -28,30 +34,26 @@ import java.util.UUID
 @Service
 class OrganizationService(
     private val organizationRepository: OrganizationRepository,
+    private val organizationJobTransfer: OrganizationJobTransfer,
     private val uploadService: UploadService,
 ) {
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
-     * id로 찾은 조직과 상위 조직 사슬.
-     * @throws NotFoundException 없는 조직일 때
+     * id로 찾은 조직과 상위 조직 사슬. 미확인 조직은 includeUnverified(운영자)일 때만 찾는다.
+     * @throws NotFoundException 없는 조직일 때, 미확인 조직인데 includeUnverified가 아닐 때
      */
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
-    fun get(id: OrganizationId): OrganizationDetail {
+    fun get(id: OrganizationId, includeUnverified: Boolean = false): OrganizationDetail {
         val rows = withAncestors(listOf(id))
-        return detail(rows[id] ?: throw notFound(id), rows)
+        val organization = rows[id]?.takeIf { it.verified || includeUnverified } ?: throw notFound(id)
+        return detail(organization, rows)
     }
 
-    // ids 가운데 있는 조직을 보여 줄 로고와 함께 id로 찾게 둔다(조직에 딸린 것을 가진 도메인이 조직 요약을 채울 때 쓴다).
-    // 위쪽 조직까지 한 번에 읽는다. 없는 id는 빠진다
-    @Transactional(readOnly = true)
-    fun find(ids: Collection<OrganizationId>): Map<OrganizationId, OrganizationView> {
-        if (ids.isEmpty()) return emptyMap()
-        val rows = withAncestors(ids)
-        return ids.mapNotNull(rows::get).associate { it.id to view(it, pathUpFrom(it.parentId, rows)) }
-    }
-
-    // find와 같고 상위 조직 사슬(최상위부터, 각자 보여 줄 로고)까지 담는다(프로그램 요약의 organization.ancestors, #97)
+    // ids 가운데 있는 조직(확인 여부와 관계없이)과 상위 조직 사슬(최상위부터, 각자 보여 줄 로고). 프로그램 요약의 organization.ancestors(#97,
+    // 프로그램은 확인된 조직에만 붙는다)와 프로필의 현직업(#139, 미확인 조직도 확인 여부와 함께 보인다)이 쓴다
     @Transactional(readOnly = true)
     fun findDetails(ids: Collection<OrganizationId>): Map<OrganizationId, OrganizationDetail> {
         if (ids.isEmpty()) return emptyMap()
@@ -65,28 +67,30 @@ class OrganizationService(
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true)
-    fun list(page: Int, size: Int): OrganizationPage {
-        val organizations = organizationRepository.findPage(offsetOf(page, size), size)
-        return OrganizationPage(views(organizations), organizationRepository.count())
+    fun list(page: Int, size: Int, verified: Boolean = true): OrganizationPage {
+        val organizations = organizationRepository.findPage(verified, offsetOf(page, size), size)
+        return OrganizationPage(views(organizations), organizationRepository.count(verified))
     }
 
     /**
-     * 바로 아래 하위 조직의 이름 순 목록 한 쪽(page는 0부터)과 전체 하위 조직 수.
+     * 바로 아래 확인된 하위 조직의 이름 순 목록 한 쪽(page는 0부터)과 전체 하위 조직 수.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
-     * @throws NotFoundException 없는 조직일 때
+     * @throws NotFoundException 없는 조직이나 미확인 조직일 때
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true)
     fun children(id: OrganizationId, page: Int, size: Int): OrganizationPage {
         val offset = offsetOf(page, size)
-        if (organizationRepository.findById(id) == null) throw notFound(id)
+        if (organizationRepository.findById(id)?.verified != true) throw notFound(id)
         val children = organizationRepository.findChildren(id, offset, size)
         return OrganizationPage(views(children), organizationRepository.countChildren(id))
     }
 
     /**
-     * 조직을 만든다. id와 만든 시각은 서버가 정한다. logoUploadId가 있으면 그 로고(ORGANIZATION_LOGO, userId가 올린 것만)를 붙인다.
-     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
+     * 조직을 만든다(확인됨). id와 만든 시각은 서버가 정하고 만든 사람은 userId(관리자)다. logoUploadId가 있으면 그 로고
+     * (ORGANIZATION_LOGO, userId가 올린 것만)를 붙인다.
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때,
+     * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
      * @throws ServiceUnavailableException 로고를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
@@ -94,9 +98,10 @@ class OrganizationService(
     fun create(userId: UserId, organizationDraft: OrganizationDraft): OrganizationDetail =
         uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
             val organization = with(organizationDraft) {
-                Organization.create(UUID.randomUUID(), name, parentId, logoUrl(attached), brandColor, initial)
+                Organization.create(UUID.randomUUID(), name, null, logoUrl(attached), brandColor, initial)
+                    .moveUnder(parentId, parentPath(parentId))
             }
-            organizationRepository.create(organization, OffsetDateTime.now(ZoneOffset.UTC))
+            organizationRepository.create(organization, now(), userId)
             detail(organization)
         }
 
@@ -106,7 +111,7 @@ class OrganizationService(
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다. logoUploadId가 있으면 그 로고를 붙인다(만들기와 같다).
      * 바뀐 옛 로고의 공개 파일은 저장소에 남는다(삭제 권한이 없다).
      * @throws NotFoundException 없는 조직일 때
-     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없을 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
+     * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
      * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
      * @throws ServiceUnavailableException 로고를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
@@ -121,11 +126,8 @@ class OrganizationService(
         uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
             if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
             val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
-            val parentPath = organizationDraft.parentId?.let {
-                pathUpFrom(it, withAncestors(listOf(it)))
-            }.orEmpty().map { it.id }
             val organization = with(organizationDraft) {
-                current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath)
+                current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath(parentId))
             }
             organizationRepository.update(organization)
             detail(organization)
@@ -134,13 +136,63 @@ class OrganizationService(
     /**
      * 조직을 지운다.
      * @throws NotFoundException 없는 조직일 때
-     * @throws ConflictException 하위 조직이 있을 때(HAS_CHILDREN)
+     * @throws ConflictException 하위 조직이 있을 때(HAS_CHILDREN), 프로그램이 있을 때(HAS_PROGRAMS),
+     * 현직업으로 고른 사람이 있을 때(HAS_CURRENT_JOBS)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: OrganizationId) {
         if (!organizationRepository.delete(id)) throw notFound(id)
     }
+
+    /**
+     * 운영자가 조직을 확인한다(#139). 그때부터 공개 조회에 나오고 상위 조직이 되거나 프로그램을 붙일 수 있다. 이미 확인됐으면 그대로다.
+     * @throws NotFoundException 없는 조직일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun verify(id: OrganizationId): OrganizationDetail {
+        val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
+        val organization = current.verify()
+        if (organization != current) organizationRepository.update(organization)
+        return detail(organization)
+    }
+
+    /**
+     * 미확인 조직 sourceId를 targetId에 합친다(#139): 조직별 직업을 옮기고(현직업은 target의 조직으로 보인다) source를 지운다.
+     * 둘 다 잠그고 읽는다. 같은 이름의 미확인 조직이 여러 개 생긴 경우(오타·다른 표기)를 운영자가 정리한다.
+     * @throws NotFoundException source가 없을 때
+     * @throws InvalidInputException target이 없을 때, source가 확인된 조직일 때, 같은 조직일 때
+     */
+    @Throws(NotFoundException::class, InvalidInputException::class)
+    @Transactional
+    fun merge(sourceId: OrganizationId, targetId: OrganizationId) {
+        val source = organizationRepository.findForUpdate(sourceId) ?: throw notFound(sourceId)
+        val target = organizationRepository.findForUpdate(targetId)
+            ?: throw InvalidInputException("합칠 조직을 찾을 수 없습니다", "Merge target not found: $targetId")
+        source.requireMergeableInto(target)
+        organizationJobTransfer.transfer(sourceId, targetId)
+        check(organizationRepository.delete(sourceId)) { "Merge source vanished: $sourceId" }
+    }
+
+    // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정이 만든 조직의 만든 사람을 비운다. 사용자가 더한 미확인 조직은 다른 사람이 고르고
+    // 있을 수 있어 지우지 않는다(#139)
+    @Transactional
+    fun forgetWithdrawnCreators(at: OffsetDateTime) {
+        val forgotten = organizationRepository.forgetCreatorsWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT)
+        log.info("Retention organizations: forgot creators of {} organizations", forgotten)
+    }
+
+    /**
+     * 사용자가 현직업을 고르며 이름으로 더하는 조직(#139). 같은 이름(대소문자 · 앞뒤 공백 무시)의 미확인 조직이 있으면 그것을 다시 쓰고,
+     * 없으면 미확인 조직을 만든다(만든 사람 userId). 부르는 쪽의 트랜잭션 안에서 만들어 그쪽이 실패하면 함께 되돌린다.
+     * 확인된 조직은 이름으로 찾지 않는다(이름이 같은 확인된 조직이 여럿일 수 있다): 화면이 목록에서 고르게 한다.
+     * @throws InvalidInputException 이름이 비었거나 100자를 넘거나 줄바꿈이 있을 때
+     */
+    @Throws(InvalidInputException::class)
+    @Transactional
+    fun findOrAddUnverified(name: String, userId: UserId): OrganizationId =
+        organizationRepository.findOrCreateUnverified(Organization.unverified(UUID.randomUUID(), name), now(), userId)
 
     // 만들기·고치기 결과: 이 조직은 손에 있으니 그 위쪽만 읽는다
     private fun detail(organization: Organization) =
@@ -163,6 +215,12 @@ class OrganizationService(
 
     private fun view(organization: Organization, ancestors: List<Organization>) =
         OrganizationView(organization, organization.displayLogoUrl(ancestors))
+
+    // 최상위부터 새 상위 조직까지(Organization.moveUnder가 순환과 확인 여부를 본다). 없는 상위 조직이면 빈 목록이고 저장할 때 외래 키가 400으로 막는다
+    private fun parentPath(parentId: OrganizationId?): List<Organization> =
+        parentId?.let { pathUpFrom(it, withAncestors(listOf(it))) }.orEmpty()
+
+    private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     // ids 조직과 그 위쪽 조직들을 한 번에 읽어 id로 찾게 둔다
     private fun withAncestors(ids: Collection<OrganizationId>): Map<OrganizationId, Organization> =
