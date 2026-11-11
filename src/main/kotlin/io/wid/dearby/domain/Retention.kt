@@ -20,4 +20,7 @@ object Retention {
 
     // 지원팀 문의를 처리 표시(처리함·닫음)한 날부터 두는 기간(2026-11-10 사용자 결정, #75). 처리 전 문의는 지우지 않는다
     val INQUIRY: Period = Period.ofYears(1)
+
+    // 처리하지 않은 지원팀 문의를 접수한 날부터 두는 기간(2026-11-11 조율 세션 결정, #167)
+    val PENDING_INQUIRY: Period = Period.ofYears(3)
 }
