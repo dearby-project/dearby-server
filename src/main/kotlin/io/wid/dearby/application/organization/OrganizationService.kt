@@ -1,20 +1,25 @@
 package io.wid.dearby.application.organization
 
+import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.organization.required.OrganizationJobTransfer
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.application.upload.AttachedFile
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.authority.Permission
+import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
+import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -36,6 +41,7 @@ class OrganizationService(
     private val organizationRepository: OrganizationRepository,
     private val organizationJobTransfer: OrganizationJobTransfer,
     private val uploadService: UploadService,
+    private val authorityService: AuthorityService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -110,7 +116,9 @@ class OrganizationService(
      * 새 상위 조직의 위쪽 경로를 모아 넘기고, 순환인지는 Organization.moveUnder가 본다.
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다. logoUploadId가 있으면 그 로고를 붙인다(만들기와 같다).
      * 바꾸거나 뗀 옛 로고의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 다른 곳이 같은 주소를 쓰면 남긴다).
+     * 운영자가 아니면 그 조직에서 organization.edit이 있어야 하고 상위 조직은 바꿀 수 없다(#136).
      * @throws NotFoundException 없는 조직일 때
+     * @throws ForbiddenException organization.edit이 없을 때, 운영자가 아닌데 상위 조직을 바꿀 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
      * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws UpstreamFailedException 로고를 붙이다 저장소 호출이 실패했을 때
@@ -118,15 +126,18 @@ class OrganizationService(
      */
     @Throws(
         NotFoundException::class,
+        ForbiddenException::class,
         InvalidInputException::class,
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun update(userId: UserId, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
+    fun update(user: User, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
+        authorityService.require(user, Permission.ORGANIZATION_EDIT, Scope.organization(id))
         var discarded = emptyList<String>()
-        val organizationDetail = uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
+        val organizationDetail = uploadService.attachAndSave(user.id, uploads(organizationDraft)) { attached ->
             if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
             val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
+            if (organizationDraft.parentId != current.parentId) authorityService.requireAdminToMove(user)
             val organization = with(organizationDraft) {
                 current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath(parentId))
             }

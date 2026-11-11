@@ -91,7 +91,8 @@
 
 * 기본 경로·JSON 이름·오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다(`BOOTCAMP`, `EVENT`).
 * 조회는 토큰 없이 부른다. 잘못됐거나 만료된 Bearer를 붙이면 조회도 401이다.
-* 만들기·고치기·지우기는 관리자(역할 ADMIN)만 한다. 토큰이 없으면 401(`WWW-Authenticate: Bearer`), ADMIN이 없는 토큰이면 403이다. 관리자 지정은 [조직 API](organization.md) "공통"과 같다.
+* 만들기·고치기·지우기는 관리자(역할 ADMIN)나 권한이 있는 사용자가 한다(#136, [권한 · 역할 API](role.md)): 만들기는 `organizationId` 조직(또는 상위 조직)에서 `program.create`, 고치기는 `program.edit`, 지우기는 개설자. 운영자가 아닌 사람이 만들면 그 프로그램의 개설자 역할을 받는다. 다른 조직으로 옮기는 고치기는 관리자만 한다(값이 바뀔 때만). 토큰이 없으면 401(`WWW-Authenticate: Bearer`), 권한이 없으면 403이다. 관리자 지정은 [조직 API](organization.md) "공통"과 같고 관리자의 동작은 그대로다.
+* 태그 만들기·고치기·지우기는 지금처럼 관리자만 한다.
 * 형식이 틀린 본문은 인가보다 먼저 확인하므로 토큰이 없어도 400이다. 형식이 맞는 본문이어야 401·403이 나온다. 없는 조직·태그, 겹친 태그, 같은 이름처럼 저장할 때 아는 것은 관리자 토큰이어야 나온다.
 
 ## 엔드포인트
@@ -101,9 +102,9 @@
 | GET /v1/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount}` |
 | GET /v1/programs/{id} | 없음 | 없음 | 200 프로그램 |
 | GET /v1/organizations/{id}/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
-| POST /v1/programs | ADMIN | 프로그램 본문 | 201 프로그램 |
-| PUT /v1/programs/{id} | ADMIN | 프로그램 본문 | 200 프로그램 |
-| DELETE /v1/programs/{id} | ADMIN | 없음 | 204 |
+| POST /v1/programs | ADMIN 또는 `program.create`(#136) | 프로그램 본문 | 201 프로그램 |
+| PUT /v1/programs/{id} | ADMIN 또는 `program.edit` | 프로그램 본문 | 200 프로그램 |
+| DELETE /v1/programs/{id} | ADMIN 또는 개설자 | 없음 | 204 |
 | GET /v1/tags?page=&size= | 없음 | 없음 | 200 `{items: [태그], totalCount}` |
 | POST /v1/tags | ADMIN | `{name}` | 201 태그 |
 | PUT /v1/tags/{id} | ADMIN | `{name}` | 200 태그 |
@@ -214,7 +215,7 @@
 | 400 | | 형식이 틀린 값(`detail`에 칸 이름, 이미지의 `url`과 `uploadId`를 함께 보내거나 둘 다 뺌 포함), 읽을 수 없는 본문(필수 칸이 빠진 본문, 모르는 `kind` 포함), 없는 조직이나 미확인 조직(`organizationId`), 없는 태그·겹친 태그(`tagIds`), 범위 밖 `page`·`size`, UUID가 아닌 `{id}`, 커버와 로고에 같은 업로드 id |
 | 400 | `UPLOAD_NOT_FOUND`·`UPLOAD_MISMATCH` | 커버·로고 업로드를 붙이지 못함([업로드 API](uploads.md) "붙이기 실패"). 다른 관리자가 올린 업로드도 `UPLOAD_NOT_FOUND`다 |
 | 401 | | 쓰기에 토큰이 없음·잘못됨·만료, 잘못되거나 만료된 Bearer(조회 포함) |
-| 403 | | ADMIN 역할이 없는 토큰으로 쓰기 |
+| 403 | | 권한이 없는 토큰으로 쓰기(#136: 프로그램은 `program.create` · `program.edit` · 개설자, 태그는 ADMIN), 관리자가 아닌데 다른 조직으로 옮김 |
 | 404 | | 없는 프로그램, 없는 태그(`/v1/tags/{id}`), 없는 조직이나 미확인 조직(`/v1/organizations/{id}/programs`) |
 | 409 | `PROGRAM_NAME_TAKEN` | 그 조직에 같은 이름의 프로그램이 있음(만들기, 이름이나 조직을 바꾸는 고치기) |
 | 409 | `TAG_NAME_TAKEN` | 같은 이름의 태그가 있음(만들기·이름 바꾸기) |

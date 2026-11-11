@@ -53,6 +53,9 @@ dependencies {
     // 파일 저장소(S3 호환, docs/api/uploads.md): 업로드 주소 서명(S3Presigner)과 올린 파일 확인·옮기기(S3Client)
     implementation(platform("software.amazon.awssdk:bom:2.57.11"))
     implementation("software.amazon.awssdk:s3")
+    // 자동 테스트는 권한 판정 · 부여 규칙만 둔다(#136, 2026-11-11 사용자 합의). 그 밖의 테스트는 쓰지 않는다
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     flywayMigration("org.postgresql:postgresql")
     jooqCodegen("org.postgresql:postgresql")
 }
@@ -134,6 +137,14 @@ tasks.flywayMigrate {
 
 tasks.jooqCodegen {
     dependsOn(tasks.flywayMigrate)
+}
+
+// 권한 판정 테스트(#136) 가운데 DB가 필요한 것은 빌드가 방금 마이그레이션한 코드 생성용 DB에 붙어 트랜잭션 안에서 쓰고 되돌린다
+tasks.test {
+    useJUnitPlatform()
+    systemProperty("testDbUrl", testDbUrl)
+    systemProperty("testDbUser", testDbUser)
+    systemProperty("testDbPassword", testDbPassword)
 }
 
 // 생성 코드를 소스로 등록한다. 태스크를 넘기므로 compileKotlin이 jooqCodegen에 의존한다

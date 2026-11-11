@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web.v1.activities
 
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.domain.activity.RecruitmentStatus
+import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
@@ -19,7 +20,8 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
-// 활동(docs/api/activity.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자만(@RolesAllowed ADMIN).
+// 활동(docs/api/activity.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자나 권한이 있는 사용자(#136,
+// AuthorityService가 판정한다).
 // 형식이 틀린 본문은 인가보다 먼저 400이다(@Valid가 핸들러 호출 전에 돈다).
 // 프로그램별 목록은 프로그램 주소 아래에 두지만(README "주소") activity가 program을 참조하는 방향이라 이 컨트롤러가 받는다
 @RestController
@@ -52,21 +54,23 @@ class ActivityController(private val activityService: ActivityService) {
     ) = ActivityListResponse.from(activityService.listByProgram(programId, page, size))
 
     // 201과 만든 활동. 없는 프로그램 400, 그 프로그램에 같은 이름의 활동이 있으면 409 ACTIVITY_NAME_TAKEN
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 운영자이거나 그 프로그램에서 activity.create가 있어야 한다(#136, 없으면 403). 운영자가 아닌 사람은 개설자 역할을 받는다
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PostMapping("/activities")
     @ResponseStatus(HttpStatus.CREATED)
-    fun create(@Valid @RequestBody request: ActivityRequest) =
-        ActivityResponse.from(activityService.create(request.toDraft()))
+    fun create(@Valid @RequestBody request: ActivityRequest, user: User) =
+        ActivityResponse.from(activityService.create(user, request.toDraft()))
 
-    // 전체 바꾸기. 만들기의 오류에 더해 없는 활동 404, 이 활동에 없는 일정·선택지 id 400
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 전체 바꾸기. 만들기의 오류에 더해 없는 활동 404, 이 활동에 없는 일정·선택지 id 400.
+    // 운영자이거나 activity.edit이 있어야 하고(#136) 프로그램 옮기기는 운영자만
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}")
-    fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityRequest) =
-        ActivityResponse.from(activityService.update(id, request.toDraft()))
+    fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityRequest, user: User) =
+        ActivityResponse.from(activityService.update(user, id, request.toDraft()))
 
-    // 없는 활동 404
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 없는 활동 404. 운영자나 개설자만(#136)
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/activities/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@PathVariable("id") id: UUID) = activityService.delete(id)
+    fun delete(@PathVariable("id") id: UUID, user: User) = activityService.delete(user, id)
 }
