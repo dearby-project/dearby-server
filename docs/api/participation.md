@@ -198,7 +198,7 @@
 | 거절 | 정원 안이면 승인 | 그대로 |
 
 * 대기로 되돌리기는 없다(`PENDING`을 보내면 400). 정원은 승인된 수다(탈퇴한 사람은 세지 않는다). 정원을 승인된 수보다 작게 고치는 것은 막지 않고, 그 상태에서는 승인이 늘 409 `FULL`이다.
-* 신청이 없거나 그 사람이 탈퇴했으면 404 `APPLICATION_NOT_FOUND`다. 숨긴 프로그램에서도 운영하는 사람은 목록을 보고 결정한다(새 신청만 404).
+* 신청이 없거나 그 사람이 탈퇴했으면 404 `APPLICATION_NOT_FOUND`다. 숨긴 프로그램에서도 `participant.view` · `participant.decide`를 가진 사람은 목록을 보고 결정한다(열림 판정은 새 신청만 본다, 새 신청은 404).
 * 결정한 사람(`decided_by`)과 시각을 저장한다. 바로 참여의 자동 승인은 결정한 사람이 없다(시각은 신청 시각).
 
 내 활동 응답에서(아래 "내 활동"의 `approvalStatus`):
@@ -207,6 +207,7 @@
 | --- | --- | --- | --- |
 | `PENDING` | `SELECTING`(선발 중) | `REMAINING` | `currentStageId` null(단계 이름 없이 "승인 대기"로 그린다) |
 | `APPROVED` | `WAITING` · `PARTICIPATING`(활동 기간으로) · 기간이 끝나면 `ENDED` | `DONE` | 참가자 |
+| `PENDING`인 채 활동 기간이 끝남 | `ENDED` | `REMAINING` | `endReason` `PERIOD_OVER` |
 | `REJECTED` | `ENDED` | `FAILED` | `endReason` `FAILED`, `date`는 거절된 날(서울). 시안 ㉖-d2의 "되돌리기"는 없다(화면이 `approvalStatus`로 가른다) |
 
 * 새 열거 값을 만들지 않고 기존 값으로 나타냈다(앱의 열거 디코딩을 깨지 않게). 화면은 `approvalStatus`가 있으면 그것으로 "승인 대기 · 거절됨"을 그린다.
@@ -365,6 +366,7 @@
 | 409 | `APPLICATION_REJECTED` | 바로 참여에서 거절된 뒤 다시 신청 |
 | 409 | `USE_APPLICATION` | 앱 참여 활동을 신청 없이 지원함으로 담음 |
 | 409 | `APPLICATION_EXISTS` | 신청한 기록의 담은 방식 바꾸기 |
+| 409 | `ACTIVITY_CHANGED` | 앱 참여 활동 담기 도중 참여 방식이 바뀜(다시 보낸다) |
 | 409 | `APP_JOIN_ACTIVITY` | 앱 참여 활동에 단계 기록 |
 | 404 | `APPLICATION_NOT_FOUND` | 승인 · 거절할 신청이 없거나 그 사람이 탈퇴함 |
 | 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
@@ -407,7 +409,8 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 
 * V36(#117)은 `activity_participations`에 칸 넷을 더한다: `approval_status`(`PENDING` · `APPROVED` · `REJECTED`, check), `applied_at`, `decided_by`(사용자 외래 키, 계정 행을 지우면 null), `decided_at`. 기존 행은 모두 null(본인 기록)이다. check `activity_participations_application_check`: 신청이면 신청 시각이 있고 지원함이며 결정 시각은 대기가 아닐 때만. 부분 색인 `activity_participations_applications_idx`(`activity_id, applied_at`, 신청만): 정원 셈과 신청자 목록.
     * 잠금: 신청 · 결정은 활동 행을 `for no key update`로 먼저 잡는다(`ActivityService.lockForApplication`). 신청 · 결정끼리, 관리자 고치기(`for update`)와는 차례가 정해지고 다른 사용자의 담기 · 단계 기록(`for key share`)은 막지 않는다. 그다음 참가 기록 행(`for update`)이다(기존 쓰기와 같은 순서: 활동 행 먼저). 정원 셈은 이 잠금 안에서 하므로 동시에 신청해도 넘지 않는다(로컬 확인: 정원 2인 바로 참여에 동시 신청 5건을 세 번 → 매번 승인 2 · 409 `FULL` 3, DB 승인 행 2. 승인 방식에서 동시 승인 3건을 세 번 → 매번 승인 2 · `FULL` 1. 500 · 교착 없음).
-    * 담기(PUT)의 upsert는 읽은 기록의 신청 칸을 그대로 다시 쓴다(신청을 바꾸지 않는다).
+    * 앱 참여 활동의 담기(PUT)도 활동 행을 같은 `for no key update`로 잡고 참가 기록 행을 잠가 읽는다: 신청 · 결정과 차례가 정해져 담기가 그 사이의 승인 · 신청을 덮어쓰지 않는다(바깥 신청 링크 활동의 담기는 지금처럼 `for key share`). 어느 잠금으로 잡을지는 잠그기 전에 읽은 참여 방식으로 고르고, 잠근 뒤 바뀌었으면 409 `ACTIVITY_CHANGED`(다시 보내면 된다).
+    * 담기(PUT)의 upsert는 잠가 읽은 기록의 신청 칸을 그대로 다시 쓴다(신청을 바꾸지 않는다).
     * 활동 고치기에서 참여 방식(`joinMode`)을 바꾸려면 그 활동에 지원함 기록이 없어야 한다(409 `HAS_APPLICATIONS`, 본인 기록 지원함 포함: 바깥 지원 기록과 앱 신청이 섞이지 않게). 활동 쪽 포트 `RecordedOptions.hasApplied`를 참가 기록 저장소가 구현한다.
     * 신청자 목록의 프로필은 참가 기록 저장소가 `profiles`를 읽기만 해서 얻는다(participation은 profile을 모른다).
     * 탈퇴 파기는 지금처럼 30일 뒤 참가 기록 행을 지운다(신청도 함께). 그 사이 탈퇴한 사람은 정원 · 신청자 목록 · 결정에서 빠진다.

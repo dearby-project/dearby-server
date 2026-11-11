@@ -37,6 +37,9 @@ interface ParticipationRepository {
     // 그 활동의 신청자(탈퇴한 사람은 빼고) 신청 순(#117)
     fun findApplicants(activityId: ActivityId): List<Applicant>
 
+    // 그 활동의 그 사람 신청(탈퇴했거나 신청이 아니면 null)
+    fun findApplicant(activityId: ActivityId, userId: UserId): Applicant?
+
     // 단계 기록 하나를 넣거나 바꾼다
     fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord)
 

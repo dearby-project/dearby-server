@@ -11,6 +11,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
@@ -41,6 +42,7 @@ import java.util.UUID
 // 조회는 활동, 일정, 상태 선택지, 프로그램·조직·태그·개수를 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ, ProgramService와 같다).
 // 격리 수준은 트랜잭션을 여는 쪽이 정하므로, 다른 서비스가 자기 트랜잭션 안에서 이 조회를 부를 때는 그쪽이 REPEATABLE_READ로 열어야 한다
 @Service
+@Suppress("TooManyFunctions") // 부르는 쪽의 용도마다 함수 하나다(조회 · 잠금 · 쓰기)
 class ActivityService(
     private val activityRepository: ActivityRepository,
     private val programService: ProgramService,
@@ -92,11 +94,24 @@ class ActivityService(
     @Throws(NotFoundException::class)
     @Transactional
     fun lockForApplication(id: ActivityId, viewer: User): Activity {
-        val activity = activityRepository.findForNoKeyUpdate(id) ?: throw notFound(id)
+        val activity = lockForJoining(id)
         val program = programService.find(listOf(activity.programId), seoulNow()).getValue(activity.programId)
         if (!programService.opensTo(program, viewer)) throw notFound(id)
         return activity
     }
+
+    /**
+     * 앱 참여 활동의 참가 기록 쓰기(결정, 앱 참여 활동의 담기) 전에 부른다: 활동 행을 lockForApplication과 같은 잠금(for no key update)으로
+     * 잡고 읽는다. 열림 판정은 하지 않는다(숨긴 프로그램에서도 운영하는 사람의 결정과 본인 기록은 된다).
+     * @throws NotFoundException 없는 활동일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockForJoining(id: ActivityId): Activity = activityRepository.findForNoKeyUpdate(id) ?: throw notFound(id)
+
+    // 잠그지 않고 읽은 참여 방식(어느 잠금으로 잡을지 고르려고). 없는 활동이면 null
+    @Transactional(readOnly = true)
+    fun joinModeOf(id: ActivityId): JoinMode? = activityRepository.findByIds(listOf(id)).singleOrNull()?.joining?.mode
 
     // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
     @Transactional(readOnly = true)

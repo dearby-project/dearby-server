@@ -188,7 +188,12 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
     )
 
     // 그 활동의 신청자(탈퇴하지 않은 사람)와 기본 프로필(이름 · 핸들 · 사진 키, 프로필이 없으면 null). 신청 순
-    override fun findApplicants(activityId: ActivityId): List<Applicant> = dslContext.select(
+    override fun findApplicants(activityId: ActivityId): List<Applicant> = applicants(activityId, null)
+
+    override fun findApplicant(activityId: ActivityId, userId: UserId): Applicant? =
+        applicants(activityId, userId).singleOrNull()
+
+    private fun applicants(activityId: ActivityId, userId: UserId?): List<Applicant> = dslContext.select(
         ACTIVITY_PARTICIPATIONS.USER_ID,
         PROFILES.HANDLE,
         PROFILES.NAME,
@@ -203,13 +208,14 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
         .leftJoin(PROFILES).on(PROFILES.USER_ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID).and(PROFILES.DELETED_AT.isNull))
         .where(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
         .and(ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS.isNotNull)
+        .and(userId?.let(ACTIVITY_PARTICIPATIONS.USER_ID::eq) ?: noCondition())
         .and(USERS.DELETED_AT.isNull)
         .orderBy(ACTIVITY_PARTICIPATIONS.APPLIED_AT, ACTIVITY_PARTICIPATIONS.USER_ID)
         .fetch {
             Applicant(
                 userId = it.value1()!!,
                 handle = it.value2(),
-                name = it.value3() ?: it.value2(),
+                name = it.value3()?.ifEmpty { null } ?: it.value2(),
                 imageKey = it.value4(),
                 application = Application(
                     ApprovalStatus.valueOf(it.value5()!!),

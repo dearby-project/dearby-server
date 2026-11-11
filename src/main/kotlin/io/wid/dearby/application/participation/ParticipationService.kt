@@ -121,9 +121,20 @@ class ParticipationService(
         saveType: SaveType,
         trackIds: Collection<TrackId>,
     ): ParticipationView {
-        val activity = activityService.lockForRecord(activityId)
+        // 앱 참여 활동은 신청 · 결정과 같은 잠금으로 잡는다(정원 · 신청 칸을 덮어쓰지 않게). 그 밖에는 사용자끼리 막지 않는 key share다
+        val appJoin = activityService.joinModeOf(activityId).let { it != null && it != JoinMode.EXTERNAL }
+        val activity = if (appJoin) {
+            activityService.lockForJoining(
+                activityId,
+            )
+        } else {
+            activityService.lockForRecord(activityId)
+        }
+        if ((activity.joining.mode != JoinMode.EXTERNAL) != appJoin) {
+            throw ConflictException("활동이 방금 바뀌었습니다. 다시 시도해 주세요", "Join mode changed: $activityId", "ACTIVITY_CHANGED")
+        }
         val at = now()
-        val current = participationRepository.find(userId, activityId)
+        val current = participationRepository.findForUpdate(userId, activityId)
         requireSaveFitsJoinMode(activity, current, saveType)
         val saved = current?.save(activity, saveType, trackIds)
             ?: Participation.create(userId, activity, saveType, trackIds, at)
@@ -195,16 +206,18 @@ class ParticipationService(
     @Transactional
     fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): ApplicantView {
         authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
-        val activity = activityService.lockForApplication(activityId, user)
-        val notFound = NotFoundException(
-            "신청을 찾을 수 없습니다",
-            "Application not found: $activityId $applicantId",
-            "APPLICATION_NOT_FOUND",
-        )
-        // 신청자 목록은 탈퇴한 사람을 뺀다(탈퇴한 사람의 신청은 결정하지 않는다)
-        val applicant = participationRepository.findApplicants(activityId).firstOrNull { it.userId == applicantId }
-            ?: throw notFound
-        val current = participationRepository.findForUpdate(applicantId, activityId) ?: throw notFound
+        // 결정은 열림 판정을 하지 않는다(숨긴 프로그램에서도 운영하는 사람이 결정한다). 잠근 뒤 그 사람의 기록과 (탈퇴하지 않은) 신청자를
+        // 읽는다: 그 사이 빼거나 찜으로 바꿨으면 신청이 없다
+        val activity = activityService.lockForJoining(activityId)
+        val current = participationRepository.findForUpdate(applicantId, activityId)?.takeIf { it.application != null }
+        val applicant = current?.let { participationRepository.findApplicant(activityId, applicantId) }
+        if (current == null || applicant == null) {
+            throw NotFoundException(
+                "신청을 찾을 수 없습니다",
+                "Application not found: $activityId $applicantId",
+                "APPLICATION_NOT_FOUND",
+            )
+        }
         val at = now()
         val decided = current.decide(
             activity,
