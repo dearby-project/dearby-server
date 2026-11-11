@@ -50,15 +50,20 @@ class JobCategoryService(private val jobCategoryRepository: JobCategoryRepositor
      */
     @Throws(InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun create(parentId: JobCategoryId?, name: LocalizedText, position: Int): JobCategoryPath {
+    fun create(parentId: JobCategoryId?, name: LocalizedText, position: Int, aliases: List<String>?): JobCategoryPath {
         val path = parentPath(parentId)
-        val category = JobCategory.create(UUID.randomUUID(), name, position).moveUnder(parentId, path)
+        val category = JobCategory.create(
+            UUID.randomUUID(),
+            name,
+            position,
+            aliases.orEmpty(),
+        ).moveUnder(parentId, path)
         jobCategoryRepository.create(category, OffsetDateTime.now(ZoneOffset.UTC))
         return JobCategoryPath(category, path)
     }
 
     /**
-     * 분류의 부모·이름·순서를 바꾼다(전체 바꾸기). id는 그대로라 고른 사람에게 새 이름·자리로 보인다. 부모를 바꾸면 계층 잠금을 먼저 잡고
+     * 분류의 부모·이름·순서·별칭을 바꾼다(전체 바꾸기. 별칭을 빼면(null) 있던 별칭을 그대로 두고 빈 목록이면 비운다). id는 그대로라 고른 사람에게 새 이름·자리로 보인다. 부모를 바꾸면 계층 잠금을 먼저 잡고
      * 순환을 본다. 옮겨서 누군가의 희망 직무에 조상과 자손이 함께 남아도 그대로 두고 그 사람이 다음에 희망 직무를 저장할 때 정리한다.
      * @throws InvalidInputException 칸이 규칙에 맞지 않을 때, 부모가 없을 때, 자기 자신이나 그 아래 분류를 부모로 고를 때
      * @throws NotFoundException 없는 분류일 때
@@ -66,11 +71,17 @@ class JobCategoryService(private val jobCategoryRepository: JobCategoryRepositor
      */
     @Throws(InvalidInputException::class, NotFoundException::class, ConflictException::class)
     @Transactional
-    fun update(id: JobCategoryId, parentId: JobCategoryId?, name: LocalizedText, position: Int): JobCategoryPath {
+    fun update(
+        id: JobCategoryId,
+        parentId: JobCategoryId?,
+        name: LocalizedText,
+        position: Int,
+        aliases: List<String>?,
+    ): JobCategoryPath {
         if (parentId != null) jobCategoryRepository.lockHierarchy()
-        jobCategoryRepository.findForUpdate(id) ?: throw notFound(id)
+        val current = jobCategoryRepository.findForUpdate(id) ?: throw notFound(id)
         val path = parentPath(parentId)
-        val category = JobCategory.create(id, name, position).moveUnder(parentId, path)
+        val category = JobCategory.create(id, name, position, aliases ?: current.aliases).moveUnder(parentId, path)
         jobCategoryRepository.update(category)
         return JobCategoryPath(category, path)
     }
