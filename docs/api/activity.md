@@ -384,7 +384,7 @@
 
 * 기본 경로·JSON 이름·오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다(`SELECTION`, `PASSED`).
 * 조회는 토큰 없이 부른다. 잘못됐거나 만료된 Bearer를 붙이면 조회도 401이다.
-* 만들기·고치기·지우기는 관리자(역할 ADMIN)만 한다. 토큰이 없으면 401(`WWW-Authenticate: Bearer`), ADMIN이 없는 토큰이면 403이다. 관리자 지정은 [조직 API](organization.md) "공통"과 같다.
+* 만들기·고치기·지우기는 관리자(역할 ADMIN)나 권한이 있는 사용자가 한다(#136, [권한 · 역할 API](role.md)): 만들기는 `programId` 프로그램(또는 그 위쪽)에서 `activity.create`, 고치기는 `activity.edit`, 지우기는 개설자(위쪽 범위의 개설자 포함). 운영자가 아닌 사람이 만들면 그 활동의 개설자 역할을 받는다. 다른 프로그램으로 옮기는 고치기는 관리자만 한다(값이 바뀔 때만). 토큰이 없으면 401(`WWW-Authenticate: Bearer`), 권한이 없으면 403이다. 관리자 지정은 [조직 API](organization.md) "공통"과 같고 관리자의 동작은 그대로다.
 * 형식이 틀린 본문은 인가보다 먼저 확인하므로 토큰이 없어도 400이다. 형식이 맞는 본문이어야 401·403이 나온다. 없는 프로그램, 같은 이름, 끝이 시작보다 앞선 범위, 일정과 선택지의 규칙처럼 저장할 때 아는 것은 관리자 토큰이어야 나온다.
 
 ## 엔드포인트
@@ -394,9 +394,9 @@
 | GET /v1/activities?recruitmentStatus=&programId=&page=&size= | 없음 | 없음 | 200 `{items: [활동 요약], totalCount}` |
 | GET /v1/activities/{id} | 없음 | 없음 | 200 활동 |
 | GET /v1/programs/{id}/activities?page=&size= | 없음 | 없음 | 200 `{items: [활동], totalCount}` |
-| POST /v1/activities | ADMIN | 활동 본문 | 201 활동 |
-| PUT /v1/activities/{id} | ADMIN | 활동 본문 | 200 활동 |
-| DELETE /v1/activities/{id} | ADMIN | 없음 | 204 |
+| POST /v1/activities | ADMIN 또는 `activity.create`(#136) | 활동 본문 | 201 활동 |
+| PUT /v1/activities/{id} | ADMIN 또는 `activity.edit` | 활동 본문 | 200 활동 |
+| DELETE /v1/activities/{id} | ADMIN 또는 개설자 | 없음 | 204 |
 
 ### 활동(조회·만들기·고치기 응답, 목록의 항목)
 
@@ -550,7 +550,7 @@
 | --- | --- | --- |
 | 400 | | 모르는 `recruitmentStatus`, UUID가 아닌 `programId`(공개 목록), 형식이 틀린 값(`detail`에 칸 이름), 읽을 수 없는 본문(필수 칸이 빠진 본문, 모르는 `phase`·`kind`, 모양이 틀린 날짜 포함), 없는 프로그램(`programId`), 끝이 시작보다 앞선 범위, `from`과 `dateLabel`이 둘 다 있거나 둘 다 없는 일정, `from` 없는 `to`, 한쪽에만 시각이 있는 일정의 `from`·`to`, 네 자리가 아닌 연도, 규칙에 맞지 않는 상태 선택지, 이 활동에 없는 일정·선택지·묶음·항목 `id`와 다른 부모로 옮긴 `id`(만들기에서는 모든 `id`), 겹친 `id`, 같은 묶음 이름·같은 묶음 안 같은 항목 이름, 기본 일정 밖의 `replaces`, 덮어쓴 값의 규칙 위반(끝이 시작보다 앞선 기간 등), 범위 밖 `page`·`size`, UUID가 아닌 `{id}` |
 | 401 | | 쓰기에 토큰이 없음·잘못됨·만료, 잘못되거나 만료된 Bearer(조회 포함) |
-| 403 | | ADMIN 역할이 없는 토큰으로 쓰기 |
+| 403 | | 권한이 없는 토큰으로 쓰기(#136: `activity.create` · `activity.edit` · 개설자), 관리자가 아닌데 다른 프로그램으로 옮김 |
 | 404 | | 없는 활동, 없는 프로그램(`/v1/programs/{id}/activities`, 공개 목록의 `programId`) |
 | 409 | `ACTIVITY_NAME_TAKEN` | 그 프로그램에 같은 이름의 활동이 있음(만들기, 이름이나 프로그램을 바꾸는 고치기) |
 | 409 | `HAS_ACTIVITIES` | 활동이 있는 프로그램 지우기(`DELETE /v1/programs/{id}`, [프로그램 API](program.md)) |

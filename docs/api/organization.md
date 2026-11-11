@@ -77,7 +77,8 @@ API만 있고 화면은 뒤로 미뤘다.
 
 - 기본 경로 `/v1`, JSON 이름은 camelCase다. 오류 본문은 RFC 9457 ProblemDetail이고 앱은 상태 코드와 `code`로 나눈다([로그인 API](auth.md) "공통"과 같다).
 - 조회는 토큰 없이 부른다. 잘못됐거나 만료된 Bearer를 붙이면 조회도 401이다(로그인 API와 같다).
-- 만들기·고치기·지우기는 관리자(역할 ADMIN)만 한다(`@RolesAllowed(UserRole.Name.ADMIN)`). 토큰이 없으면 401이고 `WWW-Authenticate: Bearer` 헤더가 붙는다. ADMIN이 없는 토큰이면 403이다.
+- 만들기·지우기는 관리자(역할 ADMIN)만 한다(`@RolesAllowed(UserRole.Name.ADMIN)`). 토큰이 없으면 401이고 `WWW-Authenticate: Bearer` 헤더가 붙는다. ADMIN이 없는 토큰이면 403이다.
+- 고치기(`PUT`)는 관리자나 그 조직(또는 상위 조직)에서 `organization.edit` 권한을 받은 사용자가 한다(#136, [권한 · 역할 API](role.md)). 권한이 없으면 403이다. 상위 조직(`parentId`)을 바꾸는 고치기는 관리자만 한다(값이 바뀔 때만, 403). 관리자의 동작은 그대로다.
 - 형식이 틀린 본문은 인가보다 먼저 확인하므로 토큰이 없어도 400이다(`@Valid`가 핸들러를 부르기 전에 돈다). 형식이 맞는 본문이어야 401·403이 나온다.
 - 관리자 지정은 DB에서 직접 한다: `insert into user_roles (user_id, role) values ('<사용자 id>', 'ADMIN');`. 역할은 토큰을 발급할 때 넣으므로 그 사용자가 refresh하거나 다시 로그인한 뒤의 access token부터 ADMIN이 들어간다.
 
@@ -89,7 +90,7 @@ API만 있고 화면은 뒤로 미뤘다.
 | GET /v1/organizations/{id} | 없음 | 없음 | 200 조직 |
 | GET /v1/organizations/{id}/children?page=&size= | 없음 | 없음 | 200 `{items: [요약], totalCount}` |
 | POST /v1/organizations | ADMIN | 조직 본문 | 201 조직 |
-| PUT /v1/organizations/{id} | ADMIN | 조직 본문 | 200 조직 |
+| PUT /v1/organizations/{id} | ADMIN 또는 `organization.edit`(#136) | 조직 본문 | 200 조직 |
 | DELETE /v1/organizations/{id} | ADMIN | 없음 | 204 |
 
 ### 조직(조회·만들기·고치기 응답)
@@ -155,7 +156,7 @@ API만 있고 화면은 뒤로 미뤘다.
 | 400 | | 형식이 틀린 값(`detail`에 칸 이름, `logoUrl`과 `logoUploadId`를 함께 보냄 포함), 읽을 수 없는 본문(필수 칸이 빠진 본문, UUID가 아닌 `logoUploadId` 포함), 없는 상위 조직, 미확인 조직을 상위로 고름, 자기 자신이나 하위 조직을 상위로 고름, 범위 밖 `page`·`size`, UUID가 아닌 `{id}`, 확인하기에 `verified: false`, 합치기: 확인된 원본 · 없는 대상 · 같은 조직 |
 | 400 | `UPLOAD_NOT_FOUND`·`UPLOAD_MISMATCH` | 로고 업로드를 붙이지 못함([업로드 API](uploads.md) "붙이기 실패"). 다른 관리자가 올린 업로드도 `UPLOAD_NOT_FOUND`다 |
 | 401 | | 쓰기와 `verified=false` 목록에 토큰이 없음·잘못됨·만료, 잘못되거나 만료된 Bearer(조회 포함) |
-| 403 | | ADMIN 역할이 없는 토큰으로 쓰기 · `verified=false` 목록 |
+| 403 | | ADMIN 역할이 없는 토큰으로 만들기 · 지우기 · 확인 · `verified=false` 목록, 고치기에 `organization.edit`이 없음, 관리자가 아닌데 상위 조직을 바꿈(#136) |
 | 404 | | 없는 조직, 공개 조회의 미확인 조직 |
 | 409 | `HAS_CHILDREN` | 하위 조직이 있는 조직 지우기 |
 | 409 | `HAS_PROGRAMS` | 프로그램이 있는 조직 지우기(#94) |
