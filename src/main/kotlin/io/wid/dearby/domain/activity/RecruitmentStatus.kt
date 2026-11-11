@@ -16,8 +16,10 @@ enum class RecruitmentStatus {
         val UNKNOWN_START: LocalTime = LocalTime.MIDNIGHT // 시각 없는 시작은 그날 00:00부터
         val UNKNOWN_END: LocalTime = LocalTime.of(23, 59) // 시각 없는 마감은 그날 23:59(그 분이 끝날 때까지)
 
-        // now는 서울 벽시계 시각을 분까지 자른 것이다(application이 만든다). 시작 분부터 마감 분까지(둘 다 포함) 모집 중이다
-        fun of(recruitment: MomentRange, now: LocalDateTime): RecruitmentStatus {
+        // now는 서울 벽시계 시각을 분까지 자른 것이다(application이 만든다). 시작 분부터 마감 분까지(둘 다 포함) 모집 중이다.
+        // 개설자가 닫은 활동(closed, #117)은 모집 기간과 관계없이 CLOSED다
+        fun of(recruitment: MomentRange, now: LocalDateTime, closed: Boolean = false): RecruitmentStatus {
+            if (closed) return CLOSED
             val start = recruitment.from?.let { it.date.atTime(it.time ?: UNKNOWN_START) }
             val end = recruitment.to?.let { it.date.atTime(it.time ?: UNKNOWN_END) }
             return when {

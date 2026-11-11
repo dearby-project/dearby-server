@@ -17,6 +17,8 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
@@ -47,6 +49,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 // 활동과 그 일정·상태 선택지(activities·activity_schedules·activity_schedule_status_options), 구분 묶음과 항목
@@ -165,6 +168,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 it.period(),
                 it.place(),
                 groups[it.id].orEmpty(),
+                it.closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
             )
         }
     }
@@ -413,6 +417,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.PREFERRED_ELIGIBILITY to activity.preferredEligibility.toTypedArray(),
         ACTIVITIES.FEE to activity.fee,
         ACTIVITIES.BENEFITS to activity.benefits.toTypedArray(),
+        ACTIVITIES.JOIN_MODE to activity.joining.mode.name,
+        ACTIVITIES.CAPACITY to activity.joining.capacity,
+        ACTIVITIES.MIN_PARTICIPANTS to activity.joining.minParticipants,
+        ACTIVITIES.CLOSED_AT to activity.closedAt,
     )
 
     private fun values(schedule: Schedule, position: Int): Map<Field<*>, Any?> = mapOf(
@@ -496,6 +504,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         benefits = benefits!!.map { it!! },
         schedules = schedules,
         trackGroups = trackGroups,
+        joining = Joining(JoinMode.valueOf(joinMode!!), capacity, minParticipants),
+        // 응답이 서버 · DB 시간대에 따라 달라지지 않게 UTC로 맞춘다(만들 때 넣는 값과 같은 모양)
+        closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
     )
 
     private fun ActivitySchedulesRecord.toSchedule(statusOptions: List<StatusOption>) = Schedule(
