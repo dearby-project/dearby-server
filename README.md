@@ -96,6 +96,8 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 새 버전은 main에 병합하면 나간다(#85): main의 ci가 통과하면 `deploy` 워크플로가 같은 Mac의 self-hosted 러너에서 `scripts/deploy-prod.sh <커밋>`을 돌린다. 스크립트는 운영 DB를 `~/.dearby-server-backups`에 백업하고(만든 지 30일 지난 백업은 이때 지운다. 방금 만든 백업은 늘 남는다, #167), 배포 폴더(`~/.dearby-server-deploy`)를 그 커밋으로 옮겨 `bootJar`와 위 `up -d --build`를 다시 한 뒤 바깥 주소로 확인한다(기대한 상태 코드가 아니면 실패). 병합이 곧 배포이므로 마이그레이션이 든 변경은 병합 전에 확인한다. 손으로 돌릴 때는 Actions의 Run workflow나 이 Mac에서 같은 스크립트를 부른다. 비밀 값은 GitHub에 두지 않고 배포 폴더의 `.env.production`에만 둔다. 마이그레이션은 앱이 뜰 때 Flyway가 한다. 내리기는 `docker compose -f compose.prod.yaml --env-file .env.production stop`(데이터는 남는다).
 
+운영 DB는 이 Mac 안에서만 `127.0.0.1:${DB_PUBLISH_PORT}`(기본 15432)로 열린다(#169). IntelliJ 같은 도구로 볼 때 쓰고, 데이터 소스는 읽기 전용으로 둔다. 계정은 `.env.production`의 `DB_USERNAME` · `DB_PASSWORD`, DB 이름은 `DB_NAME`이다.
+
 ## 구조
 
 `adaptor`(웹·DB·외부 제공자·보안) → `application`(서비스) → `domain`(도메인 타입·예외) 방향으로만 참조한다.
