@@ -2,6 +2,7 @@ package io.wid.dearby.application.program.required
 
 import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
+import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -25,9 +26,9 @@ interface ProgramRepository {
 
     // organizationId가 없으면 이름 순 목록에서 offset번째부터 limit개. 있으면 그 조직에 바로 딸린 프로그램만이고
     // 최근 활동 순이다(가장 늦은 활동 기준일 내림차순, 활동 날짜가 없는 프로그램은 끝, 그다음 이름 순, #97)
-    fun findPage(organizationId: OrganizationId?, offset: Long, limit: Int): List<Program>
+    fun findPage(organizationId: OrganizationId?, filter: ProgramListFilter, offset: Long, limit: Int): List<Program>
 
-    fun count(organizationId: OrganizationId?): Int
+    fun count(organizationId: OrganizationId?, filter: ProgramListFilter): Int
 
     // 연 사람의 프로필 요약(사용자가 연 프로그램의 host, #117). 탈퇴했거나 프로필이 없는 사람은 빠진다
     fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener>

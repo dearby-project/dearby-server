@@ -1,5 +1,6 @@
 package io.wid.dearby.application.activity.required
 
+import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -12,6 +13,7 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
 // 활동 저장소(활동과 그 일정·상태 선택지, 구분 묶음·항목·항목 일정). 구현은 adaptor/persistence
+@Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
 interface ActivityRepository {
 
     // ids 가운데 있는 활동(한 건 조회, 내 활동 목록이 담은 활동을 한 번에 읽을 때). 순서는 정하지 않는다
@@ -20,6 +22,10 @@ interface ActivityRepository {
     // 사용자 기록(내 활동, #104)을 쓰기 전에 활동 행을 key share로 잠그고 읽는다. 트랜잭션이 끝날 때까지 그 활동의 고치기·지우기
     // (활동 행을 for update로 잡는다)가 기다리므로, 읽은 일정·선택지·항목이 검증과 저장 사이에 지워지지 않는다. 사용자끼리는 막지 않는다
     fun findForKeyShare(id: ActivityId): Activity?
+
+    // 앱 참여 신청 · 결정 전에 활동 행을 잠그고(for no key update) 읽는다(#117). 신청 · 결정끼리는 차례가 정해지고(정원 셈),
+    // 관리자 고치기(for update)와도 차례가 정해지지만 다른 사용자의 담기(key share)는 막지 않는다
+    fun findForNoKeyUpdate(id: ActivityId): Activity?
 
     // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
     fun findIdBySchedule(scheduleId: ScheduleId): ActivityId?
@@ -40,9 +46,15 @@ interface ActivityRepository {
         now: LocalDateTime,
         offset: Long,
         limit: Int,
+        filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
     ): List<ActivitySummary>
 
-    fun countSummaries(status: RecruitmentStatus?, programId: ProgramId?, now: LocalDateTime): Int
+    fun countSummaries(
+        status: RecruitmentStatus?,
+        programId: ProgramId?,
+        now: LocalDateTime,
+        filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
+    ): Int
 
     /**
      * 활동과 일정·상태 선택지를 저장한다. 시각은 application이 정해 넘긴다.

@@ -1,6 +1,9 @@
 package io.wid.dearby.adaptor.web.v1.programs
 
+import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.program.ProgramService
+import io.wid.dearby.domain.AuthenticationFailedException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
@@ -28,13 +31,30 @@ import java.util.UUID
 @RequestMapping("/v1")
 class ProgramController(private val programService: ProgramService) {
 
-    // 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400
+    // 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
+    // 운영자용 조건(#182) includeHidden · includeLinkOnly · host(ORGANIZATION | USER) · q는 하나라도 보내면 운영자만 쓴다
+    // (토큰이 없으면 401, ADMIN이 없으면 403. 값이 기본값과 같아도 마찬가지). 안 보내면 지금과 같은 공개 목록이다
     @PermitAll
     @GetMapping("/programs")
     fun list(
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
-    ) = ProgramListResponse.from(programService.list(page, size))
+        @RequestParam("includeHidden", required = false) includeHidden: Boolean?,
+        @RequestParam("includeLinkOnly", required = false) includeLinkOnly: Boolean?,
+        @RequestParam("host", required = false) host: ProgramHostType?,
+        @RequestParam("q", required = false) query: String?,
+        user: User?,
+    ): ProgramListResponse {
+        if (listOf(includeHidden, includeLinkOnly, host, query).all { it == null }) {
+            return ProgramListResponse.from(programService.list(page, size))
+        }
+        if (user == null) throw AuthenticationFailedException("로그인이 필요합니다", "Admin program list without token")
+        if (UserRole.ADMIN !in user.roles) {
+            throw ForbiddenException("운영자만 쓸 수 있는 조건입니다", "Admin program list by ${user.id}")
+        }
+        val filter = programService.adminFilter(includeHidden ?: false, includeLinkOnly ?: false, host, query)
+        return ProgramListResponse.from(programService.list(page, size, filter))
+    }
 
     // 없으면 404, id가 UUID 모양이 아니면 400
     // 숨긴 프로그램과 연 사람이 탈퇴한 프로그램은 404(#117). 운영자 토큰이면 보인다
