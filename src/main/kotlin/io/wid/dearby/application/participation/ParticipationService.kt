@@ -13,12 +13,10 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
-import io.wid.dearby.domain.participation.EndReason
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.SaveType
-import io.wid.dearby.domain.participation.SelectionStatus
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -87,25 +85,15 @@ class ParticipationService(
     fun get(userId: UserId, activityId: ActivityId): ParticipationView = view(userId, activityId)
 
     // 프로필의 활동 섹션(시안 ㉗-a). 주인만 본다(다른 사람에게 보이기는 명함 이슈가 이 규칙을 가져다 쓴다).
-    // 참여 중: 지원함으로 담았고 참여 중이거나 대기 중인 활동, 다음 일정이 가까운 순.
-    // 지난 활동: 지원함으로 담았고 남은 선발 단계 없이 활동 기간이 끝난 활동, 끝난 날이 최근인 순. 탈락으로 남긴 활동,
-    // 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다(참여했다고 남긴 적이 없다)
+    // 두 섹션 모두 참가자(ParticipationState.participant)인 활동만이다. 참여 중: 대기 중이거나 참여 중, 다음 일정이 가까운 순.
+    // 지난 활동: 활동 기간이 끝난 것, 끝난 날이 최근인 순. 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다
+    // (참여했다고 남긴 적이 없다)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun profileActivities(userId: UserId): ProfileActivities {
-        val applied = views(userId).filter { it.participation.saveType == SaveType.APPLIED }
-        return ProfileActivities(
-            participating = applied
-                .filter {
-                    it.state.status == ParticipationStatus.PARTICIPATING ||
-                        it.state.status == ParticipationStatus.WAITING
-                }
-                .sortedWith(BY_NEXT),
-            past = applied
-                .filter {
-                    it.state.endReason == EndReason.PERIOD_OVER && it.state.selectionStatus == SelectionStatus.DONE
-                }
-                .sortedWith(BY_END_DESC),
-        )
+        val (past, participating) = views(userId)
+            .filter { it.state.participant }
+            .partition { it.state.status == ParticipationStatus.ENDED }
+        return ProfileActivities(participating.sortedWith(BY_NEXT), past.sortedWith(BY_END_DESC))
     }
 
     /**

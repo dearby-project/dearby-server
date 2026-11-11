@@ -24,16 +24,20 @@ data class ParticipationState(
     val status: ParticipationStatus?, // 캘린더에만 넣은 활동은 내 활동이 아니라 null
     val selectionStatus: SelectionStatus?, // 지원함일 때만
     val endReason: EndReason?, // status가 ENDED일 때만
-    val currentStageId: ScheduleId?, // 남은 선발 단계 가운데 첫 단계(status가 SELECTING일 때만)
+    val currentStageId: ScheduleId?, // 남은 선발 단계 가운데 첫 단계(status가 SELECTING일 때만, 남은 단계가 없으면 null)
     val next: NextEvent?, // 지나지 않은 것 가운데 가장 이른 일정. ENDED면 null
     val date: LocalDate, // 참여 이력에서 이 활동이 놓이는 날짜
 ) {
+    // 참가자인지: 지원함으로 담았고 선발 단계가 없거나 모두 통과로 남겼다(화면 상태로는 대기 중·참여 중·기간이 끝난 끝남).
+    // 찜·캘린더에만·선발 중·탈락은 아니다. 참여 확정은 사용자가 남긴 단계 결과에서 나온 것이고 주최 측 확인이 아니다
+    val participant: Boolean get() = selectionStatus == SelectionStatus.DONE
+
     companion object {
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
         fun of(activity: Activity, participation: Participation, now: LocalDateTime): ParticipationState {
             val resolved = activity.resolve(participation.trackIds)
-            val selection = selection(resolved, participation, now)
+            val selection = selection(activity, resolved, participation, now)
             val status = status(participation.saveType, selection.status, resolved.period, now)
             val endReason = when {
                 status != ParticipationStatus.ENDED -> null
@@ -62,15 +66,25 @@ data class ParticipationState(
         }
 
         // 선발 단계(해석된 일정 가운데 선발 과정, 그 순서)와 거기에 남긴 기록으로 본 진행. 지원함이 아니면 기록을 보지 않는다
-        private fun selection(resolved: ResolvedActivity, participation: Participation, now: LocalDateTime): Selection {
+        private fun selection(
+            activity: Activity,
+            resolved: ResolvedActivity,
+            participation: Participation,
+            now: LocalDateTime,
+        ): Selection {
             if (participation.saveType != SaveType.APPLIED) return Selection(emptyMap(), emptyList(), null, null)
             val records = records(resolved, participation)
-            val stages = resolved.schedules.filter { it.phase == SchedulePhase.SELECTION }
+            val stages = resolved.schedules.filter { it.isSelection() }
             val failed = stages.firstOrNull { records[it.id]?.option?.kind == StatusKind.FAILED }
             val remaining = remaining(stages, records, now)
+            // 결과를 남기지 않았으면 끝나지 않는다(날짜만으로 참가자가 되지 않는다). 남은 단계가 없다는 것은 마지막 묻는 단계에 통과를
+            // 남겼다는 뜻이다. 묻는 단계가 하나도 없는 선발, 고르지 않은 묶음에 선발 일정을 더하는 항목이 있는 활동은 통과를 남길 단계가
+            // 정해지지 않아 선발 중으로 남는다
             val status = when {
                 failed != null -> SelectionStatus.FAILED
                 remaining.isNotEmpty() -> SelectionStatus.REMAINING
+                stages.isNotEmpty() && stages.none { it.asksResult() } -> SelectionStatus.REMAINING
+                unchosenSelection(activity, resolved) -> SelectionStatus.REMAINING
                 else -> SelectionStatus.DONE
             }
             // 탈락으로 남긴 단계의 날짜. 그 날짜가 남긴 날보다 뒤이거나(결과를 미리 안 경우) 글자 날짜만 있는 단계면 남긴 날
@@ -117,8 +131,9 @@ data class ParticipationState(
         }
 
         // 남은 선발 단계: 마지막으로 통과(PASSED)를 남긴 단계 뒤의 단계 가운데 아직 지나가지 않은 것.
-        // 통과로 남길 수 있는 단계(PASSED 선택지가 있다)는 사용자가 통과를 남겨야 지나간다(그 밖의 기록 OTHER도 남은 단계다).
-        // 남길 수 없는 단계는 날짜로 지나간다: 날짜가 지났거나 글자 날짜만 있으면 남은 단계가 아니다
+        // 묻는 단계(PASSED 선택지가 있다)는 사용자가 통과를 남겨야 지나간다(그 밖의 기록 OTHER도 남은 단계다).
+        // 묻지 않는 단계(시험 날·설명회)는 기록과 관계없이 날짜로 지나간다: 날짜가 지났거나 글자 날짜만 있으면 남은 단계가 아니다
+        // (OTHER 선택지만 있는 단계에 남긴 기록이 단계를 영영 붙잡지 않게 한다. FAILED는 따로 본다)
         private fun remaining(
             stages: List<Schedule>,
             records: Map<ScheduleId, RecordedStatus>,
@@ -126,13 +141,23 @@ data class ParticipationState(
         ): List<Schedule> {
             val lastPassed = stages.indexOfLast { records[it.id]?.option?.kind == StatusKind.PASSED }
             return stages.drop(lastPassed + 1).filter { stage ->
-                when {
-                    records[stage.id] != null -> true
-                    stage.statusOptions.any { it.kind == StatusKind.PASSED } -> true
-                    else -> stage.from != null && now <= (stage.to ?: stage.from).end()
-                }
+                stage.asksResult() || (stage.from != null && now <= (stage.to ?: stage.from).end())
             }
         }
+
+        // 고르지 않은 묶음 가운데 선발 일정을 더하는 항목이 있는 묶음이 있는지(고르기 전에는 선발 단계를 알 수 없다)
+        private fun unchosenSelection(activity: Activity, resolved: ResolvedActivity): Boolean =
+            activity.trackGroups.any { group ->
+                group.tracks.none { it in resolved.tracks } &&
+                    group.tracks.any { track ->
+                        track.overrides.schedules.any { it.replaces == null && it.schedule.isSelection() }
+                    }
+            }
+
+        // 결과를 묻는 단계인지: 통과로 남길 선택지가 있다(시안 ㉖ "그 단계에 PASSED 종류 상태가 없으면 묻지 않습니다")
+        private fun Schedule.asksResult(): Boolean = statusOptions.any { it.kind == StatusKind.PASSED }
+
+        private fun Schedule.isSelection(): Boolean = phase == SchedulePhase.SELECTION
 
         // 다음 일정의 후보를 이른 순서로: 모집 시작·마감, 날짜가 있는 해석된 일정, 활동 시작·끝. 같은 순간이면 이 차례가 앞선다
         private fun events(activity: Activity, resolved: ResolvedActivity): List<Event> {
