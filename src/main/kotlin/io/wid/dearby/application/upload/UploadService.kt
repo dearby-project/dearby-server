@@ -1,6 +1,7 @@
 package io.wid.dearby.application.upload
 
 import io.wid.dearby.application.upload.required.AttachedUploadRepository
+import io.wid.dearby.application.upload.required.DiscardedFileRepository
 import io.wid.dearby.application.upload.required.ObjectStorage
 import io.wid.dearby.application.upload.required.StoredObject
 import io.wid.dearby.domain.InvalidInputException
@@ -11,6 +12,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.upload.FileType
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -25,13 +27,16 @@ import java.util.concurrent.ConcurrentHashMap
 // 업로드는 다른 도메인과 따로 두고, 파일을 받는 도메인(프로필 사진·프로그램 커버와 로고·조직 로고·관련 앱 아이콘, #130)이
 // attachAndSave로 붙여 저장한다(한 방향). upload는 그 도메인들을 모른다.
 // 주인과 용도는 저장소의 임시 키(용도·사용자·업로드 id)로 가리고, 붙지 않은 파일은 저장소의 수명 규칙이 지운다.
-// DB에는 붙인 업로드 id만 남긴다(attached_uploads): 한 업로드 id는 한 번만 붙는다
+// DB에는 붙인 업로드 id(attached_uploads, 한 업로드 id는 한 번만 붙는다)와 지울 공개 키의 대기열(discarded_files, #167)만 남긴다
 @Service
 class UploadService(
     private val objectStorage: ObjectStorage,
     private val attachedUploadRepository: AttachedUploadRepository,
+    private val discardedFileRepository: DiscardedFileRepository,
     private val transactionTemplate: TransactionTemplate,
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     private val issues = ConcurrentHashMap<UserId, IssueWindow>()
 
@@ -92,6 +97,39 @@ class UploadService(
         return checkNotNull(transactionTemplate.execute { save(attached) })
     }
 
+    /**
+     * 쓰지 않게 된 공개 파일을 지울 대기열에 넣는다(#167). 파일 칸을 바꾸거나 떼는 저장, 자원을 지우는 트랜잭션 안에서 부른다
+     * (되돌리면 함께 빠진다. 붙이기 전에 미리 저장해 볼 때도 그렇다). before에 있고 after에 없는 값만 넣는다.
+     * 값은 공개 키(프로필 사진)나 공개 주소(커버·로고·아이콘)이고 이 저장소의 공개 파일이 아닌 값(관리자가 넣은 바깥 주소, App Store 아이콘)은 뺀다.
+     * 넣은 키를 돌려준다. 부르는 쪽이 커밋 뒤 deleteDiscarded에 넘기거나, 하루 한 번 작업이 대기열째 지운다
+     */
+    fun discard(before: Collection<String?>, after: Collection<String?> = emptyList()): List<String> {
+        check(TransactionSynchronizationManager.isActualTransactionActive()) { "discard outside a transaction" }
+        val keys = (before.filterNotNull() - after.filterNotNull().toSet()).mapNotNull(::publicKeyOf).distinct()
+        if (keys.isNotEmpty()) {
+            discardedFileRepository.add(keys, OffsetDateTime.now(ZoneOffset.UTC))
+            log.info("Discarded files queued: {}", keys)
+        }
+        return keys
+    }
+
+    /**
+     * 대기열의 공개 파일을 저장소에서 지운다(#167). 트랜잭션 밖에서 부른다: 저장한 요청은 커밋 뒤 discard가 준 키만, 하루 한 번 작업은
+     * 대기열 모두(keys가 null). 아직 그 파일을 가리키는 행이 있으면 지우지 않고 대기열에서만 뺀다(가리키던 행이 바뀔 때 다시 들어온다).
+     * 저장소 호출이 실패하면(삭제 권한이 없는 403 포함, 어댑터가 상태 코드를 로그로 남긴다) 그 키부터 대기열에 두고 멈춘다. 다음 하루 작업이
+     * 다시 지운다. 저장소 설정이 없으면 지우지 않는다. 던지지 않으므로 파일을 바꾼 요청은 그대로 성공한다
+     */
+    fun deleteDiscarded(keys: Collection<String>? = null) {
+        for (key in keys ?: discardedFileRepository.findAll()) {
+            if (discardedFileRepository.isReferenced(key, objectStorage.publicUrl(key))) {
+                log.info("Discarded file still referenced, not deleted: {}", key)
+            } else if (!deleteFromStorage(key)) {
+                return
+            }
+            discardedFileRepository.remove(key)
+        }
+    }
+
     // 저장한 공개 키를 누구나 읽는 주소로 바꾼다. 키가 없거나 이 서버에 공개 주소 설정이 없으면 null
     fun publicUrl(key: String?): String? = key?.let(objectStorage::publicUrl)
 
@@ -132,6 +170,27 @@ class UploadService(
         // 다시 붙는 것은 붙인 기록이 막는다)
         deleteQuietly(temporaryKey)
         AttachedFile(publicKey, checkNotNull(objectStorage.publicUrl(publicKey)) { "Public base URL missing" })
+    }
+
+    // 지운 공개 파일이면 true. 실패하면 대기열에 남기고 false(위 deleteDiscarded)
+    @Suppress("SwallowedException")
+    private fun deleteFromStorage(key: String): Boolean = try {
+        objectStorage.delete(key)
+        log.info("Discarded file deleted: {}", key)
+        true
+    } catch (e: UpstreamFailedException) {
+        log.warn("Discarded file not deleted, kept for the next retention run: {}", key)
+        false
+    } catch (e: ServiceUnavailableException) {
+        log.info("Storage disabled, discarded file kept: {}", key)
+        false
+    }
+
+    // 저장한 값(공개 키나 공개 주소)에서 이 저장소의 공개 키. 공개 주소는 공개 기준 주소를 떼면 키다(publicUrl("")이 기준 주소와 '/'다).
+    // 용도의 공개 접두어 밖(바깥 주소, 자리표시 키)이면 null
+    private fun publicKeyOf(value: String): String? {
+        val key = objectStorage.publicUrl("")?.let(value::removePrefix) ?: value
+        return key.takeIf(UploadPurpose::isPublicKey)
     }
 
     // 그 사용자가 그 용도로 올린 임시 파일. 다른 사람·다른 용도의 id면 그런 키가 없다(UPLOAD_NOT_FOUND)

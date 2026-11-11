@@ -105,7 +105,7 @@ class ProfileService(
      * 보낸 칸만 바꾼다: 핸들 밖의 칸은 Profile.edit, 핸들을 보냈으면 Profile.changeHandle. 옛 핸들은 바로 풀려 다른 사람이 쓸 수 있다.
      * 형식 오류(400)를 모두 본 뒤 사용 중(409)을 보도록 칸을 먼저 합친다. 핸들과 다른 칸을 한 트랜잭션에서 바꾸고 바뀐 것이 없으면 쓰지 않는다.
      * image가 null이면 사진은 그대로, 지우기면 떼고, 붙이기면 그 사진(PROFILE_IMAGE, 이 사용자가 올린 것만)으로 바꾼다.
-     * 뗀 옛 사진의 공개 파일은 저장소에 남는다(삭제 권한이 없다).
+     * 바꾸거나 뗀 옛 사진의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 실패해도 이 요청은 성공이다).
      * @throws NotFoundException 아직 프로필을 만들지 않았을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
      * @throws InvalidInputException 핸들 형식이 틀렸거나(HANDLE_INVALID) 예약어일 때(HANDLE_RESERVED), 칸이 규칙에 맞지 않을 때,
      * 사진을 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH), 없는 조직·직무 분류를 골랐을 때
@@ -128,15 +128,19 @@ class ProfileService(
         image: FileChange?,
     ): ProfileView {
         val imageUploadId = (image as? FileChange.Attach)?.uploadId
-        return uploadService.attachAndSave(userId, uploads(imageUploadId)) { attached ->
+        var discarded = emptyList<String>()
+        val profileView = uploadService.attachAndSave(userId, uploads(imageUploadId)) { attached ->
             view(
                 update(userId) { current ->
                     val edit = resolveJobs(userId, profileEdit, jobInput).copy(imageKey = imageKey(image, attached))
                     val edited = current.edit(edit)
+                    discarded = uploadService.discard(listOf(current.imageKey), listOf(edited.imageKey))
                     handle?.let { edited.changeHandle(it, takenByOther(userId, it)) } ?: edited
                 },
             )
         }
+        uploadService.deleteDiscarded(discarded)
+        return profileView
     }
 
     /**
@@ -212,9 +216,11 @@ class ProfileService(
         return PublicProfileView(publicProfile, jobsView(publicProfile.currentJobs, publicProfile.desiredJobs))
     }
 
-    // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다
+    // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정의 프로필 내용을 지운다. 프로필 행은 핸들을 쥔 채 계정과 함께 2년 남는다.
+    // 사진은 키를 비우기 전에 지울 대기열에 넣는다(#167, 하루 작업의 끝에서 저장소에서 지운다)
     @Transactional
     fun destroyWithdrawn(at: OffsetDateTime) {
+        uploadService.discard(profileRepository.findWithdrawnImageKeys(at - Retention.WITHDRAWN_CONTENT))
         val destroyed = profileRepository.destroyWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT, at)
         log.info("Retention profiles: destroyed {} profiles", destroyed)
     }

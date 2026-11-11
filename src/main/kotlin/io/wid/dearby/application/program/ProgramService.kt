@@ -122,7 +122,7 @@ class ProgramService(
 
     /**
      * 프로그램의 값을 모두 바꾼다. 프로그램 행을 잠그고 읽으므로 동시에 고쳐도 차례로 저장된다. 커버·로고는 만들기와 같다.
-     * 바뀐 옛 커버·로고의 공개 파일은 저장소에 남는다(삭제 권한이 없다).
+     * 바꾸거나 뗀 옛 커버·로고의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 다른 곳이 같은 주소를 쓰면 남긴다).
      * @throws NotFoundException 없는 프로그램일 때
      * @throws InvalidInputException 만들기와 같다
      * @throws ConflictException 그 조직에 같은 이름의 다른 프로그램이 있을 때(PROGRAM_NAME_TAKEN)
@@ -136,8 +136,9 @@ class ProgramService(
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun update(userId: UserId, id: ProgramId, programDraft: ProgramDraft): ProgramView =
-        uploadService.attachAndSave(userId, uploads(programDraft)) { attached ->
+    fun update(userId: UserId, id: ProgramId, programDraft: ProgramDraft): ProgramView {
+        var discarded = emptyList<String>()
+        val programView = uploadService.attachAndSave(userId, uploads(programDraft)) { attached ->
             val current = programRepository.findForUpdate(id) ?: throw notFound(id)
             val program = with(programDraft) {
                 current.edit(
@@ -154,19 +155,28 @@ class ProgramService(
             }
             requireVerifiedOrganization(program.organizationId)
             programRepository.update(program, now())
+            discarded = uploadService.discard(current.imageUrls(), program.imageUrls())
             view(program)
         }
+        uploadService.deleteDiscarded(discarded)
+        return programView
+    }
 
     /**
-     * 프로그램을 지운다. 붙인 태그도 함께 지워진다(태그 사전의 태그는 남는다).
+     * 프로그램을 지운다. 붙인 태그도 함께 지워진다(태그 사전의 태그는 남는다). 올린 커버·로고는 지울 대기열에 넣어
+     * 다음 하루 작업이 저장소에서 지운다(#167).
      * @throws NotFoundException 없는 프로그램일 때
      * @throws ConflictException 이 프로그램에 활동이 있을 때(HAS_ACTIVITIES)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: ProgramId) {
+        val current = programRepository.findForUpdate(id) ?: throw notFound(id)
         if (!programRepository.delete(id)) throw notFound(id)
+        uploadService.discard(current.imageUrls())
     }
+
+    private fun Program.imageUrls() = listOf(cover?.url, logo?.url)
 
     // 프로그램을 붙일 조직은 확인된 조직이어야 한다(#139). 미확인 조직은 없는 조직과 같은 400이다(공개 조회에서 없는 조직처럼 보인다).
     // 찾은 뒤 지워지는 경우는 저장할 때 외래 키가 막는다

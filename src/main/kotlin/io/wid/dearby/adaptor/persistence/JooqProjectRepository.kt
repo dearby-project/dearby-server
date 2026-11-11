@@ -109,17 +109,25 @@ class JooqProjectRepository(private val dslContext: DSLContext) : ProjectReposit
         .where(PROJECTS.ID.eq(projectId), PROJECTS.USER_ID.eq(userId), LIVE)
         .execute() == 1
 
-    override fun destroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): Int =
-        dslContext.deleteFrom(PROJECTS)
+    override fun findIconUrlsToDestroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): List<String> =
+        dslContext.select(PROJECT_RELATED_APPS.ICON_URL).from(PROJECT_RELATED_APPS)
             .where(
-                PROJECTS.DELETED_AT.lt(deletedBefore)
-                    .or(
-                        PROJECTS.USER_ID.`in`(
-                            DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(withdrawnBefore)),
-                        ),
-                    ),
+                PROJECT_RELATED_APPS.ICON_URL.isNotNull,
+                PROJECT_RELATED_APPS.PROJECT_ID.`in`(
+                    DSL.select(PROJECTS.ID).from(PROJECTS).where(toDestroy(deletedBefore, withdrawnBefore)),
+                ),
             )
-            .execute()
+            .fetch(PROJECT_RELATED_APPS.ICON_URL)
+            .filterNotNull()
+
+    override fun destroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime): Int =
+        dslContext.deleteFrom(PROJECTS).where(toDestroy(deletedBefore, withdrawnBefore)).execute()
+
+    // 지운 지 오래된 프로젝트와 탈퇴한 지 오래된 계정의 프로젝트
+    private fun toDestroy(deletedBefore: OffsetDateTime, withdrawnBefore: OffsetDateTime) =
+        PROJECTS.DELETED_AT.lt(deletedBefore).or(
+            PROJECTS.USER_ID.`in`(DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(withdrawnBefore))),
+        )
 
     // 관련 앱·저장소는 넣은 순서가 position(0부터)이다
     private fun insertItems(project: Project) {

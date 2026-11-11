@@ -68,12 +68,12 @@ AWS 콘솔에서 할 일(개발 버킷 기준이고 운영 버킷도 같은 순�
    ```json
    {"Version": "2012-10-17", "Statement": [
      {"Sid": "Temporary", "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::<버킷>/tmp/*"},
-     {"Sid": "Publish", "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::<버킷>/public/*"},
+     {"Sid": "Publish", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::<버킷>/public/*"},
      {"Sid": "MissingIs404", "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<버킷>"}
    ]}
    ```
 
-   서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. `public/*`에는 DeleteObject가 없어 바뀐 사진·로고·아이콘과 탈퇴한 계정의 사진이 남는다. 지우게 되면 `public/*`에 DeleteObject를 더한다([docs/api/uploads.md](docs/api/uploads.md) "나중에").
+   서버는 `tmp/`에 올릴 주소를 서명하고(PutObject), 붙일 때 `tmp/`를 읽어 `public/`으로 복사한 뒤 지운다. ListBucket이 없으면 없는 파일을 물을 때 S3가 404 대신 403을 줘 "올린 파일 없음(400)"이 502가 된다. `public/*`의 DeleteObject는 바꾸거나 뗀 사진·로고·아이콘과 탈퇴한 계정의 파일을 지우는 데 쓴다(#167). 이 권한이 없으면 지우기가 403으로 실패해 파일이 남고, 서버는 로그만 남긴 채 지울 키를 대기열에 두었다가 하루 한 번 다시 지운다([docs/api/uploads.md](docs/api/uploads.md) "공개 파일 지우기").
 7. `.env.local`에 넣는다: `STORAGE_REGION`(`ap-northeast-2`), `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_BASE_URL`(`https://<버킷>.s3.ap-northeast-2.amazonaws.com`). `STORAGE_ENDPOINT`·`STORAGE_PATH_STYLE`은 두지 않는다(S3 호환 저장소를 쓸 때만 넣는다).
 
 나중에 CloudFront를 붙이면 버킷을 다시 비공개로 닫고(배포 원본 접근 제어) `STORAGE_PUBLIC_BASE_URL`만 CloudFront 주소로 바꾼다. 업로드 코드는 그대로다. 프로필 사진은 공개 키(`AttachedFile.key`)만 저장하고 응답에서 주소를 조합해 이 전환을 따라간다. 프로그램 커버·로고, 조직 로고, 관련 앱 아이콘은 이미 바깥 주소를 담던 칸에 공개 주소 전체를 저장하므로(#130, 까닭은 [docs/api/uploads.md](docs/api/uploads.md) "키와 주소 가운데 무엇을 저장하나") 전환할 때 그 칸의 앞부분을 한 번 바꾼다. `STORAGE_PUBLIC_BASE_URL`은 https 주소여야 한다(프로그램·조직의 주소 규칙).

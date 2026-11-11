@@ -98,7 +98,7 @@ MyProfile:
 - 서버는 이미지를 줄이거나 자르지 않는다. 화면은 원 80(㉗-a) 등으로 잘라 그리므로 클라이언트가 정사각형에 가깝게 줄여 올린다(예: 짧은 변 512px, JPEG).
 - 사진은 이름처럼 늘 공개다(아래 "공개용 프로필"). 공개 여부 칸은 없다.
 - 다른 칸과 함께 보내면 한 번에 바뀐다. 다른 칸이 틀리면(400·409) 사진을 붙이기 전에 거절되어 그 업로드 id를 다시 쓸 수 있다. 사진을 붙인 뒤 저장이 실패하는 드문 경우(그 사이 다른 사람이 같은 핸들을 가져감)에는 그 업로드 id를 다시 쓸 수 없고 새로 올린다.
-- 바꾸거나 지운 옛 사진의 파일은 저장소에 남는다(삭제 권한이 없다, [업로드 API](uploads.md) "나중에"). 옛 주소를 아는 사람은 계속 볼 수 있다.
+- 바꾸거나 지운 옛 사진의 파일은 저장이 끝난 직후 저장소에서 지운다([업로드 API](uploads.md) "공개 파일 지우기"). 지우기가 실패하면 하루 한 번 다시 지우고 그동안은 옛 주소를 아는 사람이 볼 수 있다.
 
 #### 웹이 구현할 순서
 
@@ -687,7 +687,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`bio`, `employment_status`(지금 상태), `job`(V28이 비운 옛 자유 글, 쓰지 않는다), `job_public`·`bio_public`, `created_at`·`updated_at`, `image_key`(사진의 공개 키, 없으면 null), `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`employment_status`·`bio`·`image_key`는 비우고 공개 여부는 끈다. 저장소의 사진 파일은 남는다) |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`bio`, `employment_status`(지금 상태), `job`(V28이 비운 옛 자유 글, 쓰지 않는다), `job_public`·`bio_public`, `created_at`·`updated_at`, `image_key`(사진의 공개 키, 없으면 null), `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`employment_status`·`bio`·`image_key`는 비우고 공개 여부는 끈다. 저장소의 사진 파일도 같은 하루 작업이 지운다) |
 | `organization_jobs` | 조직별 직업: 조직 × 직무 분류의 짝(`id`, `organization_id`, `job_category_id`, 분류 없음은 null). `(organization_id, job_category_id)`는 `nulls not distinct` 유일이라 분류 없음끼리도 하나다. 현직업을 저장할 때 없으면 만든다(`on conflict do nothing`). 고른 사람이 없어진 짝은 남아 있다가 조직 · 분류를 지울 때 cascade로 함께 지워진다 |
 | `profile_current_jobs` | `(user_id, position)` 기본 키. `position`은 고른 순서(0부터), `organization_job_id`(no action이라 고른 사람이 있는 조직 · 분류는 지울 수 없다), `(user_id, organization_job_id)` 유일. 고칠 때 지우고 다시 넣는다. 쓰기 전에 옛 · 새 현직업의 조직 행들을 id 순으로 `for share`로 읽어 합치기(두 조직 행을 id 순으로 `for update`)와 차례를 정한다(그 사이 합쳐져 조직이 없으면 400) |
 | `profile_desired_jobs` | `(user_id, position)` 기본 키, `job_category_id`(no action), `(user_id, job_category_id)` 유일. 고칠 때 지우고 다시 넣는다 |

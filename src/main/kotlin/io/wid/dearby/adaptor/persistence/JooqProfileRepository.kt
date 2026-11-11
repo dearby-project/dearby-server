@@ -117,14 +117,17 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         insertItems(profile)
     }
 
+    override fun findWithdrawnImageKeys(before: OffsetDateTime): List<String> =
+        dslContext.select(PROFILES.IMAGE_KEY).from(PROFILES)
+            .where(withdrawnBefore(before), PROFILES.IMAGE_KEY.isNotNull)
+            .fetch(PROFILES.IMAGE_KEY)
+            .filterNotNull()
+
     // 파기할 프로필(before 전에 탈퇴했고 아직 파기하지 않은 것)의 소셜 링크·링크·연락처 행을 지우고 프로필 행의 내용(사진 키 포함)을 비운다.
-    // 저장소의 공개 파일은 지우지 않는다(삭제 권한이 없다, docs/api/uploads.md "나중에")
+    // 저장소의 사진 파일은 ProfileService가 그 전에 findWithdrawnImageKeys로 찾아 지울 대기열에 넣는다(#167)
     // 딸린 행을 먼저 지운다(프로필 행에 파기 시각을 찍으면 대상에서 빠진다). 한 트랜잭션은 ProfileService가 연다
     override fun destroyWithdrawnBefore(before: OffsetDateTime, at: OffsetDateTime): Int {
-        val targets = DSL.select(PROFILES.USER_ID).from(PROFILES).where(
-            PROFILES.DELETED_AT.isNull,
-            PROFILES.USER_ID.`in`(DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before))),
-        )
+        val targets = DSL.select(PROFILES.USER_ID).from(PROFILES).where(withdrawnBefore(before))
         dslContext.deleteFrom(PROFILE_SOCIAL_LINKS).where(PROFILE_SOCIAL_LINKS.USER_ID.`in`(targets)).execute()
         dslContext.deleteFrom(PROFILE_LINKS).where(PROFILE_LINKS.USER_ID.`in`(targets)).execute()
         dslContext.deleteFrom(PROFILE_CONTACTS).where(PROFILE_CONTACTS.USER_ID.`in`(targets)).execute()
@@ -142,6 +145,11 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             .where(PROFILES.USER_ID.`in`(targets))
             .execute()
     }
+
+    // 아직 내용을 파기하지 않았고 before 전에 탈퇴한 계정의 프로필
+    private fun withdrawnBefore(before: OffsetDateTime) = PROFILES.DELETED_AT.isNull.and(
+        PROFILES.USER_ID.`in`(DSL.select(USERS.ID).from(USERS).where(USERS.DELETED_AT.lt(before))),
+    )
 
     // source의 짝(s)과 같은 분류(분류 없음끼리 포함)의 target 짝(t)이 있는 경우를 먼저 정리하고 나머지 짝은 target으로 옮긴다.
     // 순서: 둘 다 고른 사람의 source 쪽 현직업 지우기 → 남은 현직업을 t로 → s 지우기 → 나머지 s를 target으로

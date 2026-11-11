@@ -109,7 +109,7 @@ class OrganizationService(
      * 조직의 값을 모두 바꾼다. 조직 행을 잠그고 읽는다. 상위 조직을 고르면 먼저 다른 계층 바꾸기를 기다리게 한 뒤
      * 새 상위 조직의 위쪽 경로를 모아 넘기고, 순환인지는 Organization.moveUnder가 본다.
      * 두 조직을 동시에 서로의 상위로 고쳐도 하나는 순환으로 거절된다. logoUploadId가 있으면 그 로고를 붙인다(만들기와 같다).
-     * 바뀐 옛 로고의 공개 파일은 저장소에 남는다(삭제 권한이 없다).
+     * 바꾸거나 뗀 옛 로고의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 다른 곳이 같은 주소를 쓰면 남긴다).
      * @throws NotFoundException 없는 조직일 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 상위 조직이 없거나 미확인 조직일 때, 자기 자신이나 하위 조직을 상위 조직으로 고를 때,
      * 로고를 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
@@ -122,19 +122,24 @@ class OrganizationService(
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun update(userId: UserId, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail =
-        uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
+    fun update(userId: UserId, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
+        var discarded = emptyList<String>()
+        val organizationDetail = uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
             if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
             val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
             val organization = with(organizationDraft) {
                 current.edit(name, logoUrl(attached), brandColor, initial).moveUnder(parentId, parentPath(parentId))
             }
             organizationRepository.update(organization)
+            discarded = uploadService.discard(listOf(current.logoUrl), listOf(organization.logoUrl))
             detail(organization)
         }
+        uploadService.deleteDiscarded(discarded)
+        return organizationDetail
+    }
 
     /**
-     * 조직을 지운다.
+     * 조직을 지운다. 올린 로고는 지울 대기열에 넣어 다음 하루 작업이 저장소에서 지운다(#167).
      * @throws NotFoundException 없는 조직일 때
      * @throws ConflictException 하위 조직이 있을 때(HAS_CHILDREN), 프로그램이 있을 때(HAS_PROGRAMS),
      * 현직업으로 고른 사람이 있을 때(HAS_CURRENT_JOBS)
@@ -142,7 +147,9 @@ class OrganizationService(
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: OrganizationId) {
+        val current = organizationRepository.findForUpdate(id) ?: throw notFound(id)
         if (!organizationRepository.delete(id)) throw notFound(id)
+        uploadService.discard(listOf(current.logoUrl))
     }
 
     /**
@@ -175,6 +182,7 @@ class OrganizationService(
         source.requireMergeableInto(target)
         organizationJobTransfer.transfer(sourceId, targetId)
         check(organizationRepository.delete(sourceId)) { "Merge source vanished: $sourceId" }
+        uploadService.discard(listOf(source.logoUrl))
     }
 
     // 하루 한 번 파기(#22): 탈퇴한 지 30일 지난 계정이 만든 조직의 만든 사람을 비운다. 사용자가 더한 미확인 조직은 다른 사람이 고르고
