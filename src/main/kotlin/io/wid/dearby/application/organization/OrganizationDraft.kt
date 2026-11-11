@@ -16,7 +16,8 @@ import java.util.Optional
 // 정리와 규칙은 Organization이 맡는다. 고치기도 전체 바꾸기라 비운 칸은 지워진다. initial을 비우면 이름의 첫 글자를 쓴다.
 // logoUploadId는 올린 로고(#130)이고 logoUrl과 함께 오지 않는다(요청 DTO가 막는다). 붙이면 그 공개 주소가 logoUrl이 된다.
 // #176에서 더한 칸(kind부터)은 옛 본문을 보내는 클라이언트가 가져온 값을 지우지 않게 안 보내면(null) 그대로 둔다:
-// 단일 값은 Optional.empty면 비우고 값이면 바꾸며, 식별 번호 · 연도별 표시는 목록을 보내면 통째로 바꾼다(빈 목록이면 모두 지운다)
+// 단일 값은 Optional.empty면 비우고 값이면 바꾸며, 식별 번호 · 연도별 표시는 목록을 보내면 통째로 바꾼다(빈 목록이면 모두 지운다).
+// autoLogoBlocked는 자동 로고 막기다(null이면 그대로, 운영자만)
 data class OrganizationDraft(
     val name: String,
     val parentId: OrganizationId?,
@@ -31,6 +32,7 @@ data class OrganizationDraft(
     val coordinates: Optional<Coordinates>? = null,
     val identifiers: List<OrganizationIdentifier>? = null,
     val designations: List<OrganizationDesignation>? = null,
+    val autoLogoBlocked: Boolean? = null,
 ) {
     init {
         if (identifiers != null && identifiers.distinctBy { it.source }.size != identifiers.size) {

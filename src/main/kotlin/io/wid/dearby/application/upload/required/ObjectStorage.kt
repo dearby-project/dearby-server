@@ -40,6 +40,14 @@ interface ObjectStorage {
     fun copy(sourceKey: String, targetKey: String, eTag: String, contentType: String): Boolean
 
     /**
+     * bytes를 key에 올린다(서버가 직접 받은 파일, #176 로고 자동 받기). 있으면 덮어쓴다.
+     * @throws UpstreamFailedException 저장소 호출이 실패했을 때
+     * @throws ServiceUnavailableException 저장소 설정이 없을 때
+     */
+    @Throws(UpstreamFailedException::class, ServiceUnavailableException::class)
+    fun put(key: String, bytes: ByteArray, contentType: String)
+
+    /**
      * 지운다. 없어도 실패하지 않는다.
      * @throws UpstreamFailedException 저장소 호출이 실패했을 때
      * @throws ServiceUnavailableException 저장소 설정이 없을 때

@@ -97,6 +97,7 @@ data class ProgramOrganizationResponse(
     val ancestors: List<OrganizationSummaryResponse>,
     val kind: String?,
     val homepageDomain: String?,
+    val autoIconUrl: String?,
 ) {
     companion object {
         fun from(organizationDetail: OrganizationDetail) = with(organizationDetail.organization) {
@@ -109,6 +110,7 @@ data class ProgramOrganizationResponse(
                 ancestors = organizationDetail.ancestors.map(OrganizationSummaryResponse::from),
                 kind = organization.attributes.kind?.name,
                 homepageDomain = organization.attributes.homepageDomain,
+                autoIconUrl = autoIconUrl,
             )
         }
     }

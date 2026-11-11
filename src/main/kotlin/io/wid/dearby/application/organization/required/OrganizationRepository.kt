@@ -78,6 +78,9 @@ interface OrganizationRepository {
     // 조직의 연도별 표시를 designations로 통째로 바꾼다(#176)
     fun replaceDesignations(id: OrganizationId, designations: List<OrganizationDesignation>)
 
+    // 로고 자동 받기 기록을 지운다(막기를 풀 때, 다음 받기 작업이 다시 받게)
+    fun forgetLogoFetch(id: OrganizationId)
+
     // 트랜잭션이 끝날 때까지 다른 트랜잭션의 계층 바꾸기(상위 조직 고치기)를 기다리게 한다. 순환 확인과 저장 사이에 계층이 바뀌지 않게 한다
     fun lockHierarchy()
 }

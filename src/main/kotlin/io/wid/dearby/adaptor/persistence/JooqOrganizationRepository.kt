@@ -4,12 +4,14 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.OrganizationsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_DESIGNATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_IDENTIFIERS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_LOGO_FETCHES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.organization.Address
+import io.wid.dearby.domain.organization.AutoLogo
 import io.wid.dearby.domain.organization.Coordinates
 import io.wid.dearby.domain.organization.Establishment
 import io.wid.dearby.domain.organization.Organization
@@ -233,6 +235,12 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         }
     }
 
+    override fun forgetLogoFetch(id: OrganizationId) {
+        dslContext.deleteFrom(
+            ORGANIZATION_LOGO_FETCHES,
+        ).where(ORGANIZATION_LOGO_FETCHES.ORGANIZATION_ID.eq(id)).execute()
+    }
+
     // 트랜잭션 단위 advisory lock: 트랜잭션이 끝나면 풀린다. 키는 이 용도로만 쓴다
     override fun lockHierarchy() {
         dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", HIERARCHY_LOCK)
@@ -265,6 +273,12 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.ESTABLISHMENT to organization.attributes.school?.establishment?.name,
         ORGANIZATIONS.HAS_MEDICAL_SCHOOL to organization.attributes.school?.hasMedicalSchool,
         ORGANIZATIONS.SCHOOL_UNIT to organization.attributes.school?.unit?.name,
+        ORGANIZATIONS.AUTO_ICON_URL to organization.autoLogo.iconUrl,
+        ORGANIZATIONS.AUTO_ICON_SOURCE_URL to organization.autoLogo.iconSourceUrl,
+        ORGANIZATIONS.AUTO_WIDE_LOGO_URL to organization.autoLogo.wideUrl,
+        ORGANIZATIONS.AUTO_WIDE_LOGO_SOURCE_URL to organization.autoLogo.wideSourceUrl,
+        ORGANIZATIONS.AUTO_LOGO_FETCHED_AT to organization.autoLogo.fetchedAt,
+        ORGANIZATIONS.AUTO_LOGO_BLOCKED to organization.autoLogo.blocked,
         ORGANIZATIONS.HOMEPAGE_DOMAIN to organization.attributes.homepageDomain,
         ORGANIZATIONS.ROAD_ADDRESS to organization.attributes.address?.road,
         ORGANIZATIONS.LOT_ADDRESS to organization.attributes.address?.lot,
@@ -314,6 +328,14 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             homepageDomain = homepageDomain,
             address = if (roadAddress == null && lotAddress == null) null else Address(roadAddress, lotAddress),
             coordinates = latitude?.let { Coordinates(it, longitude!!) },
+        ),
+        autoLogo = AutoLogo(
+            autoIconUrl,
+            autoIconSourceUrl,
+            autoWideLogoUrl,
+            autoWideLogoSourceUrl,
+            autoLogoFetchedAt,
+            autoLogoBlocked!!,
         ),
     )
 
