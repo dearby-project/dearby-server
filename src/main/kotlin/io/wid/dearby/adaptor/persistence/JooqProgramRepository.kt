@@ -9,6 +9,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
+import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.domain.ConflictException
@@ -60,9 +61,14 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
 
     // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
     // 조직별 목록은 그 앞에 최근 활동 순(프로그램마다 활동 기준일의 최댓값, 내림차순, 없으면 끝)을 둔다
-    override fun findPage(organizationId: OrganizationId?, offset: Long, limit: Int): List<Program> = programs(
+    override fun findPage(
+        organizationId: OrganizationId?,
+        filter: ProgramListFilter,
+        offset: Long,
+        limit: Int,
+    ): List<Program> = programs(
         dslContext.selectFrom(PROGRAMS)
-            .where(of(organizationId)).and(ProgramListing.listed())
+            .where(of(organizationId)).and(ProgramListing.filtered(filter))
             .orderBy(
                 listOfNotNull(
                     organizationId?.let { latestActivityDate().desc().nullsLast() },
@@ -75,8 +81,8 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
             .fetch(),
     )
 
-    override fun count(organizationId: OrganizationId?): Int =
-        dslContext.fetchCount(PROGRAMS, of(organizationId).and(ProgramListing.listed()))
+    override fun count(organizationId: OrganizationId?, filter: ProgramListFilter): Int =
+        dslContext.fetchCount(PROGRAMS, of(organizationId).and(ProgramListing.filtered(filter)))
 
     // 연 사람의 프로필(이름 · 핸들 · 사진 키, 이름이 비면 핸들). 탈퇴했거나 프로필이 없으면 빠진다(ProgramListing의 hostActive와 같다)
     override fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener> = if (userIds.isEmpty()) {
