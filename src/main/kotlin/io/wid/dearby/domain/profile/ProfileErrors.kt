@@ -13,6 +13,7 @@ object ProfileErrors {
     const val SOCIAL_LINK_ALREADY_CONNECTED = "SOCIAL_LINK_ALREADY_CONNECTED"
     const val SOCIAL_LINK_NOT_CONNECTED = "SOCIAL_LINK_NOT_CONNECTED"
     const val EMAIL_CHANGE_REQUIRES_VERIFICATION = "EMAIL_CHANGE_REQUIRES_VERIFICATION"
+    const val PHONE_CHANGE_REQUIRES_VERIFICATION = "PHONE_CHANGE_REQUIRES_VERIFICATION"
 
     // 내 프로필을 아직 만들지 않았거나 그 핸들의 프로필이 없다(404)
     fun notFound(logMessage: String) = NotFoundException("프로필을 찾을 수 없습니다", logMessage, PROFILE_NOT_FOUND)
@@ -38,12 +39,23 @@ object ProfileErrors {
     fun contactNotConnected(type: ContactType, userId: UserId) =
         NotFoundException("연결된 ${type.label} 계정이 없습니다", "No $type contact for user $userId")
 
-    // 고치기로 이메일을 다른 주소로 바꾸거나 없던 이메일을 넣으려 했다(400, #163). 이메일 인증(POST /v1/profiles/me/email-verifications)으로 바꾼다
-    fun emailChangeRequiresVerification(userId: UserId) = InvalidInputException(
-        "이메일을 바꾸려면 새 주소를 인증해 주세요",
-        "Email change without verification for user $userId",
-        EMAIL_CHANGE_REQUIRES_VERIFICATION,
-    )
+    // 고치기로 이메일·전화를 다른 값으로 바꾸거나 없던 값을 넣으려 했다(400). 이메일은 이메일 인증(POST /v1/profiles/me/email-verifications, #163),
+    // 전화는 휴대폰 인증(POST /v1/profiles/me/phone-verifications, #164)으로 바꾼다
+    fun changeRequiresVerification(type: ContactType, userId: UserId) = when (type) {
+        ContactType.EMAIL -> InvalidInputException(
+            "이메일을 바꾸려면 새 주소를 인증해 주세요",
+            "Email change without verification for user $userId",
+            EMAIL_CHANGE_REQUIRES_VERIFICATION,
+        )
+
+        ContactType.PHONE -> InvalidInputException(
+            "전화번호를 바꾸려면 새 번호를 인증해 주세요",
+            "Phone change without verification for user $userId",
+            PHONE_CHANGE_REQUIRES_VERIFICATION,
+        )
+
+        else -> error("Not a verifiable contact: $type")
+    }
 
     // 형식 틀림·예약어는 400, 사용 중은 409. code는 HandleProblem.code(HANDLE_INVALID·HANDLE_RESERVED·HANDLE_TAKEN)
     fun handle(problem: HandleProblem, handle: String): RuntimeException = when (problem) {

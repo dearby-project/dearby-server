@@ -47,7 +47,7 @@ import java.time.ZoneOffset
 // 직업(#139)은 organization(현직업의 조직, 이름으로 더하는 미확인 조직)과 job(직무 분류)을 한 방향으로 부른다. 그쪽은 profile을 모른다.
 // 이름으로 더하는 미확인 조직은 저장 트랜잭션 안에서 만들어 저장이 실패하면 함께 되돌린다. 응답은 조직 사슬과 분류 이름을 붙인 ProfileView다
 @Service
-@Suppress("TooManyFunctions") // 공개 함수 하나가 프로필의 쓰임새 하나다(만들기·고치기·연결·공개 여부·이메일 인증 반영·찾기·파기)
+@Suppress("TooManyFunctions") // 공개 함수 하나가 프로필의 쓰임새 하나다(만들기·고치기·연결·공개 여부·이메일과 전화 인증 반영·찾기·파기)
 class ProfileService(
     private val profileRepository: ProfileRepository,
     private val uploadService: UploadService,
@@ -72,6 +72,14 @@ class ProfileService(
     @Throws(NotFoundException::class)
     @Transactional
     fun verifyEmail(userId: UserId, email: String): ProfileView = view(update(userId) { it.verifyEmail(email) })
+
+    /**
+     * 휴대폰 인증을 마친 번호로 프로필 전화를 바꾼다(Profile.verifyPhone, #164). 인증 확인(PhoneVerificationService)이 같은 트랜잭션에서 부른다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND). 탈퇴한 계정이면 같은 404다
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun verifyPhone(userId: UserId, phone: String): ProfileView = view(update(userId) { it.verifyPhone(phone) })
 
     /**
      * 프로필을 처음 만든다(Profile.create). 핸들을 다른 사람이 쓰는지는 여기서 저장소로 확인해 넘기고, 만든 시각이 가입 시각이 된다.

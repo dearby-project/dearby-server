@@ -7,7 +7,7 @@ import io.wid.dearby.domain.InvalidInputException
 // isPublic은 교환 전 프로필에 보일지다(#33). 불변이고 규칙은 init이 보므로 copy로도 어길 수 없다(#35).
 // 사용자가 넣은 값은 entered로 만들고, 디스코드는 저장소가 연결된 디스코드 계정(user_identities, 읽기만)에서 읽어 만든다(형식을 보지 않는다).
 // 형식을 좁히면 이미 저장한 행을 불러오지 못할 수 있으니 그때는 마이그레이션으로 행을 고친다.
-// isVerified는 이메일 인증을 거친 주소인지다(#163, docs/api/email-verification.md). 이메일만 인증할 수 있고 사용자가 넣은 값은 인증 안 됨으로 시작한다
+// isVerified는 인증을 거친 값인지다(이메일 #163, 전화 #164). 인증할 수 있는 종류(ContactType.verifiable)만 참일 수 있고 사용자가 넣은 값은 인증 안 됨으로 시작한다
 data class Contact(
     val type: ContactType,
     val value: String,
@@ -17,7 +17,7 @@ data class Contact(
 ) {
     init {
         check(type.connected == (externalId != null)) { "$type contact with externalId $externalId" }
-        check(!isVerified || type == ContactType.EMAIL) { "Verified $type contact" }
+        check(!isVerified || type.verifiable) { "Verified $type contact" }
         if (type.connected) {
             check(value.isNotBlank()) { "$type contact without username" }
         } else {
@@ -54,6 +54,14 @@ data class Contact(
         @Throws(InvalidInputException::class)
         fun verifiedEmail(email: String, isPublic: Boolean): Contact =
             entered(ContactType.EMAIL, email, isPublic).copy(isVerified = true)
+
+        /**
+         * 인증을 거친 전화번호(#164). 형식은 entered와 같게 본다(Firebase가 준 국제 형식 +82…가 그대로 맞는다).
+         * @throws InvalidInputException 값이 비었거나 형식에 맞지 않을 때
+         */
+        @Throws(InvalidInputException::class)
+        fun verifiedPhone(phone: String, isPublic: Boolean): Contact =
+            entered(ContactType.PHONE, phone, isPublic).copy(isVerified = true)
     }
 }
 
@@ -95,6 +103,9 @@ enum class ContactType(
     ;
 
     val apiName: String get() = name.lowercase()
+
+    // 인증을 거쳐서만 바뀌고 인증 여부(isVerified)를 가지는 종류: 이메일(#163)·전화(#164)
+    val verifiable: Boolean get() = this == EMAIL || this == PHONE
 
     fun matches(value: String): Boolean = format?.matches(value) ?: false
 

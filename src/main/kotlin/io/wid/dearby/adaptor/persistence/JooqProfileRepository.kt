@@ -189,7 +189,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
     )
 
     // 소셜 링크(Notion은 url, 다른 종류는 username에 값을 두고 연결 종류는 external_id와 함께), 링크(넣은 순서가 position, 0부터),
-    // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다. 인증 여부는 이메일만 참일 수 있다, #163), 현직업(고른 순서가 position), 희망 직무(고른 순서)
+    // 연락처(연결 종류인 디스코드는 값을 비우고 그 계정 id와 공개 여부만 둔다. 인증 여부는 이메일·전화만 참일 수 있다, #163·#164), 현직업(고른 순서가 position), 희망 직무(고른 순서)
     private fun insertItems(profile: Profile) {
         lockOrganizations(profile, emptyList())
         insertJobs(profile)
