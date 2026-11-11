@@ -2,8 +2,10 @@ package io.wid.dearby.application.activity
 
 import io.wid.dearby.application.activity.required.ActivityRepository
 import io.wid.dearby.application.activity.required.RecordedOptions
+import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.Activity
@@ -17,7 +19,10 @@ import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackSchedule
+import io.wid.dearby.domain.authority.Permission
+import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.program.ProgramId
+import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -39,6 +44,7 @@ class ActivityService(
     private val activityRepository: ActivityRepository,
     private val programService: ProgramService,
     private val recordedOptions: RecordedOptions,
+    private val authorityService: AuthorityService,
 ) {
 
     /**
@@ -121,14 +127,17 @@ class ActivityService(
     }
 
     /**
-     * 활동을 만든다. 활동·일정·상태 선택지·구분 묶음·항목의 id와 만든 시각은 서버가 정한다.
+     * 활동을 만든다. 활동·일정·상태 선택지·구분 묶음·항목의 id와 만든 시각은 서버가 정한다. 운영자가 아니면 그 프로그램에서
+     * activity.create가 있어야 하고, 만든 사람은 이 활동의 개설자 역할을 받는다(#136).
+     * @throws ForbiddenException activity.create가 없을 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 일정·선택지·묶음·항목에 id를 보냈을 때, 항목 일정의 replaces가
      *   기본 일정 밖일 때, 프로그램이 없을 때
      * @throws ConflictException 그 프로그램에 같은 이름의 활동이 있을 때(ACTIVITY_NAME_TAKEN)
      */
-    @Throws(InvalidInputException::class, ConflictException::class)
+    @Throws(ForbiddenException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun create(activityDraft: ActivityDraft): ActivityView {
+    fun create(user: User, activityDraft: ActivityDraft): ActivityView {
+        authorityService.requireToCreateIn(user, Permission.ACTIVITY_CREATE, Scope.program(activityDraft.programId))
         val baseSchedules = schedules(activityDraft.schedules, emptyList())
         val activity = with(activityDraft) {
             Activity.create(
@@ -149,22 +158,27 @@ class ActivityService(
             )
         }
         activityRepository.create(activity, now())
+        authorityService.grantFounderIfMember(user, Scope.activity(activity.id))
         return view(activity)
     }
 
     /**
      * 활동의 값을 모두 바꾼다. 활동 행을 잠그고 읽으므로 동시에 고쳐도 차례로 저장된다. 본문의 일정·선택지 가운데 id가 있는 것은
      * 그 행을 고치고(id가 그대로 남는다) 없는 것은 새로 만들며, 본문에 없는 일정·선택지는 지운다.
-     * 구분 묶음·항목·항목 일정도 같다(id는 원래 있던 부모 안에서만 찾는다).
+     * 구분 묶음·항목·항목 일정도 같다(id는 원래 있던 부모 안에서만 찾는다). 운영자가 아니면 activity.edit이 있어야 하고
+     * 다른 프로그램으로 옮길 수 없다(#136).
      * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때, 운영자가 아닌데 프로그램을 바꿀 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 이 활동에 없는 일정·선택지·묶음·항목 id를 보냈을 때, 프로그램이 없을 때
      * @throws ConflictException 그 프로그램에 같은 이름의 다른 활동이 있을 때(ACTIVITY_NAME_TAKEN), 사용자 단계 기록이 고른 일정을
      *   지울 때(SCHEDULE_IN_USE), 고른 선택지를 지우거나 종류를 바꿀 때(STATUS_OPTION_IN_USE, Activity.requireKeepsRecorded)
      */
-    @Throws(NotFoundException::class, InvalidInputException::class, ConflictException::class)
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun update(id: ActivityId, activityDraft: ActivityDraft): ActivityView {
+    fun update(user: User, id: ActivityId, activityDraft: ActivityDraft): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        if (activityDraft.programId != current.programId) authorityService.requireAdminToMove(user)
         val baseSchedules = schedules(activityDraft.schedules, current.schedules)
         val activity = with(activityDraft) {
             current.edit(
@@ -190,13 +204,15 @@ class ActivityService(
     }
 
     /**
-     * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다.
+     * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다. 운영자나 개설자(이 활동이나 위쪽 범위의 개설자 역할)만 지운다(#136).
      * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException 운영자도 개설자도 아닐 때
      * @throws ConflictException 그 활동의 참가 기록이 있을 때(HAS_PARTICIPATIONS, #104)
      */
-    @Throws(NotFoundException::class, ConflictException::class)
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
     @Transactional
-    fun delete(id: ActivityId) {
+    fun delete(user: User, id: ActivityId) {
+        authorityService.requireFounder(user, Scope.activity(id))
         if (!activityRepository.delete(id)) throw notFound(id)
     }
 

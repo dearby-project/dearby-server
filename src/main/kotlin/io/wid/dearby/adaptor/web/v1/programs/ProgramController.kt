@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
-// 프로그램(docs/api/program.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자만(@RolesAllowed ADMIN).
+// 프로그램(docs/api/program.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자나 권한이 있는 사용자(#136,
+// AuthorityService가 판정한다).
 // 관리자 역할은 DB에서 직접 준다(user_roles). 형식이 틀린 본문은 인가보다 먼저 400이다(@Valid가 핸들러 호출 전에 돈다).
 // 조직별 목록은 조직 주소 아래에 두지만(README "주소") program이 organization을 참조하는 방향이라 이 컨트롤러가 받는다.
 // 만들기·고치기는 로그인한 관리자를 받는다: 커버·로고 업로드 id(#130)는 그 사용자가 올린 것이어야 붙는다
@@ -51,21 +52,22 @@ class ProgramController(private val programService: ProgramService) {
     ) = OrganizationProgramListResponse.from(programService.listByOrganization(organizationId, page, size))
 
     // 201과 만든 프로그램. 없는 조직·태그 400, 그 조직에 같은 이름의 프로그램이 있으면 409 PROGRAM_NAME_TAKEN
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 운영자이거나 그 조직에서 program.create가 있어야 한다(#136, 없으면 403). 운영자가 아닌 사람은 개설자 역할을 받는다
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PostMapping("/programs")
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@Valid @RequestBody request: ProgramRequest, user: User) =
-        ProgramResponse.from(programService.create(user.id, request.toDraft()))
+        ProgramResponse.from(programService.create(user, request.toDraft()))
 
-    // 전체 바꾸기. 만들기의 오류에 더해 없는 프로그램 404
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 전체 바꾸기. 만들기의 오류에 더해 없는 프로그램 404. 운영자이거나 program.edit이 있어야 하고(#136) 조직 옮기기는 운영자만
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/programs/{id}")
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ProgramRequest, user: User) =
-        ProgramResponse.from(programService.update(user.id, id, request.toDraft()))
+        ProgramResponse.from(programService.update(user, id, request.toDraft()))
 
-    // 없는 프로그램 404, 활동이 있는 프로그램 409 HAS_ACTIVITIES
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 없는 프로그램 404, 활동이 있는 프로그램 409 HAS_ACTIVITIES. 운영자나 개설자만(#136)
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/programs/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@PathVariable("id") id: UUID) = programService.delete(id)
+    fun delete(@PathVariable("id") id: UUID, user: User) = programService.delete(user, id)
 }

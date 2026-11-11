@@ -23,7 +23,8 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
-// 조직(docs/api/organization.md). 조회는 토큰 없이(@PermitAll), 만들기·고치기·지우기는 관리자만(@RolesAllowed ADMIN).
+// 조직(docs/api/organization.md). 조회는 토큰 없이(@PermitAll), 만들기·지우기는 관리자만(@RolesAllowed ADMIN),
+// 고치기는 관리자나 organization.edit 권한이 있는 사용자(#136, AuthorityService가 판정한다).
 // 관리자 역할은 DB에서 직접 준다(user_roles). 형식이 틀린 본문은 인가보다 먼저 400이다(@Valid가 핸들러 호출 전에 돈다).
 // 만들기·고치기는 로그인한 관리자를 받는다: 로고 업로드 id(#130)는 그 사용자가 올린 것이어야 붙는다.
 // 미확인 조직(#139)은 공개 조회에 나오지 않는다. 운영자만 목록(verified=false)과 상세로 보고, 확인(PATCH)·합치기(DELETE ?mergeInto=)를 한다
@@ -67,11 +68,12 @@ class OrganizationController(private val organizationService: OrganizationServic
     fun create(@Valid @RequestBody request: OrganizationRequest, user: User) =
         OrganizationResponse.from(organizationService.create(user.id, request.toDraft()))
 
-    // 전체 바꾸기. 만들기의 오류에 더해 없는 조직 404, 자기 자신이나 하위 조직을 상위로 고르면 400
-    @RolesAllowed(UserRole.Name.ADMIN)
+    // 전체 바꾸기. 만들기의 오류에 더해 없는 조직 404, 자기 자신이나 하위 조직을 상위로 고르면 400.
+    // 운영자이거나 그 조직에서 organization.edit이 있어야 한다(#136, 없으면 403). 상위 조직 바꾸기는 운영자만
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/{id}")
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: OrganizationRequest, user: User) =
-        OrganizationResponse.from(organizationService.update(user.id, id, request.toDraft()))
+        OrganizationResponse.from(organizationService.update(user, id, request.toDraft()))
 
     // 확인하기(#139): {"verified": true}만 받는다(확인을 되돌리지 않는다). 없는 조직 404
     @RolesAllowed(UserRole.Name.ADMIN)

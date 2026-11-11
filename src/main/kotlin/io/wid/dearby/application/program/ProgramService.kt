@@ -1,19 +1,23 @@
 package io.wid.dearby.application.program
 
+import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.application.tag.TagService
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
+import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
-import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.authority.Permission
+import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.upload.UploadPurpose
+import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -40,6 +44,7 @@ class ProgramService(
     private val organizationService: OrganizationService,
     private val tagService: TagService,
     private val uploadService: UploadService,
+    private val authorityService: AuthorityService,
 ) {
 
     /**
@@ -86,7 +91,9 @@ class ProgramService(
 
     /**
      * 프로그램을 만든다. id와 만든 시각은 서버가 정한다. 커버·로고를 업로드 id로 보냈으면 그 파일(PROGRAM_COVER·PROGRAM_LOGO,
-     * userId가 올린 것만)을 붙인다.
+     * user가 올린 것만)을 붙인다. 운영자가 아니면 그 조직에서 program.create가 있어야 하고, 만든 사람은 이 프로그램의 개설자
+     * 역할을 받는다(#136). 운영자가 만든 프로그램에는 개설자가 없다(운영자가 관리한다).
+     * @throws ForbiddenException program.create가 없을 때
      * @throws InvalidInputException 값이 규칙에 맞지 않을 때, 조직(확인된 조직)이나 태그가 없을 때, 같은 업로드 id를 두 칸에 넣었을 때,
      * 파일을 붙이지 못했을 때(UPLOAD_NOT_FOUND·UPLOAD_MISMATCH)
      * @throws ConflictException 그 조직에 같은 이름의 프로그램이 있을 때(PROGRAM_NAME_TAKEN)
@@ -94,13 +101,19 @@ class ProgramService(
      * @throws ServiceUnavailableException 업로드 id를 보냈는데 파일 저장소 설정이 없을 때(STORAGE_DISABLED)
      */
     @Throws(
+        ForbiddenException::class,
         InvalidInputException::class,
         ConflictException::class,
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun create(userId: UserId, programDraft: ProgramDraft): ProgramView =
-        uploadService.attachAndSave(userId, uploads(programDraft)) { attached ->
+    fun create(user: User, programDraft: ProgramDraft): ProgramView {
+        authorityService.requireToCreateIn(
+            user,
+            Permission.PROGRAM_CREATE,
+            Scope.organization(programDraft.organizationId),
+        )
+        return uploadService.attachAndSave(user.id, uploads(programDraft)) { attached ->
             val program = with(programDraft) {
                 Program.create(
                     UUID.randomUUID(),
@@ -117,11 +130,14 @@ class ProgramService(
             }
             requireVerifiedOrganization(program.organizationId)
             programRepository.create(program, now())
+            authorityService.grantFounderIfMember(user, Scope.program(program.id))
             view(program)
         }
+    }
 
     /**
      * 프로그램의 값을 모두 바꾼다. 프로그램 행을 잠그고 읽으므로 동시에 고쳐도 차례로 저장된다. 커버·로고는 만들기와 같다.
+     * 운영자가 아니면 program.edit이 있어야 하고 다른 조직으로 옮길 수 없다(#136).
      * 바꾸거나 뗀 옛 커버·로고의 공개 파일은 커밋 뒤 저장소에서 지운다(UploadService.discard, 다른 곳이 같은 주소를 쓰면 남긴다).
      * @throws NotFoundException 없는 프로그램일 때
      * @throws InvalidInputException 만들기와 같다
@@ -131,15 +147,18 @@ class ProgramService(
      */
     @Throws(
         NotFoundException::class,
+        ForbiddenException::class,
         InvalidInputException::class,
         ConflictException::class,
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun update(userId: UserId, id: ProgramId, programDraft: ProgramDraft): ProgramView {
+    fun update(user: User, id: ProgramId, programDraft: ProgramDraft): ProgramView {
+        authorityService.require(user, Permission.PROGRAM_EDIT, Scope.program(id))
         var discarded = emptyList<String>()
-        val programView = uploadService.attachAndSave(userId, uploads(programDraft)) { attached ->
+        val programView = uploadService.attachAndSave(user.id, uploads(programDraft)) { attached ->
             val current = programRepository.findForUpdate(id) ?: throw notFound(id)
+            if (programDraft.organizationId != current.organizationId) authorityService.requireAdminToMove(user)
             val program = with(programDraft) {
                 current.edit(
                     organizationId,
@@ -164,13 +183,15 @@ class ProgramService(
 
     /**
      * 프로그램을 지운다. 붙인 태그도 함께 지워진다(태그 사전의 태그는 남는다). 올린 커버·로고는 지울 대기열에 넣어
-     * 다음 하루 작업이 저장소에서 지운다(#167).
+     * 다음 하루 작업이 저장소에서 지운다(#167). 운영자나 개설자(이 프로그램이나 위쪽 범위의 개설자 역할)만 지운다(#136).
      * @throws NotFoundException 없는 프로그램일 때
+     * @throws ForbiddenException 운영자도 개설자도 아닐 때
      * @throws ConflictException 이 프로그램에 활동이 있을 때(HAS_ACTIVITIES)
      */
-    @Throws(NotFoundException::class, ConflictException::class)
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
     @Transactional
-    fun delete(id: ProgramId) {
+    fun delete(user: User, id: ProgramId) {
+        authorityService.requireFounder(user, Scope.program(id))
         val current = programRepository.findForUpdate(id) ?: throw notFound(id)
         if (!programRepository.delete(id)) throw notFound(id)
         uploadService.discard(current.imageUrls())
