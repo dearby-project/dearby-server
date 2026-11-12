@@ -3,7 +3,7 @@ import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
 // Flyway Gradle 플러그인은 DB 지원 모듈을 빌드 스크립트 클래스패스에서만 찾는다
 buildscript {
     dependencies {
-        classpath("org.flywaydb:flyway-database-postgresql:12.4.0")
+        classpath("org.flywaydb:flyway-database-postgresql:13.12.1")
     }
 }
 
