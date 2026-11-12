@@ -263,7 +263,7 @@ object OrganizationSources {
     // (소방학교 · 경찰학교 같은 교육훈련기관은 NEIS · 대학 출처에 없어 남긴다). 이름의 깨진 글자 "?"는 지운다.
     // 바로 위 기관(상위기관코드)으로 잇는다. 위 기관이 걸러졌으면(폐지 포함) 그 아래 기관도 넣지 않는다 (위 기관 없이 떠 있게 되므로).
     // 직위 행 · 끝난 기구 · 학교 출처와 겹치는 기관도 뺀다. 직위 아래 단위는 직위의 상위로 올려 잇고, 차수는 직위를 건너뛰고 센다
-    // (AgencyExclusions, #216). schoolCodes · schoolNames는 DB에 이미 들어간 학교다
+    // (AgencyExclusions, #216). 시도교육청은 시도 아래로 잇는다(underProvinces). schoolCodes · schoolNames는 DB에 이미 들어간 학교다
     fun agencies(
         rows: List<Map<String, String>>,
         maxDepth: Int,
@@ -322,8 +322,11 @@ object OrganizationSources {
     // 2026-11-12 원본의 16곳은 모두 이름으로 짝이 맞아 표를 두지 않았다. 짝이 없는 교육청은 최상위에 두고 로그에 남긴다
     private fun underProvinces(kept: List<AgencyRow>): List<AgencyRow> {
         val c = ImportColumns.Agency
+        // 같은 이름의 최상위 광역자치단체가 둘이면(코드가 바뀌고 옛 행이 남은 경우) 짝짓지 않는다
         val provinces = kept.filter { it.parentCode == null && it.source.first(c.MIDDLE_TYPE) == c.PROVINCE }
-            .associate { it.name to it.code }
+            .groupBy({ it.name }, { it.code })
+            .filterValues { it.size == 1 }
+            .mapValues { it.value.single() }
         val unmatched = mutableListOf<String>()
         return kept.map { row ->
             if (row.parentCode != null || row.source.first(c.MIDDLE_TYPE) != c.EDUCATION_OFFICE) return@map row

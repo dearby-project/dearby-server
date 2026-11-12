@@ -111,7 +111,7 @@ object ImportColumns {
         val PARENT_CODE = listOf("high_cd")
         val STATUS = listOf("stop_selt")
         val TYPE = listOf("typebig_nm") // 기관 대분류. 학교 · 유치원 · 대학이 공립학교까지 기관으로 들어 있어 이 칸으로 가른다(2026-11-12 원본 확인)
-        val MIDDLE_TYPE = listOf("typemid_nm") // 중분류(기관장 · 위원 · 본청(보조기관) 등). 직위를 가른다(AgencyExclusions)
+        val MIDDLE_TYPE = listOf("typemid_nm") // 중분류(기관장 · 위원 · 본청(보조기관) 등). 직위를 가르고(AgencyExclusions) 시도 · 시도교육청을 짝짓는다
         val SMALL_TYPE = listOf("typesml_nm") // 소분류(부기관장 · 과 · 담당관 등)
         const val NO_PARENT = "0000000"
         const val CLOSED = "1"

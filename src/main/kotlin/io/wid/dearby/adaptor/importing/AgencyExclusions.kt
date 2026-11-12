@@ -3,7 +3,7 @@ package io.wid.dearby.adaptor.importing
 import java.text.Normalizer
 
 // 행정표준코드에서 폐지 · 학교로 거른 뒤의 행 하나(OrganizationSources.agencyRows). depth는 원본 차수(gap_no), fullName은 위 기관 이름까지 붙은
-// 이름이라 로그에만 쓴다. 넣을 행(AgencyRows.kept)의 parentCode는 직위를 건너뛴 상위다
+// 이름이라 로그에만 쓴다. 넣을 행(AgencyRows.kept)의 parentCode는 직위를 건너뛴 상위다(시도교육청은 시도, OrganizationSources.underProvinces)
 data class AgencyRow(
     val code: String,
     val name: String,
