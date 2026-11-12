@@ -286,7 +286,7 @@ data class JobCategoryRefResponse(val id: UUID, val name: String, val ancestors:
 }
 
 // 현직업의 조직: 프로그램 응답의 organization과 같은 모양(요약 다섯 칸과 상위 조직 사슬)에 확인 여부를 더한다. 썸네일 칸 kind ·
-// homepageDomain(#176)은 그 뒤에 더했다.
+// homepageDomain(#176)은 그 뒤에 더했다. region은 주소에서 계산한 지역이다(#212, 같은 이름의 학교를 가른다).
 // 미확인 조직(verified false)은 조직 화면이 없어(GET /v1/organizations/{id}가 404) 화면이 누를 수 없게 그린다
 data class CurrentJobOrganizationResponse(
     val id: UUID,
@@ -299,6 +299,7 @@ data class CurrentJobOrganizationResponse(
     val kind: String?,
     val homepageDomain: String?,
     val autoIconUrl: String?,
+    val region: String?,
 )
 
 // 현직업 하나: 조직과 고른 직무 분류(없으면 null). 화면의 경로 줄은 조직 사슬 › 조직 · 분류 이름(삼성 › 삼성전자 · 백엔드)
@@ -317,6 +318,7 @@ data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, 
                     kind = organization.organization.attributes.kind?.name,
                     homepageDomain = organization.organization.attributes.homepageDomain,
                     autoIconUrl = organization.autoIconUrl,
+                    region = organization.organization.attributes.address?.region,
                 ),
                 view.job?.let { JobCategoryRefResponse.from(it, language) },
             )
