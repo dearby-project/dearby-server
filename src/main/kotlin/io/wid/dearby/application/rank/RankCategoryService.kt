@@ -15,7 +15,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 // 직급 분류(docs/api/rank-category.md, #225): 공개 나무와 관리자의 만들기·고치기·지우기. 직무 분류(application/job)와 같은 모양이고
-// 다른 도메인을 참조하지 않는다. 고르는 도메인(profile의 현직업, #227)이 이 서비스를 한 방향으로 부른다.
+// 다른 도메인을 참조하지 않는다. 고르는 도메인(profile의 현직업, #227)과 조직에서 쓸 직급(organizationrank, #231)이 이 서비스를 한 방향으로 부른다.
 // 칸 규칙과 순환 확인은 RankCategory에 있다(#35). 짧은 목록이라 나무·조상 사슬은 모두 읽어 메모리에서 만든다.
 // 같은 이름, 아래 분류가 있거나 고른 사람이 있는 분류의 삭제는 DB 제약이 막는다(저장소가 409로 바꾼다)
 @Service
@@ -23,13 +23,15 @@ class RankCategoryService(private val rankCategoryRepository: RankCategoryReposi
 
     // 맨 위 단계부터의 나무. 형제는 position 순, 같으면 한국어 이름 순
     @Transactional(readOnly = true)
-    fun tree(): List<RankCategoryNode> {
-        val children = rankCategoryRepository.findAll().groupBy { it.parentId }
-        fun nodes(parentId: RankCategoryId?, seen: Set<RankCategoryId>): List<RankCategoryNode> =
-            children[parentId].orEmpty().filter {
-                it.id !in seen
-            }.map { RankCategoryNode(it, nodes(it.id, seen + it.id)) }
-        return nodes(null, emptySet())
+    fun tree(): List<RankCategoryNode> =
+        nodes(rankCategoryRepository.findAll().groupBy(RankCategory::parentId), null, emptySet())
+
+    // id 분류를 뿌리로 한 나무 조각(아래 분류 포함). 없는 분류면 null. 조직에서 쓸 직급(organizationrank)이 부른다
+    @Transactional(readOnly = true)
+    fun subtree(id: RankCategoryId): RankCategoryNode? {
+        val rows = rankCategoryRepository.findAll()
+        val root = rows.firstOrNull { it.id == id } ?: return null
+        return RankCategoryNode(root, nodes(rows.groupBy(RankCategory::parentId), id, setOf(id)))
     }
 
     // ids 가운데 있는 분류를 조상 사슬과 함께 id로 찾게 둔다(고른 도메인이 이름·사슬을 채우고 있는지 확인할 때 쓴다). 없는 id는 빠진다
@@ -93,13 +95,22 @@ class RankCategoryService(private val rankCategoryRepository: RankCategoryReposi
     /**
      * 분류를 지운다.
      * @throws NotFoundException 없는 분류일 때
-     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN), 현직업으로 고른 사람이 있을 때(RANK_CATEGORY_IN_USE)
+     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN), 현직업으로 고른 사람이 있을 때(RANK_CATEGORY_IN_USE),
+     * 조직에 붙었거나 종류 기본값일 때(RANK_CATEGORY_ATTACHED, #231)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun delete(id: RankCategoryId) {
         if (!rankCategoryRepository.delete(id)) throw notFound(id)
     }
+
+    // parentId 아래 분류들의 나무(형제는 findAll 순서). 저장된 계층이 어긋나 같은 분류를 다시 만나도 멈춘다
+    private fun nodes(
+        children: Map<RankCategoryId?, List<RankCategory>>,
+        parentId: RankCategoryId?,
+        seen: Set<RankCategoryId>,
+    ): List<RankCategoryNode> = children[parentId].orEmpty().filter { it.id !in seen }
+        .map { RankCategoryNode(it, nodes(children, it.id, seen + it.id)) }
 
     // 맨 위부터 parentId 분류까지(없는 부모면 빈 목록이고 저장할 때 외래 키가 400으로 막는다)
     private fun parentPath(parentId: RankCategoryId?): List<RankCategory> {

@@ -470,7 +470,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         const val PROGRAM_KEY = "programs_organization_id_fkey" // 프로그램이 조직을 가리키는 외래 키(V22)
         const val UNVERIFIED_NAME_KEY = "organizations_unverified_name_key" // 미확인 조직의 같은 이름(V28)
         const val CURRENT_JOB_KEY = "profile_current_jobs_organization_job_id_fkey" // 현직업이 조직별 직업을 가리키는 외래 키(V28)
-        val SUB_UNITS = listOf("COLLEGE", "GRADUATE_SCHOOL", "DEPARTMENT")
+        val SUB_UNITS = (SchoolUnit.entries - SchoolUnit.INSTITUTION).map { it.name } // 학교 안의 단위(SchoolCategory.of와 같다)
         const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V37)
         const val HIERARCHY_LOCK = "organizations.parent_id"
         val PARENT = ORGANIZATIONS.`as`("parent") // 목록 · 검색이 잇는 바로 위 상위 조직(#212)

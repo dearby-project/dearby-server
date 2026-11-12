@@ -73,6 +73,17 @@ enum class SchoolCategory(val kinds: Set<SchoolKind>) {
     MIDDLE(setOf(SchoolKind.MIDDLE)),
     ELEMENTARY(setOf(SchoolKind.ELEMENTARY)),
     OTHER(setOf(SchoolKind.SPECIAL, SchoolKind.OTHER)),
+    ;
+
+    companion object {
+        // 학교 조직의 갈래(조직에서 쓸 직급의 종류 기본값이 쓴다, docs/api/rank-category.md "조직에서 쓸 직급").
+        // 저장소의 목록 조건(JooqOrganizationRepository.schoolCategoryOf, 학교 안의 단위는 본체가 아닌 단위 모두)과 같은 규칙이라 둘을 함께 고친다
+        fun of(school: SchoolDetails?): SchoolCategory = when {
+            school?.kind != null -> entries.first { school.kind in it.kinds }
+            school?.unit != null && school.unit != SchoolUnit.INSTITUTION -> HIGHER_EDUCATION
+            else -> OTHER
+        }
+    }
 }
 
 // 학교 안의 단위: 학교 본체, 단과대학, 대학원, 학과 · 학부. 본체가 아닌 단위는 학교(또는 단과대학 · 대학원)의 하위 조직이다

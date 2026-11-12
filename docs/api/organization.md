@@ -384,6 +384,7 @@ API만 있고 화면은 뒤로 미뤘다.
 | POST /v1/organizations | ADMIN | 조직 본문 | 201 조직 |
 | PUT /v1/organizations/{id} | ADMIN 또는 `organization.edit`(#136) | 조직 본문 | 200 조직 |
 | DELETE /v1/organizations/{id} | ADMIN | 없음 | 204 |
+| GET · PUT · DELETE /v1/organizations/{id}/rank-categories | 조회는 없음(미확인 조직도 판정), 붙이기 · 떼기는 ADMIN | 붙이기는 `{rankCategoryId}` | 이 조직에서 쓸 직급(#231, [직급 분류 API](rank-category.md) "조직에서 쓸 직급") |
 
 ### 조직(조회·만들기·고치기 응답)
 

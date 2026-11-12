@@ -33,7 +33,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기·확인·합치기, 사용자가 이름으로 더하는 미확인 조직(#139).
-// 다른 도메인(user·profile·project)을 참조하지 않는다(profile이 이 서비스를 한 방향으로 부른다).
+// 다른 도메인(user·profile·project)을 참조하지 않는다(profile과 조직에서 쓸 직급 organizationrank(#231)가 이 서비스를 한 방향으로 부른다).
 // 미확인 조직은 공개 조회(get·list·children)에 나오지 않는다(findDetails는 확인 여부를 담아 주고 부르는 쪽이 거른다). 상위 조직은 확인된 조직만이고(Organization.moveUnder) 프로그램은
 // 확인된 조직에만 붙으므로(ProgramService) 상위 조직 사슬과 프로그램 응답에도 미확인 조직이 들어가지 않는다.
 // 바꾸는 규칙은 Organization의 메서드에 있고 여기서는 불러오기·잠금, 메서드 부르기, 저장과 트랜잭션만 한다(#35).
