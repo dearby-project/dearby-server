@@ -16,7 +16,8 @@ import java.time.OffsetDateTime
 
 // 직급 분류(rank_categories, V41). 직무 분류 저장소(JooqJobCategoryRepository)와 같은 모양이다: 같은 한국어 이름(유일 색인)과
 // 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾸고, 이름은 jsonb {"ko", "en"}이다(영어가 없으면 키를 넣지 않는다).
-// 현직업(profile_current_jobs.rank_category_id, V42)이 이 표를 가리킨다. 그 외래 키 이름으로 고른 사람이 있는 지우기를 409로 가린다
+// 현직업(profile_current_jobs.rank_category_id, V42)과 조직에서 쓸 직급(종류 기본값 · 조직에 붙인 직급, V45)이 이 표를 가리킨다.
+// 그 외래 키 이름으로 고른 사람이 있거나 붙어 있는 분류의 지우기를 409로 가린다(이 저장소는 그 표의 뜻을 모르고 이름만 안다)
 @Repository
 class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCategoryRepository {
 
@@ -89,6 +90,12 @@ class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCateg
                 "RANK_CATEGORY_IN_USE",
             )
 
+            ATTACHED_KEY, DEFAULT_KEY -> ConflictException(
+                "조직에 붙었거나 조직 종류의 기본값인 분류는 지울 수 없습니다. 먼저 떼거나 기본값을 바꿔 주세요",
+                "Rank category attached or a kind default: $subject",
+                "RANK_CATEGORY_ATTACHED",
+            )
+
             else -> e
         }
     }
@@ -124,6 +131,8 @@ class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCateg
         const val NAME_KEY = "rank_categories_parent_name_key"
         const val PARENT_KEY = "rank_categories_parent_id_fkey"
         const val CURRENT_JOB_KEY = "profile_current_jobs_rank_category_id_fkey"
+        const val ATTACHED_KEY = "organization_rank_categories_rank_category_id_fkey" // 조직에 붙인 직급(V45)
+        const val DEFAULT_KEY = "rank_category_defaults_rank_category_id_fkey" // 종류 기본값(V45)
         const val HIERARCHY_LOCK = "rank_categories.parent_id"
     }
 }
