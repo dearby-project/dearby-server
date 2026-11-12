@@ -90,10 +90,13 @@ object ImportColumns {
     object Agency {
         val CODE = listOf("org_cd")
         val NAME = listOf("low_nm", "full_nm")
+        val FULL_NAME = listOf("full_nm", "low_nm") // 위 기관 이름까지 붙은 이름(행정안전부 대변인). 정리 모드 로그에만 쓴다
         val DEPTH = listOf("gap_no")
         val PARENT_CODE = listOf("high_cd")
         val STATUS = listOf("stop_selt")
         val TYPE = listOf("typebig_nm") // 기관 대분류. 학교 · 유치원 · 대학이 공립학교까지 기관으로 들어 있어 이 칸으로 가른다(2026-11-12 원본 확인)
+        val MIDDLE_TYPE = listOf("typemid_nm") // 중분류(기관장 · 위원 · 본청(보조기관) 등). 직위를 가른다(AgencyExclusions)
+        val SMALL_TYPE = listOf("typesml_nm") // 소분류(부기관장 · 과 · 담당관 등)
         const val NO_PARENT = "0000000"
         const val CLOSED = "1"
         val SCHOOL_TYPES = setOf("유치원", "초등학교", "중학교", "고등학교", "특수학교", "고등교육기관", "평생교육기관")

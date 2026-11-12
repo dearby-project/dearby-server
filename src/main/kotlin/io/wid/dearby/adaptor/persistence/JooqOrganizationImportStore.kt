@@ -3,11 +3,19 @@ package io.wid.dearby.adaptor.persistence
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_DESIGNATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_IDENTIFIERS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_JOBS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILE_CURRENT_JOBS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ROLES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ROLE_ASSIGNMENTS
 import io.wid.dearby.application.organization.importing.ImportSnapshot
 import io.wid.dearby.application.organization.required.OrganizationImportStore
 import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.SchoolUnit
 import org.jooq.DSLContext
 import org.jooq.JSONB
 import org.jooq.impl.DSL.row
@@ -78,4 +86,36 @@ class JooqOrganizationImportStore(private val dslContext: DSLContext, private va
             .where(ORGANIZATION_DESIGNATIONS.SOURCE_URL.isDistinctFrom(designation.sourceUrl))
             .execute()
     }
+
+    override fun findIdentifierValues(source: OrganizationIdentifierSource): Set<String> =
+        dslContext.select(ORGANIZATION_IDENTIFIERS.VALUE)
+            .from(ORGANIZATION_IDENTIFIERS)
+            .where(ORGANIZATION_IDENTIFIERS.SOURCE.eq(source.name))
+            .fetchSet(ORGANIZATION_IDENTIFIERS.VALUE)
+            .filterNotNullTo(HashSet())
+
+    override fun findSchoolNames(): Set<String> = dslContext.select(ORGANIZATIONS.NAME)
+        .from(ORGANIZATIONS)
+        .where(ORGANIZATIONS.VERIFIED.isTrue)
+        .and(ORGANIZATIONS.KIND.eq(OrganizationKind.SCHOOL.name))
+        .and(ORGANIZATIONS.SCHOOL_UNIT.isNull.or(ORGANIZATIONS.SCHOOL_UNIT.eq(SchoolUnit.INSTITUTION.name)))
+        .fetchSet(ORGANIZATIONS.NAME)
+        .filterNotNullTo(HashSet())
+
+    // 현직업은 조직별 직업을 거쳐 조직을 가리킨다
+    override fun countReferences(id: OrganizationId, exceptChildren: Set<OrganizationId>): Map<String, Int> = mapOf(
+        "children" to dslContext.fetchCount(
+            ORGANIZATIONS,
+            ORGANIZATIONS.PARENT_ID.eq(id).and(ORGANIZATIONS.ID.notIn(exceptChildren)),
+        ),
+        "programs" to dslContext.fetchCount(PROGRAMS, PROGRAMS.ORGANIZATION_ID.eq(id)),
+        "currentJobs" to dslContext.fetchCount(
+            PROFILE_CURRENT_JOBS.join(
+                ORGANIZATION_JOBS,
+            ).on(ORGANIZATION_JOBS.ID.eq(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID)),
+            ORGANIZATION_JOBS.ORGANIZATION_ID.eq(id),
+        ),
+        "roles" to dslContext.fetchCount(ROLES, ROLES.ORGANIZATION_ID.eq(id)),
+        "roleAssignments" to dslContext.fetchCount(ROLE_ASSIGNMENTS, ROLE_ASSIGNMENTS.ORGANIZATION_ID.eq(id)),
+    ).filterValues { it > 0 }
 }

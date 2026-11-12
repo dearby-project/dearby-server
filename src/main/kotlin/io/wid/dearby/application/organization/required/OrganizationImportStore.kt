@@ -4,6 +4,7 @@ import io.wid.dearby.application.organization.importing.ImportSnapshot
 import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 
 // 조직 가져오기(#176)만 쓰는 저장. 구현은 adaptor/persistence
 interface OrganizationImportStore {
@@ -20,4 +21,13 @@ interface OrganizationImportStore {
 
     // 조직 × 종류 × 연도가 있으면 출처 주소만 바꾸고 없으면 넣는다
     fun upsertDesignation(id: OrganizationId, designation: OrganizationDesignation)
+
+    // 그 출처의 식별 번호 값 전부(정부기관 가져오기가 NEIS 학교코드와 견준다, #216)
+    fun findIdentifierValues(source: OrganizationIdentifierSource): Set<String>
+
+    // 확인된 학교 본체(단위가 본체이거나 모름)의 이름
+    fun findSchoolNames(): Set<String>
+
+    // 지우기 전에 볼 참조 수(0인 것은 빼고 children · programs · currentJobs · roles · roleAssignments). 하위 조직은 exceptChildren을 빼고 센다
+    fun countReferences(id: OrganizationId, exceptChildren: Set<OrganizationId>): Map<String, Int>
 }

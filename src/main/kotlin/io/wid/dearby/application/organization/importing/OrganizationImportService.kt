@@ -7,6 +7,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.TransactionDefinition
@@ -178,6 +179,11 @@ class OrganizationImportService(
         organizationImportStore.saveSnapshot(current.id, before + (ImportFields.PARENT_ID to parentId.toString()))
         result.parentsLinked++
     }
+
+    // 이미 들어간 학교의 NEIS 학교코드와 확인된 학교 본체 이름. 정부기관 가져오기 · 정리가 학교와 겹치는 기관을 가린다(#216)
+    fun existingSchools(): Pair<Set<String>, Set<String>> =
+        organizationImportStore.findIdentifierValues(OrganizationIdentifierSource.NEIS_SCHOOL_CODE) to
+            organizationImportStore.findSchoolNames()
 
     private fun firstLetterOf(name: String) = String(Character.toChars(name.codePointAt(0)))
 

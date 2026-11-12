@@ -217,35 +217,53 @@ object OrganizationSources {
     // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다). 폐지된 기관(폐지구분 1)과 학교는 뺀다.
     // 학교는 기관 대분류(typebig_nm)로 가르고, 대분류가 정부기관인 학교(국립국악고 · 도립대 등)는 정식 학교 이름 끝말로 한 번 더 거른다
     // (소방학교 · 경찰학교 같은 교육훈련기관은 NEIS · 대학 출처에 없어 남긴다). 이름의 깨진 글자 "?"는 지운다.
-    // 바로 위 기관(상위기관코드)으로 잇는다. 위 기관이 걸러졌으면(폐지 포함) 그 아래 기관도 넣지 않는다 (위 기관 없이 떠 있게 되므로)
-    fun agencies(rows: List<Map<String, String>>, maxDepth: Int): List<ImportedOrganization> {
-        val c = ImportColumns.Agency
-        // 차수 · 폐지구분을 못 찾으면 과 · 팀 · 폐지 기관까지 공개 조직으로 들어가므로 꼭 있어야 한다
-        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS, c.TYPE)
-        val kept = rows.mapNotNull { row ->
-            val code = row.first(c.CODE) ?: return@mapNotNull null
-            val name = row.first(c.NAME)?.replace("?", "")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
-            val depth = row.first(c.DEPTH)?.toIntOrNull() ?: return@mapNotNull null
-            val closed = row.first(c.STATUS) == c.CLOSED
-            val school = row.first(c.TYPE) in c.SCHOOL_TYPES || FORMAL_SCHOOL_NAME.containsMatchIn(name)
-            if (closed || depth > maxDepth || school) return@mapNotNull null
-            Triple(code, name, row)
-        }
-        val keptCodes = kept.mapTo(HashSet()) { it.first }
-        return kept.mapNotNull { (code, name, row) ->
-            val parentCode = row.first(c.PARENT_CODE)?.takeIf { it != code && it != c.NO_PARENT }
-            if (parentCode != null && parentCode !in keptCodes) return@mapNotNull null
-            guarded(code) {
+    // 바로 위 기관(상위기관코드)으로 잇는다. 위 기관이 걸러졌으면(폐지 포함) 그 아래 기관도 넣지 않는다 (위 기관 없이 떠 있게 되므로).
+    // 직위 행 · 끝난 기구 · 학교 출처와 겹치는 기관도 뺀다(AgencyExclusions, #216). schoolCodes · schoolNames는 DB에 이미 들어간 학교다
+    fun agencies(
+        rows: List<Map<String, String>>,
+        maxDepth: Int,
+        schoolCodes: Set<String>,
+        schoolNames: Set<String>,
+    ): List<ImportedOrganization> {
+        val split = agencyRows(rows, maxDepth, schoolCodes, schoolNames)
+        log.info("Import agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
+        return split.kept.mapNotNull { row ->
+            guarded(row.code) {
                 ImportedOrganization(
-                    identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, code)),
-                    name = name,
+                    identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, row.code)),
+                    name = row.name,
                     kind = OrganizationKind.GOVERNMENT,
-                    parent = parentCode?.let {
+                    parent = row.parentCode?.let {
                         OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it)
                     },
                 )
             }
         }
+    }
+
+    // 정부기관 행을 넣을 것과 이번 규칙으로 뺄 것으로 가른다. 정리 모드도 이것으로 지울 기관을 고른다
+    fun agencyRows(
+        rows: List<Map<String, String>>,
+        maxDepth: Int,
+        schoolCodes: Set<String>,
+        schoolNames: Set<String>,
+    ): AgencyRows {
+        val c = ImportColumns.Agency
+        // 차수 · 폐지구분을 못 찾으면 과 · 팀 · 폐지 기관까지, 분류를 못 찾으면 직위까지 공개 조직으로 들어가므로 꼭 있어야 한다
+        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS, c.TYPE, c.MIDDLE_TYPE, c.SMALL_TYPE)
+        val candidates = rows.mapNotNull { row ->
+            // 7자리 숫자가 아닌 기관코드(P147000 꼴 산하 법인 · B 코드 과학기술원)는 식별 번호가 될 수 없어 넣지 않는다
+            val code = row.first(c.CODE)?.takeIf(OrganizationIdentifierSource.AGENCY_CODE.format::matches)
+                ?: return@mapNotNull null
+            val name = row.first(c.NAME)?.replace("?", "")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val depth = row.first(c.DEPTH)?.toIntOrNull() ?: return@mapNotNull null
+            val closed = row.first(c.STATUS) == c.CLOSED
+            val school = row.first(c.TYPE) in c.SCHOOL_TYPES || FORMAL_SCHOOL_NAME.containsMatchIn(name)
+            if (closed || depth > maxDepth || school) return@mapNotNull null
+            val parentCode = row.first(c.PARENT_CODE)?.takeIf { it != code && it != c.NO_PARENT }
+            AgencyRow(code, name, row.first(c.FULL_NAME) ?: name, depth, parentCode, row)
+        }
+        return AgencyExclusions.split(rows, candidates, schoolCodes, schoolNames)
     }
 
     // 학과: 대학알리미 학과정보 한 행이 학과 하나. 학교 › 단과대학 › 학과로 두고(단과대학명이 없으면 학교 › 학과), 단과대학명에

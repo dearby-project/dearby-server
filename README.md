@@ -105,13 +105,29 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 | `schools` | `--dearby.import.file=<NEIS schoolInfo 응답 JSON>`(없으면 API), 선택 `--dearby.import.locations-file=<전국초중등학교위치표준데이터 CSV>` | 파일이 없을 때 `NEIS_API_KEY` |
 | `companies` | `--dearby.import.file=<corpCode.xml 응답 ZIP 또는 XML>`(없으면 API), `--dearby.import.companies-dir=<기업개황 JSON 폴더>`, 선택 `--dearby.import.year=` | 받을 것이 있으면 `OPENDART_API_KEY` |
 | `business-groups` | `--dearby.import.file=<appnGroupSttusList 응답 XML · JSON>`, `--dearby.import.affiliates-file=<appnGroupAffiList 응답 XML · JSON>`(쪽마다 저장했으면 쉼표로 여러 파일), 선택 `--dearby.import.year=` | 없음(응답은 공공데이터포털 키로 따로 받아 저장한다) |
-| `agencies` | `--dearby.import.file=<행정표준코드 기관코드 StanOrgCd2 응답 JSON · XML>`(쪽마다 쉼표로 여러 파일), 선택 `--dearby.import.max-depth=`(기본 2) | 없음(위와 같다) |
+| `agencies` | `--dearby.import.file=<행정표준코드 기관코드 StanOrgCd2 응답 JSON · XML>`(쪽마다 쉼표로 여러 파일), 선택 `--dearby.import.max-depth=`(기본 2). 학교와 겹치는 기관을 DB의 학교와 견줘 거르므로 `universities` · `schools` · `seed` 뒤에 돌린다 | 없음(위와 같다) |
 
 - 키는 환경 변수(`.env.local`이나 셸)로만 준다. 문서 · 채팅 · 커밋에 적지 않는다. OpenDART 인증키는 약관상 제3자에게 쓰게 하지 않는다.
 - `companies-dir`에는 받은 기업개황을 `corp_code.json`으로 저장하고, 다음 실행은 받은 지 30일이 안 된 것을 먼저 읽는다(시장 이동 · 주소 · 홈페이지가 바뀌므로 그보다 오래된 것은 다시 받는다). 요청 제한을 넘기면(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고 적었다) 받은 데까지만 가져오고 같은 명령으로 이어 간다. 키 · IP 문제 같은 다른 오류 코드는 바로 멈춘다. NEIS도 RESULT 코드가 정상 · 자료 없음이 아니면 멈춘다.
 - API 키는 요청 주소에 들어가므로 호출 실패는 서비스 이름과 HTTP 상태만 로그에 남긴다.
 - 형식은 확장자로 고른다: `.xlsx`(첫 시트, 첫 줄이 열 이름), `.json` · `.xml`(API 응답을 그대로 저장한 것. 안에서 가장 많이 되풀이되는 행 요소를 읽는다), 그 밖은 CSV(UTF-8이나 CP949). 공정위 · 행정표준코드 API는 이 저장소가 부르지 않는다: 요청 주소의 작업 경로가 명세 페이지에 없어 실제로 확인하기 전에 코드를 두지 않았다. 행정표준코드 전체자료 파일(15092039)은 모든 코드를 묶은 TXT라 쓰지 않는다. 열 이름은 `adaptor/importing/ImportColumns.kt`의 표 한곳에서 본다. "확인 필요"가 붙은 이름은 실제 파일을 보기 전에 짐작한 것이다.
 - 운영 DB에 넣는 일은 로컬 결과를 사용자에게 보이고 따로 승인받은 뒤 한다(#176). 그때는 배포된 것과 같은 이미지로 `docker compose -f compose.prod.yaml --env-file .env.production run --rm -v <파일 폴더>:/import:ro app --server.port=0 --dearby.import.source=…`처럼 돌린다. 파일 경로는 `/import/…`이고 `companies-dir`는 쓰기가 되는 폴더여야 한다.
+
+### 정부기관 정리
+
+가져오기는 아무것도 지우지 않는다. 거르기 규칙이 바뀌어 이제 넣지 않는 정부기관(직위 · 끝난 기구 · 학교와 겹치는 기관, docs/api/organization.md "정부기관에서 빼는 행", #216)이 이미 들어가 있으면 정리 모드로 지운다. 분류 칸과 원본의 하위 행은 DB에 없으므로 가져올 때 쓴 것과 같은 원본 파일을 준다.
+
+```sh
+# 1. 미리 보기: 지울 목록(would delete) · 건너뛸 목록(skipped)과 개수만 로그에 남기고 아무것도 바꾸지 않는다
+java -jar build/libs/app.jar --server.port=0 --dearby.import.source=agencies --dearby.import.file=<StanOrgCd2 파일들> --dearby.import.prune=true
+# 2. 지우기: 목록을 확인한 뒤 같은 명령에 prune-apply를 더한다
+java -jar build/libs/app.jar --server.port=0 --dearby.import.source=agencies --dearby.import.file=<StanOrgCd2 파일들> --dearby.import.prune=true --dearby.import.prune-apply=true
+```
+
+- 순서: 이 규칙이 든 서버를 배포한 뒤 미리 보기 → 지우기 → 미리 보기를 한 번 더 돌려 지울 것이 0이고 건너뛴 것만 남는지 본다. 그 뒤 `agencies`를 다시 가져와도 지운 행은 생기지 않는다.
+- 가져오기가 만든 정부기관(`AGENCY_CODE`로 찾고 import_snapshot이 있음)만 지운다. 하위 조직 · 프로그램 · 현직업 · 역할 · 역할 부여가 있으면 지우지 않고 그 수를 로그에 남긴다. 역할 · 역할 부여는 조직을 지우면 409 없이 함께 지워지므로 미리 센다. 건너뛴 조직은 참조를 옮긴 뒤 다시 돌린다(확인된 조직끼리 합치기는 400이다).
+- 하위부터 지우고 행마다 트랜잭션이다. 지울 때는 조직 행을 잠근 뒤 세므로 그사이 참조가 새로 생기지 않는다. 미리 보기와 지우기 사이에 데이터가 바뀌면 결과가 다를 수 있으니 지우기 로그(deleted)를 기록으로 둔다.
+- 운영에서는 위 "운영 DB에 넣는 일"과 같은 이미지로 돌린다. 파일 경로는 `/import/…`이다.
 
 ### 미리 보기 스크립트
 
