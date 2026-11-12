@@ -116,5 +116,7 @@ object ImportColumns {
         const val NO_PARENT = "0000000"
         const val CLOSED = "1"
         val SCHOOL_TYPES = setOf("유치원", "초등학교", "중학교", "고등학교", "특수학교", "고등교육기관", "평생교육기관")
+        const val PROVINCE = "광역자치단체" // 시도의 중분류
+        const val EDUCATION_OFFICE = "시,도교육청" // 시도교육청의 중분류(2026-11-12 원본 확인)
     }
 }

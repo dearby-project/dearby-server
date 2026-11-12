@@ -312,9 +312,25 @@ object OrganizationSources {
             schoolCodes.size,
             schoolNames.size,
         )
-        return AgencyExclusions.split(rows, candidates, maxDepth, schoolCodes, schoolNames).also { split ->
-            log.info("Agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
-        }
+        val split = AgencyExclusions.split(rows, candidates, maxDepth, schoolCodes, schoolNames)
+        log.info("Agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
+        return AgencyRows(underProvinces(split.kept), split.excluded)
+    }
+
+    // 시도교육청(중분류 "시,도교육청"인 최상위 기관)은 이름에서 "교육청"을 뗀 시도(중분류 광역자치단체인 최상위 기관) 아래로 잇는다
+    // (2026-11-12 사용자 결정, 충청북도교육청 → 충청북도). 교육청 아래 기관은 그대로 교육청 아래에 두고 차수도 원본대로 센다(교육청이 차수 1).
+    // 2026-11-12 원본의 16곳은 모두 이름으로 짝이 맞아 표를 두지 않았다. 짝이 없는 교육청은 최상위에 두고 로그에 남긴다
+    private fun underProvinces(kept: List<AgencyRow>): List<AgencyRow> {
+        val c = ImportColumns.Agency
+        val provinces = kept.filter { it.parentCode == null && it.source.first(c.MIDDLE_TYPE) == c.PROVINCE }
+            .associate { it.name to it.code }
+        val unmatched = mutableListOf<String>()
+        return kept.map { row ->
+            if (row.parentCode != null || row.source.first(c.MIDDLE_TYPE) != c.EDUCATION_OFFICE) return@map row
+            val province = provinces[row.name.removeSuffix(EDUCATION_OFFICE_SUFFIX)]
+            if (province == null) unmatched += row.name
+            row.copy(parentCode = province)
+        }.also { if (unmatched.isNotEmpty()) log.warn("Agencies: education offices left top-level: {}", unmatched) }
     }
 
     // 학과(대교협 대학별 학과정보 API, 학교마다 받은 응답). 응답에 학교코드가 없어 학교명으로 대학 파일(universities 출처와 같은 파일)의
@@ -563,6 +579,7 @@ object OrganizationSources {
     private val LEVELED_NEIS_KIND = Regex("^(?:재외한국학교|평생학교)\\((초|중|고)\\)")
     private val LEVELS = mapOf("초" to SchoolKind.ELEMENTARY, "중" to SchoolKind.MIDDLE, "고" to SchoolKind.HIGH)
     private const val UNIT_HASH_LENGTH = 16
+    private const val EDUCATION_OFFICE_SUFFIX = "교육청"
     private const val DART_URL = "https://opendart.fss.or.kr/"
     private const val FTC_GROUP_URL = "https://www.data.go.kr/data/15091886/openapi.do"
     private const val FTC_AFFILIATE_URL = "https://www.data.go.kr/data/15091891/openapi.do"
