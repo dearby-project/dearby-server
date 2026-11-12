@@ -478,6 +478,12 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITY_SCHEDULES.TO_DATE to schedule.to?.date,
         ACTIVITY_SCHEDULES.TO_TIME to schedule.to?.time,
         ACTIVITY_SCHEDULES.DATE_LABEL to schedule.dateLabel,
+        ACTIVITY_SCHEDULES.PLACE_NAME to schedule.place?.name,
+        ACTIVITY_SCHEDULES.PLACE_ADDRESS to schedule.place?.address,
+        ACTIVITY_SCHEDULES.PLACE_SHORT to schedule.place?.short,
+        ACTIVITY_SCHEDULES.PLACE_LAT to schedule.place?.lat,
+        ACTIVITY_SCHEDULES.PLACE_LNG to schedule.place?.lng,
+        ACTIVITY_SCHEDULES.ONLINE_URL to schedule.onlineUrl,
         ACTIVITY_SCHEDULES.REPEAT_FREQUENCY to schedule.repeat?.frequency?.name,
         ACTIVITY_SCHEDULES.REPEAT_INTERVAL to schedule.repeat?.interval,
         ACTIVITY_SCHEDULES.REPEAT_WEEKDAYS to schedule.repeat?.weekdays.orEmpty().map { it.name }.toTypedArray(),
@@ -573,6 +579,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         to = toDate?.let { Moment(it, toTime) },
         dateLabel = dateLabel,
         statusOptions = statusOptions,
+        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
+        onlineUrl = onlineUrl,
         repeat = repeatFrequency?.let {
             Repeat(
                 frequency = RepeatFrequency.valueOf(it),

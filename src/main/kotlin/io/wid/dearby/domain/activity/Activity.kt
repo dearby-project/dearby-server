@@ -226,7 +226,7 @@ data class Activity(
             joining = joining,
         )
 
-        private fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
+        internal fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
 
         // 자격 줄 목록(필수·우대 같은 규칙): MAX_ELIGIBILITY_COUNT줄까지, 줄마다 ELIGIBILITY_MAX_LENGTH자까지의 한 줄
         private fun isEligibility(lines: List<String>) =

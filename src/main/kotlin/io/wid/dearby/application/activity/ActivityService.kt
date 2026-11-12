@@ -13,6 +13,7 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
@@ -202,7 +203,7 @@ class ActivityService(
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period,
+                period = period(programId, period, baseSchedules),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -251,7 +252,7 @@ class ActivityService(
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period,
+                period = period(programId, period, baseSchedules),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -304,6 +305,13 @@ class ActivityService(
         programService.find(listOf(programId), now)[programId]?.takeIf { programService.opensTo(it, viewer) }
             ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
 
+    // 활동 기간. 사용자가 연 프로그램(organizationId 없음, #117)의 활동은 보낸 기간 대신 활동 일정으로 계산하고(#118)
+    // 조직 프로그램의 활동은 보낸 기간 그대로다
+    private fun period(programId: ProgramId, sent: MomentRange, schedules: List<Schedule>): MomentRange {
+        val program = programService.find(listOf(programId), seoulNow())[programId]?.program
+        return if (program != null && program.organizationId == null) Schedule.periodOf(schedules) else sent
+    }
+
     // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
     private fun schedules(drafts: List<ScheduleDraft>, current: List<Schedule>): List<Schedule> {
         val known = current.associateBy { it.id }
@@ -327,6 +335,8 @@ class ActivityService(
                 }
                 StatusOption.create(option.id ?: UUID.randomUUID(), option.kind, option.label)
             },
+            place = draft.place,
+            onlineUrl = draft.onlineUrl,
             repeat = draft.repeat,
         )
     }

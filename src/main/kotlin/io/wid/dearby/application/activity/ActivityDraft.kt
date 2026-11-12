@@ -43,6 +43,8 @@ data class ScheduleDraft(
     val to: Moment?,
     val dateLabel: String?,
     val statusOptions: List<StatusOptionDraft>,
+    val place: Place?,
+    val onlineUrl: String?,
     val repeat: Repeat?,
 )
 

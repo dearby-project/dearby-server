@@ -129,6 +129,10 @@ data class ScheduleRequest(
     @field:Valid
     @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
     val statusOptions: List<StatusOptionRequest> = emptyList(),
+    @field:Valid val place: PlaceRequest? = null,
+    @field:Size(max = Activity.URL_MAX_LENGTH)
+    @field:Pattern(regexp = Activity.URL_PATTERN)
+    val onlineUrl: String? = null,
     @field:Valid val repeat: RepeatRequest? = null,
 ) {
     fun toDraft() = ScheduleDraft(
@@ -139,6 +143,8 @@ data class ScheduleRequest(
         to = to?.toMoment(),
         dateLabel = dateLabel,
         statusOptions = statusOptions.map { StatusOptionDraft(it.id, it.kind, it.label) },
+        place = place?.toPlace(),
+        onlineUrl = onlineUrl,
         repeat = repeat?.toRepeat(),
     )
 }
@@ -241,10 +247,14 @@ data class TrackScheduleRequest(
     @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
     val statusOptions: List<StatusOptionRequest> = emptyList(),
     @field:Min(0) val replaces: Int? = null,
+    @field:Valid val place: PlaceRequest? = null,
+    @field:Size(max = Activity.URL_MAX_LENGTH)
+    @field:Pattern(regexp = Activity.URL_PATTERN)
+    val onlineUrl: String? = null,
     @field:Valid val repeat: RepeatRequest? = null,
 ) {
     fun toDraft() = TrackScheduleDraft(
-        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, repeat).toDraft(),
+        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, place, onlineUrl, repeat).toDraft(),
         replaces,
     )
 }

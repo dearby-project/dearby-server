@@ -198,6 +198,8 @@ data class ScheduleResponse(
     val to: MomentResponse?,
     val dateLabel: String?,
     val statusOptions: List<StatusOptionResponse>,
+    val place: Place?,
+    val onlineUrl: String?,
     val repeat: RepeatResponse?,
     val occurrences: List<OccurrenceResponse>?,
 ) {
@@ -217,6 +219,8 @@ data class ScheduleResponse(
                 to = to?.let(MomentResponse::from),
                 dateLabel = dateLabel,
                 statusOptions = statusOptions.map { StatusOptionResponse(it.id, it.kind, it.label) },
+                place = place,
+                onlineUrl = onlineUrl,
                 repeat = repeat?.let(RepeatResponse::from),
                 occurrences = repeat?.let {
                     val today = LocalDate.now(SEOUL)

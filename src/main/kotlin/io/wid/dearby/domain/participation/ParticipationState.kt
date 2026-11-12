@@ -192,14 +192,15 @@ data class ParticipationState(
         }
 
         // 일정의 후보 회차. 반복 일정은 지난 1년 안의 마지막 회차(지난 일정의 날짜)와 오늘 끝나지 않은 첫 두 회차다(오늘 회차는
-        // 분 단위로 이미 끝났을 수 있다). 회차가 하나도 없으면 첫 회차를 낸다(다 지난 반복). 반복이 없으면 일정 그대로다
+        // 분 단위로 이미 끝났을 수 있다). 회차가 하나도 없으면 첫 회차(건너뛸 날은 뺀다)를 낸다(다 지난 반복). 반복이 없으면 일정 그대로다
         private fun dated(schedule: Schedule, today: LocalDate): List<Occurrence> {
-            val first = listOfNotNull(schedule.from?.let { Occurrence(it, schedule.to) })
-            if (schedule.repeat == null) return first
+            val start = schedule.from ?: return emptyList()
+            if (schedule.repeat == null) return listOf(Occurrence(start, schedule.to))
             val last = schedule.occurrences(today.minusYears(1))
                 .takeWhile { (it.to ?: it.from).date < today }
                 .lastOrNull()
-            return (listOfNotNull(last) + schedule.occurrences(today).take(2)).ifEmpty { first }
+            return (listOfNotNull(last) + schedule.occurrences(today).take(2))
+                .ifEmpty { schedule.occurrences(start.date).take(1).toList() }
         }
 
         // 시각을 모르면 시작은 그날 00:00, 끝은 그날 23:59로 본다(모집 상태와 같다)
