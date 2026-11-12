@@ -69,9 +69,15 @@ class OrganizationImportService(
         null
     }
 
-    // 행 하나를 만들거나 고친 조직의 id
-    private fun upsert(row: ImportedOrganization, result: ImportResult): OrganizationId {
+    // 행 하나를 만들거나 고친 조직의 id. 상위가 꼭 있어야 하는 새 행인데 상위 조직이 아직 없으면 만들지 않고 null
+    private fun upsert(row: ImportedOrganization, result: ImportResult): OrganizationId? {
         val id = organizationImportStore.findIdByIdentifiers(row.identifiers)
+        if (id == null && row.parentRequired &&
+            organizationImportStore.findIdByIdentifiers(listOfNotNull(row.parent)) == null
+        ) {
+            result.parentsMissing++
+            return null
+        }
         val saved = when {
             id == null -> create(row, result)
             row.createOnly -> id.also { result.unchanged++ }

@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.organization
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.organization.OrganizationPage
 import io.wid.dearby.application.organization.OrganizationView
@@ -109,11 +110,26 @@ data class AutoLogoResponse(
 }
 
 // 목록·하위 조직 목록 응답. totalCount는 쪽과 관계없는 전체 수(목록은 모든 조직, 하위 조직 목록은 그 조직의 바로 아래 조직)
-data class OrganizationListResponse(val items: List<OrganizationSummaryResponse>, val totalCount: Int) {
+data class OrganizationListResponse(val items: List<OrganizationListItemResponse>, val totalCount: Int) {
     companion object {
         fun from(organizationPage: OrganizationPage) = OrganizationListResponse(
-            organizationPage.organizations.map(OrganizationSummaryResponse::from),
+            organizationPage.organizations.map {
+                val id = it.organization.id
+                OrganizationListItemResponse(
+                    OrganizationSummaryResponse.from(it),
+                    organizationPage.childCounts[id] ?: 0,
+                    id in organizationPage.businessGroups,
+                )
+            },
             organizationPage.totalCount,
         )
     }
 }
+
+// 목록 · 하위 조직 목록의 항목(#210): 요약과 같은 칸에 나무 화면이 쓰는 두 칸을 더한다. childCount는 확인된 바로 아래 하위 조직 수
+// (0이 아니면 펼친다), isBusinessGroup은 공정위 기업집단인지("그룹"을 붙인다)다. 요약(ancestors · 프로그램 · 프로필)에는 싣지 않는다
+data class OrganizationListItemResponse(
+    @get:JsonUnwrapped val summary: OrganizationSummaryResponse,
+    val childCount: Int,
+    val isBusinessGroup: Boolean,
+)

@@ -18,6 +18,7 @@ import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationAttributes
 import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.user.User
@@ -70,22 +71,23 @@ class OrganizationService(
     }
 
     /**
-     * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수. query가 있으면 이름 검색(#176): 이름에 그 글자가 든 조직만(대소문자 무시)
-     * 이름이 그 글자로 시작하는 조직을 앞에 두고 전체 수도 걸러 센다. 앞뒤 공백을 지우고 한글은 조합형으로 맞추며, 비면 검색하지 않는다.
+     * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수. 조건(종류 · 학교 갈래 · 최상위, #210)에 맞는 조직만 주고 전체 수도 걸러 센다.
+     * query가 있으면 이름 검색(#176): 이름에 그 글자가 든 조직만(대소문자 무시) 이름이 그 글자로 시작하는 조직을 앞에 둔다.
+     * 앞뒤 공백을 지우고 한글은 조합형으로 맞추며, 비면 검색하지 않는다.
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, query가 100자를 넘을 때
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true)
-    fun list(page: Int, size: Int, verified: Boolean = true, query: String? = null): OrganizationPage {
+    fun list(page: Int, size: Int, filter: OrganizationListFilter): OrganizationPage {
         val offset = offsetOf(page, size)
-        val normalizedQuery = query?.let {
+        val normalizedQuery = filter.query?.let {
             Normalizer.normalize(it, Normalizer.Form.NFC).trim()
         }?.takeIf { it.isNotEmpty() }
         if (normalizedQuery != null && normalizedQuery.length > Organization.NAME_MAX_LENGTH) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: q")
         }
-        val organizations = organizationRepository.findPage(verified, normalizedQuery, offset, size)
-        return OrganizationPage(views(organizations), organizationRepository.count(verified, normalizedQuery))
+        val normalized = filter.copy(query = normalizedQuery)
+        return page(organizationRepository.findPage(normalized, offset, size), organizationRepository.count(normalized))
     }
 
     /**
@@ -98,8 +100,7 @@ class OrganizationService(
     fun children(id: OrganizationId, page: Int, size: Int): OrganizationPage {
         val offset = offsetOf(page, size)
         if (organizationRepository.findById(id)?.verified != true) throw notFound(id)
-        val children = organizationRepository.findChildren(id, offset, size)
-        return OrganizationPage(views(children), organizationRepository.countChildren(id))
+        return page(organizationRepository.findChildren(id, offset, size), organizationRepository.countChildren(id))
     }
 
     /**
@@ -287,6 +288,17 @@ class OrganizationService(
         return OrganizationDetail(
             view(organization, ancestors),
             ancestors.mapIndexed { index, ancestor -> view(ancestor, ancestors.take(index)) },
+        )
+    }
+
+    // 목록 · 하위 조직 목록의 한 쪽: 쪽의 조직마다 하위 조직 수와 기업집단(공정위 기업집단 코드가 있는 조직)인지를 쿼리 하나씩으로 더한다(#210)
+    private fun page(organizations: List<Organization>, totalCount: Int): OrganizationPage {
+        val ids = organizations.map { it.id }
+        return OrganizationPage(
+            views(organizations),
+            totalCount,
+            organizationRepository.countChildrenOf(ids),
+            organizationRepository.findIdsWithIdentifier(ids, OrganizationIdentifierSource.FTC_BUSINESS_GROUP_CODE),
         )
     }
 

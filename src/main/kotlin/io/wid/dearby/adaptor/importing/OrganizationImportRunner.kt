@@ -25,7 +25,7 @@ import kotlin.system.exitProcess
 
 // 조직 가져오기 작업(#176, docs/api/organization.md "가져오기", README "조직 가져오기"). dearby.import.source가 있을 때만 켜지고
 // 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 임의 포트로 뜬다(--server.port=0, 웹 없이 띄우면 보안 설정이 뜨지 않는다).
-// 출처: universities · departments · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
+// 출처: universities · departments-api · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
 // (file · affiliates-file은 쉼표로 여러 파일, API 응답을 쪽마다 저장한 것),
 // 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다.
 // prune이면 가져오는 대신 정리 모드다(agencies만, #216): 지금 규칙으로 빼는 행을 이미 넣은 조직에서 찾아 지울 목록을 남기고, prune-apply면 지운다
@@ -88,7 +88,10 @@ class OrganizationImportRunner(
         when (source) {
             "universities" -> OrganizationSources.universities(read(required(file)), departmentsFile?.let(::read))
 
-            "departments" -> OrganizationSources.departments(read(required(file)))
+            "departments-api" -> OrganizationSources.departmentsApi(
+                read(required(file)),
+                read(requireNotNull(universitiesFile) { "dearby.import.universities-file is required for $source" }),
+            )
 
             "schools" -> OrganizationSources.schools(
                 file.takeIf { it.isNotEmpty() }?.let(::read) ?: openApiClients.neisSchools(),
@@ -152,6 +155,7 @@ data class OrganizationImportProperties(
     val source: String,
     val file: List<String> = emptyList(),
     val departmentsFile: String? = null,
+    val universitiesFile: String? = null,
     val locationsFile: String? = null,
     val affiliatesFile: List<String> = emptyList(),
     val companiesDir: String? = null,
