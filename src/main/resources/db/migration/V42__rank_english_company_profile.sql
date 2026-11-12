@@ -7,22 +7,16 @@
 -- 노드는 V33처럼 부모 아래 한국어 이름(대소문자 무시)으로 찾는다. 운영자가 API로 고쳤을 수 있어서다. 다시 돌려도 결과가 같다.
 
 -- 1. 영어 이름: 영어가 아직 없는 노드만 채운다(저장소는 영어 없음을 키 없음으로 쓴다). 운영자가 먼저 넣은 영어는 덮지 않는다.
--- extra는 기관마다 다른 공식 표기로, 같은 때에 검색용 별칭 끝에 더한다(이미 있는 별칭은 대소문자 무시로 건너뛴다)
-update rank_categories c
-set name    = c.name || jsonb_build_object('en', v.en),
-    aliases = c.aliases || array(select a
-                                 from unnest(v.extra) a
-                                 where lower(a) <> all (select lower(x) from unnest(c.aliases) x))
-from (values ('정부기관', 'Government', '{}'::text[])) as v(ko, en, extra)
-where c.parent_id is null
-  and lower(c.name ->> 'ko') = lower(v.ko)
-  and not (c.name ? 'en');
+-- extra는 기관마다 다른 공식 표기로, 같은 때에 검색용 별칭 끝에 더한다(영어가 없던 노드라 V41 그대로의 별칭 뒤에 붙는다)
+update rank_categories
+set name = name || '{"en": "Government"}'
+where parent_id is null
+  and lower(name ->> 'ko') = '정부기관'
+  and not (name ? 'en');
 
 update rank_categories c
 set name    = c.name || jsonb_build_object('en', v.en),
-    aliases = c.aliases || array(select a
-                                 from unnest(v.extra) a
-                                 where lower(a) <> all (select lower(x) from unnest(c.aliases) x))
+    aliases = c.aliases || v.extra
 from (values ('비서관', 'Secretary', '{}'::text[]),
              ('차장', 'Vice Commissioner', '{Vice Administrator}'),
              ('정책보좌관', 'Policy Advisor', '{}'),
@@ -68,7 +62,7 @@ where not exists (select 1 from rank_categories where parent_id is null and lowe
 insert into rank_categories (id, parent_id, name, position, aliases, created_at)
 select gen_random_uuid(),
        g.id,
-       case when r.en is null then jsonb_build_object('ko', r.ko) else jsonb_build_object('ko', r.ko, 'en', r.en) end,
+       jsonb_strip_nulls(jsonb_build_object('ko', r.ko, 'en', r.en)),
        r.position,
        r.aliases,
        now()
