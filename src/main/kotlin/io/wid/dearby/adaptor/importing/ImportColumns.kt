@@ -19,6 +19,7 @@ object ImportColumns {
         val LOT_ADDRESS = listOf("지번주소", "지번 주소")
         val LATITUDE = listOf("위도")
         val LONGITUDE = listOf("경도")
+        const val GRADUATE_SCHOOL = "대학원" // 학교구분: 대학교의 대학원(대학원대학은 "대학원대학"). 2026-11-12 파일로 확인
     }
 
     // 대학알리미 표준분류체계별 학과정보(data.go.kr 15119005, XLSX): 확인 필요(명세에 열 목록이 없다). 대계열 "의약"이면 의학 계열

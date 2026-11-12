@@ -10,7 +10,8 @@ import io.wid.dearby.domain.organization.SchoolUnit
 
 // 출처 한 행을 조직 하나로 옮긴 것(#176, docs/api/organization.md "가져오기"). 출처 읽기(adaptor/importing)가 만들고
 // OrganizationImportService가 저장한다. identifiers의 어느 하나라도 이미 있는 조직이면 그 조직을 고치고 없으면 만든다.
-// null인 칸은 그 출처가 모르는 칸이라 건드리지 않는다(가져오기는 값을 비우지 않는다). parent는 상위 조직의 식별 번호다.
+// null인 칸은 그 출처가 모르는 칸이라 건드리지 않는다(가져오기는 값을 비우지 않는다. 단위가 본체가 아니게 되면 본체에만 두는 칸은 버린다,
+// ImportFields.attributesOf). parent는 상위 조직의 식별 번호다.
 // createOnly면 이름 · 칸은 새로 만들 때만 쓰고 이미 있는 조직은 식별 번호 · 상위 조직 · 표시만 더한다(다른 출처가 맡은 조직에 붙일 때,
 // 예: 공정위 소속회사가 DART 회사를 찾으면 이름 · 주소는 DART 것을 둔다. 두 출처가 번갈아 덮지 않게 한다)
 data class ImportedOrganization(

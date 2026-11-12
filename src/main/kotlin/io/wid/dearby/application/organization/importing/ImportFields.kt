@@ -72,7 +72,8 @@ object ImportFields {
     fun keptCount(now: Map<String, String?>, before: ImportSnapshot, incoming: Map<String, String?>): Int =
         FIELDS.count { incoming[it] != null && now[it] != before[it] && now[it] != incoming[it] }
 
-    // 새 스냅샷: 이번에 쓴 칸과 사람이 새 값과 똑같이 고쳐 둔 칸은 쓴 값, 사람이 다르게 고쳐 둔 칸은 지난번 값 그대로
+    // 새 스냅샷: 이번에 쓴 칸과 사람이 새 값과 똑같이 고쳐 둔 칸은 쓴 값, 사람이 다르게 고쳐 둔 칸은 지난번 값 그대로.
+    // 행에 값이 없는 칸은 사람이 비워 둔 것(지금 null)을 "새 값과 같다"고 보지 않는다(#210: 그러면 지난번 값이 스냅샷에서 빠져 다음 가져오기가 덮었다)
     fun nextSnapshot(
         now: Map<String, String?>,
         before: ImportSnapshot,
@@ -80,7 +81,8 @@ object ImportFields {
         written: Map<String, String?>,
     ): ImportSnapshot {
         val fields = FIELDS.associateWith { field ->
-            if (now[field] == before[field] || now[field] == incoming[field]) written[field] else before[field]
+            val sameAsIncoming = incoming[field] != null && now[field] == incoming[field]
+            if (now[field] == before[field] || sameAsIncoming) written[field] else before[field]
         }
         return (fields + (PARENT_ID to before[PARENT_ID])).filterValues { it != null }.mapValues { it.value!! }
     }
@@ -89,19 +91,22 @@ object ImportFields {
         it != null
     }.mapValues { it.value!! }
 
-    // 학교 세부는 종류가 학교일 때만 둔다(사람이 종류를 바꿨으면 가져온 학교 세부는 버린다)
+    // 학교 세부는 종류가 학교일 때만 둔다(사람이 종류를 바꿨으면 가져온 학교 세부는 버린다). 단위가 본체가 아니면 본체에만 두는
+    // 세부 종류 · 설립 구분 · 의학 계열을 버린다(#210: 본체로 들어왔던 대학원 행을 대학교 아래 단위로 옮길 때. 가져오기가 값을 비우는 유일한 경우다)
     fun attributesOf(values: Map<String, String?>): OrganizationAttributes {
         val kind = values[KIND]?.let(OrganizationKind::valueOf)
+        val unit = values[SCHOOL_UNIT]?.let(SchoolUnit::valueOf)
+        val institution = unit == null || unit == SchoolUnit.INSTITUTION
         val coordinates = values[COORDINATES]?.split(',')?.let { (latitude, longitude) ->
             Coordinates(latitude.toDouble(), longitude.toDouble())
         }
         return OrganizationAttributes(
             kind = kind,
             school = SchoolDetails.of(
-                values[SCHOOL_KIND]?.let(SchoolKind::valueOf),
-                values[ESTABLISHMENT]?.let(Establishment::valueOf),
-                values[HAS_MEDICAL_SCHOOL]?.toBooleanStrict(),
-                values[SCHOOL_UNIT]?.let(SchoolUnit::valueOf),
+                values[SCHOOL_KIND]?.takeIf { institution }?.let(SchoolKind::valueOf),
+                values[ESTABLISHMENT]?.takeIf { institution }?.let(Establishment::valueOf),
+                values[HAS_MEDICAL_SCHOOL]?.takeIf { institution }?.toBooleanStrict(),
+                unit,
             ).takeIf { kind == OrganizationKind.SCHOOL },
             homepageDomain = values[HOMEPAGE_DOMAIN],
             address = Address.of(values[ROAD_ADDRESS], values[LOT_ADDRESS]),
