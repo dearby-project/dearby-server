@@ -17,43 +17,93 @@ object OrganizationSources {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // 대학: 교육부 좌표 파일 한 행이 학교 하나(학교 본체). 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면(분교 · 캠퍼스로 짐작) 첫 행만 쓴다(실제 파일을 본 뒤 정한다).
-    // departments(대학알리미 학과정보)가 있으면 그 학교의 학과 가운데 대계열 "의약"이 있는지로 의학 계열 꼬리표를 단다
+    // 대학: 교육부 좌표 파일 한 행이 학교 하나. 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면 첫 행만 쓴다(본체 찾기도).
+    // 학교구분이 "대학원"인 행(대학교의 일반 · 전문 · 특수대학원)은 그 대학교 본체의 하위 단위(대학원)로 둔다(#210). 이름 "<본체 이름> <대학원 이름>"의
+    // 앞을 같은 파일의 본체(UniversityBodies)에서 찾아 상위로 잇고 이름은 대학원 이름만 쓴다(목록이 ancestorNames로 "부산대학교 › 간호과학대학원"을
+    // 그린다). 본체를 못 찾은 대학원 행은 본체로 두고 세부 종류는 대학원대학과 같은 GRADUATE_SCHOOL이다(수를 로그에 남긴다).
+    // departments(대학알리미 학과정보)가 있으면 본체의 학과 가운데 대계열 "의약"이 있는지로 의학 계열 꼬리표를 단다
     fun universities(
         rows: List<Map<String, String>>,
         departments: List<Map<String, String>>?,
     ): List<ImportedOrganization> {
         val c = ImportColumns.University
-        requireColumns("universities", rows, c.CODE, c.NAME)
+        requireColumns("universities", rows, c.CODE, c.NAME, c.TYPE, c.BRANCH)
         val medical = departments?.let(::medicalSchools)
-        val seen = mutableSetOf<String>()
-        var repeated = 0
-        val result = rows.mapNotNull { row ->
-            val code = row.first(c.CODE) ?: return@mapNotNull null
-            val name = row.first(c.NAME) ?: return@mapNotNull null
-            if (row.first(c.STATUS)?.contains("폐") == true) return@mapNotNull null
-            if (!seen.add(code)) {
-                repeated++
-                return@mapNotNull null
-            }
+        val open = rows.filter {
+            it.first(c.CODE) != null && it.first(c.NAME) != null && it.first(c.STATUS)?.contains("폐") != true
+        }
+        val live = open.distinctBy { it.first(c.CODE) }
+        val bodies = UniversityBodies(live.filter { it.first(c.TYPE) != c.GRADUATE_SCHOOL })
+        var graduateUnits = 0
+        var graduateBodies = 0
+        val result = live.mapNotNull { row ->
+            val code = row.first(c.CODE)!!
+            val name = row.first(c.NAME)!!
+            val graduate = row.first(c.TYPE) == c.GRADUATE_SCHOOL
+            val body = if (graduate) bodies.find(name, row.first(c.BRANCH)) else null
             guarded(code) {
-                ImportedOrganization(
+                val organization = ImportedOrganization(
                     identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, code)),
                     name = name,
                     kind = OrganizationKind.SCHOOL,
-                    schoolUnit = SchoolUnit.INSTITUTION,
-                    schoolKind = universityKind(name, listOfNotNull(row.first(c.TYPE), row.first(c.SYSTEM))),
-                    establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
-                    hasMedicalSchool = medical?.of(code, name),
                     homepageDomain = homepageDomainOf(row.first(c.HOMEPAGE)),
                     roadAddress = row.first(c.ROAD_ADDRESS),
                     lotAddress = row.first(c.LOT_ADDRESS),
                     coordinates = coordinatesOf(row.first(c.LATITUDE), row.first(c.LONGITUDE)),
                 )
+                when {
+                    body != null -> organization.copy(
+                        name = body.unitName,
+                        schoolUnit = SchoolUnit.GRADUATE_SCHOOL,
+                        parent = OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, body.code),
+                    ).also { graduateUnits++ }
+
+                    else -> organization.copy(
+                        schoolUnit = SchoolUnit.INSTITUTION,
+                        schoolKind = if (graduate) {
+                            SchoolKind.GRADUATE_SCHOOL.also { graduateBodies++ }
+                        } else {
+                            universityKind(name, row.first(c.TYPE), row.first(c.SYSTEM))
+                        },
+                        establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
+                        hasMedicalSchool = medical?.of(code, name),
+                    )
+                }
             }
         }
+        val repeated = open.size - live.size
         if (repeated > 0) log.info("Import universities: skipped {} rows with a repeated school code", repeated)
+        log.info(
+            "Import universities: {} graduate schools matched a university, {} without one (kept as schools)",
+            graduateUnits,
+            graduateBodies,
+        )
         return result
+    }
+
+    // 대학원 행의 상위 본체 찾기: 대학원 이름이 "<본체 이름> "으로 시작하는 가장 긴 본체 이름을 고른다. 본체 이름 끝의 캠퍼스 괄호를 뗀 이름도
+    // 본다("가야대학교 행정대학원(김해)"의 본체는 "가야대학교(김해)"). 그 이름의 본체가 여럿(본교 · 제2캠퍼스)이면 본분교가 같은 것을 고르고,
+    // 못 고르면 못 찾은 것이다. 대학원 이름은 본체 이름을 뗀 나머지다
+    private class UniversityBodies(rows: List<Map<String, String>>) {
+        private val c = ImportColumns.University
+        private val byName = rows.flatMap { row ->
+            val name = row.first(c.NAME)!!
+            setOf(name, name.replace(TRAILING_PAREN, "")).map { it to row }
+        }.groupBy({ it.first }, { it.second })
+
+        class Found(val code: String, val unitName: String)
+
+        fun find(name: String, branch: String?): Found? {
+            val bodyName = byName.keys.filter { name.startsWith("$it ") }.maxByOrNull { it.length } ?: return null
+            val candidates = byName.getValue(bodyName)
+            val body =
+                candidates.singleOrNull() ?: candidates.singleOrNull { it.first(c.BRANCH) == branch } ?: return null
+            return Found(body.first(c.CODE)!!, name.removePrefix(bodyName).trim())
+        }
+
+        private companion object {
+            val TRAILING_PAREN = Regex("\\([^)]*\\)$")
+        }
     }
 
     // 학과 파일에 나오는 학교(학교코드, 없으면 이름)와 그 가운데 대계열 "의약" 학과가 있는 학교. 파일에 없는 학교는 모름(null)
@@ -100,13 +150,7 @@ object OrganizationSources {
                     name = name,
                     kind = OrganizationKind.SCHOOL,
                     schoolUnit = SchoolUnit.INSTITUTION,
-                    schoolKind = when (row.first(c.KIND)) {
-                        "초등학교" -> SchoolKind.ELEMENTARY
-                        "중학교" -> SchoolKind.MIDDLE
-                        "고등학교" -> SchoolKind.HIGH
-                        "특수학교" -> SchoolKind.SPECIAL
-                        else -> SchoolKind.OTHER
-                    },
+                    schoolKind = neisSchoolKind(row.first(c.KIND), name),
                     establishment = establishmentOf(row.first(c.ESTABLISHMENT)),
                     homepageDomain = homepageDomainOf(row.first(c.HOMEPAGE)),
                     roadAddress = listOfNotNull(row.first(c.ROAD_ADDRESS), row.first(c.ROAD_ADDRESS_DETAIL))
@@ -441,19 +485,26 @@ object OrganizationSources {
         check(missing.isEmpty()) { "$source: missing columns $missing (found $present)" }
     }
 
-    // 대학 세부 종류: 학교구분 · 학제 글자로 고른다. 과학기술원 · 사관학교 · 경찰대학은 이름으로 고른다
-    private fun universityKind(name: String, types: List<String>): SchoolKind {
-        val text = types.joinToString(" ")
-        return when {
-            SCIENCE_TECH.any { it in name } -> SchoolKind.SCIENCE_TECH_INSTITUTE
-            listOf("사관학교", "경찰대학", "국방대학교").any { it in name } -> SchoolKind.MILITARY_POLICE_ACADEMY
-            "전문대학" in text -> SchoolKind.JUNIOR_COLLEGE
-            "사이버" in text || "원격" in text -> SchoolKind.CYBER_UNIVERSITY
-            "대학원대학" in text -> SchoolKind.GRADUATE_SCHOOL
-            listOf("대학교", "일반대학", "산업대학", "교육대학", "기술대학", "방송통신").any { it in text } -> SchoolKind.UNIVERSITY
-            else -> SchoolKind.OTHER
-        }
+    // 대학 본체의 세부 종류: 과학기술원 · 사관학교 · 경찰대학은 이름으로, 사이버대학은 이름이나 학제로, 그 밖은 학교구분으로 고른다.
+    // 학교구분 대학은 일반 · 교육 · 산업 · 기술 · 방송통신 대학에 사내대학(학제 기타대학) · 각종학교(대학)까지 대학교다.
+    // #210 전에는 학교구분과 학제를 이은 글자에서 낱말을 찾아 "전문대학원"이 전문대학에, "일반대학원"이 대학교에 걸렸다
+    private fun universityKind(name: String, type: String?, system: String?): SchoolKind = when {
+        SCIENCE_TECH.any { it in name } -> SchoolKind.SCIENCE_TECH_INSTITUTE
+        listOf("사관학교", "경찰대학", "국방대학교").any { it in name } -> SchoolKind.MILITARY_POLICE_ACADEMY
+        "사이버" in name || listOf("사이버", "원격").any { system?.contains(it) == true } -> SchoolKind.CYBER_UNIVERSITY
+        type == "대학원대학" -> SchoolKind.GRADUATE_SCHOOL
+        type == "전문대학" -> SchoolKind.JUNIOR_COLLEGE
+        type == "대학" -> SchoolKind.UNIVERSITY
+        else -> SchoolKind.OTHER
     }
+
+    // 초중고 세부 종류(#210): NEIS 학교종류가 초 · 중 · 고 · 특수면 그것, 재외한국학교 · 평생학교(학력인정)는 학교종류의 학교급((초) · (중) · (고)),
+    // 그 밖(각종학교 · 방송통신고 · 외국인학교 · 국제학교 · 고등기술학교 등)은 이름 끝이 초등학교 · 중학교 · 고등학교면 그 학교급, 아니면 기타다.
+    // 각종학교는 학교종류에 학교급이 있어도(각종학교(초)) 대안학교가 섞여 이름으로만 가른다(지구촌학교 · 충남다사랑학교는 기타)
+    private fun neisSchoolKind(type: String?, name: String): SchoolKind = NEIS_KINDS[type]
+        ?: LEVELED_NEIS_KIND.find(type.orEmpty())?.let { LEVELS.getValue(it.groupValues[1]) }
+        ?: LEVEL_SUFFIXES.entries.firstOrNull { name.trim().endsWith(it.key) }?.value
+        ?: SchoolKind.OTHER
 
     // 국립(국립대학법인 포함) · 공립 · 사립. 그 밖(특별법법인 등)은 모름
     private fun establishmentOf(text: String?): Establishment? = when {
@@ -498,6 +549,14 @@ object OrganizationSources {
     private val AFTER_FARM_CORPORATION = Regex("^((?:농업|어업)회사법인)\\s*(?:$FORM)\\s*")
     private val FORMAL_SCHOOL_NAME = Regex("(?:초등학교|중학교|고등학교|유치원|대학교)$")
     private val SCIENCE_TECH = listOf("한국과학기술원", "광주과학기술원", "대구경북과학기술원", "울산과학기술원", "한국에너지공과대학교")
+    private val LEVEL_SUFFIXES = mapOf(
+        "초등학교" to SchoolKind.ELEMENTARY,
+        "중학교" to SchoolKind.MIDDLE,
+        "고등학교" to SchoolKind.HIGH,
+    )
+    private val NEIS_KINDS = LEVEL_SUFFIXES + ("특수학교" to SchoolKind.SPECIAL)
+    private val LEVELED_NEIS_KIND = Regex("^(?:재외한국학교|평생학교)\\((초|중|고)\\)")
+    private val LEVELS = mapOf("초" to SchoolKind.ELEMENTARY, "중" to SchoolKind.MIDDLE, "고" to SchoolKind.HIGH)
     private const val UNIT_HASH_LENGTH = 16
     private const val DART_URL = "https://opendart.fss.or.kr/"
     private const val FTC_GROUP_URL = "https://www.data.go.kr/data/15091886/openapi.do"

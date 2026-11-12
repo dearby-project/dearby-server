@@ -1,5 +1,6 @@
 package io.wid.dearby.application.organization.required
 
+import io.wid.dearby.application.organization.OrganizationListFilter
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
@@ -7,6 +8,7 @@ import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import java.time.OffsetDateTime
 
 // 조직 저장소. 구현은 adaptor/persistence
@@ -19,16 +21,25 @@ interface OrganizationRepository {
     // 고치기 전에 행을 잠그고(select for update) 읽는다. 트랜잭션이 끝날 때까지 같은 조직의 다른 고치기·지우기는 기다린다
     fun findForUpdate(id: OrganizationId): Organization?
 
-    // 확인 여부가 verified인 조직의 이름 순 목록에서 offset번째부터 limit개. query가 있으면 이름에 그 글자가 든 조직만(대소문자 무시)
-    // 이름이 query로 시작하는 조직을 앞에 둔다(#176)
-    fun findPage(verified: Boolean, query: String?, offset: Long, limit: Int): List<Organization>
+    // 조건(OrganizationListFilter)에 맞는 조직의 이름 순 목록에서 offset번째부터 limit개. query가 있으면 이름에 그 글자가 든 조직만
+    // (대소문자 무시) 이름이 query로 시작하는 조직을 앞에 둔다(#176)
+    fun findPage(filter: OrganizationListFilter, offset: Long, limit: Int): List<Organization>
 
-    fun count(verified: Boolean, query: String?): Int
+    fun count(filter: OrganizationListFilter): Int
 
     // 바로 아래 확인된 하위 조직의 이름 순 목록에서 offset번째부터 limit개
     fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization>
 
     fun countChildren(parentId: OrganizationId): Int
+
+    // ids 조직마다 바로 아래 확인된 하위 조직 수(#210). 하위 조직이 없는 조직은 빠진다
+    fun countChildrenOf(ids: Collection<OrganizationId>): Map<OrganizationId, Int>
+
+    // ids 가운데 source의 식별 번호가 있는 조직(#210: 공정위 기업집단 코드로 기업집단을 안다)
+    fun findIdsWithIdentifier(
+        ids: Collection<OrganizationId>,
+        source: OrganizationIdentifierSource,
+    ): Set<OrganizationId>
 
     // ids 조직과 그 위쪽 조직(상위, 상위의 상위 …)을 모두 한 번에 읽는다. 순서는 없다
     fun findWithAncestors(ids: Collection<OrganizationId>): List<Organization>

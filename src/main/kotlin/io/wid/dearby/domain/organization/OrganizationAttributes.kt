@@ -55,6 +55,26 @@ enum class SchoolKind {
     OTHER,
 }
 
+// 학교 갈래(목록 조건 schoolCategory, #210): 세부 종류를 대학교 · 고 · 중 · 초 · 기타로 묶는다. 대학교 갈래는 SchoolKind.UNIVERSITY보다 넓어
+// 이름을 HIGHER_EDUCATION으로 나눴다. 학교 안의 단위(단과대학 · 대학원 · 학과)는 세부 종류가 없고 대학에만 있어 대학교 갈래로,
+// 세부 종류를 모르는 학교 본체는 기타로 센다(저장소가 조건을 만든다)
+enum class SchoolCategory(val kinds: Set<SchoolKind>) {
+    HIGHER_EDUCATION(
+        setOf(
+            SchoolKind.UNIVERSITY,
+            SchoolKind.JUNIOR_COLLEGE,
+            SchoolKind.CYBER_UNIVERSITY,
+            SchoolKind.GRADUATE_SCHOOL,
+            SchoolKind.SCIENCE_TECH_INSTITUTE,
+            SchoolKind.MILITARY_POLICE_ACADEMY,
+        ),
+    ),
+    HIGH(setOf(SchoolKind.HIGH)),
+    MIDDLE(setOf(SchoolKind.MIDDLE)),
+    ELEMENTARY(setOf(SchoolKind.ELEMENTARY)),
+    OTHER(setOf(SchoolKind.SPECIAL, SchoolKind.OTHER)),
+}
+
 // 학교 안의 단위: 학교 본체, 단과대학, 대학원, 학과 · 학부. 본체가 아닌 단위는 학교(또는 단과대학 · 대학원)의 하위 조직이다
 enum class SchoolUnit { INSTITUTION, COLLEGE, GRADUATE_SCHOOL, DEPARTMENT }
 
