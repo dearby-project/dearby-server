@@ -82,12 +82,12 @@ object OrganizationSources {
         requireColumns("schools", rows, c.CODE, c.NAME)
         locations?.let { requireColumns("locations-file", it, l.ID, l.LATITUDE, l.LONGITUDE) }
         val located = SchoolLocations(locations.orEmpty())
-        val nameCounts = rows.groupingBy { row -> row.first(c.NAME) }.eachCount()
+        val nameCounts = rows.groupingBy { row -> row.first(c.NAME)?.let(::compactName) }.eachCount()
         var matched = 0
         val result = rows.mapNotNull { row ->
             val code = row.first(c.CODE) ?: return@mapNotNull null
             val name = row.first(c.NAME) ?: return@mapNotNull null
-            val uniqueName = nameCounts[name] == 1
+            val uniqueName = nameCounts[compactName(name)] == 1
             val location = located.find(code, name, row.first(c.ROAD_ADDRESS), uniqueName)?.also { matched++ }
             guarded(code) {
                 ImportedOrganization(
@@ -298,9 +298,11 @@ object OrganizationSources {
                 ?: roadAddress?.let { byNameAndAddress[compact(name) to compact(it)] }
                 ?: byUniqueName[compact(name)].takeIf { uniqueInSource }
 
-        // 이름 · 주소를 견줄 때 띄어쓰기와 문장부호를 지운다
-        private fun compact(value: String) = value.filter(Char::isLetterOrDigit)
+        private fun compact(value: String) = compactName(value)
     }
+
+    // 이름 · 주소를 견줄 때 띄어쓰기와 문장부호를 지운다
+    private fun compactName(value: String) = value.filter(Char::isLetterOrDigit)
 
     private fun requireColumns(source: String, rows: List<Map<String, String>>, vararg columns: List<String>) {
         check(rows.isNotEmpty()) { "$source: no rows" }
