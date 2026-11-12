@@ -203,7 +203,7 @@ class ActivityService(
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period(programId, period, baseSchedules),
+                period = period(programId, period, baseSchedules, MomentRange.UNKNOWN),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -252,7 +252,7 @@ class ActivityService(
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period(programId, period, baseSchedules),
+                period = period(programId, period, baseSchedules, current.period),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -306,10 +306,17 @@ class ActivityService(
             ?: throw NotFoundException("프로그램을 찾을 수 없습니다", "Program not found: $programId")
 
     // 활동 기간. 사용자가 연 프로그램(organizationId 없음, #117)의 활동은 보낸 기간 대신 활동 일정으로 계산하고(#118)
-    // 조직 프로그램의 활동은 보낸 기간 그대로다
-    private fun period(programId: ProgramId, sent: MomentRange, schedules: List<Schedule>): MomentRange {
+    // 조직 프로그램의 활동은 보낸 기간 그대로다. 계산할 일정이 없으면 저장된 기간(saved, 만들기는 없음)을 둔다:
+    // #118 전에 손으로 넣은 기간을 고치기가 지우지 않게(2026-11-12 결정)
+    private fun period(
+        programId: ProgramId,
+        sent: MomentRange,
+        schedules: List<Schedule>,
+        saved: MomentRange,
+    ): MomentRange {
         val program = programService.find(listOf(programId), seoulNow())[programId]?.program
-        return if (program != null && program.organizationId == null) Schedule.periodOf(schedules) else sent
+        if (program == null || program.organizationId != null) return sent
+        return Schedule.periodOf(schedules).takeIf { it != MomentRange.UNKNOWN } ?: saved
     }
 
     // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
