@@ -292,7 +292,9 @@ object OrganizationSources {
         }
         // 단과대학과 이름이 같은 학과(전공을 품은 학부, 예 글로벌엘리트학부)는 그 단과대학 조직이 맡는다. 같은 이름이 학교 아래 둘 생기지 않게 뺀다
         val collegeNames = colleges.values.map { it.parent to compactName(it.name) }.toSet()
-        return colleges.values + departments.filter { (it.parent to compactName(it.name)) !in collegeNames }
+        val kept = departments.filter { (it.parent to compactName(it.name)) !in collegeNames }
+        log.info("Import departments-api: {} colleges, {} departments", colleges.size, kept.size)
+        return colleges.values + kept
     }
 
     // 행의 단과대학명. "단과대구분없음"이거나 학과명과 같으면 없음(학교 바로 아래)
@@ -301,8 +303,8 @@ object OrganizationSources {
         return row.first(c.COLLEGE)?.takeIf { it != c.NO_COLLEGE && it != row.first(c.NAME) }
     }
 
-    // (학교코드, 띄어쓰기 · 문장부호를 뺀 학과명) → 그 학과를 대표하는 행: 입학정원 + 졸업자가 가장 많은 행, 같으면 단과대학명(없음이 먼저)이
-    // 앞서는 행. 응답의 행 순서가 바뀌어도 같은 행을 고르게 한다(순서로 고르면 다시 받을 때 상위가 오간다)
+    // (학교코드, 띄어쓰기 · 문장부호를 뺀 학과명) → 그 학과를 대표하는 행: 입학정원 + 졸업자가 가장 많은 행, 같으면 단과대학명(없음이 먼저),
+    // 그다음 학과명이 앞서는 행. 응답의 행 순서가 바뀌어도 같은 행을 고르게 한다(순서로 고르면 다시 받을 때 상위 · 이름이 오간다)
     private fun departmentRows(
         rows: List<Map<String, String>>,
         schools: UniversityNames,
@@ -312,7 +314,7 @@ object OrganizationSources {
         val placeholders = c.PLACEHOLDER_NAMES.map(::compactName).toSet()
         val order = compareByDescending<Map<String, String>> { row ->
             listOf(c.ADMISSION_QUOTA, c.GRADUATES).sumOf { row.first(it)?.toIntOrNull() ?: 0 }
-        }.thenBy { collegeName(it).orEmpty() }
+        }.thenBy { collegeName(it).orEmpty() }.thenBy { it.first(c.NAME).orEmpty() }
         val chosen = linkedMapOf<Pair<String, String>, Map<String, String>>()
         rows.forEach { row ->
             val schoolName = row.first(c.SCHOOL_NAME) ?: return@forEach
@@ -327,8 +329,7 @@ object OrganizationSources {
             if (chosen[key].let { it == null || order.compare(row, it) < 0 }) chosen[key] = row
         }
         log.info(
-            "Import departments-api: {} departments, {} rows fell back to the main campus, skipped {} rows of unknown schools {}",
-            chosen.size,
+            "Import departments-api: {} rows not located to a campus (main or smallest code), skipped {} rows of unknown schools {}",
             schools.fallbacks,
             unmatched.values.sum(),
             unmatched,

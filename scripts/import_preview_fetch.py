@@ -196,7 +196,7 @@ def parse_page(body, fmt):
 
 def paged(name, url, base, prefix, folder, fmt, size):
     """쪽마다 저장한다. 이미 받은 쪽(파일이 있음)은 다시 받지 않는다. 받은 파일 이름 목록을 돌려준다."""
-    files, page, total = [], 1, None
+    files, page, total, seen = [], 1, None, 0
     while True:
         path = os.path.join(folder, f"{prefix}-{page}.{fmt}")
         if not os.path.exists(path):
@@ -218,7 +218,9 @@ def paged(name, url, base, prefix, folder, fmt, size):
             code, count, rows = parse_page(open(path, "rb").read(), fmt)
         files.append(path)
         total = count or total
-        if rows < size or (total is not None and page * size >= total):  # 덜 찬 쪽이 마지막 쪽이다
+        seen += rows
+        # 받은 행이 총건수에 닿으면 끝(서버가 쪽 크기를 줄여 줘도 뒷부분을 놓치지 않게). 총건수가 없으면 덜 찬 쪽이 마지막 쪽이다
+        if (total is not None and seen >= total) or (total is None and rows < size):
             break
         page += 1
     return files
@@ -393,13 +395,14 @@ def university_names(path):
 
 
 def kcue(folder):
-    """학교 이름마다 학과정보를 쪽(999행)마다 저장하고, 교육과정 · 진로 글을 뺀 행을 한 파일로 합친다.
-    받은 쪽과 0건 학교(kcue/no-data.txt)는 다시 묻지 않는다. 일 트래픽 한도에 닿으면 받은 데까지 합치고 끝낸다."""
+    """학교 이름마다 학과정보를 쪽(999행씩 요청)마다 저장하고, 교육과정 · 진로 글을 뺀 행을 kcue/departments-merged.xml로 합친다.
+    받은 쪽과 0건 학교는 조사년도 폴더(kcue/<연도>/)에 남아 다시 묻지 않는다. 연도를 바꾸면 새로 받는다.
+    일 트래픽 한도에 닿으면 받은 데까지 합치고 끝낸다."""
     need("DATA_GO_KR_SERVICE_KEY")
     universities = os.path.join(folder, "universities.xlsx")
     if not os.path.exists(universities):
         raise SystemExit("universities.xlsx가 없어 부를 학교 이름을 모릅니다")
-    out = os.path.join(folder, "kcue")
+    out = os.path.join(folder, "kcue", KCUE_YEAR)
     os.makedirs(out, exist_ok=True)
     no_data_path = os.path.join(out, "no-data.txt")
     no_data = set(open(no_data_path, encoding="utf-8").read().split("\n")) if os.path.exists(no_data_path) else set()
@@ -421,9 +424,9 @@ def kcue(folder):
         if i % 50 == 0:
             log(f"  {i}/{len(names)}개 학교")
     write(no_data_path, "\n".join(sorted(n for n in no_data if n)).encode("utf-8"))
-    if not merge_xml(files, os.path.join(out, "departments-merged.xml"), drop=KCUE_DROP):
-        raise SystemExit("대교협 학과정보를 한 건도 받지 못했습니다")
-    left = len([n for n in names if n not in no_data]) - len({os.path.basename(f).rsplit("-", 1)[0] for f in files})
+    if not merge_xml(files, os.path.join(folder, "kcue", "departments-merged.xml"), drop=KCUE_DROP):
+        raise SystemExit("대교협 학과정보를 한 건도 받지 못했습니다" + (" (일 트래픽 한도, 내일 다시)" if limited else ""))
+    left = sum(1 for n in names if n not in no_data and not os.path.exists(os.path.join(out, f"major-{n}-1.xml")))
     log(f"대교협 학과정보 {len(files)}쪽 저장 · 0건 학교 {len(no_data)}개 · 남은 학교 {left}개")
     if limited:
         log("일 트래픽 한도에 닿아 여기까지 받았습니다. 내일 같은 명령으로 이어 받습니다.")
