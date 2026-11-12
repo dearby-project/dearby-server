@@ -73,7 +73,7 @@ class OrganizationService(
     /**
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수. 조건(종류 · 학교 갈래 · 최상위, #210)에 맞는 조직만 주고 전체 수도 걸러 센다.
      * query가 있으면 이름 검색(#176): 이름에 그 글자가 든 조직만(대소문자 무시) 이름이 그 글자로 시작하는 조직을 앞에 둔다.
-     * 앞뒤 공백을 지우고 한글은 조합형으로 맞추며, 비면 검색하지 않는다.
+     * 앞뒤 공백을 지우고 가운데 공백은 한 칸으로, 한글은 조합형으로 맞추며, 비면 검색하지 않는다. 띄어 쓴 검색어는 바로 위 상위 이름까지 본다(#212).
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, query가 100자를 넘을 때
      */
     @Throws(InvalidInputException::class)
@@ -81,7 +81,7 @@ class OrganizationService(
     fun list(page: Int, size: Int, filter: OrganizationListFilter): OrganizationPage {
         val offset = offsetOf(page, size)
         val normalizedQuery = filter.query?.let {
-            Normalizer.normalize(it, Normalizer.Form.NFC).trim()
+            Normalizer.normalize(it, Normalizer.Form.NFC).trim().replace(WHITESPACE, " ")
         }?.takeIf { it.isNotEmpty() }
         if (normalizedQuery != null && normalizedQuery.length > Organization.NAME_MAX_LENGTH) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: q")
@@ -359,5 +359,6 @@ class OrganizationService(
 
     private companion object {
         const val MAX_PAGE_SIZE = 100
+        val WHITESPACE = Regex("\\s+")
     }
 }
