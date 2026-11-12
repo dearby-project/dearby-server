@@ -16,7 +16,7 @@ data class AgencyRow(
 class AgencyRows(val kept: List<AgencyRow>, val excluded: List<Pair<AgencyRow, AgencyExclusions.Reason>>)
 
 // 정부기관에서 조직이 아닌 행을 뺀다(#216, docs/api/organization.md "가져오기"). 2026-11-12 사용자 결정으로 직위 행, 활동이 끝났는데 원본에 사용으로
-// 남은 기구, 학교 출처와 겹치는 기관을 뺀다. 가져오기(agencies)는 이 행을 넣지 않고, 정리 모드(README "조직 가져오기")는 같은 원본 · 같은 규칙으로
+// 남은 기구, 학교 출처와 겹치는 기관을 뺀다. 가져오기(agencies)는 이 행을 넣지 않고, 정리 모드(README "정부기관 정리")는 같은 원본 · 같은 규칙으로
 // 이미 들어간 것을 지운다. 위 기관이 빠지면 그 아래도 뺀다. 위 기관부터 보려고 차수 순으로 본다(원본에 상위 연결이 도는 행이 있어 거슬러 오르지 않는다)
 object AgencyExclusions {
 
@@ -39,7 +39,8 @@ object AgencyExclusions {
         val excluded = mutableListOf<Pair<AgencyRow, Reason>>()
         candidates.sortedBy { it.depth }.forEach { row ->
             val parent = row.parentCode
-            // 위 기관이 폐지 · 차수 · 학교로 빠졌으면 지금까지처럼 넣지 않는다(정리 대상도 아니다)
+            // 위 기관이 폐지 · 차수 · 학교로 빠졌으면 지금까지처럼 넣지 않는다(정리 대상도 아니다). 위 기관의 차수가 같거나 더 깊게 적힌 행도
+            // 여기서 빠진다(2026-11-12 원본의 차수 2 이하에는 없다)
             if (parent != null && parent !in outcomes) return@forEach
             val reason = when {
                 parent != null && outcomes[parent] != null -> Reason.UNDER_EXCLUDED

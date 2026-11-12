@@ -25,7 +25,7 @@ interface OrganizationImportStore {
     // 그 출처의 식별 번호 값 전부(정부기관 가져오기가 NEIS 학교코드와 견준다, #216)
     fun findIdentifierValues(source: OrganizationIdentifierSource): Set<String>
 
-    // 확인된 학교 본체(단위가 본체이거나 모름)의 이름
+    // 가져온 확인된 학교 본체(단위가 본체이거나 모름)의 이름
     fun findSchoolNames(): Set<String>
 
     // 지우기 전에 볼 참조 수(0인 것은 빼고 children · programs · currentJobs · roles · roleAssignments). 하위 조직은 exceptChildren을 빼고 센다

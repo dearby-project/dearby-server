@@ -71,6 +71,7 @@ class OrganizationImportRunner(
         require(source == "agencies") { "dearby.import.prune is only for agencies" }
         val (schoolCodes, schoolNames) = organizationImportService.existingSchools()
         val targets = OrganizationSources.agencyRows(read(required(file)), maxDepth, schoolCodes, schoolNames).excluded
+            .distinctBy { (row) -> row.code } // 같은 쪽 파일을 두 번 주어도 한 번만
             .sortedByDescending { (row) -> row.depth }
             .map { (row, reason) ->
                 PruneTarget(
@@ -81,7 +82,11 @@ class OrganizationImportRunner(
             }
         log.info("Prune agencies: {} rows left out by the rules", targets.size)
         val result = organizationPruneService.prune(targets, pruneApply)
-        log.info("Prune agencies {}: {}", if (pruneApply) "done" else "dry run, nothing deleted", result)
+        log.info(
+            "Prune agencies {}: {}",
+            if (pruneApply) "done, deleted" else "dry run (nothing deleted), would delete",
+            result,
+        )
     }
 
     private fun rows(): List<ImportedOrganization> = with(properties) {

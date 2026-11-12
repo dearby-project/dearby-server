@@ -268,20 +268,16 @@ object OrganizationSources {
         maxDepth: Int,
         schoolCodes: Set<String>,
         schoolNames: Set<String>,
-    ): List<ImportedOrganization> {
-        val split = agencyRows(rows, maxDepth, schoolCodes, schoolNames)
-        log.info("Import agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
-        return split.kept.mapNotNull { row ->
-            guarded(row.code) {
-                ImportedOrganization(
-                    identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, row.code)),
-                    name = row.name,
-                    kind = OrganizationKind.GOVERNMENT,
-                    parent = row.parentCode?.let {
-                        OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it)
-                    },
-                )
-            }
+    ): List<ImportedOrganization> = agencyRows(rows, maxDepth, schoolCodes, schoolNames).kept.mapNotNull { row ->
+        guarded(row.code) {
+            ImportedOrganization(
+                identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, row.code)),
+                name = row.name,
+                kind = OrganizationKind.GOVERNMENT,
+                parent = row.parentCode?.let {
+                    OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it)
+                },
+            )
         }
     }
 
@@ -314,7 +310,9 @@ object OrganizationSources {
             schoolCodes.size,
             schoolNames.size,
         )
-        return AgencyExclusions.split(rows, candidates, schoolCodes, schoolNames)
+        return AgencyExclusions.split(rows, candidates, schoolCodes, schoolNames).also { split ->
+            log.info("Agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
+        }
     }
 
     // 학과(대교협 대학별 학과정보 API, 학교마다 받은 응답). 응답에 학교코드가 없어 학교명으로 대학 파일(universities 출처와 같은 파일)의

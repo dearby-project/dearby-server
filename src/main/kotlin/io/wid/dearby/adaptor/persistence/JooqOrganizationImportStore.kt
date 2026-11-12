@@ -94,9 +94,11 @@ class JooqOrganizationImportStore(private val dslContext: DSLContext, private va
             .fetchSet(ORGANIZATION_IDENTIFIERS.VALUE)
             .filterNotNullTo(HashSet())
 
+    // 가져온 학교만 본다(사람이 종류를 잘못 고른 조직 이름으로 기관이 빠지지 않게)
     override fun findSchoolNames(): Set<String> = dslContext.select(ORGANIZATIONS.NAME)
         .from(ORGANIZATIONS)
         .where(ORGANIZATIONS.VERIFIED.isTrue)
+        .and(ORGANIZATIONS.IMPORT_SNAPSHOT.isNotNull)
         .and(ORGANIZATIONS.KIND.eq(OrganizationKind.SCHOOL.name))
         .and(ORGANIZATIONS.SCHOOL_UNIT.isNull.or(ORGANIZATIONS.SCHOOL_UNIT.eq(SchoolUnit.INSTITUTION.name)))
         .fetchSet(ORGANIZATIONS.NAME)

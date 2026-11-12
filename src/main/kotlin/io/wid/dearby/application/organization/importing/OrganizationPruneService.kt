@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
 
-// 정리 모드(#216, README "조직 가져오기"): 가져오기 규칙이 바뀌어 이제 넣지 않는 조직을 지운다. 지울 것(targets)은 출처 읽기가 같은 원본 · 같은 규칙으로
+// 정리 모드(#216, README "정부기관 정리"): 가져오기 규칙이 바뀌어 이제 넣지 않는 조직을 지운다. 지울 것(targets)은 출처 읽기가 같은 원본 · 같은 규칙으로
 // 골라 하위부터 준다. 식별 번호로 찾은 조직이 가져오기가 만든 정부기관(kind GOVERNMENT, import_snapshot 있음)이고 사람이 이름 · 상위 조직 · 로고를
 // 고치지 않았을 때만 지운다. 하위 조직(이번에 앞서 지운, 미리 보기면 지울 하위는 빼고. 하위가 건너뛰어지면 위 기관도 건너뛴다) · 프로그램 · 현직업 ·
 // 역할 · 역할 부여가 하나라도 있으면 지우지 않고 이유를 남긴다. 앞의 셋은 지우기가 409로 막히고, 역할 · 역할 부여는 조직을 지우면 409 없이 함께
@@ -58,7 +58,9 @@ class OrganizationPruneService(
         }
         val snapshot = organizationImportStore.findSnapshot(id)
         val references = when {
-            organization.attributes.kind != OrganizationKind.GOVERNMENT || snapshot == null -> mapOf("notImported" to 1)
+            organization.attributes.kind != OrganizationKind.GOVERNMENT -> mapOf("notGovernment" to 1)
+
+            snapshot == null -> mapOf("notImported" to 1)
 
             // 사람이 이름 · 상위 조직을 고쳤거나 로고를 올린 조직은 운영자가 손본 것이라 두고 알린다
             snapshot[ImportFields.NAME] != organization.name ||
@@ -74,7 +76,7 @@ class OrganizationPruneService(
         }
         if (apply) organizationService.delete(id)
         removed += id
-        result.deleted.merge(target.reason, 1, Int::plus)
+        result.byReason.merge(target.reason, 1, Int::plus)
         log.info(
             "Prune {} {} {} ({})",
             if (apply) "deleted" else "would delete",
@@ -88,10 +90,10 @@ class OrganizationPruneService(
 // 지울 조직 하나: 식별 번호, 로그에 보일 이름(출처의 전체 이름), 빠진 이유
 data class PruneTarget(val identifier: OrganizationIdentifier, val label: String, val reason: String)
 
-// 정리 결과. deleted는 이유별로 지운 수(미리 보기면 지울 수), skipped는 참조가 있거나 사람이 고쳤거나 가져오기가 만든 정부기관이 아니라 건너뛴 수,
+// 정리 결과. byReason은 이유별로 지운 수(미리 보기면 지울 수), skipped는 참조가 있거나 사람이 고쳤거나 가져오기가 만든 정부기관이 아니라 건너뛴 수,
 // missing은 DB에 없는 수
 data class PruneResult(
-    val deleted: MutableMap<String, Int> = sortedMapOf(),
+    val byReason: MutableMap<String, Int> = sortedMapOf(),
     var skipped: Int = 0,
     var missing: Int = 0,
 )
