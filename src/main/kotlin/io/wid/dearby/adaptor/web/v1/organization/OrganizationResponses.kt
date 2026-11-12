@@ -14,7 +14,7 @@ import java.util.UUID
 // 이때 logoUrl을 그대로 보내면 상위 로고가 이 조직의 로고로 저장된다. verified는 확인 여부다(#139, 공개 조회에서는 늘 true이고
 // false는 관리자만 본다). 칸은 ancestors 뒤에 더했다. kind부터는 #176에서 더한 칸이다: 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표 ·
 // 식별 번호 · 연도별 표시(비어 있으면 null이나 빈 목록). autoIconUrl(보여 줄 자동 아이콘, 상위 것을 이어 쓸 수 있다) · wideLogoUrl(이 조직의
-// 가로 로고) · autoLogo(출처)는 로고 자동 받기의 칸이다
+// 가로 로고) · autoLogo(출처)는 로고 자동 받기의 칸이다. region(#212)은 주소에서 계산한 지역이다(요약과 같다)
 data class OrganizationResponse(
     val id: UUID,
     val name: String,
@@ -35,6 +35,7 @@ data class OrganizationResponse(
     val autoIconInherited: Boolean,
     val wideLogoUrl: String?,
     val autoLogo: AutoLogoResponse,
+    val region: String?,
 ) {
     companion object {
         // logoUrl·logoInherited는 OrganizationView의 값이다(organization.logoUrl은 저장한 로고)
@@ -59,6 +60,7 @@ data class OrganizationResponse(
                 autoIconInherited = autoIconInherited,
                 wideLogoUrl = organization.autoLogo.wideUrl,
                 autoLogo = AutoLogoResponse.from(organization.autoLogo),
+                region = organization.attributes.address?.region,
             )
         }
     }
@@ -67,7 +69,8 @@ data class OrganizationResponse(
 // 목록·상위·하위 조직 요약: 썸네일(로고, 없으면 색 바탕 첫 글자)과 이름. 그 조직 화면은 id로 연다.
 // logoUrl은 상세처럼 상위 조직의 로고를 이어 쓴 값일 수 있다(보여 주기만 하므로 logoInherited는 싣지 않는다).
 // kind · homepageDomain(#176)은 썸네일용이다: 로고가 없으면 클라이언트가 도메인으로 회사 로고(Brandfetch)를, 그것도 없으면 종류 아이콘을 그린다.
-// ancestorNames(#176)는 최상위부터 바로 위 상위 조직까지의 이름이다(목록 · 검색의 "서울대학교 › 공과대학 › 컴퓨터공학부")
+// ancestorNames(#176)는 최상위부터 바로 위 상위 조직까지의 이름이다(목록 · 검색의 "서울대학교 › 공과대학 › 컴퓨터공학부").
+// region(#212)은 주소에서 계산한 "시도 약칭 + 시군구"다(같은 이름의 학교를 가른다, 주소를 못 읽으면 null)
 data class OrganizationSummaryResponse(
     val id: UUID,
     val name: String,
@@ -78,6 +81,7 @@ data class OrganizationSummaryResponse(
     val homepageDomain: String?,
     val ancestorNames: List<String>,
     val autoIconUrl: String?,
+    val region: String?,
 ) {
     companion object {
         fun from(organizationView: OrganizationView) = with(organizationView) {
@@ -91,6 +95,7 @@ data class OrganizationSummaryResponse(
                 organization.attributes.homepageDomain,
                 ancestorNames,
                 autoIconUrl,
+                organization.attributes.address?.region,
             )
         }
     }
