@@ -77,6 +77,8 @@
 | 애플 | `APPLE_CLIENT_IDS`가 하나 이상. 웹 방식은 `APPLE_SERVICES_ID`·`APPLE_CALLBACK_URL`도 있어야 하고 없으면 `/v1/auth/apple-web/start`만 503 |
 | 디스코드 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` 둘 다(redirect URI 허용 목록에는 앱 주소가 늘 들어간다) |
 
+디스코드를 따로 끄려면 `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET`을 비운다. 허용 목록에 앱 주소가 늘 들어가므로 `DISCORD_REDIRECT_URIS`를 비워 끄는 방법은 2026-11-12부터 없다.
+
 ### redirect URI 허용 목록
 
 디스코드 로그인과 애플 웹(Apple JS) 로그인은 클라이언트가 보낸 `redirectUri`가 허용 목록에 글자 그대로 있을 때만 받는다(없으면 400이고 제공자를 부르지 않는다). 제공자(디스코드·애플)도 인가 요청과 코드 교환의 redirect URI를 검사하므로, 서버 목록이 하는 일은 둘이다: 같은 client id에 localhost가 등록돼 있어도 운영 서버는 운영 주소의 코드만 받게 하고, 잘못된 설정을 제공자 호출 전에 알린다.
@@ -92,6 +94,7 @@
 
 - 경로는 웹(dearby-web)·어드민(dearby-admin)이 인가 요청에 쓰는 값과 같다: 디스코드는 `location.origin`에 `/auth/discord/callback`(`DISCORD_CALLBACK_PATH`)을 붙이고, 애플은 `location.origin`에 `/`를 붙인다(`appleRedirectUri`, 끝 `/` 포함). 앱 주소는 iOS `WebSignIn`·Android `SignInController`가 만드는 값이다.
 - `WEB_ORIGIN`·`ADMIN_ORIGIN`은 브라우저의 `location.origin` 모양으로 적는다(예: `https://dearby.wid.io.kr`, 기본 포트는 적지 않는다). 끝의 `/`는 서버가 떼고, 비어 있으면 그 주소의 항목만 만들지 않는다.
+- 그 모양이 아니면 서버가 뜨지 않는다: 경로·쿼리·조각·사용자 정보가 붙었거나, scheme이 `https`가 아니거나(`http`는 `localhost`·`127.0.0.1`·`[::1]`일 때만 받는다), host가 없을 때. 덧붙이는 `*_REDIRECT_URIS`는 이 검사를 하지 않는다(앱 scheme 주소, 그 밖의 개발 주소).
 - 비교는 글자 그대로다. 대소문자·포트 표기·끝 `/`를 서버가 맞춰 주지 않는다.
 - 기본 목록과 환경 변수의 합집합이라, 환경 변수에 이미 적은 주소는 기본 목록과 겹쳐도 그대로 받는다.
 - 서버는 기동할 때 최종 목록을 로그에 한 번 남긴다(`Discord redirect URIs: [...]`, `Apple redirect URIs: [...]`). 주소는 비밀이 아니다.
@@ -328,7 +331,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 | --- | --- |
 | `JWT_KEY_PATH` | access token 서명용 RSA 개인키(PKCS#8 PEM) 경로. 없으면 기동할 때 만든다. 여러 서버·재배포 사이에 유지되는 경로여야 한다(필수) |
 | `JWT_ISSUER` | access token의 `iss`(필수) |
-| `WEB_ORIGIN`·`ADMIN_ORIGIN` | 웹·어드민 주소(origin, 예: `https://dearby.wid.io.kr`, 끝 `/` 없이). 디스코드·애플의 redirect URI 허용 목록을 이 주소로 만든다(위 "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 빠진다 |
+| `WEB_ORIGIN`·`ADMIN_ORIGIN` | 웹·어드민 주소(origin, 예: `https://dearby.wid.io.kr`, 끝 `/` 없이). 디스코드·애플의 redirect URI 허용 목록을 이 주소로 만든다(위 "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 빠지고, origin 모양이 아니면(`http`는 이 컴퓨터만) 기동하지 않는다 |
 | `APPLE_CLIENT_IDS` | identity token `aud`로 받을 값(쉼표 구분): iOS 번들 ID, Services ID |
 | `APPLE_SERVICES_ID` | 웹 방식 인가 요청의 client_id |
 | `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple-web/callback`, https) |

@@ -33,7 +33,7 @@ dearby:
     access-token-ttl: 1m
     refresh-token-ttl: 90d
   # 웹·어드민 주소(origin, 예: https://dearby.wid.io.kr, 끝 / 없이). 디스코드·애플 로그인의 redirect URI 허용 목록을 이 주소로 만든다
-  # (docs/api/auth.md "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 만들지 않는다
+  # (docs/api/auth.md "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 만들지 않고, origin 모양이 아니면(http는 localhost·127.0.0.1·[::1]만) 기동하지 않는다
   origins:
     web: ${WEB_ORIGIN:}
     admin: ${ADMIN_ORIGIN:}
