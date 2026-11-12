@@ -15,8 +15,9 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 // 직급 분류(docs/api/rank-category.md, #225): 공개 나무와 관리자의 만들기·고치기·지우기. 직무 분류(application/job)와 같은 모양이고
-// 다른 도메인을 참조하지 않는다. 칸 규칙과 순환 확인은 RankCategory에 있다(#35). 짧은 목록이라 나무·조상 사슬은 모두 읽어 메모리에서 만든다.
-// 같은 이름, 아래 분류가 있는 분류의 삭제는 DB 제약이 막는다(저장소가 409로 바꾼다)
+// 다른 도메인을 참조하지 않는다. 고르는 도메인(profile의 현직업, #227)이 이 서비스를 한 방향으로 부른다.
+// 칸 규칙과 순환 확인은 RankCategory에 있다(#35). 짧은 목록이라 나무·조상 사슬은 모두 읽어 메모리에서 만든다.
+// 같은 이름, 아래 분류가 있거나 고른 사람이 있는 분류의 삭제는 DB 제약이 막는다(저장소가 409로 바꾼다)
 @Service
 class RankCategoryService(private val rankCategoryRepository: RankCategoryRepository) {
 
@@ -29,6 +30,16 @@ class RankCategoryService(private val rankCategoryRepository: RankCategoryReposi
                 it.id !in seen
             }.map { RankCategoryNode(it, nodes(it.id, seen + it.id)) }
         return nodes(null, emptySet())
+    }
+
+    // ids 가운데 있는 분류를 조상 사슬과 함께 id로 찾게 둔다(고른 도메인이 이름·사슬을 채우고 있는지 확인할 때 쓴다). 없는 id는 빠진다
+    @Transactional(readOnly = true)
+    fun findPaths(ids: Collection<RankCategoryId>): Map<RankCategoryId, RankCategoryPath> {
+        if (ids.isEmpty()) return emptyMap()
+        val rows = rankCategoryRepository.findAll().associateBy { it.id }
+        return ids.distinct().mapNotNull(rows::get).associate {
+            it.id to RankCategoryPath(it, pathUpFrom(it.parentId, rows))
+        }
     }
 
     /**
@@ -82,7 +93,7 @@ class RankCategoryService(private val rankCategoryRepository: RankCategoryReposi
     /**
      * 분류를 지운다.
      * @throws NotFoundException 없는 분류일 때
-     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN)
+     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN), 현직업으로 고른 사람이 있을 때(RANK_CATEGORY_IN_USE)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
@@ -94,9 +105,14 @@ class RankCategoryService(private val rankCategoryRepository: RankCategoryReposi
     private fun parentPath(parentId: RankCategoryId?): List<RankCategory> {
         if (parentId == null) return emptyList()
         val rows = rankCategoryRepository.findAll().associateBy { it.id }
+        return pathUpFrom(parentId, rows)
+    }
+
+    // id 분류부터 맨 위까지 거슬러 올라가 맨 위가 앞에 오게 돌려준다(마지막이 id 분류, id가 null이면 빈 목록).
+    // 저장된 계층이 어긋나 같은 분류를 다시 만나도 멈춘다
+    private fun pathUpFrom(id: RankCategoryId?, rows: Map<RankCategoryId, RankCategory>): List<RankCategory> {
         val path = ArrayDeque<RankCategory>()
-        var nextId: RankCategoryId? = parentId
-        // 저장된 계층이 어긋나 같은 분류를 다시 만나도 멈춘다
+        var nextId = id
         while (nextId != null && path.none { it.id == nextId }) {
             val next = rows[nextId] ?: break
             path.addFirst(next)

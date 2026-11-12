@@ -3,6 +3,7 @@ package io.wid.dearby.adaptor.web.v1.profiles
 import io.wid.dearby.adaptor.web.preferredLanguage
 import io.wid.dearby.adaptor.web.v1.jobcategories.JobCategorySummaryResponse
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
+import io.wid.dearby.adaptor.web.v1.rankcategories.RankCategorySummaryResponse
 import io.wid.dearby.application.profile.CurrentJobInput
 import io.wid.dearby.application.profile.CurrentJobView
 import io.wid.dearby.application.profile.ProfileJobInput
@@ -23,6 +24,7 @@ import io.wid.dearby.domain.profile.ProfileLink
 import io.wid.dearby.domain.profile.SocialLink
 import io.wid.dearby.domain.profile.SocialLinkKind
 import io.wid.dearby.domain.profile.SocialLinkType
+import io.wid.dearby.domain.rank.RankCategoryPath
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
@@ -264,13 +266,14 @@ data class ContactBody(
 }
 
 // 현직업 요청 하나(#139): 조직은 organizationId(목록에서 고름)나 organizationName(목록에 없어 새로 넣음, 미확인 조직) 가운데 하나,
-// jobId는 직무 분류 id(어느 깊이든, 학생처럼 직무가 없으면 빼거나 null)
+// jobId는 직무 분류 id(어느 깊이든, 학생처럼 직무가 없으면 빼거나 null), rankId는 직급 분류 id(어느 깊이든, 없으면 빼거나 null, #227)
 data class CurrentJobBody(
     val organizationId: UUID? = null,
     val organizationName: String? = null,
     val jobId: UUID? = null,
+    val rankId: UUID? = null,
 ) {
-    fun toInput() = CurrentJobInput(organizationId, organizationName, jobId)
+    fun toInput() = CurrentJobInput(organizationId, organizationName, jobId, rankId)
 }
 
 // 고른 직무 분류: id·이름과 조상 사슬(맨 위부터 바로 위 부모까지, 맨 위 단계면 빈 목록). 이름은 모두 고른 언어의 글 하나다.
@@ -281,6 +284,17 @@ data class JobCategoryRefResponse(val id: UUID, val name: String, val ancestors:
             path.category.id,
             path.category.name.pick(language),
             path.ancestors.map { JobCategorySummaryResponse.from(it, language) },
+        )
+    }
+}
+
+// 고른 직급 분류(#227): 직무의 JobCategoryRefResponse와 같은 모양(id·이름과 조상 사슬, 이름은 고른 언어의 글 하나)
+data class RankCategoryRefResponse(val id: UUID, val name: String, val ancestors: List<RankCategorySummaryResponse>) {
+    companion object {
+        fun from(path: RankCategoryPath, language: Language?) = RankCategoryRefResponse(
+            path.category.id,
+            path.category.name.pick(language),
+            path.ancestors.map { RankCategorySummaryResponse(it.id, it.name.pick(language)) },
         )
     }
 }
@@ -302,8 +316,13 @@ data class CurrentJobOrganizationResponse(
     val region: String?,
 )
 
-// 현직업 하나: 조직과 고른 직무 분류(없으면 null). 화면의 경로 줄은 조직 사슬 › 조직 · 분류 이름(삼성 › 삼성전자 · 백엔드)
-data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, val job: JobCategoryRefResponse?) {
+// 현직업 하나: 조직과 고른 직무 분류(없으면 null), 고른 직급 분류(없으면 null, #227에서 끝에 더했다).
+// 화면의 경로 줄은 조직 사슬 › 조직 · 분류 이름(삼성 › 삼성전자 · 백엔드)
+data class CurrentJobResponse(
+    val organization: CurrentJobOrganizationResponse,
+    val job: JobCategoryRefResponse?,
+    val rank: RankCategoryRefResponse?,
+) {
     companion object {
         fun from(view: CurrentJobView, language: Language?) = with(view.organization) {
             CurrentJobResponse(
@@ -321,6 +340,7 @@ data class CurrentJobResponse(val organization: CurrentJobOrganizationResponse, 
                     region = organization.organization.attributes.address?.region,
                 ),
                 view.job?.let { JobCategoryRefResponse.from(it, language) },
+                view.rank?.let { RankCategoryRefResponse.from(it, language) },
             )
         }
     }

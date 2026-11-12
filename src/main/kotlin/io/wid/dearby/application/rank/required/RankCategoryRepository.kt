@@ -34,7 +34,7 @@ interface RankCategoryRepository {
 
     /**
      * 분류를 지운다. 없는 분류면 false.
-     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN)
+     * @throws ConflictException 아래 분류가 있을 때(HAS_CHILDREN), 현직업으로 고른 사람이 있을 때(RANK_CATEGORY_IN_USE)
      */
     @Throws(ConflictException::class)
     fun delete(id: RankCategoryId): Boolean

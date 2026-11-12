@@ -152,7 +152,8 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
     )
 
     // source의 짝(s)과 같은 분류(분류 없음끼리 포함)의 target 짝(t)이 있는 경우를 먼저 정리하고 나머지 짝은 target으로 옮긴다.
-    // 순서: 둘 다 고른 사람의 source 쪽 현직업 지우기 → 남은 현직업을 t로 → s 지우기 → 나머지 s를 target으로
+    // 순서: 둘 다 고른 사람의 source 쪽 현직업 지우기 → 남은 현직업을 t로 → s 지우기 → 나머지 s를 target으로.
+    // 현직업 행의 직급(#227)은 행과 함께 간다: 둘 다 고른 사람은 target 쪽 행의 직급이 남는다
     override fun transfer(sourceId: OrganizationId, targetId: OrganizationId) {
         val s = ORGANIZATION_JOBS.`as`("s")
         val t = ORGANIZATION_JOBS.`as`("t")
@@ -250,13 +251,15 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         }
     }
 
-    // 조직별 직업을 찾거나 만든 뒤(on conflict do nothing) 현직업을 넣고 희망 직무를 넣는다. 조직 행은 lockOrganizations가 먼저 잠갔다
+    // 조직별 직업을 찾거나 만든 뒤(on conflict do nothing) 현직업(고른 직급과 함께, #227)을 넣고 희망 직무를 넣는다.
+    // 조직 행은 lockOrganizations가 먼저 잠갔다
     private fun insertJobs(profile: Profile) {
         profile.currentJobs.forEachIndexed { position, job ->
             dslContext.insertInto(PROFILE_CURRENT_JOBS)
                 .set(PROFILE_CURRENT_JOBS.USER_ID, profile.userId)
                 .set(PROFILE_CURRENT_JOBS.POSITION, position)
                 .set(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID, organizationJobId(job))
+                .set(PROFILE_CURRENT_JOBS.RANK_CATEGORY_ID, job.rankCategoryId)
                 .execute()
         }
         profile.desiredJobs.forEachIndexed { position, jobCategoryId ->
@@ -306,12 +309,16 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             .associateBy { ContactType.valueOf(it.type!!) }
         val enteredContacts = storedContacts.filterKeys { !it.connected }
             .map { (type, row) -> Contact(type, row.value!!, row.isPublic!!, externalId = null, row.isVerified!!) }
-        val currentJobs = dslContext.select(ORGANIZATION_JOBS.ORGANIZATION_ID, ORGANIZATION_JOBS.JOB_CATEGORY_ID)
+        val currentJobs = dslContext.select(
+            ORGANIZATION_JOBS.ORGANIZATION_ID,
+            ORGANIZATION_JOBS.JOB_CATEGORY_ID,
+            PROFILE_CURRENT_JOBS.RANK_CATEGORY_ID,
+        )
             .from(PROFILE_CURRENT_JOBS)
             .join(ORGANIZATION_JOBS).on(ORGANIZATION_JOBS.ID.eq(PROFILE_CURRENT_JOBS.ORGANIZATION_JOB_ID))
             .where(PROFILE_CURRENT_JOBS.USER_ID.eq(userId))
             .orderBy(PROFILE_CURRENT_JOBS.POSITION)
-            .fetch { CurrentJob(it.value1()!!, it.value2()) }
+            .fetch { CurrentJob(it.value1()!!, it.value2(), it.value3()) }
         val desiredJobs = dslContext.select(PROFILE_DESIRED_JOBS.JOB_CATEGORY_ID)
             .from(PROFILE_DESIRED_JOBS)
             .where(PROFILE_DESIRED_JOBS.USER_ID.eq(userId))
