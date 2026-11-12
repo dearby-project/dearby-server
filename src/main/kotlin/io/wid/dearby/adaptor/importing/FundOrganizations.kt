@@ -8,7 +8,7 @@ object FundOrganizations {
     private const val NUMBER = "(?:\\d+|[일이삼사오육칠팔구십]+)"
 
     private val KEYWORDS = listOf(
-        "사모투자", "사모부동산", "일반사모", "사모주식", "투자조합", "유동화전문", "부동산투자회사", "부동산공모투자", "투융자회사",
+        "사모부동산", "일반사모", "사모주식", "투자조합", "유동화전문", "부동산투자회사", "부동산공모투자", "투융자회사",
         "피에프브이", "PFV", "선박투자", "프로젝트금융", "프로젝트투자금융", "투자목적회사", "문화산업전문회사", "기업인수목적",
     )
 
@@ -18,7 +18,7 @@ object FundOrganizations {
         Regex("리츠$"),
         Regex("제$NUMBER(?:호(?:의$NUMBER)?|차)$"),
         Regex("\\d호$"),
-        Regex("스팩(?:\\d+호)?$|\\d+호스팩$"),
+        Regex("스팩$"),
     )
 
     fun matches(displayName: String): Boolean {
