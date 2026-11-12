@@ -180,6 +180,11 @@ def parse_page(body, fmt):
     # 결과 코드가 비면 정상으로 보던 아래 검사에 걸리지 않으므로 그 사유 코드를 결과 코드로 쓴다
     code = (root.findtext(".//resultCode") or root.findtext(".//returnReasonCode") or "").strip()
     total = int((root.findtext(".//totalCount") or "0").strip() or 0)
+    # 행이 <items> 아래 오는 응답(공공데이터포털 표준)은 그 아래만 센다. 아래 짐작은 머리글(<header>)도 행 하나로 세어
+    # 빈 응답을 1행으로 보고 다음 쪽을 끝없이 부른다
+    items = list(root.iter("items"))
+    if items:
+        return code, total, sum(len(list(i)) for i in items)
     counts = {}
     for parent in root.iter():
         children = list(parent)
@@ -213,7 +218,7 @@ def paged(name, url, base, prefix, folder, fmt, size):
             code, count, rows = parse_page(open(path, "rb").read(), fmt)
         files.append(path)
         total = count or total
-        if total is not None and page * size >= total:
+        if rows < size or (total is not None and page * size >= total):  # 덜 찬 쪽이 마지막 쪽이다
             break
         page += 1
     return files
@@ -416,10 +421,8 @@ def kcue(folder):
         if i % 50 == 0:
             log(f"  {i}/{len(names)}개 학교")
     write(no_data_path, "\n".join(sorted(n for n in no_data if n)).encode("utf-8"))
-    merged = merge_xml(files, os.path.join(out, "departments-merged.xml"), drop=KCUE_DROP)
-    if not merged:
+    if not merge_xml(files, os.path.join(out, "departments-merged.xml"), drop=KCUE_DROP):
         raise SystemExit("대교협 학과정보를 한 건도 받지 못했습니다")
-    write(os.path.join(out, "files.list"), merged.encode())
     left = len([n for n in names if n not in no_data]) - len({os.path.basename(f).rsplit("-", 1)[0] for f in files})
     log(f"대교협 학과정보 {len(files)}쪽 저장 · 0건 학교 {len(no_data)}개 · 남은 학교 {left}개")
     if limited:

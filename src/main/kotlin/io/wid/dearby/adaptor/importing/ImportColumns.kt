@@ -42,12 +42,13 @@ object ImportColumns {
         val NAME = listOf("korMjrNm")
         val STATUS = listOf("schlMjrStatNm") // 기존 · 신설 · 변경 · 폐과
         val DISTRICT = listOf("mjrAreaSignguNm") // 학과 소재 시군구(캠퍼스 고르기)
+        val REGION = listOf("mjrAreaNm") // 학과 소재 시도. 옛 이름(강원도)이라 주소(강원특별자치도)와 다를 수 있다
         val ADMISSION_QUOTA = listOf("eschlPscpNum") // 입학정원
         val GRADUATES = listOf("grdtNum")
         const val NO_COLLEGE = "단과대구분없음"
         const val CLOSED = "폐과"
 
-        // 소속 학과가 아닌 자리표시 행(연세대 응답에서 본 것)
+        // 소속 학과가 아닌 자리표시 행(연세대 응답에서 본 것, 띄어쓰기 · 문장부호를 빼고 견준다)
         val PLACEHOLDER_NAMES = setOf("기타(소속학과없음)", "기타모집단위", "교양과")
     }
 

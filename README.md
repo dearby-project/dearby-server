@@ -100,7 +100,7 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 | 출처 | 인자 | 키 |
 | --- | --- | --- |
 | `universities` | `--dearby.import.file=<교육부 대학교 주소기반 좌표정보 XLSX>`, 선택 `--dearby.import.departments-file=<대학알리미 표준분류체계별 학과정보 XLSX>`(의학 계열 계산) | 없음 |
-| `departments-api` | `--dearby.import.file=<대교협 대학별 학과정보 응답 XML>`(받기 도우미가 합친 `kcue/departments-merged.xml`, 쉼표로 여러 파일), `--dearby.import.universities-file=<universities와 같은 대학 XLSX>`. `universities` 다음에 돌린다 | 없음(응답은 공공데이터포털 키로 따로 받아 저장한다) |
+| `departments-api` | `--dearby.import.file=<대교협 대학별 학과정보 응답 XML>`(받기 도우미가 합친 `kcue/departments-merged.xml`, 쉼표로 여러 파일), `--dearby.import.universities-file=<universities와 같은 대학 XLSX>`. `universities` 다음에 돌린다(학교가 없으면 학과를 만들지 않고 `parentsMissing`으로 센다) | 없음(응답은 공공데이터포털 키로 따로 받아 저장한다) |
 | `departments` | `--dearby.import.file=<대학알리미 표준분류체계별 학과정보 XLSX>`. `universities` 다음에 돌린다. `departments-api`와 함께 돌리지 않는다(같은 학과가 둘 생긴다) | 없음 |
 | `seed` | 없음(jar 안의 `organization-import/seed.json`). `--dearby.import.file`로 다른 파일을 줄 수 있다 | 없음 |
 | `schools` | `--dearby.import.file=<NEIS schoolInfo 응답 JSON>`(없으면 API), 선택 `--dearby.import.locations-file=<전국초중등학교위치표준데이터 CSV>` | 파일이 없을 때 `NEIS_API_KEY` |

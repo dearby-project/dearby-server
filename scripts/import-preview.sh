@@ -95,7 +95,7 @@ fi
 [ -f "$FOLDER/neis/files.list" ] && NEIS_OK=1
 [ -f "$FOLDER/ftc/groups.list" ] && [ -f "$FOLDER/ftc/affiliates.list" ] && GROUPS_OK=1
 [ -f "$FOLDER/stanorg/files.list" ] && AGENCIES_OK=1
-[ -f "$FOLDER/kcue/files.list" ] && KCUE_OK=1
+[ -f "$FOLDER/kcue/departments-merged.xml" ] && KCUE_OK=1
 
 # 5. 미리 보기 DB와 jar
 command -v docker >/dev/null || { echo "docker가 필요합니다." >&2; exit 1; }
@@ -195,7 +195,7 @@ else
 fi
 # 학과는 대교협 학과정보를 먼저 쓴다. 대학알리미 XLSX와 함께 돌리면 같은 학과가 둘 생긴다(학과 식별 번호를 만드는 이름이 다르다)
 if [ -f "$UNIVERSITIES" ] && [ "$KCUE_OK" = 1 ]; then
-  run departments-api --dearby.import.file="$(cat "$FOLDER/kcue/files.list")" --dearby.import.universities-file="$UNIVERSITIES"
+  run departments-api --dearby.import.file="$FOLDER/kcue/departments-merged.xml" --dearby.import.universities-file="$UNIVERSITIES"
 elif [ -f "$UNIVERSITIES" ] && [ -f "$DEPARTMENTS" ]; then
   run departments --dearby.import.file="$DEPARTMENTS"
 else
