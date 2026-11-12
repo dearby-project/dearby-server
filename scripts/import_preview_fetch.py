@@ -185,7 +185,8 @@ def paged(name, url, base, prefix, folder, fmt, size):
             time.sleep(PAGE_PAUSE)
             body = get(name, url, {**base, "pageNo": page, "numOfRows": size})
             code, count, rows = parse_page(body, fmt)
-            if code not in ("00", "0", "INFO-000", ""):
+            # 행정표준코드(행정안전부)는 정상을 INFO-0으로, 자료 없음을 INFO-200으로 돌려준다
+            if code not in ("00", "0", "INFO-0", "INFO-000", "INFO-200", ""):
                 raise SystemExit(f"{name} 결과 코드 {code} (쪽 {page}): 키 · 주소 · 파라미터 확인")
             if rows == 0:
                 break
@@ -216,6 +217,24 @@ def merge_xml(files, target):
     return target
 
 
+def merge_affiliates(files, target):
+    """소속회사 행(appnGroupAffi)에 파일 이름에서 읽은 집단 코드(unityGrupCode)를 붙여 한 파일로 합친다.
+    응답 행에 집단 코드가 없어서 서버가 어느 집단 소속인지 알 수 없기 때문이다."""
+    rows = []
+    for path in files:
+        code = os.path.basename(path).split("-")[1]
+        for row in ET.parse(path).iter("appnGroupAffi"):
+            ET.SubElement(row, "unityGrupCode").text = code
+            rows.append(row)
+    if not rows:
+        return None
+    root = ET.Element("response")
+    items = ET.SubElement(ET.SubElement(root, "body"), "items")
+    items.extend(rows)
+    ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
+    return target
+
+
 def groups(folder, year):
     need("DATA_GO_KR_SERVICE_KEY")
     key = os.environ["DATA_GO_KR_SERVICE_KEY"]
@@ -228,15 +247,14 @@ def groups(folder, year):
         codes += [e.text.strip() for e in ET.parse(path).iter("unityGrupCode") if e.text]
     codes = sorted(set(codes))
     log(f"기업집단 {len(codes)}곳")
-    # 확인 필요: 소속회사 API를 집단마다 부르는지 연도만으로 전체가 나오는지 명세에 없다. 집단마다 부르고, 응답 행에
-    # unityGrupCode가 없으면 서버가 열 이름 오류로 멈춘다(그때 이 부분을 고친다)
+    # 소속회사 API는 집단마다 부르고, 응답 행에는 집단 코드가 없다. 코드는 파일 이름(affi-<코드>-<쪽>.xml)에서 읽어 합칠 때 붙인다
     affiliate_files = []
     for i, code in enumerate(codes, 1):
         affiliate_files += paged("공정위 소속회사", URLS["affiliates"], {**base, "unityGrupCode": code}, f"affi-{code}", out, "xml", 100)
         if i % 20 == 0:
             log(f"  소속회사 {i}/{len(codes)}개 집단")
     merged_groups = merge_xml(group_files, os.path.join(out, "groups-merged.xml"))
-    merged_affiliates = merge_xml(affiliate_files, os.path.join(out, "affiliates-merged.xml"))
+    merged_affiliates = merge_affiliates(affiliate_files, os.path.join(out, "affiliates-merged.xml"))
     write(os.path.join(out, "groups.list"), (merged_groups or ",".join(group_files)).encode())
     write(os.path.join(out, "affiliates.list"), (merged_affiliates or ",".join(affiliate_files)).encode())
     log(f"기업집단 {len(group_files)}쪽 · 소속회사 {len(affiliate_files)}쪽 저장")
