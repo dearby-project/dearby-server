@@ -2,6 +2,8 @@ package io.wid.dearby.adaptor.importing
 
 import io.wid.dearby.application.organization.importing.ImportedOrganization
 import io.wid.dearby.application.organization.importing.OrganizationImportService
+import io.wid.dearby.application.organization.importing.OrganizationPruneService
+import io.wid.dearby.application.organization.importing.PruneTarget
 import io.wid.dearby.domain.organization.Establishment
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
@@ -25,13 +27,15 @@ import kotlin.system.exitProcess
 // 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 임의 포트로 뜬다(--server.port=0, 웹 없이 띄우면 보안 설정이 뜨지 않는다).
 // 출처: universities · departments-api · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
 // (file · affiliates-file은 쉼표로 여러 파일, API 응답을 쪽마다 저장한 것),
-// 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다
+// 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다.
+// prune이면 가져오는 대신 정리 모드다(agencies만, #216): 지금 규칙으로 빼는 행을 이미 넣은 조직에서 찾아 지울 목록을 남기고, prune-apply면 지운다
 @Component
 @ConditionalOnProperty("dearby.import.source")
 @EnableConfigurationProperties(OrganizationImportProperties::class)
 class OrganizationImportRunner(
     private val properties: OrganizationImportProperties,
     private val organizationImportService: OrganizationImportService,
+    private val organizationPruneService: OrganizationPruneService,
     private val openApiClients: OpenApiClients,
     private val context: ConfigurableApplicationContext,
 ) : ApplicationRunner {
@@ -40,10 +44,10 @@ class OrganizationImportRunner(
 
     override fun run(args: ApplicationArguments) {
         val code = try {
-            val rows = rows()
-            log.info("Import {}: read {} organizations", properties.source, rows.size)
-            val result = organizationImportService.import(rows.asSequence())
-            log.info("Import {} done: {}", properties.source, result)
+            require(properties.prune || !properties.pruneApply) {
+                "dearby.import.prune-apply needs dearby.import.prune=true"
+            }
+            if (properties.prune) prune() else import()
             0
         } catch (e: IllegalArgumentException) {
             log.error("Import {} failed: {}", properties.source, e.message)
@@ -53,6 +57,38 @@ class OrganizationImportRunner(
             1
         }
         exitProcess(SpringApplication.exit(context, { code }))
+    }
+
+    private fun import() {
+        val rows = rows()
+        log.info("Import {}: read {} organizations", properties.source, rows.size)
+        val result = organizationImportService.import(rows.asSequence())
+        log.info("Import {} done: {}", properties.source, result)
+    }
+
+    // 정부기관 원본에 지금 규칙을 돌려 빼는 행을 고르고 하위부터 넘긴다(인수위처럼 위 기관과 아래가 함께 빠지면 아래를 먼저 지워야 하고,
+    // 직위 아래 직위가 먼저 지워져야 직위의 하위를 올려 이을 수 있다). 직위는 아래 단위를 직위의 상위로 옮긴 뒤 지운다
+    private fun prune() = with(properties) {
+        require(source == "agencies") { "dearby.import.prune is only for agencies" }
+        val (schoolCodes, schoolNames) = organizationImportService.existingSchools()
+        val targets = OrganizationSources.agencyRows(read(required(file)), maxDepth, schoolCodes, schoolNames).excluded
+            .distinctBy { (row) -> row.code } // 같은 쪽 파일을 두 번 주어도 한 번만
+            .sortedByDescending { (row) -> row.depth }
+            .map { (row, reason) ->
+                PruneTarget(
+                    OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, row.code),
+                    row.fullName,
+                    reason.name,
+                    liftChildren = reason == AgencyExclusions.Reason.POSITION,
+                )
+            }
+        log.info("Prune agencies: {} rows left out by the rules", targets.size)
+        val result = organizationPruneService.prune(targets, pruneApply)
+        log.info(
+            "Prune agencies {}: {}",
+            if (pruneApply) "done, deleted" else "dry run (nothing deleted), would delete",
+            result,
+        )
     }
 
     private fun rows(): List<ImportedOrganization> = with(properties) {
@@ -79,7 +115,10 @@ class OrganizationImportRunner(
                 year(),
             )
 
-            "agencies" -> OrganizationSources.agencies(read(required(file)), maxDepth)
+            "agencies" -> {
+                val (schoolCodes, schoolNames) = organizationImportService.existingSchools()
+                OrganizationSources.agencies(read(required(file)), maxDepth, schoolCodes, schoolNames)
+            }
 
             "seed" -> seed()
 
@@ -117,7 +156,7 @@ class OrganizationImportRunner(
 }
 
 // 가져오기 실행 인자(--dearby.import.*). year는 연도별 표시의 기준 연도(없으면 서울 시각의 올해),
-// maxDepth는 정부기관의 차수 한도(최상위가 1)
+// maxDepth는 정부기관의 차수 한도(최상위가 1). prune은 정리 모드(지울 목록만 남긴다), pruneApply를 함께 줘야 지운다
 @ConfigurationProperties("dearby.import")
 data class OrganizationImportProperties(
     val source: String,
@@ -129,4 +168,6 @@ data class OrganizationImportProperties(
     val companiesDir: String? = null,
     val year: Int? = null,
     val maxDepth: Int = 2,
+    val prune: Boolean = false,
+    val pruneApply: Boolean = false,
 )
