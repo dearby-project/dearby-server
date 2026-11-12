@@ -15,6 +15,8 @@ import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
+import io.wid.dearby.domain.activity.Repeat
+import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
@@ -30,6 +32,7 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -126,6 +129,7 @@ data class ScheduleRequest(
     @field:Valid
     @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
     val statusOptions: List<StatusOptionRequest> = emptyList(),
+    @field:Valid val repeat: RepeatRequest? = null,
 ) {
     fun toDraft() = ScheduleDraft(
         id = id,
@@ -135,8 +139,42 @@ data class ScheduleRequest(
         to = to?.toMoment(),
         dateLabel = dateLabel,
         statusOptions = statusOptions.map { StatusOptionDraft(it.id, it.kind, it.label) },
+        repeat = repeat?.toRepeat(),
     )
 }
+
+// 반복 규칙(docs/api/activity.md "반복"). 반복이 없으면 일정의 repeat를 빼거나 null로 둔다. 비운 칸은 시작 날짜를 따른다.
+// 빈도별로 둘 수 있는 칸, 시작 날짜가 첫 회차인지는 Repeat·Schedule이 본다
+data class RepeatRequest(
+    val frequency: RepeatFrequency,
+    @field:Min(1) @field:Max(Repeat.MAX_INTERVAL.toLong()) val interval: Int = 1,
+    @field:Size(max = 7) val weekdays: List<DayOfWeek> = emptyList(),
+    @field:Valid val monthly: RepeatMonthlyRequest? = null,
+    @field:Min(1) @field:Max(Repeat.MONTH_COUNT.toLong()) val month: Int? = null,
+    @field:JsonFormat(lenient = OptBoolean.FALSE) val until: LocalDate? = null,
+    @field:Min(1) @field:Max(Repeat.MAX_COUNT.toLong()) val count: Int? = null,
+    @field:Size(max = Repeat.MAX_SKIP_DATE_COUNT) val skipDates: List<LocalDate> = emptyList(),
+) {
+    fun toRepeat() = Repeat.create(
+        frequency = frequency,
+        interval = interval,
+        weekdays = weekdays,
+        monthDay = monthly?.day,
+        nth = monthly?.nth,
+        nthWeekday = monthly?.weekday,
+        month = month,
+        until = until,
+        count = count,
+        skipDates = skipDates,
+    )
+}
+
+// 매월·매년의 날: 날짜(day) 또는 n째 주 요일(nth·weekday, 마지막 주는 nth -1) 가운데 하나
+data class RepeatMonthlyRequest(
+    @field:Min(1) @field:Max(Repeat.MAX_MONTH_DAY.toLong()) val day: Int? = null,
+    val nth: Int? = null,
+    val weekday: DayOfWeek? = null,
+)
 
 // 상태 선택지 하나. id는 고칠 때 그 선택지를 가리키고 새 선택지에는 넣지 않는다
 data class StatusOptionRequest(
@@ -203,9 +241,10 @@ data class TrackScheduleRequest(
     @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
     val statusOptions: List<StatusOptionRequest> = emptyList(),
     @field:Min(0) val replaces: Int? = null,
+    @field:Valid val repeat: RepeatRequest? = null,
 ) {
     fun toDraft() = TrackScheduleDraft(
-        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions).toDraft(),
+        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, repeat).toDraft(),
         replaces,
     )
 }

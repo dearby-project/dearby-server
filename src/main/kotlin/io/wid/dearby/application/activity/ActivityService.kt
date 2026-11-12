@@ -327,6 +327,7 @@ class ActivityService(
                 }
                 StatusOption.create(option.id ?: UUID.randomUUID(), option.kind, option.label)
             },
+            repeat = draft.repeat,
         )
     }
 

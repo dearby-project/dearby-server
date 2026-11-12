@@ -3,6 +3,7 @@ package io.wid.dearby.domain.participation
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.activity.Occurrence
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ResolvedActivity
 import io.wid.dearby.domain.activity.Schedule
@@ -45,7 +46,7 @@ data class ParticipationState(
                 selection.status == SelectionStatus.FAILED -> EndReason.FAILED
                 else -> EndReason.PERIOD_OVER
             }
-            val (upcoming, past) = events(activity, resolved).partition { now <= it.end }
+            val (upcoming, past) = events(activity, resolved, now.toLocalDate()).partition { now <= it.end }
             val next = upcoming.takeIf { status != ParticipationStatus.ENDED }?.minByOrNull { it.start }
             return ParticipationState(
                 resolved = resolved,
@@ -172,7 +173,7 @@ data class ParticipationState(
 
         // 다음 일정의 후보를 이른 순서로: 모집 시작·마감, 날짜가 있는 해석된 일정, 활동 시작·끝. 같은 순간이면 이 차례가 앞선다.
         // 개설자가 모집을 닫은 활동(#117)은 모집 시작·마감을 내지 않는다(모집 상태가 CLOSED인데 "모집 마감"이 다음 일정이 되지 않게)
-        private fun events(activity: Activity, resolved: ResolvedActivity): List<Event> {
+        private fun events(activity: Activity, resolved: ResolvedActivity, today: LocalDate): List<Event> {
             val recruitment = if (activity.closedAt != null) MomentRange.UNKNOWN else activity.recruitment
             val period = resolved.period
             return listOfNotNull(
@@ -180,14 +181,25 @@ data class ParticipationState(
                     Event(NextEventType.RECRUITMENT_START, null, it, it.start(), it.beforeStart())
                 },
                 recruitment.to?.let { Event(NextEventType.RECRUITMENT_END, null, it, it.end(), it.end()) },
-            ) + resolved.schedules.mapNotNull { schedule ->
-                schedule.from?.let {
-                    Event(NextEventType.SCHEDULE, schedule.id, it, it.start(), (schedule.to ?: it).end())
+            ) + resolved.schedules.flatMap { schedule ->
+                dated(schedule, today).map {
+                    Event(NextEventType.SCHEDULE, schedule.id, it.from, it.from.start(), (it.to ?: it.from).end())
                 }
             } + listOfNotNull(
                 period.from?.let { Event(NextEventType.PERIOD_START, null, it, it.start(), it.beforeStart()) },
                 period.to?.let { Event(NextEventType.PERIOD_END, null, it, it.end(), it.end()) },
             )
+        }
+
+        // 일정의 후보 회차. 반복 일정은 지난 1년 안의 마지막 회차(지난 일정의 날짜)와 오늘 끝나지 않은 첫 두 회차다(오늘 회차는
+        // 분 단위로 이미 끝났을 수 있다). 회차가 하나도 없으면 첫 회차를 낸다(다 지난 반복). 반복이 없으면 일정 그대로다
+        private fun dated(schedule: Schedule, today: LocalDate): List<Occurrence> {
+            val first = listOfNotNull(schedule.from?.let { Occurrence(it, schedule.to) })
+            if (schedule.repeat == null) return first
+            val last = schedule.occurrences(today.minusYears(1))
+                .takeWhile { (it.to ?: it.from).date < today }
+                .lastOrNull()
+            return (listOfNotNull(last) + schedule.occurrences(today).take(2)).ifEmpty { first }
         }
 
         // 시각을 모르면 시작은 그날 00:00, 끝은 그날 23:59로 본다(모집 상태와 같다)
