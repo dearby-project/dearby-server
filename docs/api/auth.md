@@ -75,7 +75,29 @@
 | --- | --- |
 | 구글 | `GOOGLE_CLIENT_IDS`가 하나 이상 |
 | 애플 | `APPLE_CLIENT_IDS`가 하나 이상. 웹 방식은 `APPLE_SERVICES_ID`·`APPLE_CALLBACK_URL`도 있어야 하고 없으면 `/v1/auth/apple-web/start`만 503 |
-| 디스코드 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET`·`DISCORD_REDIRECT_URIS` 모두 |
+| 디스코드 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` 둘 다(redirect URI 허용 목록에는 앱 주소가 늘 들어간다) |
+
+디스코드를 따로 끄려면 `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET`을 비운다. 허용 목록에 앱 주소가 늘 들어가므로 `DISCORD_REDIRECT_URIS`를 비워 끄는 방법은 2026-11-12부터 없다.
+
+### redirect URI 허용 목록
+
+디스코드 로그인과 애플 웹(Apple JS) 로그인은 클라이언트가 보낸 `redirectUri`가 허용 목록에 글자 그대로 있을 때만 받는다(없으면 400이고 제공자를 부르지 않는다). 제공자(디스코드·애플)도 인가 요청과 코드 교환의 redirect URI를 검사하므로, 서버 목록이 하는 일은 둘이다: 같은 client id에 localhost가 등록돼 있어도 운영 서버는 운영 주소의 코드만 받게 하고, 잘못된 설정을 제공자 호출 전에 알린다.
+
+서버는 이미 아는 주소로 목록을 만든다(2026-11-12 사용자 결정). 새 주소는 제공자 콘솔(디스코드 포털, 애플 Services ID)에만 등록하면 되고, `DISCORD_REDIRECT_URIS`·`APPLE_REDIRECT_URIS`는 아래 기본 목록 밖의 주소를 더할 때만 쓴다.
+
+| 설정 | 디스코드 | 애플(Apple JS) |
+| --- | --- | --- |
+| `WEB_ORIGIN` | `<WEB_ORIGIN>/auth/discord/callback` | `<WEB_ORIGIN>/` |
+| `ADMIN_ORIGIN` | `<ADMIN_ORIGIN>/auth/discord/callback` | `<ADMIN_ORIGIN>/` |
+| `DISCORD_CLIENT_ID` | `discord-<DISCORD_CLIENT_ID>:/authorize/callback`(iOS·Android 앱) | 없음 |
+| `DISCORD_REDIRECT_URIS`·`APPLE_REDIRECT_URIS` | 적은 값을 그대로 더한다 | 적은 값을 그대로 더한다 |
+
+- 경로는 웹(dearby-web)·어드민(dearby-admin)이 인가 요청에 쓰는 값과 같다: 디스코드는 `location.origin`에 `/auth/discord/callback`(`DISCORD_CALLBACK_PATH`)을 붙이고, 애플은 `location.origin`에 `/`를 붙인다(`appleRedirectUri`, 끝 `/` 포함). 앱 주소는 iOS `WebSignIn`·Android `SignInController`가 만드는 값이다.
+- `WEB_ORIGIN`·`ADMIN_ORIGIN`은 브라우저의 `location.origin` 모양으로 적는다(예: `https://dearby.wid.io.kr`, 기본 포트는 적지 않는다). 끝의 `/`는 서버가 떼고, 비어 있으면 그 주소의 항목만 만들지 않는다.
+- 그 모양이 아니면 그 값만 목록에서 빼고 WARN 로그(`WEB_ORIGIN 값이 origin 모양이 아니라 허용 목록에서 뺍니다: …`)를 남기며, 서버는 그대로 뜬다. 모양이 아닌 것: 경로·쿼리·조각·사용자 정보가 붙었거나, scheme이 `https`가 아니거나(`http`는 `localhost`·`127.0.0.1`·`[::1]`일 때만 받는다), host가 없을 때. 운영 배포에 되돌리기가 없어 허용 목록에만 쓰는 값의 오타 하나로 API 전체가 내려가지 않게 했다(2026-11-12 결정). 뺀 결과는 아래 기동 로그의 목록에서 보인다. 덧붙이는 `*_REDIRECT_URIS`는 이 검사를 하지 않는다(앱 scheme 주소, 그 밖의 개발 주소).
+- 비교는 글자 그대로다. 대소문자·포트 표기·끝 `/`를 서버가 맞춰 주지 않는다.
+- 기본 목록과 환경 변수의 합집합이라, 환경 변수에 이미 적은 주소는 기본 목록과 겹쳐도 그대로 받는다.
+- 서버는 기동할 때 최종 목록을 로그에 한 번 남긴다(`Discord redirect URIs: [...]`, `Apple redirect URIs: [...]`). 주소는 비밀이 아니다. 운영 배포(`scripts/deploy-prod.sh`)는 이 두 줄과 위 WARN 줄을 배포 출력에 함께 보인다.
 
 ## 구글
 
@@ -97,7 +119,7 @@
 
 Apple JS(웹)는 Services ID로 같은 흐름을 쓴다. 그 Services ID도 `APPLE_CLIENT_IDS`에 넣는다.
 
-- 웹은 `AppleID.auth.init`에 넣은 `redirectURI`를 글자 하나 다르지 않게 `redirectUri`로 보낸다(운영 `https://dearby.wid.io.kr/`, 끝 `/` 포함). 서버는 그 값이 `APPLE_REDIRECT_URIS`에 글자 그대로 있는지 보고(없으면 nonce를 쓰지 않고 400), code를 애플 토큰으로 바꿀 때 `redirect_uri`로 쓴다. 애플은 이 값이 인가 요청의 것과 같아야 code를 바꿔 준다(애플 "Generate and validate tokens": "The destination URI provided in the authorization request … Authorization code requests require this parameter", 다르면 `invalid_grant`). 같은 값을 Services ID의 Return URL에도 둔다(#44).
+- 웹은 `AppleID.auth.init`에 넣은 `redirectURI`를 글자 하나 다르지 않게 `redirectUri`로 보낸다(운영 `https://dearby.wid.io.kr/`, 끝 `/` 포함). 서버는 그 값이 허용 목록(위 "redirect URI 허용 목록": `WEB_ORIGIN`·`ADMIN_ORIGIN` 뒤에 `/`, `APPLE_REDIRECT_URIS`)에 글자 그대로 있는지 보고(없으면 nonce를 쓰지 않고 400), code를 애플 토큰으로 바꿀 때 `redirect_uri`로 쓴다. 애플은 이 값이 인가 요청의 것과 같아야 code를 바꿔 준다(애플 "Generate and validate tokens": "The destination URI provided in the authorization request … Authorization code requests require this parameter", 다르면 `invalid_grant`). Services ID의 Return URL에는 쓰는 주소(웹·어드민 주소 뒤에 `/`)를 등록한다(#44). 서버 환경 변수에는 다시 넣지 않는다.
 - `redirectUri`를 보내지 않으면 전과 같다: `aud`가 Services ID인 code는 웹 방식(Android)의 서버 콜백 주소(`APPLE_CALLBACK_URL`)로, iOS(번들 ID)는 `redirect_uri` 없이 바꾼다. 그래서 `redirectUri`를 보내지 않는 웹은 code를 바꾸지 못해 애플 토큰이 저장되지 않는다(로그인은 된다).
 - 빈 문자열도 허용 목록에 없으니 400이다. 보내지 않을 때는 칸을 빼거나 null로 둔다.
 
@@ -140,7 +162,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### 서버가 확인하는 것
 
-1. 서버 상태 없이 `redirectUri`가 `DISCORD_REDIRECT_URIS`에 글자 그대로 있는지 본다(없으면 400, 디스코드를 부르지 않는다).
+1. 서버 상태 없이 `redirectUri`가 허용 목록(위 "redirect URI 허용 목록")에 글자 그대로 있는지 본다(없으면 400, 디스코드를 부르지 않는다).
 2. `https://discord.com/api/v10/oauth2/token`에 client id·client secret·`code`·`redirect_uri`·`code_verifier`로 코드를 바꾼다.
 3. 받은 `id_token`을 디스코드 공개키(`https://discord.com/api/oauth2/keys`, RS256) 서명, `iss` `https://discord.com`, `aud` `DISCORD_CLIENT_ID`, 만료로 확인하고 `sub`(디스코드 사용자 id)로 계정을 정한다. 구글·애플과 같은 ID 토큰 구조다.
 4. 받은 access token으로 `/users/@me`를 한 번 불러 이름(`global_name`, 없으면 `username`)·아바타·인증된 이메일(`verified`가 true일 때만)을 채운다. 그 `id`가 `sub`와 다르면 401이다.
@@ -163,21 +185,23 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 ### 디스코드 개발자 포털에 등록할 redirect URI
 
-포털 > 앱 > OAuth2 > Redirects에 아래 값을 등록하고, 서버의 `DISCORD_REDIRECT_URIS`에도 같은 값을 쉼표로 넣는다. 기존 "디스코드 연결"용 서버 콜백은 로그인에 쓰지 않는다.
+포털 > 앱 > OAuth2 > Redirects에 아래 값을 등록한다. 서버는 같은 값을 오른쪽 설정으로 스스로 만들므로(위 "redirect URI 허용 목록") `DISCORD_REDIRECT_URIS`에 다시 넣지 않는다. 기존 "디스코드 연결"용 서버 콜백은 로그인에 쓰지 않는다.
 
-| 쓰는 곳 | redirect URI |
-| --- | --- |
-| iOS·Android 앱(로컬·운영 같다) | `discord-<DISCORD_CLIENT_ID>:/authorize/callback` |
-| 로컬 웹 개발 서버(3000번 포트일 때) | `http://localhost:3000/auth/discord/callback` |
-| 운영 웹(웹을 붙일 때) | `https://<웹 도메인>/auth/discord/callback` |
+| 쓰는 곳 | redirect URI | 서버가 만드는 설정 |
+| --- | --- | --- |
+| iOS·Android 앱(로컬·운영 같다) | `discord-<DISCORD_CLIENT_ID>:/authorize/callback` | `DISCORD_CLIENT_ID` |
+| 운영 웹 | `https://dearby.wid.io.kr/auth/discord/callback` | `WEB_ORIGIN` |
+| 운영 어드민 | `<어드민 주소>/auth/discord/callback` | `ADMIN_ORIGIN` |
+| 로컬 웹 개발 서버(3000번 포트일 때) | `http://localhost:3000/auth/discord/callback` | 로컬 서버의 `WEB_ORIGIN` |
+| 로컬 어드민 개발 서버(3001번 포트일 때) | `http://localhost:3001/auth/discord/callback` | 로컬 서버의 `ADMIN_ORIGIN` |
 
-로컬 `.env.local` 예: `DISCORD_REDIRECT_URIS=discord-<DISCORD_CLIENT_ID>:/authorize/callback,http://localhost:3000/auth/discord/callback`
+로컬 `.env.local` 예: `WEB_ORIGIN=http://localhost:3000`, `ADMIN_ORIGIN=http://localhost:3001`. 운영 서버에는 운영 주소만 넣으므로 포털에 localhost가 함께 등록돼 있어도 localhost의 코드는 받지 않는다.
 
 앱 scheme은 디스코드 문서가 모바일에 쓰는 `discord-<앱 ID>:/authorize/callback` 모양을 따랐다. `dearby://auth/discord` 같은 다른 scheme을 포털이 받는지는 확인하지 않았다.
 
 ### 로컬에서 손으로 확인하기
 
-웹 앱이 없어도 확인할 수 있다. 위 로컬 웹 redirect URI를 등록하고, 1번 값으로 인가 주소를 브라우저에서 연다. 승인하면 브라우저가 `http://localhost:3000/auth/discord/callback?code=…&state=…`로 가며(페이지가 없어도 주소창에 보인다), 그 code와 codeVerifier로 `POST /v1/auth/discord`를 부른다. 인가 코드는 몇 분 안에 만료되고 한 번만 쓸 수 있다.
+웹 앱이 없어도 확인할 수 있다. 위 로컬 웹 redirect URI를 포털에 등록하고 로컬 서버에 `WEB_ORIGIN=http://localhost:3000`을 넣은 뒤, 1번 값으로 인가 주소를 브라우저에서 연다. 승인하면 브라우저가 `http://localhost:3000/auth/discord/callback?code=…&state=…`로 가며(페이지가 없어도 주소창에 보인다), 그 code와 codeVerifier로 `POST /v1/auth/discord`를 부른다. 인가 코드는 몇 분 안에 만료되고 한 번만 쓸 수 있다.
 
 ## 내 계정
 
@@ -289,7 +313,7 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용하지 않은 디스코드 redirectUri, 디스코드 scope 부족, 허용하지 않은 애플 redirectUri(`APPLE_REDIRECT_URIS`에 없음) |
+| 400 | | 읽을 수 없는 본문, 형식이 틀린 값(`detail`에 칸 이름), 모르는 제공자 이름, nonce를 쓰지 않는 제공자에 nonce 요청, 허용 목록에 없는 디스코드 redirectUri, 디스코드 scope 부족, 허용 목록에 없는 애플 redirectUri(위 "redirect URI 허용 목록") |
 | 401 | | access token 없음·잘못됨·만료(로그인 사용자용 경로, Bearer가 붙은 모든 경로), 제공자 증표 확인 실패, nonce·인가 코드·웹 방식 결과가 없음·만료·이미 씀, refresh token 무효, 탈퇴했거나 지워진 계정(refresh, `GET /v1/users/me`, 연결) |
 | 403 | | 역할(USER)이 없는 토큰 |
 | 404 | | 해제하려는 제공자가 연결돼 있지 않음 |
@@ -307,14 +331,15 @@ https://discord.com/oauth2/authorize?response_type=code&client_id=<DISCORD_CLIEN
 | --- | --- |
 | `JWT_KEY_PATH` | access token 서명용 RSA 개인키(PKCS#8 PEM) 경로. 없으면 기동할 때 만든다. 여러 서버·재배포 사이에 유지되는 경로여야 한다(필수) |
 | `JWT_ISSUER` | access token의 `iss`(필수) |
+| `WEB_ORIGIN`·`ADMIN_ORIGIN` | 웹·어드민 주소(origin, 예: `https://dearby.wid.io.kr`, 끝 `/` 없이). 디스코드·애플의 redirect URI 허용 목록을 이 주소로 만든다(위 "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 빠지고, origin 모양이 아니면(`http`는 이 컴퓨터만) 그 값만 빼고 WARN 로그를 남긴다(기동은 계속) |
 | `APPLE_CLIENT_IDS` | identity token `aud`로 받을 값(쉼표 구분): iOS 번들 ID, Services ID |
 | `APPLE_SERVICES_ID` | 웹 방식 인가 요청의 client_id |
 | `APPLE_CALLBACK_URL` | Services ID에 등록한 Return URL(이 서버의 `/v1/auth/apple-web/callback`, https) |
-| `APPLE_REDIRECT_URIS` | Apple JS(웹)가 보낼 수 있는 `redirectUri`(쉼표 구분, 글자 그대로 비교). 운영 `https://dearby.wid.io.kr/`. Services ID의 Return URL에도 같은 값을 둔다. 비어 있으면 `redirectUri`를 보낸 요청은 400 |
+| `APPLE_REDIRECT_URIS` | 기본 허용 목록(`WEB_ORIGIN`·`ADMIN_ORIGIN` 뒤에 `/`) 밖에 Apple JS(웹)의 `redirectUri`로 더 받을 값(쉼표 구분, 글자 그대로 비교). 보통 비워 둔다. 목록 전체가 비어 있으면 `redirectUri`를 보낸 요청은 400 |
 | `APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY_PATH` | 애플 토큰 받기·폐기용 `.p8` 키(이 기기의 파일 경로) |
 | `GOOGLE_CLIENT_IDS` | ID 토큰 `aud`로 허용할 OAuth 클라이언트 id(쉼표 구분) |
 | `DISCORD_CLIENT_ID`·`DISCORD_CLIENT_SECRET` | 디스코드 개발자 포털 앱의 Client ID·Client Secret("디스코드 연결"과 같은 앱) |
-| `DISCORD_REDIRECT_URIS` | 앱·웹이 보낼 수 있는 redirect URI(쉼표 구분, 글자 그대로 비교) |
+| `DISCORD_REDIRECT_URIS` | 기본 허용 목록(앱 주소, `WEB_ORIGIN`·`ADMIN_ORIGIN`의 콜백) 밖에 더 받을 redirect URI(쉼표 구분, 글자 그대로 비교). 보통 비워 둔다 |
 | `RETENTION_CRON` | 지운 것 파기 작업 시각(Spring cron, 초 분 시 일 월 요일, 서울 시각). 두지 않으면 매일 4시(`0 0 4 * * *`). 빈 값으로 두면 기동하지 않는다 |
 
 ## 기존 서비스(dearby-api)와 다른 점
