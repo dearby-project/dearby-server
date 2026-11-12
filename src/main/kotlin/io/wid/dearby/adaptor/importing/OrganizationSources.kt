@@ -292,26 +292,6 @@ object OrganizationSources {
         }
     }
 
-    // 학과: 대학알리미 학과정보 한 행이 학과 하나. 학교 › 단과대학 › 학과로 두고(단과대학명이 없으면 학교 › 학과), 단과대학명에
-    // "대학원"이 들어가면 대학원 단위로 둔다. 폐과(학과상태에 "폐")는 넣지 않는다. 학교는 MOE_SCHOOL_CODE로 찾으므로 universities를 먼저 돌린다.
-    // 단과대학 · 학과는 출처에 번호가 없을 수 있어 학교코드와 이름으로 식별 번호를 만든다(MOE_SCHOOL_UNIT, 학과코드가 있으면 그것)
-    fun departments(rows: List<Map<String, String>>): List<ImportedOrganization> {
-        val c = ImportColumns.Department
-        requireColumns("departments", rows, c.SCHOOL_CODE, c.NAME)
-        val colleges = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
-        val departments = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
-        rows.forEach { row ->
-            val schoolCode = row.first(c.SCHOOL_CODE) ?: return@forEach
-            val name = row.first(c.NAME) ?: return@forEach
-            if (row.first(c.STATUS)?.contains("폐") == true) return@forEach
-            val college = row.first(c.COLLEGE)?.takeIf { it != name }?.let { college(schoolCode, it, colleges) }
-            val id = row.first(c.CODE)?.let { unitIdentifier(schoolCode, "d", it) }
-                ?: unitIdentifier(schoolCode, "d", listOfNotNull(row.first(c.COLLEGE), name).joinToString("/"))
-            departments.getOrPut(id) { department(id, name, college ?: schoolIdentifier(schoolCode)) }
-        }
-        return colleges.values + departments.values
-    }
-
     // 학과(대교협 대학별 학과정보 API, 학교마다 받은 응답). 응답에 학교코드가 없어 학교명으로 대학 파일(universities 출처와 같은 파일)의
     // 살아 있는 행을 찾아 그 학교코드 아래 둔다(UniversityNames). 대학원도 대학 파일에 행이 따로 있어("연세대학교 교육대학원")
     // 그 조직 아래 둔다. 대학원 조직은 만들지 않는다. 학교를 못 찾은 행(폐교한 대학원 등)은 넣지 않고 이름과 수를 로그에 남긴다.
@@ -381,8 +361,8 @@ object OrganizationSources {
         return chosen
     }
 
-    // 단과대학의 식별 번호(학교코드 · 이름으로 만든다. 대학알리미 XLSX 출처와 같은 꼴이라 두 출처가 같은 조직을 쓴다).
-    // 처음 나오면 colleges에 더한다. 이름에 "대학원"이 들어가면 대학원 단위다. 단과대학 · 학과는 상위 조직이 없으면 만들지 않는다
+    // 단과대학의 식별 번호(학교코드 · 이름으로 만든다). 처음 나오면 colleges에 더한다. 단과대학 · 학과는 상위 조직이 없으면 만들지 않는다.
+    // 대학원 단위는 universities 출처가 대학원 행의 학교코드로 만들므로 여기서 만들지 않는다(#210)
     private fun college(
         schoolCode: String,
         name: String,
@@ -393,7 +373,7 @@ object OrganizationSources {
                 identifiers = listOf(id),
                 name = name,
                 kind = OrganizationKind.SCHOOL,
-                schoolUnit = if ("대학원" in name) SchoolUnit.GRADUATE_SCHOOL else SchoolUnit.COLLEGE,
+                schoolUnit = SchoolUnit.COLLEGE,
                 parent = schoolIdentifier(schoolCode),
                 parentRequired = true,
             )
