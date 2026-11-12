@@ -6,7 +6,7 @@ enum class Language(val tag: String) {
     EN("en"),
 }
 
-// 운영자가 언어마다 넣는 글(직무 분류 이름, 나중에 자격 키에도 쓴다). 한국어는 필수, 영어는 선택(없으면 null).
+// 운영자가 언어마다 넣는 글(직무 · 직급 분류 이름, 나중에 자격 키에도 쓴다). 한국어는 필수, 영어는 선택(없으면 null).
 // 글의 길이 · 형식 규칙은 쓰는 도메인이 정한다
 data class LocalizedText(val ko: String, val en: String? = null) {
 
