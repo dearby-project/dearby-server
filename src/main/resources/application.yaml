@@ -32,12 +32,17 @@ dearby:
     issuer: ${JWT_ISSUER} # access token의 iss. 검증도 이 값으로 한다
     access-token-ttl: 1m
     refresh-token-ttl: 90d
+  # 웹·어드민 주소(origin, 예: https://dearby.wid.io.kr, 끝 / 없이). 디스코드·애플 로그인의 redirect URI 허용 목록을 이 주소로 만든다
+  # (docs/api/auth.md "redirect URI 허용 목록"). 비어 있으면 그 주소의 항목만 만들지 않는다
+  origins:
+    web: ${WEB_ORIGIN:}
+    admin: ${ADMIN_ORIGIN:}
   # 애플 로그인(docs/api/auth.md "애플"). APPLE_CLIENT_IDS가 비어 있으면 애플 로그인 경로는 503
   apple:
     client-ids: ${APPLE_CLIENT_IDS:} # identity token aud로 받을 값(쉼표 구분): iOS 번들 ID, Services ID
     services-id: ${APPLE_SERVICES_ID:} # 웹 방식(Android) 인가 요청의 client_id. APPLE_CALLBACK_URL과 함께 있어야 웹 방식을 쓴다
     callback-url: ${APPLE_CALLBACK_URL:} # Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple-web/callback, https만)
-    redirect-uris: ${APPLE_REDIRECT_URIS:} # Apple JS(웹)가 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교). Services ID의 Return URL에도 등록한다
+    redirect-uris: ${APPLE_REDIRECT_URIS:} # 기본 허용 목록(웹·어드민 주소 + /) 밖에 Apple JS(웹)의 redirectUri로 더 받을 값(쉼표 구분, 글자 그대로 비교)
     # 연결 해제·계정 삭제 때 애플 토큰 폐기(.p8 키). 하나라도 없거나 키 파일을 읽지 못하면 토큰을 받지도 폐기하지도 않는다(로그인은 된다)
     team-id: ${APPLE_TEAM_ID:}
     key-id: ${APPLE_KEY_ID:}
@@ -50,11 +55,11 @@ dearby:
     client-id: ${GOOGLE_PLAY_CLIENT_ID:} # 구글 OAuth 웹 애플리케이션 클라이언트의 id(구글 로그인의 웹 클라이언트와 같은 것을 쓴다)
     client-secret: ${GOOGLE_PLAY_CLIENT_SECRET:}
     redirect-uris: ${GOOGLE_PLAY_REDIRECT_URIS:} # 웹이 보낼 수 있는 redirectUri(쉼표 구분, 글자 그대로 비교): 인가 팝업을 여는 페이지의 origin
-  # 디스코드 로그인(docs/api/auth.md "디스코드"). 셋 중 하나라도 비어 있으면 디스코드 로그인 경로는 503
+  # 디스코드 로그인(docs/api/auth.md "디스코드"). client id·secret 중 하나라도 비어 있으면 디스코드 로그인 경로는 503
   discord:
     client-id: ${DISCORD_CLIENT_ID:} # 개발자 포털 앱의 Client ID. id_token의 aud
     client-secret: ${DISCORD_CLIENT_SECRET:}
-    redirect-uris: ${DISCORD_REDIRECT_URIS:} # 앱·웹이 보낼 수 있는 redirect_uri(쉼표 구분, 글자 그대로 비교). 포털 OAuth2 Redirects에도 같은 값을 등록한다
+    redirect-uris: ${DISCORD_REDIRECT_URIS:} # 기본 허용 목록(앱 주소, 웹·어드민 주소의 콜백) 밖에 더 받을 redirect_uri(쉼표 구분, 글자 그대로 비교)
   # 소셜 링크 GitHub 연결(docs/api/profile.md "GitHub 연결"). 셋 중 하나라도 비어 있으면 GitHub 연결 경로는 503
   github:
     client-id: ${GITHUB_CLIENT_ID:} # GitHub OAuth 앱의 Client ID

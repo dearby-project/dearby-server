@@ -8,7 +8,7 @@ data class AppleProperties(
     val clientIds: List<String> = emptyList(), // identity token의 aud로 받을 값: iOS 번들 ID, 웹 방식·Apple JS용 Services ID
     val servicesId: String? = null, // 웹 방식(Android) 인가 요청의 client_id. callbackUrl과 함께 있어야 웹 방식을 쓴다
     val callbackUrl: String? = null, // Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple-web/callback)
-    // Apple JS(웹)가 인가 요청에 넣는 redirectURI로 받을 값(쉼표 구분, 글자 그대로 비교). Services ID의 Return URL에도 등록한다(#44)
+    // 기본 허용 목록(웹·어드민 주소 + /, AppleLoginProvider) 밖에 Apple JS(웹)의 redirectURI로 더 받을 값(쉼표 구분, #44)
     val redirectUris: List<String> = emptyList(),
     val appRedirectUri: String = "dearby://auth/apple", // 콜백이 결과 code 또는 error를 붙여 앱으로 돌려보내는 주소
     val jwkSetUri: String = "https://appleid.apple.com/auth/keys",
@@ -19,5 +19,4 @@ data class AppleProperties(
     val privateKeyPath: String? = null, // Sign in with Apple 키(.p8, PKCS#8 PEM) 파일 경로. 저장소에 넣지 않는다
 ) {
     val allowedClientIds: List<String> = clientIds.map(String::trim).filter(String::isNotEmpty)
-    val allowedRedirectUris: Set<String> = redirectUris.map(String::trim).filter(String::isNotEmpty).toSet()
 }

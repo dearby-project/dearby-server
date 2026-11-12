@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.identity.discord
 
+import io.wid.dearby.adaptor.identity.ClientOrigins
 import io.wid.dearby.adaptor.identity.claimValidator
 import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
@@ -34,9 +35,10 @@ import tools.jackson.databind.JsonNode
 // aud = DISCORD_CLIENT_ID, 만료) → sub로 계정 → /users/@me(같은 사용자인지, 이름·아바타·인증된 이메일·사용자 이름).
 // state는 클라이언트가 확인하고 서버 상태는 없다. 디스코드 토큰은 저장하지 않는다. 토큰·인가 코드·응답 본문은 로그에 남기지 않는다(상태 코드와 디스코드 오류 이름만)
 @Component
-@EnableConfigurationProperties(DiscordProperties::class)
+@EnableConfigurationProperties(DiscordProperties::class, ClientOrigins::class)
 class DiscordLoginProvider(
     private val discordProperties: DiscordProperties,
+    clientOrigins: ClientOrigins,
     restClientBuilder: RestClient.Builder,
     clientHttpRequestFactory: ClientHttpRequestFactory,
 ) : LoginProvider {
@@ -44,6 +46,16 @@ class DiscordLoginProvider(
     override val provider = IdentityProvider.DISCORD
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    // 받을 redirect_uri(docs/api/auth.md "redirect URI 허용 목록"): 웹·어드민 주소의 콜백, iOS·Android 앱 주소(디스코드 문서의 모바일 모양,
+    // 로컬·운영 같다), DISCORD_REDIRECT_URIS. 기동할 때 한 번 남긴다
+    private val allowedRedirectUris = clientOrigins.redirectUris(
+        CALLBACK_PATH,
+        discordProperties.redirectUris + listOfNotNull(
+            discordProperties.clientId?.takeUnless(String::isBlank)?.let { "discord-$it:/authorize/callback" },
+        ),
+    ).also { log.info("Discord redirect URIs: {}", it) }
+
     private val http = restClientBuilder.baseUrl(discordProperties.apiBaseUrl)
         .defaultHeader(HttpHeaders.USER_AGENT, USER_AGENT)
         .build()
@@ -60,11 +72,11 @@ class DiscordLoginProvider(
         if (!discordProperties.isConfigured()) {
             throw LoginProvider.disabled(
                 NAME,
-                "dearby.discord client-id·client-secret·redirect-uris(DISCORD_*) missing",
+                "dearby.discord client-id·client-secret(DISCORD_*) missing",
             )
         }
-        if (credential.redirectUri !in discordProperties.allowedRedirectUris) {
-            throw InvalidInputException("허용하지 않은 redirectUri입니다", "Discord redirectUri not in DISCORD_REDIRECT_URIS")
+        if (credential.redirectUri !in allowedRedirectUris) {
+            throw InvalidInputException("허용하지 않은 redirectUri입니다", "Discord redirectUri not in allowed list")
         }
 
         val token = exchange(credential)
@@ -157,6 +169,9 @@ class DiscordLoginProvider(
         const val ISSUER = "https://discord.com"
         const val CDN = "https://cdn.discordapp.com"
 
+        // 웹·어드민이 디스코드 인가 뒤 돌아오는 경로(dearby-web·dearby-admin features/auth/config.ts DISCORD_CALLBACK_PATH)
+        const val CALLBACK_PATH = "/auth/discord/callback"
+
         // 디스코드는 API 요청에 "DiscordBot (url, version)" 모양의 User-Agent를 요구한다(디스코드 연결 구현과 같은 값)
         const val USER_AGENT = "DiscordBot (https://dearby.wid.io.kr, 1)"
         val REQUIRED_SCOPES = setOf("openid", "identify")
@@ -164,7 +179,7 @@ class DiscordLoginProvider(
 }
 
 // 디스코드가 redirectUri로 돌려준 인가 코드, 인가 요청의 code_challenge(S256)를 만든 원래 값(RFC 7636 형식: 영문·숫자와 - . _ ~ 로 된 43~128자),
-// 인가 요청에 쓴 주소 그대로(DISCORD_REDIRECT_URIS 중 하나). 로그인·연결의 요청 본문이고 핸들러는 @Valid로 형식만 본다
+// 인가 요청에 쓴 주소 그대로(허용 목록 중 하나). 로그인·연결의 요청 본문이고 핸들러는 @Valid로 형식만 본다
 data class DiscordCredential(
     @field:NotBlank @field:Size(max = 512) val code: String,
     @field:Pattern(regexp = "^[A-Za-z0-9._~-]{43,128}$") val codeVerifier: String,
