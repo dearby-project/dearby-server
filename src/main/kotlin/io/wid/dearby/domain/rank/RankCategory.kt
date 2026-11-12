@@ -8,7 +8,8 @@ import java.util.UUID
 typealias RankCategoryId = UUID
 
 // 직급 분류(docs/api/rank-category.md, fixabley/dearby-server#225): 직무 분류(domain/job)와 나란한 계층 나무 하나.
-// 맨 위 단계는 조직 종류 갈래(정부기관 …)를 권장하지만 서버는 이름뿐인 노드로 다루고 조직의 종류와 잇지 않는다. 다른 도메인을 참조하지 않는다.
+// 맨 위 단계는 조직 종류 갈래(정부기관 · 회사 …)를 권장하지만 서버는 이름뿐인 노드로 다루고 조직의 종류와 잇지 않는다. 다른 도메인을 참조하지 않고
+// 프로필의 현직업이 id로 가리킨다(#227, profile → rank 한 방향).
 // 칸 규칙은 직무 분류와 같다: 불변이고 init이 보므로 copy로도 어길 수 없다(#35). position은 형제 사이에서 보일 순서(작은 것부터,
 // 같으면 한국어 이름 순)이고 이름은 언어마다(한국어 필수, 영어 선택), 별칭은 고르기 화면 검색 전용 글이다
 data class RankCategory(
