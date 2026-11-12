@@ -30,8 +30,8 @@
 
 1. `logoUrl`: 운영자가 올린 로고. 로고가 없는 조직의 응답에는 상위 조직의 로고가 들어갈 수 있다(아래 "로고 이어 쓰기").
 2. `autoIconUrl`: 홈페이지에서 자동으로 받은 정사각 아이콘(아래 "로고 자동 받기"). 없으면 가장 가까운 상위 조직의 것을 이어 쓴다. 그래서 학과 · 단과대학은 학교의 아이콘을 그린다.
-3. `homepageDomain`이 있으면 그 도메인의 회사 로고(Brandfetch Logo API hotlink `https://cdn.brandfetch.io/{domain}?c={clientId}`, 웹 · 어드민의 `NEXT_PUBLIC_BRANDFETCH_CLIENT_ID`). 서버는 이 로고를 내려받거나 저장하지 않는다(Brandfetch 약관: 프로그램으로 내려받기 · 캐시 금지). 불러오지 못하면 다음으로 넘어간다.
-4. `kind`가 있으면 첫 글자 대신 종류 아이콘(학교 · 회사 · 정부기관 · 연합동아리, 2026-11-11 사용자 결정).
+3. `kind`가 `COMPANY`이고 `homepageDomain`이 있으면 그 도메인의 회사 로고(Brandfetch Logo API hotlink `https://cdn.brandfetch.io/{domain}/fallback/404/icon?c={clientId}`, 웹 · 어드민의 `NEXT_PUBLIC_BRANDFETCH_CLIENT_ID`). `fallback/404`를 붙여 로고가 없으면 기본 그림 대신 404를 받고 다음으로 넘어간다. 서버는 이 로고를 내려받거나 저장하지 않는다(Brandfetch 약관: 프로그램으로 내려받기 · 캐시 금지). 회사가 아니거나 `kind`가 없으면 부르지 않는다(2026-11-12, #219): 학교 · 정부기관은 교육청 · 기관 공용 주소를 써서 Brandfetch가 상위 도메인(교육청)의 로고나 여러 곳에 같은 기본 그림을 돌려줬다.
+4. `kind`가 있으면 첫 글자 대신 종류 아이콘(학교 · 회사 · 정부기관 · 연합동아리, 2026-11-11 사용자 결정). 2026-11-12 기준 디자인 시스템에 종류 아이콘이 없어(fixabley/dearby-design-system#98) 클라이언트는 5로 넘어간다.
 5. 그 밖에는 `brandColor` 바탕에 `initial`. 색도 없으면 앱 기본색 바탕이다(시안의 이매진컵처럼 로고도 색도 없는 경우).
 
 - 가로 로고 `wideLogoUrl`은 썸네일에 쓰지 않고 상세 머리처럼 가로 자리에만 쓴다. 가로 로고만 있는 조직의 썸네일은 3 이후로 그린다. 정사각으로 잘라 쓰지 않는다.
@@ -299,7 +299,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 - `ancestors`는 상위 조직 사슬이다. 프로그램 응답의 `organization.ancestors`도 같은 사슬이다([프로그램 API](program.md), #97). 최상위가 맨 앞이고 마지막이 바로 위 상위 조직이며, 최상위 조직이면 빈 목록이다. ⑦의 경로 줄(삼성 › 삼성전자)은 `ancestors` 뒤에 이 조직을 붙인 순서이고, ⑥의 드롭다운(이 조직부터 위로)은 그 반대 순서다.
 - 하위 조직은 싣지 않는다. ⑦의 하위 조직 칸은 `GET /v1/organizations/{id}/children`으로 쪽을 나눠 받는다(2026-11-09 사용자 결정, #29).
-- 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`에 썸네일 칸 `kind`·`homepageDomain`과 상위 이름 사슬 `ancestorNames`(#176)만 싣는다. `ancestorNames`는 최상위부터 바로 위 상위 조직까지의 이름이고(최상위면 빈 목록) 목록 · 검색에서 "서울대학교 › 공과대학 › 컴퓨터공학부"처럼 이름 앞에 붙여 그린다. 같은 이름의 학과가 여러 학교에 있어 이름만으로는 고를 수 없기 때문이다.
+- 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`에 썸네일 칸 `kind`·`homepageDomain`·`autoIconUrl`과 상위 이름 사슬 `ancestorNames`(#176)만 싣는다. `ancestorNames`는 최상위부터 바로 위 상위 조직까지의 이름이고(최상위면 빈 목록) 목록 · 검색에서 "서울대학교 › 공과대학 › 컴퓨터공학부"처럼 이름 앞에 붙여 그린다. 같은 이름의 학과가 여러 학교에 있어 이름만으로는 고를 수 없기 때문이다.
 - 목록 항목(목록과 하위 조직 목록의 `items`)은 요약에 `childCount`와 `isBusinessGroup`(#210)을 더한다. `childCount`는 확인된 바로 아래 하위 조직 수이고(0이 아니면 나무 화면에서 펼친다, 펼치면 `/{id}/children`), `isBusinessGroup`은 공정위 기업집단(식별 번호 `FTC_BUSINESS_GROUP_CODE`가 있는 조직)인지다(화면이 "그룹"을 붙인다). `ancestors`와 프로그램 · 프로필 응답의 요약에는 싣지 않는다(상위 사슬마다 세지 않게).
 - `kind`부터의 칸(#176)은 `verified` 뒤에 더했다. 비어 있으면 null이나 빈 목록이다. `identifiers`·`designations`는 조직 상세(조회 · 만들기 · 고치기 · 확인)에만 있고 요약 · 프로그램 응답에는 없다.
 - `verified`(#139)는 확인 여부이고 `ancestors` 뒤에 더했다. 공개 조회에서는 늘 `true`이고 `false`는 관리자만 본다(위 "미확인 조직").
