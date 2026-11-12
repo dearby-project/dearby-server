@@ -104,7 +104,7 @@ data class Schedule(
             return MomentRange(from, to)
         }
 
-        // 요청 DTO의 형식 검사도 이 값을(인가보다 먼저 400)
+        // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
         const val TITLE_MAX_LENGTH = 100 // activity_schedules.title
         const val DATE_LABEL_MAX_LENGTH = 30 // activity_schedules.date_label
         const val MAX_STATUS_OPTION_COUNT = 10
