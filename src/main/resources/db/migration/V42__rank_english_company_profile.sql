@@ -18,7 +18,8 @@ update rank_categories c
 set name    = c.name || jsonb_build_object('en', v.en),
     aliases = c.aliases || v.extra
 from (values ('비서관', 'Secretary', '{}'::text[]),
-             ('차장', 'Vice Commissioner', '{Vice Administrator}'),
+             -- 차장은 처(Vice Minister)와 청(Vice Commissioner · Vice Administrator)이 갈리고 수가 비슷해 차관과 겹치지 않는 쪽을 이름으로
+             ('차장', 'Vice Commissioner', '{Vice Administrator,Vice Minister}'),
              ('정책보좌관', 'Policy Advisor', '{}'),
              ('차관', 'Vice Minister', '{}'),
              ('부시장', 'Vice Mayor', '{}'),
