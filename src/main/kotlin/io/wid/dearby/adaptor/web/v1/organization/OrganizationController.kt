@@ -6,6 +6,7 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.Regions
 import io.wid.dearby.domain.organization.SchoolCategory
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -38,7 +39,8 @@ class OrganizationController(private val organizationService: OrganizationServic
     // 확인된 조직의 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
     // verified=false는 미확인 조직의 목록이고 관리자만 본다(토큰이 없으면 401, ADMIN이 없으면 403).
     // q는 이름 검색(#176): 이름에 그 글자가 든 조직만, 그 글자로 시작하는 이름이 앞이다. 100자를 넘으면 400.
-    // kind · schoolCategory(여럿은 쉼표, 빈 값은 없는 것으로 본다)와 topLevel(true면 상위 조직이 없는 조직만)로 좁힌다(#210). 모르는 값은 400
+    // kind · schoolCategory(여럿은 쉼표, 빈 값은 없는 것으로 본다)와 topLevel(true면 상위 조직이 없는 조직만)로 좁힌다(#210). 모르는 값은 400.
+    // region은 응답 region의 글자("충북" · "충북 청주시", #228)로 그 지역만 준다. 낱말이 셋 이상이거나 모르는 시도면 400
     @PermitAll
     @GetMapping
     @Suppress("LongParameterList") // 요청 칸마다 하나다
@@ -50,6 +52,7 @@ class OrganizationController(private val organizationService: OrganizationServic
         @RequestParam("kind", required = false) kind: List<OrganizationKind?>?,
         @RequestParam("schoolCategory", required = false) schoolCategory: List<SchoolCategory?>?,
         @RequestParam("topLevel", defaultValue = "false") topLevel: Boolean,
+        @RequestParam("region", required = false) region: String?,
         user: User?,
     ): OrganizationListResponse {
         if (!verified) requireAdmin(user)
@@ -59,6 +62,9 @@ class OrganizationController(private val organizationService: OrganizationServic
             kinds = kind.orEmpty().filterNotNull().toSet(),
             schoolCategories = schoolCategory.orEmpty().filterNotNull().toSet(),
             topLevel = topLevel,
+            region = region?.takeIf { it.isNotBlank() }?.let {
+                Regions.parse(it) ?: throw InvalidInputException("요청 값이 올바르지 않습니다: region")
+            },
         )
         return OrganizationListResponse.from(organizationService.list(page, size, filter))
     }

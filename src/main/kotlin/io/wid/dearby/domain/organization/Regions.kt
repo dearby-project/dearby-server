@@ -1,11 +1,21 @@
 package io.wid.dearby.domain.organization
 
+import java.text.Normalizer
+
+// 지역: 시도 약칭과 시군구(세종 · 시군구를 못 읽은 주소는 시도만)
+data class Region(val province: String, val city: String?) {
+    // 응답 · 목록 조건(region)의 글자: "충북 청주시", 시도만이면 "충북"
+    val label: String get() = listOfNotNull(province, city).joinToString(" ")
+}
+
 // 주소의 지역(#212): "시도 약칭 + 시군구"(서울 중랑구 · 경기 수원시 · 전남광주 북구), 세종은 "세종"만. 같은 이름의 학교를
-// 가르려고 응답할 때 계산하고 저장하지 않는다(docs/api/organization.md "지역"). 첫 낱말이 아래 표의 시도 표기가 아니면(외국 주소 · 시군구부터
+// 가르려고 응답할 때 계산한다(docs/api/organization.md "지역"). 첫 낱말이 아래 표의 시도 표기가 아니면(외국 주소 · 시군구부터
 // 쓴 주소 · 붙여 쓴 주소) 모른다(null). 시도 다음 낱말이 시 · 군 · 구로 끝나면 시군구이고 아니면 시도만이다. 일반구(수원시 장안구)는 붙이지 않는다:
 // 원본 주소에 일반구를 적은 곳과 안 적은 곳이 섞여 같은 시가 두 꼴로 보이고, 시군구까지만으로도 같은 이름의 학교가 모두 갈린다.
 // 행정구역이 바뀌면 표를 고친다: 2026-11-12 데이터에 강원도 · 강원특별자치도, 전라북도 · 전북특별자치도, 광주광역시 · 전라남도 ·
-// 전남광주통합특별시가 섞여 있어 새 이름의 약칭으로 모은다(같은 곳이 두 지역으로 보이지 않게). "광주시"는 경기도 광주시와 헷갈려 넣지 않았다
+// 전남광주통합특별시가 섞여 있어 새 이름의 약칭으로 모은다(같은 곳이 두 지역으로 보이지 않게). "광주시"는 경기도 광주시와 헷갈려 넣지 않았다.
+// 검색 · 목록 조건(#228)은 저장한 지역(organizations.region_province · region_city, forSearch)을 본다. 표나 규칙을 고치면
+// 저장한 지역을 다시 채우는 마이그레이션을 더한다(OrganizationRegionFill과 같은 일)
 object Regions {
 
     private val ABBREVIATIONS: Map<String, String> = mapOf(
@@ -27,15 +37,53 @@ object Regions {
         "제주" to "제주특별자치도 제주도 제주",
     ).flatMap { (abbreviation, names) -> names.split(' ').map { it to abbreviation } }.toMap()
 
+    // 검색어 낱말과 목록 조건이 받는 시도 표기: 주소의 표기에 약칭 자체를 더한다(전남광주는 주소에 쓰지 않아 위 표에 없다)
+    private val PROVINCES = ABBREVIATIONS + ABBREVIATIONS.values.associateWith { it }
+
     private const val SEJONG = "세종"
+    private const val MIN_NAME_PREFIX_LENGTH = 3
+    private val CITY_SUFFIXES = listOf("시", "군", "구")
     private val LEADING_NOTE = Regex("^\\([^)]*\\)\\s*") // "(본교) 서울특별시 …"
     private val WHITESPACE = Regex("\\s+")
 
-    fun of(address: String?): String? {
+    // 정부기관 이름 앞의 시도 표기(#228): 세 글자 이상만 본다(충청북도교육청 · 서울시립과학관 · 제주도서관). 두 글자 약칭은
+    // 대구경북경제자유구역청처럼 여러 시도를 묶은 이름에도 붙어 있어 보지 않는다
+    private val NAME_PREFIXES = ABBREVIATIONS.keys.filter { it.length >= MIN_NAME_PREFIX_LENGTH }
+
+    fun of(address: String?): Region? {
         val words = address?.replace(LEADING_NOTE, "")?.trim()?.split(WHITESPACE) ?: return null
         val province = ABBREVIATIONS[words.first()] ?: return null
-        if (province == SEJONG) return province
-        val city = words.getOrNull(1)?.takeIf { it.endsWith('시') || it.endsWith('군') || it.endsWith('구') }
-        return listOfNotNull(province, city).joinToString(" ")
+        if (province == SEJONG) return Region(province, null)
+        val city = words.getOrNull(1)?.takeIf { word -> CITY_SUFFIXES.any(word::endsWith) }
+        return Region(province, city)
+    }
+
+    // 도로명에서 읽고, 못 읽으면 지번에서 읽는다
+    fun of(road: String?, lot: String?): Region? = of(road) ?: of(lot)
+
+    // 검색 · 목록 조건이 보는 지역(#228): 주소의 지역이고, 주소가 없는 정부기관은 이름 앞의 시도 표기로 시도만(충청북도교육청 → 충북).
+    // 정부기관은 원본에 주소가 없다. 응답의 region은 주소의 지역 그대로다(이름에서 읽은 시도는 싣지 않는다).
+    // 저장 칸의 값이고 저장소와 채우기 마이그레이션이 원본 값으로 부른다(도메인 객체를 만들지 않아 검증 오류로 멈추지 않는다)
+    fun forSearch(name: String, government: Boolean, road: String?, lot: String?): Region? = when {
+        road != null || lot != null -> of(road, lot)
+        government -> NAME_PREFIXES.firstOrNull(name::startsWith)?.let { Region(ABBREVIATIONS.getValue(it), null) }
+        else -> null
+    }
+
+    // 검색어 낱말이 시도 표기(정식 이름 · 약칭 · 옛 이름)면 그 약칭
+    fun provinceOf(word: String): String? = PROVINCES[word]
+
+    // 검색어 낱말이 시군구라면 될 수 있는 이름: 그대로와 시 · 군 · 구를 붙인 것("청주" → 청주시 · 청주군 · 청주구).
+    // 한 글자는 보지 않는다("중"이 중구가 되지 않게). 실제 시군구인지는 저장한 지역에서 찾는다
+    fun cityCandidates(word: String): List<String> =
+        if (word.length < 2) emptyList() else listOf(word) + CITY_SUFFIXES.map { word + it }
+
+    // 목록 조건 region의 값: 응답 region의 글자("충북" · "충북 청주시"). 시도는 표의 어느 표기든 받아 약칭으로 맞춘다.
+    // 낱말이 셋 이상이거나 시도가 표에 없으면 null
+    fun parse(value: String): Region? {
+        val words = Normalizer.normalize(value, Normalizer.Form.NFC).trim().split(WHITESPACE)
+        if (words.size > 2) return null
+        val province = PROVINCES[words.first()] ?: return null
+        return Region(province, words.getOrNull(1))
     }
 }

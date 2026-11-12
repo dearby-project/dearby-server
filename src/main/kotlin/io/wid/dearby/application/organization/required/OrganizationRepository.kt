@@ -9,6 +9,7 @@ import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.Region
 import java.time.OffsetDateTime
 
 // 조직 저장소. 구현은 adaptor/persistence
@@ -22,10 +23,14 @@ interface OrganizationRepository {
     fun findForUpdate(id: OrganizationId): Organization?
 
     // 조건(OrganizationListFilter)에 맞는 조직의 이름 순 목록에서 offset번째부터 limit개. query가 있으면 이름에 그 글자가 든 조직만
-    // (대소문자 무시) 이름이 query로 시작하는 조직을 앞에 둔다(#176)
+    // (대소문자 무시) 이름이 query로 시작하는 조직을 앞에 둔다(#176). queryRegions가 있으면 그 지역에서 나머지 낱말이 이름에 맞는
+    // 조직도 그 뒤에 준다(#228)
     fun findPage(filter: OrganizationListFilter, offset: Long, limit: Int): List<Organization>
 
     fun count(filter: OrganizationListFilter): Int
+
+    // 저장한 지역 가운데 시군구가 cityNames 안에 있는 것(#228, 검색어의 시군구 낱말 풀이). 확인 여부와 관계없이 본다
+    fun findRegionsOfCities(cityNames: Collection<String>): Set<Region>
 
     // 바로 아래 확인된 하위 조직의 이름 순 목록에서 offset번째부터 limit개
     fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization>
