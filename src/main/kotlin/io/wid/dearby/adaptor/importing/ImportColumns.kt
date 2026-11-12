@@ -22,16 +22,31 @@ object ImportColumns {
         const val GRADUATE_SCHOOL = "대학원" // 학교구분: 대학교의 대학원(대학원대학은 "대학원대학"). 2026-11-12 파일로 확인
     }
 
-    // 대학알리미 표준분류체계별 학과정보(data.go.kr 15119005, XLSX): 확인 필요(명세에 열 목록이 없다). 대계열 "의약"이면 의학 계열
+    // 대학알리미 표준분류체계별 학과정보(data.go.kr 15119005, XLSX): 확인 필요(명세에 열 목록이 없다). universities의 의학 계열 계산에만 쓴다
+    // (대계열 "의약"이면 의학 계열). 학과는 대교협 학과정보(KcueDepartment)로 넣는다(#214)
     object Department {
         val SCHOOL_CODE = listOf("학교코드", "학교 코드")
         val SCHOOL_NAME = listOf("학교명", "대학명")
-        val COLLEGE = listOf("단과대학명", "단과대학")
-        val CODE = listOf("학과코드", "학과 코드")
-        val NAME = listOf("학과명", "학부·과(전공)명", "학과(전공)명", "학과")
-        val STATUS = listOf("학과상태", "학과상태명", "학과 상태")
-        val DEGREE = listOf("학위과정", "학위과정명", "과정구분")
         val FIELD = listOf("대계열명", "대계열", "표준분류대계열", "대분류")
+    }
+
+    // 대교협 대학별 학과정보(data.go.kr 15158666, API getSchoolMajorInfo 응답 XML): 2026-11-12 연세대학교 응답(676행)으로 확인했다.
+    // 학교코드 칸이 없어 학교명(대학 파일 학교명과 같다)으로 학교를 찾는다. kediMjrId는 학교별 id가 아니라 전국 공통 학과명 코드라
+    // (캠퍼스 · 단과대학이 달라도 같다) 쓰지 않는다. 대학원 행의 단과대학은 늘 "단과대구분없음"이고 대학원 이름은 학교명에 있다
+    object KcueDepartment {
+        val SCHOOL_NAME = listOf("schlNm")
+        val COLLEGE = listOf("clgNm")
+        val NAME = listOf("korMjrNm")
+        val STATUS = listOf("schlMjrStatNm") // 기존 · 신설 · 변경 · 폐과
+        val DISTRICT = listOf("mjrAreaSignguNm") // 학과 소재 시군구(캠퍼스 고르기)
+        val REGION = listOf("mjrAreaNm") // 학과 소재 시도. 옛 이름(강원도)이라 주소(강원특별자치도)와 다를 수 있다
+        val ADMISSION_QUOTA = listOf("eschlPscpNum") // 입학정원
+        val GRADUATES = listOf("grdtNum")
+        const val NO_COLLEGE = "단과대구분없음"
+        const val CLOSED = "폐과"
+
+        // 소속 학과가 아닌 자리표시 행(연세대 응답에서 본 것, 띄어쓰기 · 문장부호를 빼고 견준다)
+        val PLACEHOLDER_NAMES = setOf("기타(소속학과없음)", "기타모집단위", "교양과")
     }
 
     // NEIS 학교기본정보(open.neis.go.kr schoolInfo): 공식 명세 페이지는 출력값이 스크립트로 그려져 못 봤고, 공개 라이브러리 예시 출력의 이름이다

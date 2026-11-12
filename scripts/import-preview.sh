@@ -1,6 +1,6 @@
 #!/bin/bash
 # 조직 가져오기 미리 보기(#176, README "조직 가져오기 미리 보기"). 사용자가 이 Mac에서 직접 돌린다: scripts/import-preview.sh [파일 폴더] [--reset] [--no-download]
-# 키로 받을 수 있는 것(OpenDART · 공정위 · 행정표준코드)을 받고, 로그인해야 받는 파일은 폴더에 있는 것만 쓴다.
+# 키로 받을 수 있는 것(OpenDART · NEIS · 공정위 · 행정표준코드 · 대교협 학과정보)을 받고, 로그인해야 받는 파일은 폴더에 있는 것만 쓴다.
 # 운영과 떨어진 로컬 DB(docker compose -p dearby-import-preview)에 main 코드로 가져온 뒤 결과를 보인다. 운영 DB는 건드리지 않는다.
 # 키 값은 출력하지 않는다(set -x 금지). 키는 환경 변수로만 넘기고, 로그는 주소의 키를 가려서 보인다.
 set -euo pipefail
@@ -61,13 +61,13 @@ manual_files() {
   cat <<EOF
 손으로 받을 파일 셋(data.go.kr 로그인 후 "파일 내려받기"). 받은 파일 이름을 아래로 바꿔 $FOLDER 에 넣으세요.
   universities.xlsx      교육부_대학교 주소기반 좌표정보   https://www.data.go.kr/data/15138981/fileData.do
-  departments.xlsx       교육부_대학알리미_표준분류체계별 학과 정보   https://www.data.go.kr/data/15119005/fileData.do
+  departments.xlsx       교육부_대학알리미_표준분류체계별 학과 정보(의학 계열 계산에만, 없어도 됨)   https://www.data.go.kr/data/15119005/fileData.do
   school-locations.csv   전국초중등학교위치표준데이터(CSV)   https://www.data.go.kr/data/15021148/standard.do
 EOF
 }
 echo
 for f in "$UNIVERSITIES" "$DEPARTMENTS" "$LOCATIONS"; do
-  if [ -f "$f" ]; then echo "있음: $(basename "$f")"; else echo "없음: $(basename "$f") (그 출처만 건너뜁니다)"; fi
+  if [ -f "$f" ]; then echo "있음: $(basename "$f")"; else echo "없음: $(basename "$f") (그 파일을 쓰는 단계만 건너뜁니다)"; fi
 done
 [ -f "$UNIVERSITIES" ] && [ -f "$DEPARTMENTS" ] && [ -f "$LOCATIONS" ] || { echo; manual_files; }
 
@@ -79,12 +79,15 @@ fetch() { # 이름 → 성공 여부
   echo; echo "== 내려받기: $1 =="
   python3 -I "$HERE/import_preview_fetch.py" "$1" "$FOLDER" "$(date +%Y)" && return 0 || return 1
 }
-DART_OK=0 GROUPS_OK=0 AGENCIES_OK=0 NEIS_OK=0
+DART_OK=0 GROUPS_OK=0 AGENCIES_OK=0 NEIS_OK=0 KCUE_OK=0
 if [ "$DOWNLOAD" = 1 ]; then
   fetch dart && DART_OK=1 || note "내려받기 실패: OpenDART (위 오류 확인)"
   fetch neis && NEIS_OK=1 || note "내려받기 실패: NEIS 학교기본정보 (위 오류 확인)"
   fetch groups && GROUPS_OK=1 || note "내려받기 실패: 공정위 기업집단 (위 오류 확인)"
   fetch agencies && AGENCIES_OK=1 || note "내려받기 실패: 행정표준코드 (위 오류 확인)"
+  if [ -f "$UNIVERSITIES" ]; then # 부를 학교 이름을 대학 파일에서 읽는다
+    fetch kcue && KCUE_OK=1 || note "내려받기 실패: 대교협 학과정보 (위 오류 확인)"
+  fi
 else
   echo; echo "== 내려받기 건너뜀(--no-download): 폴더에 있는 것을 씁니다 =="
 fi
@@ -92,6 +95,7 @@ fi
 [ -f "$FOLDER/neis/files.list" ] && NEIS_OK=1
 [ -f "$FOLDER/ftc/groups.list" ] && [ -f "$FOLDER/ftc/affiliates.list" ] && GROUPS_OK=1
 [ -f "$FOLDER/stanorg/files.list" ] && AGENCIES_OK=1
+[ -f "$FOLDER/kcue/departments-merged.xml" ] && KCUE_OK=1
 
 # 5. 미리 보기 DB와 jar
 command -v docker >/dev/null || { echo "docker가 필요합니다." >&2; exit 1; }
@@ -156,7 +160,7 @@ echo "빌드한 커밋: ${COMMIT:0:9} ($SOURCE_REF)"
   echo "빌드 실패. 로그: $FOLDER/logs/build.log" >&2; tail -20 "$FOLDER/logs/build.log" >&2; exit 1; }
 JAR="$SRC/build/libs/app.jar"
 
-# 6. 가져오기. 순서가 중요하다(PR #186): universities → departments, companies → business-groups
+# 6. 가져오기. 순서가 중요하다(PR #186): universities → departments-api, companies → business-groups
 mask() { sed -E 's/((key|KEY|serviceKey|ServiceKey|crtfc_key)=)[^&[:space:]"]+/\1***/g'; }
 run() { # 출처 이름, 인자… (키는 jar에 넘기지 않는다: 바깥 호출은 도우미가 한다)
   local source="$1"; shift
@@ -189,10 +193,10 @@ if [ -f "$UNIVERSITIES" ]; then
 else
   skip universities "universities.xlsx 없음"
 fi
-if [ -f "$UNIVERSITIES" ] && [ -f "$DEPARTMENTS" ]; then
-  run departments --dearby.import.file="$DEPARTMENTS"
+if [ -f "$UNIVERSITIES" ] && [ "$KCUE_OK" = 1 ]; then
+  run departments-api --dearby.import.file="$FOLDER/kcue/departments-merged.xml" --dearby.import.universities-file="$UNIVERSITIES"
 else
-  skip departments "universities.xlsx · departments.xlsx 둘 다 필요"
+  skip departments-api "universities.xlsx와 대교협 학과정보(kcue) 둘 다 필요"
 fi
 run seed
 if [ "$NEIS_OK" = 1 ]; then
@@ -230,8 +234,10 @@ echo; echo "== 출처별 결과(넣은 · 고친 · 그대로 · 건너뜀 · �
 printf '%s\n' "${SUMMARY[@]}"
 echo; echo "== 종류별 조직 수 =="
 psql_q "select coalesce(kind, '(미정)') || coalesce(' · ' || school_unit, ''), count(*) from organizations group by kind, school_unit order by 1"
-echo; echo "== 예시: 학교 › 단과대학 · 대학원 › 학과 사슬 3개 =="
-psql_q "select s.name || ' › ' || c.name || ' › ' || d.name from organizations d join organizations c on c.id = d.parent_id join organizations s on s.id = c.parent_id where d.school_unit = 'DEPARTMENT' order by s.name, c.name, d.name limit 3"
+echo; echo "== 예시: 학교 › 단과대학 › 학과 사슬 3개 =="
+psql_q "select s.name || ' › ' || c.name || ' › ' || d.name from organizations d join organizations c on c.id = d.parent_id join organizations s on s.id = c.parent_id where d.school_unit = 'DEPARTMENT' and c.school_unit = 'COLLEGE' order by s.name, c.name, d.name limit 3"
+echo; echo "== 예시: 대학원 › 학과 3개 =="
+psql_q "select coalesce(s.name || ' › ', '') || g.name || ' › ' || d.name from organizations d join organizations g on g.id = d.parent_id left join organizations s on s.id = g.parent_id where d.school_unit = 'DEPARTMENT' and g.name like '%대학원' order by g.name, d.name limit 3"
 echo; echo "== 예시: 회사 5개와 그룹 연결 2개 =="
 psql_q "select name || coalesce(' (' || homepage_domain || ')', '') from organizations where kind = 'COMPANY' and not exists (select 1 from organizations x where x.parent_id = organizations.id) order by name limit 5"
 psql_q "select c.name || ' › 그룹 ' || g.name from organizations c join organizations g on g.id = c.parent_id where c.kind = 'COMPANY' order by g.name, c.name limit 2"
