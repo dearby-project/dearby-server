@@ -1,7 +1,7 @@
 -- 조직 지역 검색(fixabley/dearby-server#228, docs/api/organization.md "지역"). 검색어 q의 지역 낱말과 목록 조건 region이 보는 지역을
 -- 칸으로 둔다. 지역은 이름 · 종류 · 주소에서 계산하는 값이라(Regions.forSearch) 서버가 조직을 쓸 때마다 함께 쓰고, 기존 행은 다음
 -- 버전 44(Kotlin 마이그레이션 OrganizationRegionFill)가 같은 함수로 채운다. 규칙을 SQL로 다시 짜면 서버와 갈라질 수 있어 여기서는 칸만 더한다.
--- 더하기만 한다(옛 서버는 이 칸을 모른다). 제약 이름은 직접 적는다
+-- 더하기만 한다(옛 서버는 이 칸을 모른다). 제약 이름은 직접 적는다. 버전 44는 위 Kotlin 마이그레이션이 쓰므로 다음 SQL 파일은 V45부터다
 alter table organizations
     add column region_province varchar(10),  -- 시도 약칭(서울 · 충북 · 전남광주 …)
     add column region_city     varchar(200), -- 시군구(원본 주소의 낱말 그대로). 시도만 아는 곳과 세종은 null
