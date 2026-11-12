@@ -19,6 +19,8 @@ import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationAttributes
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
+import io.wid.dearby.domain.organization.Region
+import io.wid.dearby.domain.organization.Regions
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.user.User
@@ -74,6 +76,7 @@ class OrganizationService(
      * 이름 순 목록의 한 쪽(page는 0부터)과 전체 조직 수. 조건(종류 · 학교 갈래 · 최상위, #210)에 맞는 조직만 주고 전체 수도 걸러 센다.
      * query가 있으면 이름 검색(#176): 이름에 그 글자가 든 조직만(대소문자 무시) 이름이 그 글자로 시작하는 조직을 앞에 둔다.
      * 앞뒤 공백을 지우고 가운데 공백은 한 칸으로, 한글은 조합형으로 맞추며, 비면 검색하지 않는다. 띄어 쓴 검색어는 바로 위 상위 이름까지 본다(#212).
+     * 검색어에 지역 낱말이 있으면(#228) 그 지역에서 나머지 낱말이 이름에 맞는 조직도 이름이 맞는 조직 뒤에 준다(queryRegionsOf).
      * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때, query가 100자를 넘을 때
      */
     @Throws(InvalidInputException::class)
@@ -86,8 +89,23 @@ class OrganizationService(
         if (normalizedQuery != null && normalizedQuery.length > Organization.NAME_MAX_LENGTH) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: q")
         }
-        val normalized = filter.copy(query = normalizedQuery)
+        val normalized = filter.copy(query = normalizedQuery, queryRegions = normalizedQuery?.let(::queryRegionsOf))
         return page(organizationRepository.findPage(normalized, offset, size), organizationRepository.count(normalized))
+    }
+
+    // 검색어의 지역 낱말(#228): 낱말이 시도 표기면 그 시도, 시군구 이름이거나 시 · 군 · 구를 붙여 시군구 이름이 되면 그 이름을 가진
+    // 모든 지역이다(시군구는 저장한 지역에서 찾아 옛 이름 · 원본 그대로의 이름까지 따른다). 지역 낱말이 없으면 null(이름 검색만)
+    private fun queryRegionsOf(query: String): QueryRegions? {
+        val words = query.split(' ')
+        val cityNames = words.associateWith(Regions::cityCandidates)
+        val cities = organizationRepository.findRegionsOfCities(cityNames.values.flatten())
+        val terms = cityNames.mapValues { (word, names) ->
+            cities.filterTo(mutableSetOf()) { it.city in names } +
+                setOfNotNull(Regions.provinceOf(word)?.let { Region(it, null) })
+        }.filterValues { it.isNotEmpty() }
+        if (terms.isEmpty()) return null
+        val rest = words.filterNot(terms::containsKey).joinToString(" ").ifEmpty { null }
+        return QueryRegions(terms.values.toList(), rest)
     }
 
     /**

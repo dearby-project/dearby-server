@@ -7,6 +7,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_IDE
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_LOGO_FETCHES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.organization.OrganizationListFilter
+import io.wid.dearby.application.organization.QueryRegions
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -23,6 +24,8 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.Region
+import io.wid.dearby.domain.organization.Regions
 import io.wid.dearby.domain.organization.SchoolCategory
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
@@ -64,11 +67,9 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 단위(단과대학 · 대학원 · 학과)를 학교 · 회사 등 뒤에 둔다(학과가 수만 개라 목록 · 검색을 덮지 않게).
     // 이름이 같으면 바로 위 상위 조직의 이름 순(최상위 먼저), 그다음 id 순이다(#212: 대변인 69곳이 상위 가나다순으로 선다).
     // 바로 위 상위 하나만 잇는다(PARENT, 사슬 전체를 재귀로 이으면 약 200ms로 크게 느렸다). 색인 없이 확인 여부로 거른 행을 훑는다:
-    // 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
+    // 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다. 검색어의 지역 낱말로만 맞은 조직(#228)은 이름이 맞은 조직 뒤다
     override fun findPage(filter: OrganizationListFilter, offset: Long, limit: Int): List<Organization> {
-        val prefixFirst = filter.query?.let {
-            `when`(matches(it, prefix = true), inline(0)).otherwise(inline(1))
-        }
+        val searchFirst = filter.query?.let { searchRank(it, filter.queryRegions) }
         val subUnitLast = `when`(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS), inline(1)).otherwise(inline(0))
         return dslContext.select(ORGANIZATIONS.asterisk())
             .from(ORGANIZATIONS)
@@ -76,7 +77,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             .where(pageCondition(filter))
             .orderBy(
                 listOfNotNull(
-                    prefixFirst?.asc(),
+                    searchFirst?.asc(),
                     subUnitLast.asc(),
                     ORGANIZATIONS.NAME.asc(),
                     PARENT.NAME.asc().nullsFirst(),
@@ -96,6 +97,14 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
             .leftJoin(PARENT).on(PARENT.ID.eq(ORGANIZATIONS.PARENT_ID))
             .where(pageCondition(filter)),
     )
+
+    override fun findRegionsOfCities(cityNames: Collection<String>): Set<Region> {
+        if (cityNames.isEmpty()) return emptySet()
+        return dslContext.selectDistinct(ORGANIZATIONS.REGION_PROVINCE, ORGANIZATIONS.REGION_CITY)
+            .from(ORGANIZATIONS)
+            .where(ORGANIZATIONS.REGION_CITY.`in`(cityNames))
+            .fetchSet { (province, city) -> Region(province!!, city!!) } // 시군구가 있으면 시도도 있다(DB check)
+    }
 
     // 미확인 조직도 운영자가 상위 조직을 둘 수 있어(상위는 확인된 조직만) 하위 조직 목록에서 뺀다
     // 상위가 같아 이름이 같으면 id 순이다(쪽을 넘겨도 순서가 흔들리지 않는다). 이름 정렬은 열의 ICU 한국어 정렬을 따른다
@@ -297,7 +306,7 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     }
 
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
-    private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
+    private fun values(organization: Organization): Map<Field<*>, Any?> = searchRegionValues(organization) + mapOf(
         ORGANIZATIONS.NAME to organization.name,
         ORGANIZATIONS.PARENT_ID to organization.parentId,
         ORGANIZATIONS.LOGO_URL to organization.logoUrl,
@@ -321,6 +330,17 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ORGANIZATIONS.LATITUDE to organization.attributes.coordinates?.latitude,
         ORGANIZATIONS.LONGITUDE to organization.attributes.coordinates?.longitude,
     )
+
+    // 검색 지역(#228)은 쓸 때마다 이름 · 종류 · 주소에서 다시 계산한다
+    private fun searchRegionValues(organization: Organization): Map<Field<*>, Any?> {
+        val region = Regions.forSearch(
+            organization.name,
+            organization.attributes.kind == OrganizationKind.GOVERNMENT,
+            organization.attributes.address?.road,
+            organization.attributes.address?.lot,
+        )
+        return mapOf(ORGANIZATIONS.REGION_PROVINCE to region?.province, ORGANIZATIONS.REGION_CITY to region?.city)
+    }
 
     private fun <T> translated(organization: Organization, write: () -> T): T = try {
         write()
@@ -378,10 +398,39 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 목록 조건(#210)은 모두 and로 잇는다. 학교 갈래는 여럿이면 or다
     private fun pageCondition(filter: OrganizationListFilter): Condition = and(
         ORGANIZATIONS.VERIFIED.eq(filter.verified),
-        filter.query?.let { matches(it, prefix = false) } ?: noCondition(),
+        filter.query?.let { searchCondition(it, filter.queryRegions) } ?: noCondition(),
         if (filter.kinds.isEmpty()) noCondition() else ORGANIZATIONS.KIND.`in`(filter.kinds.map { it.name }),
         if (filter.schoolCategories.isEmpty()) noCondition() else or(filter.schoolCategories.map(::schoolCategoryOf)),
         if (filter.topLevel) ORGANIZATIONS.PARENT_ID.isNull else noCondition(),
+        filter.region?.let { inRegions(setOf(it)) } ?: noCondition(),
+    )
+
+    // 검색어(#228): 이름이 검색어에 맞거나, 지역 낱말마다 그 지역 가운데 하나에 있고 나머지 낱말이 이름에 맞는 조직(나머지가 없으면 지역만)
+    private fun searchCondition(query: String, regions: QueryRegions?): Condition {
+        val byName = matches(query, prefix = false)
+        if (regions == null) return byName
+        val inTerms = and(regions.terms.map(::inRegions))
+        return byName.or(regions.rest?.let { inTerms.and(matches(it, prefix = false)) } ?: inTerms)
+    }
+
+    // 검색의 앞뒤: 이름이 검색어로 시작 0, 이름에 검색어가 듦 1(#176), 지역 낱말로만 맞은 조직 2(#228)
+    private fun searchRank(query: String, regions: QueryRegions?): Field<Int> {
+        val prefixFirst = `when`(matches(query, prefix = true), inline(0))
+        if (regions == null) return prefixFirst.otherwise(inline(1))
+        return prefixFirst.`when`(matches(query, prefix = false), inline(1)).otherwise(inline(2))
+    }
+
+    // regions 가운데 하나에 있는 조직(시군구가 없으면 시도 전체). 지역 칸은 행의 뒤쪽이라 바로 견주면 훑는 모든 행을 끝까지 읽어
+    // 검색 쿼리마다 약 8ms 늘었다(2026-11-12 로컬). 색인(organizations_region_city_idx)으로 id를 먼저 모으고 그 안에 드는지만 본다
+    private fun inRegions(regions: Set<Region>): Condition = ORGANIZATIONS.ID.`in`(
+        select(REGIONAL.ID).from(REGIONAL).where(
+            or(
+                regions.map { region ->
+                    REGIONAL.REGION_PROVINCE.eq(region.province)
+                        .and(region.city?.let(REGIONAL.REGION_CITY::eq) ?: noCondition())
+                },
+            ),
+        ),
     )
 
     // 이름이 검색어와 맞는지(contains · startsWith). 띄어 쓴 검색어는 "바로 위 상위 이름 + 공백 + 이름"에도 맞춘다(#212: "행정안전부 대변인",
@@ -425,5 +474,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V37)
         const val HIERARCHY_LOCK = "organizations.parent_id"
         val PARENT = ORGANIZATIONS.`as`("parent") // 목록 · 검색이 잇는 바로 위 상위 조직(#212)
+        val REGIONAL = ORGANIZATIONS.`as`("regional") // 지역 조건이 id를 모으는 부분 질의(#228)
     }
 }

@@ -119,8 +119,8 @@ data class Address(val road: String?, val lot: String?) {
         }
     }
 
-    // 지역(#212): 도로명에서 읽고, 못 읽으면 지번에서 읽는다(Regions)
-    val region: String? get() = Regions.of(road) ?: Regions.of(lot)
+    // 응답의 지역(#212): 도로명에서 읽고, 못 읽으면 지번에서 읽는다(Regions)
+    val region: String? get() = Regions.of(road, lot)?.label
 
     companion object {
         const val MAX_LENGTH = 200
