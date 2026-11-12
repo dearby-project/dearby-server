@@ -307,6 +307,13 @@ object OrganizationSources {
             val parentCode = row.first(c.PARENT_CODE)?.takeIf { it != code && it != c.NO_PARENT }
             AgencyRow(code, name, row.first(c.FULL_NAME) ?: name, depth, parentCode, row)
         }
+        // 학교를 먼저 가져오지 않았으면 겹침을 거르지 못하므로 견준 학교 수를 남긴다
+        log.info(
+            "Agencies: {} source rows, compared with {} NEIS school codes and {} school names",
+            rows.size,
+            schoolCodes.size,
+            schoolNames.size,
+        )
         return AgencyExclusions.split(rows, candidates, schoolCodes, schoolNames)
     }
 
