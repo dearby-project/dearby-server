@@ -260,33 +260,124 @@ object OrganizationSources {
             val schoolCode = row.first(c.SCHOOL_CODE) ?: return@forEach
             val name = row.first(c.NAME) ?: return@forEach
             if (row.first(c.STATUS)?.contains("폐") == true) return@forEach
-            val school = OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, schoolCode)
-            val college = row.first(c.COLLEGE)?.takeIf { it != name }?.let { collegeName ->
-                unitIdentifier(schoolCode, "c", collegeName).also { id ->
-                    colleges.getOrPut(id) {
-                        ImportedOrganization(
-                            identifiers = listOf(id),
-                            name = collegeName,
-                            kind = OrganizationKind.SCHOOL,
-                            schoolUnit = if ("대학원" in collegeName) SchoolUnit.GRADUATE_SCHOOL else SchoolUnit.COLLEGE,
-                            parent = school,
-                        )
-                    }
-                }
-            }
+            val college = row.first(c.COLLEGE)?.takeIf { it != name }?.let { college(schoolCode, it, colleges) }
             val id = row.first(c.CODE)?.let { unitIdentifier(schoolCode, "d", it) }
                 ?: unitIdentifier(schoolCode, "d", listOfNotNull(row.first(c.COLLEGE), name).joinToString("/"))
-            departments.getOrPut(id) {
-                ImportedOrganization(
-                    identifiers = listOf(id),
-                    name = name,
-                    kind = OrganizationKind.SCHOOL,
-                    schoolUnit = SchoolUnit.DEPARTMENT,
-                    parent = college ?: school,
-                )
-            }
+            departments.getOrPut(id) { department(id, name, college ?: schoolIdentifier(schoolCode)) }
         }
         return colleges.values + departments.values
+    }
+
+    // 학과(대교협 대학별 학과정보 API, 학교마다 받은 응답). 응답에 학교코드가 없어 학교명으로 대학 파일(universities 출처와 같은 파일)의
+    // 살아 있는 행을 찾아 그 학교코드 아래 둔다(UniversityNames). 대학원도 대학 파일에 행이 따로 있어("연세대학교 교육대학원")
+    // 그 조직 아래 둔다. 대학원 조직은 만들지 않는다. 학교를 못 찾은 행(폐교한 대학원 등)은 넣지 않고 이름과 수를 로그에 남긴다.
+    // 학과 하나는 (학교, 학과명)이다: 주간 · 야간 · 학위가 다른 행을 묶고, 같은 이름이 여러 단과대학에 있으면(1학년 단과대학이 모집단위를 함께
+    // 싣는다) 입학정원 + 졸업자가 가장 많은 행의 단과대학 아래 둔다. 단과대학을 옮겨도 같은 조직이고 상위만 바뀐다.
+    // 폐과와 자리표시 이름(기타(소속학과없음) 등)은 넣지 않는다
+    fun departmentsApi(
+        rows: List<Map<String, String>>,
+        universities: List<Map<String, String>>,
+    ): List<ImportedOrganization> {
+        val c = ImportColumns.KcueDepartment
+        requireColumns("departments-api", rows, c.SCHOOL_NAME, c.NAME, c.STATUS)
+        requireColumns("universities-file", universities, ImportColumns.University.CODE, ImportColumns.University.NAME)
+        val colleges = linkedMapOf<OrganizationIdentifier, ImportedOrganization>()
+        val departments = departmentRows(rows, UniversityNames(universities)).mapNotNull { (key, row) ->
+            val (schoolCode, compact) = key
+            val name = row.first(c.NAME)!!
+            guarded(schoolCode) {
+                val college = row.first(c.COLLEGE)?.takeIf { it != c.NO_COLLEGE && it != name }
+                    ?.let { college(schoolCode, it, colleges) }
+                department(unitIdentifier(schoolCode, "d", compact), name, college ?: schoolIdentifier(schoolCode))
+            }
+        }
+        // 단과대학과 이름이 같은 학과(전공을 품은 학부, 예 글로벌엘리트학부)는 그 단과대학 조직이 맡는다. 같은 이름이 학교 아래 둘 생기지 않게 뺀다
+        val collegeNames = colleges.values.map { it.parent to compactName(it.name) }.toSet()
+        return colleges.values + departments.filter { (it.parent to compactName(it.name)) !in collegeNames }
+    }
+
+    // (학교코드, 띄어쓰기 · 문장부호를 뺀 학과명) → 그 학과를 대표하는 행(입학정원 + 졸업자가 가장 많은 행, 같으면 먼저 나온 행)
+    private fun departmentRows(
+        rows: List<Map<String, String>>,
+        schools: UniversityNames,
+    ): Map<Pair<String, String>, Map<String, String>> {
+        val c = ImportColumns.KcueDepartment
+        val unmatched = sortedMapOf<String, Int>()
+        val chosen = linkedMapOf<Pair<String, String>, Pair<Map<String, String>, Int>>()
+        rows.forEach { row ->
+            val schoolName = row.first(c.SCHOOL_NAME) ?: return@forEach
+            val name = row.first(c.NAME) ?: return@forEach
+            if (row.first(c.STATUS) == c.CLOSED || name in c.PLACEHOLDER_NAMES) return@forEach
+            val schoolCode = schools.find(schoolName, row.first(c.DISTRICT))
+            if (schoolCode == null) {
+                unmatched.merge(schoolName, 1, Int::plus)
+                return@forEach
+            }
+            val weight = listOf(c.ADMISSION_QUOTA, c.GRADUATES).sumOf { row.first(it)?.toIntOrNull() ?: 0 }
+            val key = schoolCode to compactName(name)
+            if (weight > (chosen[key]?.second ?: -1)) chosen[key] = row to weight
+        }
+        log.info(
+            "Import departments-api: {} departments, {} rows fell back to the main campus, skipped {} rows of unknown schools {}",
+            chosen.size,
+            schools.fallbacks,
+            unmatched.values.sum(),
+            unmatched,
+        )
+        return chosen.mapValues { it.value.first }
+    }
+
+    // 단과대학의 식별 번호(학교코드 · 이름으로 만든다. 대학알리미 XLSX 출처와 같은 꼴이라 두 출처가 같은 조직을 쓴다).
+    // 처음 나오면 colleges에 더한다. 이름에 "대학원"이 들어가면 대학원 단위다
+    private fun college(
+        schoolCode: String,
+        name: String,
+        colleges: MutableMap<OrganizationIdentifier, ImportedOrganization>,
+    ): OrganizationIdentifier = unitIdentifier(schoolCode, "c", name).also { id ->
+        colleges.getOrPut(id) {
+            ImportedOrganization(
+                identifiers = listOf(id),
+                name = name,
+                kind = OrganizationKind.SCHOOL,
+                schoolUnit = if ("대학원" in name) SchoolUnit.GRADUATE_SCHOOL else SchoolUnit.COLLEGE,
+                parent = schoolIdentifier(schoolCode),
+            )
+        }
+    }
+
+    private fun department(id: OrganizationIdentifier, name: String, parent: OrganizationIdentifier) =
+        ImportedOrganization(
+            identifiers = listOf(id),
+            name = name,
+            kind = OrganizationKind.SCHOOL,
+            schoolUnit = SchoolUnit.DEPARTMENT,
+            parent = parent,
+        )
+
+    private fun schoolIdentifier(schoolCode: String) =
+        OrganizationIdentifier.of(OrganizationIdentifierSource.MOE_SCHOOL_CODE, schoolCode)
+
+    // 대학 파일의 살아 있는(폐교 아닌) 행을 학교명(띄어쓰기 · 문장부호 무시)으로 찾는다. 같은 이름의 행이 여럿(캠퍼스: 강원대학교 춘천 · 삼척)이면
+    // 학과 소재 시군구가 도로명 · 지번 주소의 낱말에 있는 행 하나, 못 고르면 본교(본분교 "본교"), 그것도 없으면 처음 행(fallbacks로 센다)
+    private class UniversityNames(rows: List<Map<String, String>>) {
+        private val u = ImportColumns.University
+        private val byName = rows.filter { it.first(u.STATUS)?.contains("폐") != true && it.first(u.CODE) != null }
+            .groupBy { row -> row.first(u.NAME)?.let(::compactName) }
+        var fallbacks = 0
+            private set
+
+        fun find(name: String, district: String?): String? {
+            val candidates = byName[compactName(name)] ?: return null
+            val chosen = candidates.singleOrNull()
+                ?: district?.split(' ')?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() }?.let { words ->
+                    candidates.singleOrNull { row -> words.all { it in addressWords(row) } }
+                }
+                ?: (candidates.firstOrNull { it.first(u.BRANCH) == "본교" } ?: candidates.first()).also { fallbacks++ }
+            return chosen.first(u.CODE)
+        }
+
+        private fun addressWords(row: Map<String, String>) =
+            listOfNotNull(row.first(u.ROAD_ADDRESS), row.first(u.LOT_ADDRESS)).flatMap { it.split(' ') }.toSet()
     }
 
     // 학교 안 단위의 식별 번호: 학교코드:종류:이름의 SHA-256 앞 16자(이름은 한글이라 값 길이 · 형식을 맞추려고 줄인다)
