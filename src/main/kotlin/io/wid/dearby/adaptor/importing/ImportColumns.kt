@@ -84,6 +84,8 @@ object ImportColumns {
 
     // 행정표준코드 기관코드(data.go.kr 15077870, API StanOrgCd2 응답 JSON · XML): 응답 필드는 명세로 확인했다. 기관코드는 7자리,
     // 차수(gap_no)는 최상위가 1, 최상위의 상위기관코드는 0000000, 폐지구분(stop_selt)은 0 사용 · 1 폐지.
+    // 학교는 NEIS · 대학 출처로 따로 들어가므로 기관에서 뺀다. 평생교육기관은 학력인정 학교와 민간단체라 정부기관이 아니다.
+    // 기관코드가 7자리 숫자가 아닌 행(P147000 꼴 산하 법인)은 식별 번호 형식에 걸려 건너뛴다
     // 전체자료 파일(15092039)은 모든 행정표준코드를 묶은 TXT라 쓰지 않는다
     object Agency {
         val CODE = listOf("org_cd")
@@ -91,7 +93,9 @@ object ImportColumns {
         val DEPTH = listOf("gap_no")
         val PARENT_CODE = listOf("high_cd")
         val STATUS = listOf("stop_selt")
+        val TYPE = listOf("typebig_nm") // 기관 대분류. 학교 · 유치원 · 대학이 공립학교까지 기관으로 들어 있어 이 칸으로 가른다(2026-11-12 원본 확인)
         const val NO_PARENT = "0000000"
         const val CLOSED = "1"
+        val SCHOOL_TYPES = setOf("유치원", "초등학교", "중학교", "고등학교", "특수학교", "고등교육기관", "평생교육기관")
     }
 }
