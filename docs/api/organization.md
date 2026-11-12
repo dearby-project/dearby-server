@@ -215,9 +215,9 @@ API만 있고 화면은 뒤로 미뤘다.
 
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
-| GET /v1/organizations?page=&size=&q= | 없음 | 없음 | 200 `{items: [요약], totalCount}` |
+| GET /v1/organizations?page=&size=&q=&kind=&schoolCategory=&topLevel= | 없음 | 없음 | 200 `{items: [목록 항목], totalCount}` |
 | GET /v1/organizations/{id} | 없음 | 없음 | 200 조직 |
-| GET /v1/organizations/{id}/children?page=&size= | 없음 | 없음 | 200 `{items: [요약], totalCount}` |
+| GET /v1/organizations/{id}/children?page=&size= | 없음 | 없음 | 200 `{items: [목록 항목], totalCount}` |
 | POST /v1/organizations | ADMIN | 조직 본문 | 201 조직 |
 | PUT /v1/organizations/{id} | ADMIN 또는 `organization.edit`(#136) | 조직 본문 | 200 조직 |
 | DELETE /v1/organizations/{id} | ADMIN | 없음 | 204 |
@@ -252,6 +252,7 @@ API만 있고 화면은 뒤로 미뤘다.
 - `ancestors`는 상위 조직 사슬이다. 프로그램 응답의 `organization.ancestors`도 같은 사슬이다([프로그램 API](program.md), #97). 최상위가 맨 앞이고 마지막이 바로 위 상위 조직이며, 최상위 조직이면 빈 목록이다. ⑦의 경로 줄(삼성 › 삼성전자)은 `ancestors` 뒤에 이 조직을 붙인 순서이고, ⑥의 드롭다운(이 조직부터 위로)은 그 반대 순서다.
 - 하위 조직은 싣지 않는다. ⑦의 하위 조직 칸은 `GET /v1/organizations/{id}/children`으로 쪽을 나눠 받는다(2026-11-09 사용자 결정, #29).
 - 요약(목록과 하위 조직 목록의 `items`, `ancestors`)은 `id`·`name`·`logoUrl`·`brandColor`·`initial`에 썸네일 칸 `kind`·`homepageDomain`과 상위 이름 사슬 `ancestorNames`(#176)만 싣는다. `ancestorNames`는 최상위부터 바로 위 상위 조직까지의 이름이고(최상위면 빈 목록) 목록 · 검색에서 "서울대학교 › 공과대학 › 컴퓨터공학부"처럼 이름 앞에 붙여 그린다. 같은 이름의 학과가 여러 학교에 있어 이름만으로는 고를 수 없기 때문이다.
+- 목록 항목(목록과 하위 조직 목록의 `items`)은 요약에 `childCount`와 `isBusinessGroup`(#210)을 더한다. `childCount`는 확인된 바로 아래 하위 조직 수이고(0이 아니면 나무 화면에서 펼친다, 펼치면 `/{id}/children`), `isBusinessGroup`은 공정위 기업집단(식별 번호 `FTC_BUSINESS_GROUP_CODE`가 있는 조직)인지다(화면이 "그룹"을 붙인다). `ancestors`와 프로그램 · 프로필 응답의 요약에는 싣지 않는다(상위 사슬마다 세지 않게).
 - `kind`부터의 칸(#176)은 `verified` 뒤에 더했다. 비어 있으면 null이나 빈 목록이다. `identifiers`·`designations`는 조직 상세(조회 · 만들기 · 고치기 · 확인)에만 있고 요약 · 프로그램 응답에는 없다.
 - `verified`(#139)는 확인 여부이고 `ancestors` 뒤에 더했다. 공개 조회에서는 늘 `true`이고 `false`는 관리자만 본다(위 "미확인 조직").
 - `logoUrl`은 보여 줄 로고이고 `logoInherited`는 그것이 상위 조직의 로고인지다(위 "로고 이어 쓰기"). 예시의 삼성전자는 저장한 로고가 없어 삼성의 로고를 보여 준다.
@@ -263,6 +264,21 @@ API만 있고 화면은 뒤로 미뤘다.
 - `page`는 0부터(기본 0), `size`는 1~100(기본 20)이다. 범위 밖이거나 숫자가 아니면 400, 마지막 쪽을 넘긴 `page`는 빈 `items`다.
 - `totalCount`는 쪽과 관계없는 전체 조직 수다(확인된 조직만 센다).
 - `q`는 이름 검색이다(#176): 이름에 그 글자가 든 조직만 주고(대소문자 무시, `%`·`_`도 글자 그대로) 이름이 그 글자로 시작하는 조직을 앞에 두고, 그 안에서 위처럼 학교 안의 단위를 뒤에 둔 이름 순이다. 앞뒤 공백을 지우고 한글은 조합형으로 맞추며 비면 검색하지 않는다. 100자를 넘으면 400. `totalCount`도 맞는 조직만 센다. 공개 목록은 지금처럼 확인된 조직만이고 운영자는 `verified=false`와 함께 써 미확인 조직을 찾는다.
+- 갈래 조건(#210)은 모두 `q` · `verified`와 함께 쓰고 모두 맞아야 나온다. `totalCount`도 맞는 조직만 센다.
+  - `kind`: 종류(`SCHOOL` · `COMPANY` · `GOVERNMENT` · `CLUB`). 여럿은 쉼표로 잇거나 되풀이한다(`kind=SCHOOL,COMPANY`). 빼거나 빈 값이면 모두이고 모르는 값(소문자 포함)은 400. 종류를 모르는 조직(null)은 `kind`를 주면 나오지 않는다.
+  - `schoolCategory`: 학교 갈래. 여럿은 `kind`처럼 쓰고 주면 학교만 나온다. 대학교 갈래는 세부 종류 `UNIVERSITY`보다 넓어 이름을 `HIGHER_EDUCATION`으로 나눴다(아래 표).
+  - `topLevel`: `true`면 상위 조직이 없는 조직만. 회사는 기업집단과 그룹 밖 회사, 학교는 본체(단과대학 · 대학원 · 학과는 빠진다), 정부기관은 맨 위 기관이다. `false`나 빼면 모두다("최상위가 아닌 것"이 아니다).
+  - 운영자의 미확인 목록(`verified=false`)에도 같이 쓴다. 미확인 조직은 대개 종류를 몰라 `kind` · `schoolCategory`를 주면 빠지고, 하위 조직을 둘 수 없어 `childCount`는 0이다.
+
+| `schoolCategory` | 화면 | 학교 세부 `kind` |
+| --- | --- | --- |
+| `HIGHER_EDUCATION` | 대학교 | `UNIVERSITY` · `JUNIOR_COLLEGE` · `CYBER_UNIVERSITY` · `SCIENCE_TECH_INSTITUTE` · `GRADUATE_SCHOOL` · `MILITARY_POLICE_ACADEMY`, 그리고 학교 안의 단위(단과대학 · 대학원 · 학과. 세부 종류가 없고 대학에만 있다) |
+| `HIGH` | 고등학교 | `HIGH` |
+| `MIDDLE` | 중학교 | `MIDDLE` |
+| `ELEMENTARY` | 초등학교 | `ELEMENTARY` |
+| `OTHER` | 기타 | `SPECIAL` · `OTHER`, 그리고 세부 종류를 모르는 학교 본체 |
+
+- 나무 화면 예: 회사는 `kind=COMPANY&topLevel=true`로 기업집단과 그룹 밖 회사를 받고 `isBusinessGroup`이면 "그룹"을 붙이며, `childCount`가 있으면 `/{id}/children`으로 소속 회사를 연다. 대학교는 `schoolCategory=HIGHER_EDUCATION&topLevel=true`로 본체를 받고 같은 방법으로 대학원 · 단과대학을 연다. 검색은 `topLevel` 없이 `q`와 갈래를 함께 보내고 `ancestorNames`로 위치를 그린다.
 
 ### GET /v1/organizations/{id}
 
@@ -270,7 +286,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 ### GET /v1/organizations/{id}/children
 
-- 바로 아래 확인된 하위 조직만 준다. 그 아래는 그 하위 조직으로 다시 부른다.
+- 바로 아래 확인된 하위 조직만 준다. 그 아래는 그 하위 조직으로 다시 부른다. 항목은 목록과 같은 모양이다(`childCount` · `isBusinessGroup` 포함).
 - 정렬과 `page`·`size` 규칙(400 포함)은 목록과 같다. `totalCount`는 그 조직의 바로 아래 하위 조직 수다.
 - 없는 조직이나 미확인 조직이면 404, 하위 조직이 없으면 빈 `items`와 `totalCount` 0이다. `{id}`가 UUID 모양이 아니면 400이다.
 
@@ -294,7 +310,7 @@ API만 있고 화면은 뒤로 미뤘다.
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 형식이 틀린 값(`detail`에 칸 이름, #176의 칸: 모르는 종류 · 출처, 학교가 아닌데 학교 세부, 형식이 틀린 식별 번호 · 도메인 · 좌표, 같은 출처 · 같은 종류와 연도를 두 번, 100자를 넘는 `q`, `logoUrl`과 `logoUploadId`를 함께 보냄 포함), 읽을 수 없는 본문(필수 칸이 빠진 본문, UUID가 아닌 `logoUploadId` 포함), 없는 상위 조직, 미확인 조직을 상위로 고름, 자기 자신이나 하위 조직을 상위로 고름, 범위 밖 `page`·`size`, UUID가 아닌 `{id}`, 확인하기에 `verified: false`, 합치기: 확인된 원본 · 없는 대상 · 같은 조직 |
+| 400 | | 형식이 틀린 값(`detail`에 칸 이름, #176의 칸: 모르는 종류 · 출처, 학교가 아닌데 학교 세부, 형식이 틀린 식별 번호 · 도메인 · 좌표, 같은 출처 · 같은 종류와 연도를 두 번, 100자를 넘는 `q`, 모르는 `kind` · `schoolCategory`, `logoUrl`과 `logoUploadId`를 함께 보냄 포함), 읽을 수 없는 본문(필수 칸이 빠진 본문, UUID가 아닌 `logoUploadId` 포함), 없는 상위 조직, 미확인 조직을 상위로 고름, 자기 자신이나 하위 조직을 상위로 고름, 범위 밖 `page`·`size`, UUID가 아닌 `{id}`, 확인하기에 `verified: false`, 합치기: 확인된 원본 · 없는 대상 · 같은 조직 |
 | 400 | `UPLOAD_NOT_FOUND`·`UPLOAD_MISMATCH` | 로고 업로드를 붙이지 못함([업로드 API](uploads.md) "붙이기 실패"). 다른 관리자가 올린 업로드도 `UPLOAD_NOT_FOUND`다 |
 | 401 | | 쓰기와 `verified=false` 목록에 토큰이 없음·잘못됨·만료, 잘못되거나 만료된 Bearer(조회 포함) |
 | 403 | | ADMIN 역할이 없는 토큰으로 만들기 · 지우기 · 확인 · `verified=false` 목록, 고치기에 `organization.edit`이 없음, 관리자가 아닌데 상위 조직을 바꿈(#136), 관리자가 아닌데 종류 · 학교 세부 · 식별 번호 · 연도별 표시를 바꿈(#176) |
@@ -322,4 +338,5 @@ API만 있고 화면은 뒤로 미뤘다.
 - `organizations`의 자동 로고 칸(V39: `auto_icon_url` · `auto_icon_source_url` · `auto_wide_logo_url` · `auto_wide_logo_source_url` · `auto_logo_fetched_at` · `auto_logo_blocked`, 막았으면 두 로고가 비어 있어야 한다는 check)과 받기 기록 `organization_logo_fetches`(V39)는 위 "로고 자동 받기". 자동 로고 파일은 `public/organization-logos/auto/{조직 id}-{icon|wide}-{해시 8자}.{확장자}`이고, 지울 대기열이 지우기 전에 두 자동 칸도 본다.
 - `organization_identifiers`(조직 × 출처가 기본 키, 출처 × 값이 유일 키 `organization_identifiers_value_key`)와 `organization_designations`(조직 × 종류 × 연도가 기본 키)는 조직을 지우면 함께 지워진다. 출처 · 표시 종류 이름은 서버의 고정 목록이고 출처가 늘 때마다 마이그레이션을 더하지 않게 DB check를 두지 않았다. 고치기는 보낸 목록으로 지우고 다시 넣는다.
 - 이름 검색은 색인 없이 `ILIKE`로 확인된 조직을 훑는다. 가져오기 뒤 수만 행이면 충분하다고 보았고, 느려지면 `pg_trgm` 색인을 더한다(운영 DB에 확장을 켜는 일이라 그때 정한다).
+- 갈래 조건(#210)도 색인을 더하지 않았다. 2026-11-12 로컬에서 미리 보기 데이터(24,202곳)에 가짜 학과 1만 곳을 더한 34,202곳으로 재면 응답 가운데값이 무조건 목록 20ms · `q=대학` 31ms · `page=1000` 54ms(main과 같은 수준), `kind=COMPANY&topLevel=true` 9ms · `schoolCategory=HIGHER_EDUCATION` 17ms였다. `topLevel`은 `parent_id` 색인을 타고, 목록 항목의 하위 조직 수(쪽마다 `parent_id in (…)` 한 번, 100곳 1.2ms)와 기업집단 표시(식별 번호 기본 키, 0.2ms)도 쪽마다 쿼리 하나다.
 - 이어 쓴 로고는 저장하지 않고 읽을 때 정한다. 응답 하나에 나오는 조직들의 위쪽 조직을 재귀 CTE 한 번으로 읽고 `Organization.displayLogoUrl`이 고르므로(#35) 상위 조직이 로고를 바꾸면 바로 반영된다. 상세의 `ancestors`와 고치기의 순환 확인도 같은 방법으로 위쪽 조직을 읽는다.
