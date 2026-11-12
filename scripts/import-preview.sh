@@ -61,13 +61,13 @@ manual_files() {
   cat <<EOF
 손으로 받을 파일 셋(data.go.kr 로그인 후 "파일 내려받기"). 받은 파일 이름을 아래로 바꿔 $FOLDER 에 넣으세요.
   universities.xlsx      교육부_대학교 주소기반 좌표정보   https://www.data.go.kr/data/15138981/fileData.do
-  departments.xlsx       교육부_대학알리미_표준분류체계별 학과 정보(대교협 학과정보를 받으면 쓰지 않음)   https://www.data.go.kr/data/15119005/fileData.do
+  departments.xlsx       교육부_대학알리미_표준분류체계별 학과 정보(의학 계열 계산에만, 없어도 됨)   https://www.data.go.kr/data/15119005/fileData.do
   school-locations.csv   전국초중등학교위치표준데이터(CSV)   https://www.data.go.kr/data/15021148/standard.do
 EOF
 }
 echo
 for f in "$UNIVERSITIES" "$DEPARTMENTS" "$LOCATIONS"; do
-  if [ -f "$f" ]; then echo "있음: $(basename "$f")"; else echo "없음: $(basename "$f") (그 출처만 건너뜁니다)"; fi
+  if [ -f "$f" ]; then echo "있음: $(basename "$f")"; else echo "없음: $(basename "$f") (그 파일을 쓰는 단계만 건너뜁니다)"; fi
 done
 [ -f "$UNIVERSITIES" ] && [ -f "$DEPARTMENTS" ] && [ -f "$LOCATIONS" ] || { echo; manual_files; }
 
@@ -160,7 +160,7 @@ echo "빌드한 커밋: ${COMMIT:0:9} ($SOURCE_REF)"
   echo "빌드 실패. 로그: $FOLDER/logs/build.log" >&2; tail -20 "$FOLDER/logs/build.log" >&2; exit 1; }
 JAR="$SRC/build/libs/app.jar"
 
-# 6. 가져오기. 순서가 중요하다(PR #186): universities → departments-api(또는 departments), companies → business-groups
+# 6. 가져오기. 순서가 중요하다(PR #186): universities → departments-api, companies → business-groups
 mask() { sed -E 's/((key|KEY|serviceKey|ServiceKey|crtfc_key)=)[^&[:space:]"]+/\1***/g'; }
 run() { # 출처 이름, 인자… (키는 jar에 넘기지 않는다: 바깥 호출은 도우미가 한다)
   local source="$1"; shift
@@ -193,13 +193,10 @@ if [ -f "$UNIVERSITIES" ]; then
 else
   skip universities "universities.xlsx 없음"
 fi
-# 학과는 대교협 학과정보를 먼저 쓴다. 대학알리미 XLSX와 함께 돌리면 같은 학과가 둘 생긴다(학과 식별 번호를 만드는 이름이 다르다)
 if [ -f "$UNIVERSITIES" ] && [ "$KCUE_OK" = 1 ]; then
   run departments-api --dearby.import.file="$FOLDER/kcue/departments-merged.xml" --dearby.import.universities-file="$UNIVERSITIES"
-elif [ -f "$UNIVERSITIES" ] && [ -f "$DEPARTMENTS" ]; then
-  run departments --dearby.import.file="$DEPARTMENTS"
 else
-  skip departments "universities.xlsx와 대교협 학과정보(kcue) 또는 departments.xlsx가 필요"
+  skip departments-api "universities.xlsx와 대교협 학과정보(kcue) 둘 다 필요"
 fi
 run seed
 if [ "$NEIS_OK" = 1 ]; then

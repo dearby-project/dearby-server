@@ -22,15 +22,11 @@ object ImportColumns {
         const val GRADUATE_SCHOOL = "대학원" // 학교구분: 대학교의 대학원(대학원대학은 "대학원대학"). 2026-11-12 파일로 확인
     }
 
-    // 대학알리미 표준분류체계별 학과정보(data.go.kr 15119005, XLSX): 확인 필요(명세에 열 목록이 없다). 대계열 "의약"이면 의학 계열
+    // 대학알리미 표준분류체계별 학과정보(data.go.kr 15119005, XLSX): 확인 필요(명세에 열 목록이 없다). universities의 의학 계열 계산에만 쓴다
+    // (대계열 "의약"이면 의학 계열). 학과는 대교협 학과정보(KcueDepartment)로 넣는다(#214)
     object Department {
         val SCHOOL_CODE = listOf("학교코드", "학교 코드")
         val SCHOOL_NAME = listOf("학교명", "대학명")
-        val COLLEGE = listOf("단과대학명", "단과대학")
-        val CODE = listOf("학과코드", "학과 코드")
-        val NAME = listOf("학과명", "학부·과(전공)명", "학과(전공)명", "학과")
-        val STATUS = listOf("학과상태", "학과상태명", "학과 상태")
-        val DEGREE = listOf("학위과정", "학위과정명", "과정구분")
         val FIELD = listOf("대계열명", "대계열", "표준분류대계열", "대분류")
     }
 

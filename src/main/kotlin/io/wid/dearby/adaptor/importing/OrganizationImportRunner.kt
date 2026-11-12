@@ -23,7 +23,7 @@ import kotlin.system.exitProcess
 
 // 조직 가져오기 작업(#176, docs/api/organization.md "가져오기", README "조직 가져오기"). dearby.import.source가 있을 때만 켜지고
 // 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 임의 포트로 뜬다(--server.port=0, 웹 없이 띄우면 보안 설정이 뜨지 않는다).
-// 출처: universities · departments · departments-api · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
+// 출처: universities · departments-api · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
 // (file · affiliates-file은 쉼표로 여러 파일, API 응답을 쪽마다 저장한 것),
 // 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다
 @Component
@@ -58,8 +58,6 @@ class OrganizationImportRunner(
     private fun rows(): List<ImportedOrganization> = with(properties) {
         when (source) {
             "universities" -> OrganizationSources.universities(read(required(file)), departmentsFile?.let(::read))
-
-            "departments" -> OrganizationSources.departments(read(required(file)))
 
             "departments-api" -> OrganizationSources.departmentsApi(
                 read(required(file)),
