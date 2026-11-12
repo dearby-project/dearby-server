@@ -147,7 +147,7 @@
 
 | 그릴 것 | 순서 |
 | --- | --- |
-| 로고(⑤ 아바타, ⑬ 썸네일) | `logo.url`, 없으면 `organization.logoUrl`(조직이 상위 조직에서 이어 쓴 로고 포함), 없으면 바탕색에 `organization.initial` |
+| 로고(⑤ 아바타, ⑬ 썸네일) | `logo.url`, 없으면 조직 썸네일 순서([조직 API](organization.md) "썸네일": `organization.logoUrl`(상위 조직에서 이어 쓴 로고 포함) → `autoIconUrl` → 회사면 Brandfetch → 종류 아이콘), 없으면 바탕색에 `organization.initial` |
 | 바탕색 | `brandColor`, 없으면 `organization.brandColor`, 없으면 앱 기본색(청록 `#007F80`). 시안의 "로고 대표색"을 이 칸으로 읽었다(아래 "정한 것") |
 | ⑤ 배너 | `cover`, 없으면 바탕색만 |
 | ㉒ 대기열 카드 | `cover`가 있고 `min(cover.width, cover.height)`가 600 이상이면 커버 전면, 아니면 로고(위 순서)와 바탕색 |
