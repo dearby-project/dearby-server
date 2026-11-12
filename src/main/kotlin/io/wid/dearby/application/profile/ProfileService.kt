@@ -3,6 +3,7 @@ package io.wid.dearby.application.profile
 import io.wid.dearby.application.job.JobCategoryService
 import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.profile.required.ProfileRepository
+import io.wid.dearby.application.rank.RankCategoryService
 import io.wid.dearby.application.upload.AttachedFile
 import io.wid.dearby.application.upload.FileChange
 import io.wid.dearby.application.upload.UploadService
@@ -44,7 +45,8 @@ import java.time.ZoneOffset
 // 핸들을 바꾸면 옛 핸들은 바로 풀린다. 옛 핸들 기록은 두지 않는다(2026-11-09 사용자 결정).
 // 사진(#130)은 만들기·고치기가 UploadService.attachAndSave로 붙여 공개 키를 저장한다. 그래서 그 둘에는 @Transactional을 붙이지 않고
 // attachAndSave가 트랜잭션을 연다(사진 붙이기는 트랜잭션과 행 잠금 밖에서 한다).
-// 직업(#139)은 organization(현직업의 조직, 이름으로 더하는 미확인 조직)과 job(직무 분류)을 한 방향으로 부른다. 그쪽은 profile을 모른다.
+// 직업(#139)은 organization(현직업의 조직, 이름으로 더하는 미확인 조직)과 job(직무 분류), rank(현직업의 직급 분류, #227)를 한 방향으로
+// 부른다. 그쪽은 profile을 모른다.
 // 이름으로 더하는 미확인 조직은 저장 트랜잭션 안에서 만들어 저장이 실패하면 함께 되돌린다. 응답은 조직 사슬과 분류 이름을 붙인 ProfileView다
 @Service
 @Suppress("TooManyFunctions") // 공개 함수 하나가 프로필의 쓰임새 하나다(만들기·고치기·연결·공개 여부·연락처 인증 반영·찾기·파기)
@@ -53,6 +55,7 @@ class ProfileService(
     private val uploadService: UploadService,
     private val organizationService: OrganizationService,
     private val jobCategoryService: JobCategoryService,
+    private val rankCategoryService: RankCategoryService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -236,7 +239,7 @@ class ProfileService(
         log.info("Retention profiles: destroyed {} profiles", destroyed)
     }
 
-    // 보낸 직업 칸을 ProfileEdit에 넣는다(#139). 형식(조직 id·이름 가운데 하나)과 고른 분류·조직이 있는지를 먼저 본 뒤 이름으로 보낸
+    // 보낸 직업 칸을 ProfileEdit에 넣는다(#139). 형식(조직 id·이름 가운데 하나)과 고른 분류(직무 · 직급)·조직이 있는지를 먼저 본 뒤 이름으로 보낸
     // 조직을 찾거나 미확인 조직으로 만든다(저장 트랜잭션 안이라 뒤에서 실패하면 함께 되돌린다). 개수·겹침 같은 규칙은 Profile이 본다
     private fun resolveJobs(userId: UserId, profileEdit: ProfileEdit, jobInput: ProfileJobInput): ProfileEdit {
         val currentJobs = jobInput.currentJobs
@@ -244,6 +247,10 @@ class ProfileService(
         val categories = jobCategoryService.findPaths(categoryIds)
         if (!categories.keys.containsAll(categoryIds)) {
             throw InvalidInputException("직무 분류를 찾을 수 없습니다", "Job category not found in $categoryIds")
+        }
+        val rankIds = currentJobs.orEmpty().mapNotNull { it.rankCategoryId }
+        if (!rankCategoryService.findPaths(rankIds).keys.containsAll(rankIds)) {
+            throw InvalidInputException("직급 분류를 찾을 수 없습니다", "Rank category not found in $rankIds")
         }
         currentJobs.orEmpty().forEach {
             if ((it.organizationId == null) == (it.organizationName == null)) {
@@ -259,7 +266,7 @@ class ProfileService(
             currentJobs = currentJobs?.map {
                 val organizationId =
                     it.organizationId ?: organizationService.findOrAddUnverified(it.organizationName!!, userId)
-                CurrentJob(organizationId, it.jobCategoryId)
+                CurrentJob(organizationId, it.jobCategoryId, it.rankCategoryId)
             },
             desiredJobs = jobInput.desiredJobIds?.map { DesiredJobChoice(it, categories.getValue(it).ancestorIds) },
         )
@@ -267,14 +274,17 @@ class ProfileService(
 
     private fun view(profile: Profile) = ProfileView(profile, jobsView(profile.currentJobs, profile.desiredJobs))
 
-    // 현직업의 조직(상위 조직 사슬·확인 여부)과 고른 분류(조상 사슬)를 한 번씩 읽어 붙인다. 읽는 사이에 합치기로 조직이 사라지는 드문
+    // 현직업의 조직(상위 조직 사슬·확인 여부)과 고른 분류(직무 · 직급, 조상 사슬)를 한 번씩 읽어 붙인다. 읽는 사이에 합치기로 조직이 사라지는 드문
     // 경우에는 그 현직업을 빼고 그린다(다시 읽으면 합친 조직으로 보인다)
     private fun jobsView(currentJobs: List<CurrentJob>, desiredJobs: List<JobCategoryId>): ProfileJobsView {
         val organizations = organizationService.findDetails(currentJobs.map { it.organizationId })
         val categories = jobCategoryService.findPaths(currentJobs.mapNotNull { it.jobCategoryId } + desiredJobs)
+        val ranks = rankCategoryService.findPaths(currentJobs.mapNotNull { it.rankCategoryId })
         return ProfileJobsView(
             currentJobs = currentJobs.mapNotNull { job ->
-                organizations[job.organizationId]?.let { CurrentJobView(it, job.jobCategoryId?.let(categories::get)) }
+                organizations[job.organizationId]?.let {
+                    CurrentJobView(it, job.jobCategoryId?.let(categories::get), job.rankCategoryId?.let(ranks::get))
+                }
             },
             desiredJobs = desiredJobs.mapNotNull(categories::get),
         )

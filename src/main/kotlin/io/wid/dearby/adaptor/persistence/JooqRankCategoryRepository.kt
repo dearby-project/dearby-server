@@ -15,7 +15,8 @@ import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
 // 직급 분류(rank_categories, V41). 직무 분류 저장소(JooqJobCategoryRepository)와 같은 모양이다: 같은 한국어 이름(유일 색인)과
-// 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾸고, 이름은 jsonb {"ko", "en"}이다(영어가 없으면 키를 넣지 않는다)
+// 외래 키 위반은 제약 이름으로 가려 도메인 오류로 바꾸고, 이름은 jsonb {"ko", "en"}이다(영어가 없으면 키를 넣지 않는다).
+// 현직업(profile_current_jobs.rank_category_id, V42)이 이 표를 가리킨다. 그 외래 키 이름으로 고른 사람이 있는 지우기를 409로 가린다
 @Repository
 class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCategoryRepository {
 
@@ -82,6 +83,12 @@ class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCateg
                 InvalidInputException("부모 분류를 찾을 수 없습니다", "Parent rank category not found: $subject")
             }
 
+            CURRENT_JOB_KEY -> ConflictException(
+                "현직업으로 고른 사람이 있는 분류는 지울 수 없습니다",
+                "Rank category in use: $subject",
+                "RANK_CATEGORY_IN_USE",
+            )
+
             else -> e
         }
     }
@@ -116,6 +123,7 @@ class JooqRankCategoryRepository(private val dslContext: DSLContext) : RankCateg
         val KOREAN_COLLATION = DSL.collation(DSL.name("ko-KR-x-icu"))
         const val NAME_KEY = "rank_categories_parent_name_key"
         const val PARENT_KEY = "rank_categories_parent_id_fkey"
+        const val CURRENT_JOB_KEY = "profile_current_jobs_rank_category_id_fkey"
         const val HIERARCHY_LOCK = "rank_categories.parent_id"
     }
 }

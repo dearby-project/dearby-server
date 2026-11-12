@@ -2,6 +2,7 @@ package io.wid.dearby.domain.profile
 
 import io.wid.dearby.domain.job.JobCategoryId
 import io.wid.dearby.domain.organization.OrganizationId
+import io.wid.dearby.domain.rank.RankCategoryId
 
 // 프로필의 직업(#139, docs/api/profile.md "직업"): 지금 상태, 현직업, 희망 직무. 자유 글 직업(job)을 대신한다.
 // 공개 여부는 셋을 묶어 jobPublic 하나로 정한다
@@ -15,8 +16,14 @@ enum class EmploymentStatus {
 }
 
 // 현직업 하나: 조직 › 조직별 직업 › 현직업. 조직과 직무 분류(어느 깊이든 하나)의 짝이고 학생처럼 직무가 없는 소속은 jobCategoryId가 null.
-// 조직별 직업(organization_jobs) 행은 저장소가 저장할 때 없으면 만든다
-data class CurrentJob(val organizationId: OrganizationId, val jobCategoryId: JobCategoryId?)
+// 조직별 직업(organization_jobs) 행은 저장소가 저장할 때 없으면 만든다.
+// rankCategoryId는 고른 직급 분류(어느 깊이든 하나, #227)이고 비울 수 있다. 짝이 아니라 사람의 현직업 행에 붙는다(같은 조직 · 직무라도
+// 사람마다 직급이 다르다). 같은 현직업인지는 조직 · 직무로만 가른다(Profile.init)
+data class CurrentJob(
+    val organizationId: OrganizationId,
+    val jobCategoryId: JobCategoryId?,
+    val rankCategoryId: RankCategoryId?,
+)
 
 // 희망 직무로 고른 분류와 그 조상들(application이 직무 분류에서 찾아 넘긴다). Profile.edit가 조상과 자손을 함께 고른 것을 정리할 때만 쓴다
 data class DesiredJobChoice(val jobCategoryId: JobCategoryId, val ancestorIds: Set<JobCategoryId>)

@@ -49,7 +49,9 @@ data class Profile(
             throw InvalidInputException("소개는 ${BIO_MAX_LINES}줄까지 쓸 수 있습니다")
         }
         if (currentJobs.size > CURRENT_JOBS_MAX) throw InvalidInputException("현직업은 ${CURRENT_JOBS_MAX}개까지 넣을 수 있습니다")
-        if (currentJobs.distinct().size != currentJobs.size) throw InvalidInputException("같은 현직업이 두 번 들어 있습니다")
+        if (currentJobs.distinctBy { it.organizationId to it.jobCategoryId }.size != currentJobs.size) {
+            throw InvalidInputException("같은 현직업이 두 번 들어 있습니다")
+        }
         if (employmentStatus == EmploymentStatus.UNEMPLOYED && currentJobs.isNotEmpty()) {
             throw InvalidInputException("무직이면 현직업을 넣을 수 없습니다")
         }
