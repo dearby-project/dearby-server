@@ -25,6 +25,8 @@ import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
+import io.wid.dearby.domain.activity.Repeat
+import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
@@ -52,6 +54,7 @@ import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
+import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -475,6 +478,22 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITY_SCHEDULES.TO_DATE to schedule.to?.date,
         ACTIVITY_SCHEDULES.TO_TIME to schedule.to?.time,
         ACTIVITY_SCHEDULES.DATE_LABEL to schedule.dateLabel,
+        ACTIVITY_SCHEDULES.PLACE_NAME to schedule.place?.name,
+        ACTIVITY_SCHEDULES.PLACE_ADDRESS to schedule.place?.address,
+        ACTIVITY_SCHEDULES.PLACE_SHORT to schedule.place?.short,
+        ACTIVITY_SCHEDULES.PLACE_LAT to schedule.place?.lat,
+        ACTIVITY_SCHEDULES.PLACE_LNG to schedule.place?.lng,
+        ACTIVITY_SCHEDULES.ONLINE_URL to schedule.onlineUrl,
+        ACTIVITY_SCHEDULES.REPEAT_FREQUENCY to schedule.repeat?.frequency?.name,
+        ACTIVITY_SCHEDULES.REPEAT_INTERVAL to schedule.repeat?.interval,
+        ACTIVITY_SCHEDULES.REPEAT_WEEKDAYS to schedule.repeat?.weekdays.orEmpty().map { it.name }.toTypedArray(),
+        ACTIVITY_SCHEDULES.REPEAT_MONTH_DAY to schedule.repeat?.monthDay,
+        ACTIVITY_SCHEDULES.REPEAT_NTH to schedule.repeat?.nth,
+        ACTIVITY_SCHEDULES.REPEAT_NTH_WEEKDAY to schedule.repeat?.nthWeekday?.name,
+        ACTIVITY_SCHEDULES.REPEAT_MONTH to schedule.repeat?.month,
+        ACTIVITY_SCHEDULES.REPEAT_UNTIL to schedule.repeat?.until,
+        ACTIVITY_SCHEDULES.REPEAT_COUNT to schedule.repeat?.count,
+        ACTIVITY_SCHEDULES.SKIP_DATES to schedule.repeat?.skipDates.orEmpty().toTypedArray(),
     )
 
     // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 다섯 칸, 활동 기간은 네 칸이 모두 null)
@@ -560,6 +579,22 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         to = toDate?.let { Moment(it, toTime) },
         dateLabel = dateLabel,
         statusOptions = statusOptions,
+        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
+        onlineUrl = onlineUrl,
+        repeat = repeatFrequency?.let {
+            Repeat(
+                frequency = RepeatFrequency.valueOf(it),
+                interval = repeatInterval!!,
+                weekdays = repeatWeekdays!!.map { day -> DayOfWeek.valueOf(day!!) },
+                monthDay = repeatMonthDay,
+                nth = repeatNth,
+                nthWeekday = repeatNthWeekday?.let(DayOfWeek::valueOf),
+                month = repeatMonth,
+                until = repeatUntil,
+                count = repeatCount,
+                skipDates = skipDates!!.filterNotNull(),
+            )
+        },
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(

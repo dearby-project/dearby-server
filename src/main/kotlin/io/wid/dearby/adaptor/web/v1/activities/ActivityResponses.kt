@@ -13,6 +13,8 @@ import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
+import io.wid.dearby.domain.activity.Repeat
+import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
@@ -22,8 +24,10 @@ import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackSchedule
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -194,8 +198,18 @@ data class ScheduleResponse(
     val to: MomentResponse?,
     val dateLabel: String?,
     val statusOptions: List<StatusOptionResponse>,
+    val place: Place?,
+    val onlineUrl: String?,
+    val repeat: RepeatResponse?,
+    val occurrences: List<OccurrenceResponse>?,
 ) {
     companion object {
+        // 펼친 회차: 오늘(서울)까지 끝나지 않았고 오늘부터 OCCURRENCE_DAYS일 안에 시작하는 회차, OCCURRENCE_LIMIT개까지.
+        // 그보다 먼 회차와 지난 회차는 화면이 repeat로 펼친다(docs/api/activity.md "펼친 회차")
+        private const val OCCURRENCE_DAYS = 92L
+        private const val OCCURRENCE_LIMIT = 100
+        private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
         fun from(schedule: Schedule) = with(schedule) {
             ScheduleResponse(
                 id = id,
@@ -205,10 +219,58 @@ data class ScheduleResponse(
                 to = to?.let(MomentResponse::from),
                 dateLabel = dateLabel,
                 statusOptions = statusOptions.map { StatusOptionResponse(it.id, it.kind, it.label) },
+                place = place,
+                onlineUrl = onlineUrl,
+                repeat = repeat?.let(RepeatResponse::from),
+                occurrences = repeat?.let {
+                    val today = LocalDate.now(SEOUL)
+                    occurrences(today)
+                        .takeWhile { it.from.date < today.plusDays(OCCURRENCE_DAYS) }
+                        .take(OCCURRENCE_LIMIT)
+                        .map { OccurrenceResponse(MomentResponse.from(it.from), it.to?.let(MomentResponse::from)) }
+                        .toList()
+                },
             )
         }
     }
 }
+
+// 반복 규칙. 요청과 같은 모양이고 비운 칸은 null·빈 목록이다(시작 날짜를 따른다)
+data class RepeatResponse(
+    val frequency: RepeatFrequency,
+    val interval: Int,
+    val weekdays: List<DayOfWeek>,
+    val monthly: RepeatMonthlyResponse?,
+    val month: Int?,
+    val until: LocalDate?,
+    val count: Int?,
+    val skipDates: List<LocalDate>,
+) {
+    companion object {
+        fun from(repeat: Repeat) = with(repeat) {
+            RepeatResponse(
+                frequency = frequency,
+                interval = interval,
+                weekdays = weekdays,
+                monthly = when {
+                    monthDay != null -> RepeatMonthlyResponse(monthDay, null, null)
+                    nth != null -> RepeatMonthlyResponse(null, nth, nthWeekday)
+                    else -> null
+                },
+                month = month,
+                until = until,
+                count = count,
+                skipDates = skipDates,
+            )
+        }
+    }
+}
+
+// 매월·매년의 날: day나 nth·weekday 가운데 한쪽만 값이 있다
+data class RepeatMonthlyResponse(val day: Int?, val nth: Int?, val weekday: DayOfWeek?)
+
+// 펼친 회차 하나. to는 일정에 끝이 있을 때만 있다
+data class OccurrenceResponse(val from: MomentResponse, val to: MomentResponse?)
 
 // 상태 선택지 하나. id는 활동을 고쳐도 그대로다
 data class StatusOptionResponse(val id: UUID, val kind: StatusKind, val label: String)

@@ -1,11 +1,18 @@
 package io.wid.dearby.domain.activity
 
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
+
 // 활동의 일정 하나(시안 ③·④의 일정 카드의 한 줄). 선발 과정(SELECTION)이나 활동 일정(ACTIVITY)에 속한다.
 // 날짜가 정해졌으면 from(끝이 있으면 to까지), 정해지지 않았으면 글자 날짜 dateLabel("12월 중") 가운데 하나만 둔다
 // (시안: 날짜 없이 dateLabel만 있는 일정은 날짜 미정 목록에 둔다). 끝이 있으면 시작과 끝의 시각은 둘 다 있거나 둘 다 없다
 // (하루 종일이거나 시각이 있는 일정: 달력에 놓을 수 있는 두 가지뿐이다).
 // statusOptions는 선발 단계에서 사용자가 남길 수 있는 결과의 선택지다. 선발 과정의 일정에만 둘 수 있고
 // PASSED·FAILED 종류는 하나씩까지다(시안 ㉖: 통과 버튼은 그 단계의 PASSED 종류 상태로 기록한다).
+// place는 오프라인 장소(활동의 장소와 같은 모양), onlineUrl은 온라인 모임 링크(활동의 링크와 같은 https 규칙)다. 둘 다 있어도 된다(함께 진행).
+// repeat는 반복 규칙이다(없으면 한 번). 날짜가 정해진 활동 일정에만 두고 시작 날짜가 첫 회차다. 선발 과정의 일정은 하나가 단계
+// 하나라(첫 회차가 끝나면 단계가 지난다) 반복하지 않는다.
 // id는 활동을 고쳐도 그대로다. 불변이고 규칙은 init이 보므로 copy로도 어길 수 없다(#35)
 data class Schedule(
     val id: ScheduleId,
@@ -15,6 +22,9 @@ data class Schedule(
     val to: Moment?,
     val dateLabel: String?,
     val statusOptions: List<StatusOption>,
+    val place: Place?,
+    val onlineUrl: String?,
+    val repeat: Repeat?,
 ) {
     init {
         requireValid(isOneLine(title, TITLE_MAX_LENGTH), "schedules.title")
@@ -28,9 +38,72 @@ data class Schedule(
                 SINGLE_KINDS.all { kind -> statusOptions.count { it.kind == kind } <= 1 },
             "schedules.statusOptions",
         )
+        requireValid(onlineUrl == null || Activity.isUrl(onlineUrl), "schedules.onlineUrl")
+        if (repeat != null) {
+            requireValid(phase == SchedulePhase.ACTIVITY, "schedules.repeat, schedules.phase")
+            requireValid(from != null && repeat.matches(from.date), "schedules.repeat")
+            requireValid(repeat.until == null || from == null || repeat.until >= from.date, "schedules.repeat.until")
+            requireValid(
+                from == null || repeat.skipDates.all { it >= from.date && it.year <= Moment.MAX_YEAR },
+                "schedules.repeat.skipDates",
+            )
+            // 매년의 날을 정했으면 달도 적는다(RRULE의 YEARLY에서 BYMONTH가 없으면 BYMONTHDAY·BYDAY가 모든 달·해 전체로 풀린다)
+            requireValid(
+                repeat.frequency != RepeatFrequency.YEARLY || !repeat.hasDay || repeat.month != null,
+                "schedules.repeat.month",
+            )
+        }
     }
 
+    // 회차를 이른 순서로(건너뛸 날은 뺀다): 날짜만 옮기고 시각과 길이(from에서 to까지 며칠)는 첫 회차 그대로다.
+    // 끝(to가 없으면 시작)의 날짜가 notBefore 이후인 회차만, 곧 그날 끝나지 않은 회차부터 낸다. 반복이 없으면 일정 하나다
+    fun occurrences(notBefore: LocalDate): Sequence<Occurrence> =
+        startDates(notBefore.minusDays(days())).filter { !it.plusDays(days()).isBefore(notBefore) }.map(::occurrenceOn)
+
+    // 마지막 회차(건너뛸 날은 뺀다). 끝없는 반복이면 null이다. 반복이 없으면 일정 그대로, 회차가 모두 빠졌으면 null이다
+    private fun lastOccurrence(): Occurrence? {
+        val start = from ?: return null
+        val rule = repeat ?: return Occurrence(start, to)
+        if (rule.until == null && rule.count == null) return null
+        // until이면 그 앞 주기부터만 펼친다. 거기 회차가 모두 건너뛸 날이면 처음부터 다시 본다
+        return sequenceOf(rule.until ?: start.date, start.date)
+            .firstNotNullOfOrNull { startDates(it).lastOrNull() }
+            ?.let(::occurrenceOn)
+    }
+
+    // 회차의 시작 날짜(건너뛸 날은 뺀다). 끝 날짜가 9999년을 넘는 회차부터는 내지 않는다(Moment의 연도 범위)
+    private fun startDates(notBefore: LocalDate): Sequence<LocalDate> {
+        val start = from?.date ?: return emptySequence()
+        val dates = repeat?.let { rule -> rule.dates(start, notBefore).filter { it !in rule.skipDates } }
+            ?: sequenceOf(start)
+        return dates.takeWhile { it.plusDays(days()).year <= Moment.MAX_YEAR }
+    }
+
+    // 시작에서 끝까지 며칠(끝이 없으면 0)
+    private fun days(): Long = to?.let { ChronoUnit.DAYS.between(from!!.date, it.date) } ?: 0
+
+    // 시작 날짜가 date인 회차: 시각과 길이는 첫 회차 그대로다
+    private fun occurrenceOn(date: LocalDate) =
+        Occurrence(Moment(date, from!!.time), to?.let { Moment(date.plusDays(days()), it.time) })
+
     companion object {
+        // 직접 개설 활동의 활동 기간(#118, docs/api/activity.md "활동 기간 자동 계산"): 날짜가 있는 활동 일정의 가장 이른 회차의 시작부터
+        // 가장 늦은 회차의 끝(끝이 없으면 시작)까지. 끝없는 반복이 있으면 끝은 null이다. 그런 일정이 없으면 기간도 없다.
+        // 견줄 때 시각을 모르면 시작은 그날 00:00, 끝은 그날 23:59로 본다(모집 상태와 같다)
+        fun periodOf(schedules: List<Schedule>): MomentRange {
+            val dated = schedules.filter { it.phase == SchedulePhase.ACTIVITY && it.from != null }
+            val from = dated.mapNotNull { it.occurrences(it.from!!.date).firstOrNull()?.from }
+                .minByOrNull { it.date.atTime(it.time ?: LocalTime.MIN) }
+            val endless = dated.any { it.repeat != null && it.repeat.until == null && it.repeat.count == null }
+            val to = if (endless) {
+                null
+            } else {
+                dated.mapNotNull { schedule -> schedule.lastOccurrence()?.let { it.to ?: it.from } }
+                    .maxByOrNull { it.date.atTime(it.time ?: LocalTime.MAX) }
+            }
+            return MomentRange(from, to)
+        }
+
         // 요청 DTO의 형식 검사도 이 값을 쓴다(인가보다 먼저 400)
         const val TITLE_MAX_LENGTH = 100 // activity_schedules.title
         const val DATE_LABEL_MAX_LENGTH = 30 // activity_schedules.date_label
@@ -49,6 +122,9 @@ data class Schedule(
             to: Moment?,
             dateLabel: String?,
             statusOptions: List<StatusOption>,
+            place: Place?,
+            onlineUrl: String?,
+            repeat: Repeat?,
         ) = Schedule(
             id = id,
             phase = phase,
@@ -57,9 +133,22 @@ data class Schedule(
             to = to,
             dateLabel = dateLabel?.let(::cleaned)?.ifEmpty { null },
             statusOptions = statusOptions,
+            place = place,
+            onlineUrl = onlineUrl,
+            // 매년의 날만 정했으면 달은 시작 날짜의 달로 적는다(위 init)
+            repeat = repeat?.let {
+                if (it.frequency == RepeatFrequency.YEARLY && it.month == null && it.hasDay) {
+                    it.copy(month = from?.date?.monthValue)
+                } else {
+                    it
+                }
+            },
         )
     }
 }
+
+// 반복 일정의 회차 하나(응답의 occurrences, 내 활동의 다음 일정). to는 일정에 끝이 있을 때만 있다
+data class Occurrence(val from: Moment, val to: Moment?)
 
 // 일정이 속한 묶음(시안 ③·④ 일정 카드의 두 노드). DB(activity_schedules.phase)·JSON에 이름 그대로 쓴다
 enum class SchedulePhase {

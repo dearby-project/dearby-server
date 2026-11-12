@@ -4,6 +4,7 @@ import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
+import io.wid.dearby.domain.activity.Repeat
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StatusKind
@@ -42,6 +43,9 @@ data class ScheduleDraft(
     val to: Moment?,
     val dateLabel: String?,
     val statusOptions: List<StatusOptionDraft>,
+    val place: Place?,
+    val onlineUrl: String?,
+    val repeat: Repeat?,
 )
 
 // 상태 선택지 하나. id가 있으면 그 일정의 그 선택지를 고치는 것이고 없으면 새 선택지다
