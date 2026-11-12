@@ -12,7 +12,8 @@ import java.util.UUID
 // 서버가 조직을 쓸 때와 같은 함수라 규칙이 갈라지지 않는다. jOOQ 코드 생성은 SQL 마이그레이션만 돌리므로 칸은 SQL(V43)이 더하고
 // 채우기만 여기서 한다. Spring Boot가 JavaMigration 빈을 Flyway에 넘긴다(그래서 클래스 이름이 버전 규칙을 따르지 않아도 된다).
 // 원본 값(이름 · 종류 · 도로명 · 지번)으로 계산하고 도메인 객체를 만들지 않아 검증 오류로 멈추지 않으며, 값이 다른 행만 고쳐 다시 돌려도 같은 결과다.
-// 생성된 jOOQ 표 대신 SQL 글로 읽고 쓴다(뒤의 스키마가 바뀌어도 이 버전이 그대로 돌게)
+// 생성된 jOOQ 표 대신 SQL 글로 읽고 쓴다(뒤의 스키마가 바뀌어도 이 버전이 그대로 돌게).
+// SQL 마이그레이션 파일처럼 지우지 않는다: 지우면 적용된 버전 44를 찾지 못해 Flyway 검증이 기동을 막는다
 @Component
 class OrganizationRegionFill : JavaMigration {
 
