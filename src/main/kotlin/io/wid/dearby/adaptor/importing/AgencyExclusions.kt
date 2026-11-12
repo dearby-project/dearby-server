@@ -31,7 +31,6 @@ object AgencyExclusions {
     private data class Kept(val depth: Int) : Outcome
     private data class Position(val linkedTo: String?, val depth: Int) : Outcome
     private data class Excluded(val depth: Int) : Outcome
-    private data object Beyond : Outcome
 
     // rows는 원본 전체(기관장 행을 찾는다), candidates는 폐지 · 학교로 거른 행(모든 차수)이다. schoolCodes는 이미 들어간 학교의 NEIS 학교코드,
     // schoolNames는 가져온 확인된 학교 본체 이름(DB에서 읽는다. 그래서 정부기관은 universities · schools 뒤에 가져온다)
@@ -50,15 +49,12 @@ object AgencyExclusions {
         val kept = mutableListOf<AgencyRow>()
         val excluded = mutableListOf<Pair<AgencyRow, Reason>>()
         candidates.sortedBy { it.depth }.forEach { row ->
-            // 위 기관이 폐지 · 학교로 빠졌으면(위 기관 차수가 같거나 더 깊게 적힌 행도) 지금까지처럼 넣지 않는다(정리 대상도 아니다).
+            // 위 기관이 폐지 · 학교 · 차수로 빠졌으면(위 기관 차수가 같거나 더 깊게 적힌 행도) 지금까지처럼 넣지 않는다(정리 대상도 아니다).
             // 최상위 직위 아래도 올려 이을 곳이 없어 넣지 않는다(2026-11-12 원본에는 없다)
             val above = row.parentCode?.let { outcomes[it] ?: return@forEach }
             if (above is Position && above.linkedTo == null) return@forEach
             val depth = depthUnder(above)
-            if (depth > maxDepth) {
-                outcomes[row.code] = Beyond
-                return@forEach
-            }
+            if (depth > maxDepth) return@forEach
             val reason = reasonOf(row, above, institutions, schoolCodes, schoolNames)
             val linkedTo = if (above is Position) above.linkedTo else row.parentCode
             outcomes[row.code] = when (reason) {
@@ -77,7 +73,6 @@ object AgencyExclusions {
         is Position -> above.depth
         is Kept -> above.depth + 1
         is Excluded -> above.depth + 1
-        Beyond -> Int.MAX_VALUE
     }
 
     private fun reasonOf(
@@ -109,9 +104,9 @@ object AgencyExclusions {
             POSITION_NAME.containsMatchIn(row.name)
     }
 
-    // 1790634 2022 대통령직인수위원회 · 1813265 제20대대통령취임행사위원회(활동이 끝났는데 원본에 사용으로 남았다. 아래도 함께 빠진다),
-    // 1282003 공소청 검사(단위가 아니라 직렬 이름)
-    private val EXCLUDED_CODES = setOf("1790634", "1813265", "1282003")
+    // 1790634 2022 대통령직인수위원회 · 1813265 제20대대통령취임행사위원회 · 9300314 세종특별자치시교육감직인수위원회(2022, 교육감 아래에서
+    // 올려 이으면 새로 들어온다)는 활동이 끝났는데 원본에 사용으로 남았다(아래도 함께 빠진다). 1282003 공소청 검사는 단위가 아니라 직렬 이름이다
+    private val EXCLUDED_CODES = setOf("1790634", "1813265", "9300314", "1282003")
     private const val HEAD = "기관장"
     private val POSITION_MIDDLE_TYPES = setOf(HEAD, "위원")
     private const val DEPUTY_HEAD = "부기관장"

@@ -140,7 +140,7 @@ data class PruneTarget(
 )
 
 // 정리 결과. byReason은 이유별로 지운 수(미리 보기면 지울 수), moved는 직위 아래에서 상위로 옮긴(옮길) 하위 수, skipped는 참조가 있거나
-// 사람이 고쳤거나 가져오기가 만든 정부기관이 아니라 건너뛴 수, missing은 원본에서 빠지지만 DB에 없는 수(직위 아래 직위 등 원래 넣지 않던 행)
+// 사람이 고쳤거나 가져오기가 만든 정부기관이 아니라 건너뛴 수, missing은 원본에서 빠지지만 DB에 없는 수(직위 아래 직위 등 원래 넣지 않던 행과 이미 지운 행)
 data class PruneResult(
     val byReason: MutableMap<String, Int> = sortedMapOf(),
     var moved: Int = 0,
