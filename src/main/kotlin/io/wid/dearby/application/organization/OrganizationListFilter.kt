@@ -7,9 +7,9 @@ import io.wid.dearby.domain.organization.SchoolCategory
 // kinds는 종류(비면 모두), schoolCategories는 학교 갈래(#210, 비면 모두이고 주면 학교만), topLevel은 상위 조직이 없는 조직만이다.
 // 조건은 모두 함께 맞아야 한다
 data class OrganizationListFilter(
-    val verified: Boolean = true,
-    val query: String? = null,
-    val kinds: Set<OrganizationKind> = emptySet(),
-    val schoolCategories: Set<SchoolCategory> = emptySet(),
-    val topLevel: Boolean = false,
+    val verified: Boolean,
+    val query: String?,
+    val kinds: Set<OrganizationKind>,
+    val schoolCategories: Set<SchoolCategory>,
+    val topLevel: Boolean,
 )

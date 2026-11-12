@@ -17,7 +17,7 @@ object OrganizationSources {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    // 대학: 교육부 좌표 파일 한 행이 학교 하나. 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면 첫 행만 쓴다.
+    // 대학: 교육부 좌표 파일 한 행이 학교 하나. 학교상태가 폐교 · 폐지면 넣지 않는다. 같은 학교코드가 다시 나오면 첫 행만 쓴다(본체 찾기도).
     // 학교구분이 "대학원"인 행(대학교의 일반 · 전문 · 특수대학원)은 그 대학교 본체의 하위 단위(대학원)로 둔다(#210). 이름 "<본체 이름> <대학원 이름>"의
     // 앞을 같은 파일의 본체(UniversityBodies)에서 찾아 상위로 잇고 이름은 대학원 이름만 쓴다(목록이 ancestorNames로 "부산대학교 › 간호과학대학원"을
     // 그린다). 본체를 못 찾은 대학원 행은 본체로 두고 세부 종류는 대학원대학과 같은 GRADUATE_SCHOOL이다(수를 로그에 남긴다).
@@ -27,23 +27,18 @@ object OrganizationSources {
         departments: List<Map<String, String>>?,
     ): List<ImportedOrganization> {
         val c = ImportColumns.University
-        requireColumns("universities", rows, c.CODE, c.NAME, c.TYPE)
+        requireColumns("universities", rows, c.CODE, c.NAME, c.TYPE, c.BRANCH)
         val medical = departments?.let(::medicalSchools)
-        val live = rows.filter {
+        val open = rows.filter {
             it.first(c.CODE) != null && it.first(c.NAME) != null && it.first(c.STATUS)?.contains("폐") != true
         }
+        val live = open.distinctBy { it.first(c.CODE) }
         val bodies = UniversityBodies(live.filter { it.first(c.TYPE) != c.GRADUATE_SCHOOL })
-        val seen = mutableSetOf<String>()
-        var repeated = 0
         var graduateUnits = 0
         var graduateBodies = 0
         val result = live.mapNotNull { row ->
             val code = row.first(c.CODE)!!
             val name = row.first(c.NAME)!!
-            if (!seen.add(code)) {
-                repeated++
-                return@mapNotNull null
-            }
             val graduate = row.first(c.TYPE) == c.GRADUATE_SCHOOL
             val body = if (graduate) bodies.find(name, row.first(c.BRANCH)) else null
             guarded(code) {
@@ -76,9 +71,10 @@ object OrganizationSources {
                 }
             }
         }
+        val repeated = open.size - live.size
         if (repeated > 0) log.info("Import universities: skipped {} rows with a repeated school code", repeated)
         log.info(
-            "Import universities: {} graduate schools under a university, {} without one (kept as schools)",
+            "Import universities: {} graduate schools matched a university, {} without one (kept as schools)",
             graduateUnits,
             graduateBodies,
         )
