@@ -7,6 +7,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
+import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.TransactionDefinition
@@ -171,19 +172,30 @@ class OrganizationImportService(
         before: ImportSnapshot,
         result: ImportResult,
     ) {
-        val rows = organizationRepository.findWithAncestors(listOf(parentId)).associateBy { it.id }
-        val path = generateSequence(rows[parentId]) { it.parentId?.let(rows::get) }.take(rows.size).toList().reversed()
-        val moved = try {
-            current.moveUnder(parentId, path)
+        try {
+            relink(current, parentId, before)
         } catch (e: InvalidInputException) {
             log.warn("Import parent skipped {} under {}: {}", current.id, parentId, e.message)
             result.parentsSkipped++
             return
         }
-        organizationRepository.update(moved)
-        organizationImportStore.saveSnapshot(current.id, before + (ImportFields.PARENT_ID to parentId.toString()))
         result.parentsLinked++
     }
+
+    // 가져온 조직을 parentId 아래로 옮기고 지난번 쓴 상위도 바꾼다(다음 가져오기가 사람이 고친 상위로 보지 않게). 계층 잠금은 부르는 쪽이 잡는다.
+    // 정리 모드가 직위 아래 단위를 올려 잇는 데도 쓴다(OrganizationPruneService)
+    // @throws InvalidInputException 순환이거나 미확인 상위일 때
+    fun relink(current: Organization, parentId: OrganizationId, before: ImportSnapshot) {
+        val rows = organizationRepository.findWithAncestors(listOf(parentId)).associateBy { it.id }
+        val path = generateSequence(rows[parentId]) { it.parentId?.let(rows::get) }.take(rows.size).toList().reversed()
+        organizationRepository.update(current.moveUnder(parentId, path))
+        organizationImportStore.saveSnapshot(current.id, before + (ImportFields.PARENT_ID to parentId.toString()))
+    }
+
+    // 이미 들어간 학교의 NEIS 학교코드와 확인된 학교 본체 이름. 정부기관 가져오기 · 정리가 학교와 겹치는 기관을 가린다(#216)
+    fun existingSchools(): Pair<Set<String>, Set<String>> =
+        organizationImportStore.findIdentifierValues(OrganizationIdentifierSource.NEIS_SCHOOL_CODE) to
+            organizationImportStore.findSchoolNames()
 
     private fun firstLetterOf(name: String) = String(Character.toChars(name.codePointAt(0)))
 
