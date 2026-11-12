@@ -139,7 +139,7 @@ object OrganizationSources {
                     numberOrNull(OrganizationIdentifierSource.CORPORATE_REGISTRATION_NUMBER, json[c.CORPORATE_NUMBER]),
                     numberOrNull(OrganizationIdentifierSource.BUSINESS_REGISTRATION_NUMBER, json[c.BUSINESS_NUMBER]),
                 ),
-                name = json[c.STOCK_NAME]?.takeIf(String::isNotBlank) ?: json[c.NAME].orEmpty(),
+                name = companyName(json[c.STOCK_NAME]?.takeIf(String::isNotBlank) ?: json[c.NAME].orEmpty()),
                 kind = OrganizationKind.COMPANY,
                 homepageDomain = homepageDomainOf(json[c.HOMEPAGE]),
                 roadAddress = json[c.ADDRESS]?.takeIf(String::isNotBlank),
@@ -181,7 +181,7 @@ object OrganizationSources {
         }
         val affiliateRows = affiliates.mapNotNull { row ->
             val groupCode = row.first(a.GROUP_CODE) ?: return@mapNotNull null
-            val name = row.first(a.NAME) ?: return@mapNotNull null
+            val name = row.first(a.NAME)?.let(::companyName) ?: return@mapNotNull null
             val number = row.first(a.CORPORATE_NUMBER) ?: return@mapNotNull null
             guarded(number) {
                 ImportedOrganization(
@@ -205,26 +205,35 @@ object OrganizationSources {
         return groupRows + affiliateRows
     }
 
-    // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다), 폐지된 기관(폐지구분 1)은 뺀다.
-    // 바로 위 기관(상위기관코드)으로 잇고, 위 기관이 걸러졌으면 잇지 않는다
+    // 정부기관: 행정표준코드에서 차수 maxDepth까지(과 · 팀까지 들어 있을 수 있어 차수로 거른다). 폐지된 기관(폐지구분 1)과 학교는 뺀다.
+    // 학교는 기관 대분류(typebig_nm)로 가르고, 대분류가 정부기관인 학교(국립국악고 · 도립대 등)는 정식 학교 이름 끝말로 한 번 더 거른다
+    // (소방학교 · 경찰학교 같은 교육훈련기관은 NEIS · 대학 출처에 없어 남긴다). 이름의 깨진 글자 "?"는 지운다.
+    // 바로 위 기관(상위기관코드)으로 잇는다. 위 기관이 걸러졌으면(폐지 포함) 그 아래 기관도 넣지 않는다 (위 기관 없이 떠 있게 되므로)
     fun agencies(rows: List<Map<String, String>>, maxDepth: Int): List<ImportedOrganization> {
         val c = ImportColumns.Agency
         // 차수 · 폐지구분을 못 찾으면 과 · 팀 · 폐지 기관까지 공개 조직으로 들어가므로 꼭 있어야 한다
-        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS)
-        return rows.mapNotNull { row ->
+        requireColumns("agencies", rows, c.CODE, c.NAME, c.DEPTH, c.STATUS, c.TYPE)
+        val kept = rows.mapNotNull { row ->
             val code = row.first(c.CODE) ?: return@mapNotNull null
-            val name = row.first(c.NAME) ?: return@mapNotNull null
-            val depth = row.first(c.DEPTH)?.toIntOrNull()
-            val closed = row.first(c.STATUS) == ImportColumns.Agency.CLOSED
-            if (closed || (depth != null && depth > maxDepth)) return@mapNotNull null
+            val name = row.first(c.NAME)?.replace("?", "")?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val depth = row.first(c.DEPTH)?.toIntOrNull() ?: return@mapNotNull null
+            val closed = row.first(c.STATUS) == c.CLOSED
+            val school = row.first(c.TYPE) in c.SCHOOL_TYPES || FORMAL_SCHOOL_NAME.containsMatchIn(name)
+            if (closed || depth > maxDepth || school) return@mapNotNull null
+            Triple(code, name, row)
+        }
+        val keptCodes = kept.mapTo(HashSet()) { it.first }
+        return kept.mapNotNull { (code, name, row) ->
+            val parentCode = row.first(c.PARENT_CODE)?.takeIf { it != code && it != c.NO_PARENT }
+            if (parentCode != null && parentCode !in keptCodes) return@mapNotNull null
             guarded(code) {
                 ImportedOrganization(
                     identifiers = listOf(OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, code)),
                     name = name,
                     kind = OrganizationKind.GOVERNMENT,
-                    parent = row.first(c.PARENT_CODE)
-                        ?.takeIf { it != code && it != ImportColumns.Agency.NO_PARENT && depth != 1 }
-                        ?.let { OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it) },
+                    parent = parentCode?.let {
+                        OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, it)
+                    },
                 )
             }
         }
@@ -339,6 +348,19 @@ object OrganizationSources {
             source.format.matches(it)
         }?.let { OrganizationIdentifier(source, it) }
 
+    // 회사 표시 이름: 앞뒤 법인 표기((주) · ㈜ · 주식회사 · (유) · 유한회사 · (사) · (재))를 뗀다. OpenDART 이름과 맞추려는 것이고, 같은 회사를
+    // 잇는 일은 법인등록번호가 맡는다. 농업 · 어업회사법인 바로 뒤의 표기도 뗀다("농업회사법인(주)익산" → "농업회사법인 익산").
+    // 사모투자합자회사 같은 회사 종류 이름은 그대로 둔다. 다 떼면 빈 이름이 되는 경우는 원래 이름을 쓴다
+    private fun companyName(raw: String): String {
+        val name = raw.trim()
+        var stripped = name.replace(AFTER_FARM_CORPORATION, "$1 ")
+        do {
+            val before = stripped
+            stripped = stripped.replace(LEADING_FORM, "").replace(TRAILING_FORM, "").trim()
+        } while (stripped != before)
+        return stripped.replace(Regex("\\s+"), " ").ifEmpty { name }
+    }
+
     // 식별 번호 · 표시 규칙에 맞지 않는 행은 건너뛴다(로그에 남긴다)
     private fun <T> guarded(key: String, build: () -> T): T? = try {
         build()
@@ -347,6 +369,11 @@ object OrganizationSources {
         null
     }
 
+    private const val FORM = "\\((?:주|유|사|재)\\)|㈜|주식회사|유한회사"
+    private val LEADING_FORM = Regex("^\\s*(?:$FORM)\\s*")
+    private val TRAILING_FORM = Regex("\\s*(?:$FORM)\\s*$")
+    private val AFTER_FARM_CORPORATION = Regex("^((?:농업|어업)회사법인)\\s*(?:$FORM)\\s*")
+    private val FORMAL_SCHOOL_NAME = Regex("(?:초등학교|중학교|고등학교|유치원|대학교)$")
     private val SCIENCE_TECH = listOf("한국과학기술원", "광주과학기술원", "대구경북과학기술원", "울산과학기술원", "한국에너지공과대학교")
     private const val UNIT_HASH_LENGTH = 16
     private const val DART_URL = "https://opendart.fss.or.kr/"
