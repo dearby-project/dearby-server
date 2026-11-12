@@ -1,8 +1,9 @@
 package io.wid.dearby.domain.organization
 
-// 주소의 지역(#212): "시도 약칭 + 시군구"(서울 중랑구 · 경기 수원시 장안구 · 전남광주 북구), 세종은 "세종"만. 같은 이름의 학교를
+// 주소의 지역(#212): "시도 약칭 + 시군구"(서울 중랑구 · 경기 수원시 · 전남광주 북구), 세종은 "세종"만. 같은 이름의 학교를
 // 가르려고 응답할 때 계산하고 저장하지 않는다(docs/api/organization.md "지역"). 첫 낱말이 아래 표의 시도 표기가 아니면(외국 주소 · 시군구부터
-// 쓴 주소 · 붙여 쓴 주소) 모른다(null). 시도 다음 낱말이 시 · 군 · 구로 끝나면 시군구이고, 시 다음이 구로 끝나면 일반구까지 붙인다.
+// 쓴 주소 · 붙여 쓴 주소) 모른다(null). 시도 다음 낱말이 시 · 군 · 구로 끝나면 시군구이고 아니면 시도만이다. 일반구(수원시 장안구)는 붙이지 않는다:
+// 원본 주소에 일반구를 적은 곳과 안 적은 곳이 섞여 같은 시가 두 꼴로 보이고, 시군구까지만으로도 같은 이름의 학교가 모두 갈린다.
 // 행정구역이 바뀌면 표를 고친다: 2026-11-12 데이터에 강원도 · 강원특별자치도, 전라북도 · 전북특별자치도, 광주광역시 · 전라남도 ·
 // 전남광주통합특별시가 섞여 있어 새 이름의 약칭으로 모은다(같은 곳이 두 지역으로 보이지 않게). "광주시"는 경기도 광주시와 헷갈려 넣지 않았다
 object Regions {
@@ -35,7 +36,6 @@ object Regions {
         val province = ABBREVIATIONS[words.first()] ?: return null
         if (province == SEJONG) return province
         val city = words.getOrNull(1)?.takeIf { it.endsWith('시') || it.endsWith('군') || it.endsWith('구') }
-        val district = words.getOrNull(2)?.takeIf { city?.endsWith('시') == true && it.endsWith('구') }
-        return listOfNotNull(province, city, district).joinToString(" ")
+        return listOfNotNull(province, city).joinToString(" ")
     }
 }

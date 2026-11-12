@@ -387,13 +387,8 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 이름이 검색어와 맞는지(contains · startsWith). 띄어 쓴 검색어는 "바로 위 상위 이름 + 공백 + 이름"에도 맞춘다(#212: "행정안전부 대변인",
     // 이름을 줄인 대학원의 "부산대학교 간호"). 상위 이름만 친 검색어로 하위가 모두 딸려 오지 않게 띄어 쓴 검색어에만 넓힌다
     private fun matches(query: String, prefix: Boolean): Condition {
-        val byName = if (prefix) {
-            ORGANIZATIONS.NAME.startsWithIgnoreCase(
-                query,
-            )
-        } else {
-            ORGANIZATIONS.NAME.containsIgnoreCase(query)
-        }
+        val name = ORGANIZATIONS.NAME
+        val byName = if (prefix) name.startsWithIgnoreCase(query) else name.containsIgnoreCase(query)
         if (' ' !in query) return byName
         val fullName = concat(PARENT.NAME, inline(" "), ORGANIZATIONS.NAME)
         return byName.or(if (prefix) fullName.startsWithIgnoreCase(query) else fullName.containsIgnoreCase(query))
