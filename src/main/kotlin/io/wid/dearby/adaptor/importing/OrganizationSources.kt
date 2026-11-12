@@ -121,7 +121,8 @@ object OrganizationSources {
         return result
     }
 
-    // 회사: OpenDART 기업개황 한 건. 상장 시장(corp_cls Y · K · N)만 받고 그해 상장 표시를 단다. 그 밖(E 기타법인)은 null.
+    // 회사: OpenDART 기업개황 한 건. 상장 시장(corp_cls Y · K · N)만 받고 그해 상장 표시를 단다. 그 밖(E 기타법인)과 펀드 · 특수목적회사
+    // (리츠 · 스팩 등, FundOrganizations)는 null.
     // 이름은 종목명(stock_name, 예 삼성전자)을 먼저 쓴다. 정식 이름(corp_name)은 "삼성전자(주)"처럼 회사 형태가 붙는다
     fun company(json: Map<String, String>, year: Int): ImportedOrganization? {
         val c = ImportColumns.DartCompany
@@ -132,6 +133,7 @@ object OrganizationSources {
             else -> return null
         }
         val code = json[c.CORP_CODE]?.takeIf(String::isNotBlank) ?: return null
+        if (listOfNotNull(json[c.STOCK_NAME], json[c.NAME]).any { it.isNotBlank() && isFund(it) }) return null
         return guarded(code) {
             ImportedOrganization(
                 identifiers = listOfNotNull(
@@ -149,7 +151,8 @@ object OrganizationSources {
     }
 
     // 대기업집단: 집단마다 조직 하나(공정위 집단 코드)와 그해 지정 표시, 소속회사마다 법인등록번호로 회사를 찾아(없으면 만든다)
-    // 집단 아래로 잇고 그해 소속 표시를 단다. 회사 가져오기를 먼저 돌려야 상장사가 DART 이름 · 주소로 남는다
+    // 집단 아래로 잇고 그해 소속 표시를 단다. 회사 가져오기를 먼저 돌려야 상장사가 DART 이름 · 주소로 남는다.
+    // 펀드 · 특수목적회사(FundOrganizations)인 소속회사는 넣지 않고 센다
     fun businessGroups(
         groups: List<Map<String, String>>,
         affiliates: List<Map<String, String>>,
@@ -179,9 +182,14 @@ object OrganizationSources {
                 )
             }
         }
+        var funds = 0
         val affiliateRows = affiliates.mapNotNull { row ->
             val groupCode = row.first(a.GROUP_CODE) ?: return@mapNotNull null
             val name = row.first(a.NAME)?.let(::companyName) ?: return@mapNotNull null
+            if (FundOrganizations.matches(name)) {
+                funds++
+                return@mapNotNull null
+            }
             val number = row.first(a.CORPORATE_NUMBER) ?: return@mapNotNull null
             guarded(number) {
                 ImportedOrganization(
@@ -202,6 +210,7 @@ object OrganizationSources {
                 )
             }
         }
+        if (funds > 0) log.info("Import business-groups: skipped {} fund or special purpose affiliates", funds)
         return groupRows + affiliateRows
     }
 
@@ -360,6 +369,8 @@ object OrganizationSources {
         } while (stripped != before)
         return stripped.replace(Regex("\\s+"), " ").ifEmpty { name }
     }
+
+    private fun isFund(rawName: String) = FundOrganizations.matches(companyName(rawName))
 
     // 식별 번호 · 표시 규칙에 맞지 않는 행은 건너뛴다(로그에 남긴다)
     private fun <T> guarded(key: String, build: () -> T): T? = try {
