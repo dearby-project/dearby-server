@@ -214,12 +214,12 @@
 | --- | --- | --- | --- |
 | `frequency` | 빈도 | 필수. `DAILY` · `WEEKLY` · `MONTHLY` · `YEARLY` | `FREQ` |
 | `interval` | 몇 일 · 주 · 개월 · 년마다 | 1~99. 빼면 1. 시안의 "2주마다"는 `WEEKLY`에 2 | `INTERVAL` |
-| `weekdays` | 요일 | `WEEKLY`에만. `SUNDAY`~`SATURDAY`, 겹치지 않게. 비우면 시작 날짜의 요일. 응답은 일요일부터 차례로 | `BYDAY=MO,TH` |
-| `monthly` | 매월 · 매년의 날 | `MONTHLY` · `YEARLY`에만. `{"day": 15}`(그달의 15일) 또는 `{"nth": 3, "weekday": "SATURDAY"}`(셋째 주 토요일). `nth`는 1~4, 마지막 주는 -1. null이면 시작 날짜의 날 | `BYMONTHDAY=15`, `BYDAY=3SA` · `BYDAY=-1FR` |
+| `weekdays` | 요일 | `WEEKLY`에만. `SUNDAY`~`SATURDAY`, 겹치지 않게. 빼거나 null이나 빈 목록이면 시작 날짜의 요일(셋 다 같다). 응답은 일요일부터 차례로 | `BYDAY=MO,TH` |
+| `monthly` | 매월 · 매년의 날 | `MONTHLY` · `YEARLY`에만. `{"day": 15}`(그달의 15일) 또는 `{"nth": 3, "weekday": "SATURDAY"}`(셋째 주 토요일). `nth`는 1~4, 마지막 주는 -1. null이면 시작 날짜의 날. 응답은 `day` · `nth` · `weekday` 세 칸을 늘 싣고 쓰지 않는 칸이 null이다(`{"day": 15, "nth": null, "weekday": null}`). `day != null`로 가른다 | `BYMONTHDAY=15`, `BYDAY=3SA` · `BYDAY=-1FR` |
 | `month` | 매년의 달 | `YEARLY`에만. 1~12. null이면 시작 날짜의 달. `monthly`를 넣고 `month`를 빼면 서버가 시작 날짜의 달로 채워 저장한다 | `BYMONTH` |
 | `until` | 이 날까지 | 날짜(그날 포함). 시작 날짜보다 앞설 수 없다 | `UNTIL` |
 | `count` | 회차 수 | 1~999. `until`과 함께 넣을 수 없다. 둘 다 없으면 끝이 없다(시안 "반복 종료 없음") | `COUNT` |
-| `skipDates` | 건너뛸 날 | 날짜 목록, 100개까지. 시작 날짜보다 앞설 수 없다. 응답은 이른 순서로 겹침 없이 | `EXDATE` |
+| `skipDates` | 건너뛸 날 | 날짜 목록(null이나 빼면 빈 목록), 100개까지. 시작 날짜보다 앞설 수 없다. 응답은 이른 순서로 겹침 없이 | `EXDATE` |
 
 * 날짜가 정해진(`from`이 있는) 활동 일정(`ACTIVITY`)에만 넣는다. 선발 과정의 일정은 일정 하나가 선발 단계 하나라(첫 회차가 끝나면 단계가 지난다) 반복하지 않는다(400 `schedules.repeat, schedules.phase`). 글자 날짜 일정에 넣으면 400 `schedules.repeat`다.
 * **시작 날짜(`from`)가 첫 회차다.** 시작 날짜가 규칙의 회차가 아니면 400 `schedules.repeat`다(예: 시작이 목요일인데 `weekdays`가 월요일만). RFC 5545가 이 경우의 결과를 정하지 않아(3.8.5.3 "undefined") 캘린더 앱마다 다르게 그리기 때문이다. 화면은 요일 · 날을 바꿀 때 시작 날짜도 맞추거나 시작 날짜의 요일 · 날을 함께 고르게 둔다. 비운 칸(`weekdays` · `monthly` · `month`)은 시작 날짜를 따르므로 늘 맞는다.

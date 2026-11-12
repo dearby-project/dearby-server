@@ -154,24 +154,24 @@ data class ScheduleRequest(
 data class RepeatRequest(
     val frequency: RepeatFrequency,
     @field:Min(1) @field:Max(Repeat.MAX_INTERVAL.toLong()) val interval: Int = 1,
-    @field:Size(max = 7) val weekdays: List<DayOfWeek> = emptyList(),
+    @field:Size(max = 7) val weekdays: List<DayOfWeek>? = null,
     @field:Valid val monthly: RepeatMonthlyRequest? = null,
     @field:Min(1) @field:Max(Repeat.MONTH_COUNT.toLong()) val month: Int? = null,
     @field:JsonFormat(lenient = OptBoolean.FALSE) val until: LocalDate? = null,
     @field:Min(1) @field:Max(Repeat.MAX_COUNT.toLong()) val count: Int? = null,
-    @field:Size(max = Repeat.MAX_SKIP_DATE_COUNT) val skipDates: List<LocalDate> = emptyList(),
+    @field:Size(max = Repeat.MAX_SKIP_DATE_COUNT) val skipDates: List<LocalDate>? = null,
 ) {
     fun toRepeat() = Repeat.create(
         frequency = frequency,
         interval = interval,
-        weekdays = weekdays,
+        weekdays = weekdays.orEmpty(),
         monthDay = monthly?.day,
         nth = monthly?.nth,
         nthWeekday = monthly?.weekday,
         month = month,
         until = until,
         count = count,
-        skipDates = skipDates,
+        skipDates = skipDates.orEmpty(),
     )
 }
 
