@@ -30,8 +30,8 @@ import io.wid.dearby.domain.organization.SchoolUnit
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
-import org.jooq.SortField
 import org.jooq.impl.DSL.and
+import org.jooq.impl.DSL.concat
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
@@ -62,26 +62,50 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
 
     // 이름 검색(#176)은 ILIKE '%글자%'(jOOQ가 %·_를 이스케이프한다)이고 이름이 그 글자로 시작하는 조직을 앞에 둔다. 그다음 학교 안의
     // 단위(단과대학 · 대학원 · 학과)를 학교 · 회사 등 뒤에 둔다(학과가 수만 개라 목록 · 검색을 덮지 않게).
-    // 색인 없이 확인 여부로 거른 행을 훑는다: 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
+    // 이름이 같으면 바로 위 상위 조직의 이름 순(최상위 먼저), 그다음 id 순이다(#212: 대변인 69곳이 상위 가나다순으로 선다).
+    // 바로 위 상위 하나만 잇는다(PARENT, 사슬 전체를 재귀로 이으면 약 200ms로 크게 느렸다). 색인 없이 확인 여부로 거른 행을 훑는다:
+    // 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
     override fun findPage(filter: OrganizationListFilter, offset: Long, limit: Int): List<Organization> {
         val prefixFirst = filter.query?.let {
-            `when`(ORGANIZATIONS.NAME.startsWithIgnoreCase(it), inline(0)).otherwise(inline(1))
+            `when`(matches(it, prefix = true), inline(0)).otherwise(inline(1))
         }
         val subUnitLast = `when`(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS), inline(1)).otherwise(inline(0))
-        return findPageWhere(
-            pageCondition(filter),
-            offset,
-            limit,
-            listOfNotNull(prefixFirst?.asc(), subUnitLast.asc()),
-        )
+        return dslContext.select(ORGANIZATIONS.asterisk())
+            .from(ORGANIZATIONS)
+            .leftJoin(PARENT).on(PARENT.ID.eq(ORGANIZATIONS.PARENT_ID))
+            .where(pageCondition(filter))
+            .orderBy(
+                listOfNotNull(
+                    prefixFirst?.asc(),
+                    subUnitLast.asc(),
+                    ORGANIZATIONS.NAME.asc(),
+                    PARENT.NAME.asc().nullsFirst(),
+                    ORGANIZATIONS.ID.asc(),
+                ),
+            )
+            .limit(limit)
+            .offset(offset)
+            .fetchInto(ORGANIZATIONS)
+            .map { it.toOrganization() }
     }
 
-    override fun count(filter: OrganizationListFilter): Int =
-        dslContext.fetchCount(ORGANIZATIONS, pageCondition(filter))
+    // 검색어가 상위 이름까지 볼 수 있어 같은 조인으로 센다(상위 칸을 쓰지 않으면 PostgreSQL이 조인을 뺀다)
+    override fun count(filter: OrganizationListFilter): Int = dslContext.fetchCount(
+        dslContext.selectOne()
+            .from(ORGANIZATIONS)
+            .leftJoin(PARENT).on(PARENT.ID.eq(ORGANIZATIONS.PARENT_ID))
+            .where(pageCondition(filter)),
+    )
 
     // 미확인 조직도 운영자가 상위 조직을 둘 수 있어(상위는 확인된 조직만) 하위 조직 목록에서 뺀다
+    // 상위가 같아 이름이 같으면 id 순이다(쪽을 넘겨도 순서가 흔들리지 않는다). 이름 정렬은 열의 ICU 한국어 정렬을 따른다
     override fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization> =
-        findPageWhere(childOf(parentId), offset, limit)
+        dslContext.selectFrom(ORGANIZATIONS)
+            .where(childOf(parentId))
+            .orderBy(ORGANIZATIONS.NAME.asc(), ORGANIZATIONS.ID.asc())
+            .limit(limit)
+            .offset(offset)
+            .fetch { it.toOrganization() }
 
     override fun countChildren(parentId: OrganizationId): Int = dslContext.fetchCount(ORGANIZATIONS, childOf(parentId))
 
@@ -272,20 +296,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         dslContext.fetch("select pg_advisory_xact_lock(hashtext(?))", HIERARCHY_LOCK)
     }
 
-    // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
-    // first는 그보다 앞에 둘 정렬(이름 검색의 시작이 같은 이름 먼저)
-    private fun findPageWhere(
-        condition: Condition,
-        offset: Long,
-        limit: Int,
-        first: List<SortField<*>> = emptyList(),
-    ): List<Organization> = dslContext.selectFrom(ORGANIZATIONS)
-        .where(condition)
-        .orderBy(first + listOf(ORGANIZATIONS.NAME.asc(), ORGANIZATIONS.ID.asc()))
-        .limit(limit)
-        .offset(offset)
-        .fetch { it.toOrganization() }
-
     // 만들기·고치기가 함께 쓰는 값(id·만든 시각 밖의 모든 칸)
     private fun values(organization: Organization): Map<Field<*>, Any?> = mapOf(
         ORGANIZATIONS.NAME to organization.name,
@@ -368,11 +378,26 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 목록 조건(#210)은 모두 and로 잇는다. 학교 갈래는 여럿이면 or다
     private fun pageCondition(filter: OrganizationListFilter): Condition = and(
         ORGANIZATIONS.VERIFIED.eq(filter.verified),
-        filter.query?.let(ORGANIZATIONS.NAME::containsIgnoreCase) ?: noCondition(),
+        filter.query?.let { matches(it, prefix = false) } ?: noCondition(),
         if (filter.kinds.isEmpty()) noCondition() else ORGANIZATIONS.KIND.`in`(filter.kinds.map { it.name }),
         if (filter.schoolCategories.isEmpty()) noCondition() else or(filter.schoolCategories.map(::schoolCategoryOf)),
         if (filter.topLevel) ORGANIZATIONS.PARENT_ID.isNull else noCondition(),
     )
+
+    // 이름이 검색어와 맞는지(contains · startsWith). 띄어 쓴 검색어는 "바로 위 상위 이름 + 공백 + 이름"에도 맞춘다(#212: "행정안전부 대변인",
+    // 이름을 줄인 대학원의 "부산대학교 간호"). 상위 이름만 친 검색어로 하위가 모두 딸려 오지 않게 띄어 쓴 검색어에만 넓힌다
+    private fun matches(query: String, prefix: Boolean): Condition {
+        val byName = if (prefix) {
+            ORGANIZATIONS.NAME.startsWithIgnoreCase(
+                query,
+            )
+        } else {
+            ORGANIZATIONS.NAME.containsIgnoreCase(query)
+        }
+        if (' ' !in query) return byName
+        val fullName = concat(PARENT.NAME, inline(" "), ORGANIZATIONS.NAME)
+        return byName.or(if (prefix) fullName.startsWithIgnoreCase(query) else fullName.containsIgnoreCase(query))
+    }
 
     // 학교 갈래: 세부 종류 묶음(SchoolCategory.kinds)에 더해 학교 안의 단위는 대학교 갈래로, 세부 종류를 모르는 학교 본체는 기타로 센다.
     // 세부 종류 · 단위가 있으면 종류는 학교다(DB check)
@@ -404,5 +429,6 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         val SUB_UNITS = listOf("COLLEGE", "GRADUATE_SCHOOL", "DEPARTMENT")
         const val IDENTIFIER_VALUE_KEY = "organization_identifiers_value_key" // 한 출처의 값은 한 조직만(V37)
         const val HIERARCHY_LOCK = "organizations.parent_id"
+        val PARENT = ORGANIZATIONS.`as`("parent") // 목록 · 검색이 잇는 바로 위 상위 조직(#212)
     }
 }
