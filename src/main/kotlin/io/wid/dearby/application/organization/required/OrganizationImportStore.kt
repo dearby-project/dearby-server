@@ -28,6 +28,9 @@ interface OrganizationImportStore {
     // 가져온 확인된 학교 본체(단위가 본체이거나 모름)의 이름
     fun findSchoolNames(): Set<String>
 
-    // 지우기 전에 볼 참조 수(0인 것은 빼고 children · programs · currentJobs · roles · roleAssignments). 하위 조직은 exceptChildren을 빼고 센다
-    fun countReferences(id: OrganizationId, exceptChildren: Set<OrganizationId>): Map<String, Int>
+    // 하위 조직 id(미확인 포함)
+    fun findChildIds(id: OrganizationId): List<OrganizationId>
+
+    // 지우기 전에 볼 참조 수(0인 것은 빼고 programs · currentJobs · roles · roleAssignments). 하위 조직은 findChildIds로 따로 본다
+    fun countReferences(id: OrganizationId): Map<String, Int>
 }

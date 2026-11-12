@@ -262,7 +262,8 @@ object OrganizationSources {
     // 학교는 기관 대분류(typebig_nm)로 가르고, 대분류가 정부기관인 학교(국립국악고 · 도립대 등)는 정식 학교 이름 끝말로 한 번 더 거른다
     // (소방학교 · 경찰학교 같은 교육훈련기관은 NEIS · 대학 출처에 없어 남긴다). 이름의 깨진 글자 "?"는 지운다.
     // 바로 위 기관(상위기관코드)으로 잇는다. 위 기관이 걸러졌으면(폐지 포함) 그 아래 기관도 넣지 않는다 (위 기관 없이 떠 있게 되므로).
-    // 직위 행 · 끝난 기구 · 학교 출처와 겹치는 기관도 뺀다(AgencyExclusions, #216). schoolCodes · schoolNames는 DB에 이미 들어간 학교다
+    // 직위 행 · 끝난 기구 · 학교 출처와 겹치는 기관도 뺀다. 직위 아래 단위는 직위의 상위로 올려 잇고, 차수는 직위를 건너뛰고 센다
+    // (AgencyExclusions, #216). schoolCodes · schoolNames는 DB에 이미 들어간 학교다
     fun agencies(
         rows: List<Map<String, String>>,
         maxDepth: Int,
@@ -299,10 +300,11 @@ object OrganizationSources {
             val depth = row.first(c.DEPTH)?.toIntOrNull() ?: return@mapNotNull null
             val closed = row.first(c.STATUS) == c.CLOSED
             val school = row.first(c.TYPE) in c.SCHOOL_TYPES || FORMAL_SCHOOL_NAME.containsMatchIn(name)
-            if (closed || depth > maxDepth || school) return@mapNotNull null
+            if (closed || school) return@mapNotNull null
             val parentCode = row.first(c.PARENT_CODE)?.takeIf { it != code && it != c.NO_PARENT }
             AgencyRow(code, name, row.first(c.FULL_NAME) ?: name, depth, parentCode, row)
         }
+        // 차수는 직위를 건너뛴 상위 연결로 세므로 split이 거른다(직위 아래 단위는 원본 차수가 하나 더 깊다)
         // 학교를 먼저 가져오지 않았으면 겹침을 거르지 못하므로 견준 학교 수를 남긴다
         log.info(
             "Agencies: {} source rows, compared with {} NEIS school codes and {} school names",
@@ -310,7 +312,7 @@ object OrganizationSources {
             schoolCodes.size,
             schoolNames.size,
         )
-        return AgencyExclusions.split(rows, candidates, schoolCodes, schoolNames).also { split ->
+        return AgencyExclusions.split(rows, candidates, maxDepth, schoolCodes, schoolNames).also { split ->
             log.info("Agencies: left out {}", split.excluded.groupingBy { it.second }.eachCount())
         }
     }

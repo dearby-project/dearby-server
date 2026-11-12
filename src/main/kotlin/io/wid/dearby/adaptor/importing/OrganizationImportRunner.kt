@@ -66,7 +66,8 @@ class OrganizationImportRunner(
         log.info("Import {} done: {}", properties.source, result)
     }
 
-    // 정부기관 원본에 지금 규칙을 돌려 빼는 행을 고르고 하위부터 넘긴다(인수위처럼 위 기관과 아래가 함께 빠지면 아래를 먼저 지워야 한다)
+    // 정부기관 원본에 지금 규칙을 돌려 빼는 행을 고르고 하위부터 넘긴다(인수위처럼 위 기관과 아래가 함께 빠지면 아래를 먼저 지워야 하고,
+    // 직위 아래 직위가 먼저 지워져야 직위의 하위를 올려 이을 수 있다). 직위는 아래 단위를 직위의 상위로 옮긴 뒤 지운다
     private fun prune() = with(properties) {
         require(source == "agencies") { "dearby.import.prune is only for agencies" }
         val (schoolCodes, schoolNames) = organizationImportService.existingSchools()
@@ -78,6 +79,7 @@ class OrganizationImportRunner(
                     OrganizationIdentifier.of(OrganizationIdentifierSource.AGENCY_CODE, row.code),
                     row.fullName,
                     reason.name,
+                    liftChildren = reason == AgencyExclusions.Reason.POSITION,
                 )
             }
         log.info("Prune agencies: {} rows left out by the rules", targets.size)

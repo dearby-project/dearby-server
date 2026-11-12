@@ -104,12 +104,14 @@ class JooqOrganizationImportStore(private val dslContext: DSLContext, private va
         .fetchSet(ORGANIZATIONS.NAME)
         .filterNotNullTo(HashSet())
 
+    override fun findChildIds(id: OrganizationId): List<OrganizationId> = dslContext.select(ORGANIZATIONS.ID)
+        .from(ORGANIZATIONS)
+        .where(ORGANIZATIONS.PARENT_ID.eq(id))
+        .fetch(ORGANIZATIONS.ID)
+        .filterNotNull()
+
     // 현직업은 조직별 직업을 거쳐 조직을 가리킨다
-    override fun countReferences(id: OrganizationId, exceptChildren: Set<OrganizationId>): Map<String, Int> = mapOf(
-        "children" to dslContext.fetchCount(
-            ORGANIZATIONS,
-            ORGANIZATIONS.PARENT_ID.eq(id).and(ORGANIZATIONS.ID.notIn(exceptChildren)),
-        ),
+    override fun countReferences(id: OrganizationId): Map<String, Int> = mapOf(
         "programs" to dslContext.fetchCount(PROGRAMS, PROGRAMS.ORGANIZATION_ID.eq(id)),
         "currentJobs" to dslContext.fetchCount(
             PROFILE_CURRENT_JOBS.join(
