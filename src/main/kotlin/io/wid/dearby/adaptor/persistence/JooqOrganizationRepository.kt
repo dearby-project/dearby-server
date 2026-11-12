@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_DES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_IDENTIFIERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATION_LOGO_FETCHES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
+import io.wid.dearby.application.organization.OrganizationListFilter
 import io.wid.dearby.application.organization.required.OrganizationRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -22,6 +23,7 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
+import io.wid.dearby.domain.organization.SchoolCategory
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
 import io.wid.dearby.domain.organization.SchoolUnit
@@ -29,11 +31,14 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.SortField
+import org.jooq.impl.DSL.and
+import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.name
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.or
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.table
 import org.jooq.impl.DSL.`when`
@@ -58,27 +63,48 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
     // 이름 검색(#176)은 ILIKE '%글자%'(jOOQ가 %·_를 이스케이프한다)이고 이름이 그 글자로 시작하는 조직을 앞에 둔다. 그다음 학교 안의
     // 단위(단과대학 · 대학원 · 학과)를 학교 · 회사 등 뒤에 둔다(학과가 수만 개라 목록 · 검색을 덮지 않게).
     // 색인 없이 확인 여부로 거른 행을 훑는다: 가져오기 뒤 수만 행이면 충분하고, 느려지면 pg_trgm 색인을 더한다
-    override fun findPage(verified: Boolean, query: String?, offset: Long, limit: Int): List<Organization> {
-        val prefixFirst = query?.let {
+    override fun findPage(filter: OrganizationListFilter, offset: Long, limit: Int): List<Organization> {
+        val prefixFirst = filter.query?.let {
             `when`(ORGANIZATIONS.NAME.startsWithIgnoreCase(it), inline(0)).otherwise(inline(1))
         }
         val subUnitLast = `when`(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS), inline(1)).otherwise(inline(0))
         return findPageWhere(
-            pageCondition(verified, query),
+            pageCondition(filter),
             offset,
             limit,
             listOfNotNull(prefixFirst?.asc(), subUnitLast.asc()),
         )
     }
 
-    override fun count(verified: Boolean, query: String?): Int =
-        dslContext.fetchCount(ORGANIZATIONS, pageCondition(verified, query))
+    override fun count(filter: OrganizationListFilter): Int =
+        dslContext.fetchCount(ORGANIZATIONS, pageCondition(filter))
 
     // 미확인 조직도 운영자가 상위 조직을 둘 수 있어(상위는 확인된 조직만) 하위 조직 목록에서 뺀다
     override fun findChildren(parentId: OrganizationId, offset: Long, limit: Int): List<Organization> =
         findPageWhere(childOf(parentId), offset, limit)
 
     override fun countChildren(parentId: OrganizationId): Int = dslContext.fetchCount(ORGANIZATIONS, childOf(parentId))
+
+    // parent_id 색인으로 쪽의 조직(최대 100곳) 아래만 센다. 하위 조직 목록과 같이 미확인 하위 조직은 세지 않는다
+    override fun countChildrenOf(ids: Collection<OrganizationId>): Map<OrganizationId, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        return dslContext.select(ORGANIZATIONS.PARENT_ID, count())
+            .from(ORGANIZATIONS)
+            .where(ORGANIZATIONS.PARENT_ID.`in`(ids), ORGANIZATIONS.VERIFIED.isTrue)
+            .groupBy(ORGANIZATIONS.PARENT_ID)
+            .fetchMap({ it.value1()!! }, { it.value2() })
+    }
+
+    override fun findIdsWithIdentifier(
+        ids: Collection<OrganizationId>,
+        source: OrganizationIdentifierSource,
+    ): Set<OrganizationId> {
+        if (ids.isEmpty()) return emptySet()
+        return dslContext.select(ORGANIZATION_IDENTIFIERS.ORGANIZATION_ID)
+            .from(ORGANIZATION_IDENTIFIERS)
+            .where(ORGANIZATION_IDENTIFIERS.ORGANIZATION_ID.`in`(ids), ORGANIZATION_IDENTIFIERS.SOURCE.eq(source.name))
+            .fetchSet { it.value1()!! }
+    }
 
     // 재귀 CTE 한 번: ids에서 parent_id를 따라 위로 올라가며 id를 모은 뒤 그 행들을 읽는다.
     // union은 같은 id를 버리므로 저장된 계층이 어긋나 순환이 있어도 끝난다
@@ -339,8 +365,33 @@ class JooqOrganizationRepository(private val dslContext: DSLContext) : Organizat
         ),
     )
 
-    private fun pageCondition(verified: Boolean, query: String?): Condition =
-        ORGANIZATIONS.VERIFIED.eq(verified).and(query?.let(ORGANIZATIONS.NAME::containsIgnoreCase) ?: noCondition())
+    // 목록 조건(#210)은 모두 and로 잇는다. 학교 갈래는 여럿이면 or다
+    private fun pageCondition(filter: OrganizationListFilter): Condition = and(
+        ORGANIZATIONS.VERIFIED.eq(filter.verified),
+        filter.query?.let(ORGANIZATIONS.NAME::containsIgnoreCase) ?: noCondition(),
+        if (filter.kinds.isEmpty()) noCondition() else ORGANIZATIONS.KIND.`in`(filter.kinds.map { it.name }),
+        if (filter.schoolCategories.isEmpty()) noCondition() else or(filter.schoolCategories.map(::schoolCategoryOf)),
+        if (filter.topLevel) ORGANIZATIONS.PARENT_ID.isNull else noCondition(),
+    )
+
+    // 학교 갈래: 세부 종류 묶음(SchoolCategory.kinds)에 더해 학교 안의 단위는 대학교 갈래로, 세부 종류를 모르는 학교 본체는 기타로 센다.
+    // 세부 종류 · 단위가 있으면 종류는 학교다(DB check)
+    private fun schoolCategoryOf(category: SchoolCategory): Condition {
+        val kinds = ORGANIZATIONS.SCHOOL_KIND.`in`(category.kinds.map { it.name })
+        return when (category) {
+            SchoolCategory.HIGHER_EDUCATION -> kinds.or(ORGANIZATIONS.SCHOOL_UNIT.`in`(SUB_UNITS))
+
+            SchoolCategory.OTHER -> kinds.or(
+                ORGANIZATIONS.KIND.eq(OrganizationKind.SCHOOL.name)
+                    .and(ORGANIZATIONS.SCHOOL_KIND.isNull)
+                    .and(
+                        ORGANIZATIONS.SCHOOL_UNIT.isNull.or(ORGANIZATIONS.SCHOOL_UNIT.eq(SchoolUnit.INSTITUTION.name)),
+                    ),
+            )
+
+            else -> kinds
+        }
+    }
 
     private fun childOf(parentId: OrganizationId): Condition =
         ORGANIZATIONS.PARENT_ID.eq(parentId).and(ORGANIZATIONS.VERIFIED.isTrue)
