@@ -131,11 +131,12 @@ internal object LegacyActivityMapping {
         val required = mutableListOf<String>()
         val preferred = mutableListOf<String>()
         text.split(SENTENCE_END).map { it.trim().removeSuffix(".") }.filter { it.isNotEmpty() }.forEach { sentence ->
+            // "우대:" 뒤의 문장은 모두 우대 조건이다
             val preferredPart = PREFERRED.find(sentence)
-            if (preferredPart != null) {
-                preferred += clauses(sentence.substring(preferredPart.range.last + 1))
-            } else {
-                required += clauses(sentence)
+            when {
+                preferredPart != null -> preferred += clauses(sentence.substring(preferredPart.range.last + 1))
+                preferred.isNotEmpty() -> preferred += clauses(sentence)
+                else -> required += clauses(sentence)
             }
         }
         val fits = listOf(required, preferred).all { lines ->
@@ -173,7 +174,7 @@ internal object LegacyActivityMapping {
     }
 
     private fun schedule(legacy: LegacySchedule, notes: MutableList<String>): Schedule {
-        val phase = legacy.phase?.let(SchedulePhase::valueOf)
+        val phase = SchedulePhase.entries.find { it.name == legacy.phase }
             ?: if (legacy.kind == "EVENT") SchedulePhase.ACTIVITY else SchedulePhase.SELECTION
         val (from, to) = scheduleMoments(legacy)
         val repeat = legacy.recurrence?.let { rule ->

@@ -9,7 +9,11 @@ import io.wid.dearby.application.legacyimport.LegacyLine
 import io.wid.dearby.application.legacyimport.LegacyOutcome
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import tools.jackson.databind.DatabindException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ObjectNode
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -23,14 +27,31 @@ class LegacyImport(private val legacyImportService: LegacyImportService, private
 
     fun run(file: Path, decisionsFile: Path?, reportFile: Path?, apply: Boolean) {
         val export = jsonMapper.readValue(RecordFiles.text(file), LegacyExport::class.java)
-        val decisions = decisionsFile?.let { jsonMapper.readValue(RecordFiles.text(it), LegacyDecisions::class.java) }
-            ?: LegacyDecisions()
+        val decisions = decisionsFile?.let(::decisions) ?: LegacyDecisions()
         val imageFolder = file.resolveSibling("images")
         val report = legacyImportService.run(export, decisions, { image(imageFolder.resolve(it)) }, apply)
         reportFile?.let { jsonMapper.writerWithDefaultPrettyPrinter().writeValue(it.toFile(), report) }
         log.info("Import legacy {}: {}", if (apply) "done" else "preview (nothing written)", report.summary())
         listOf("organization" to report.organizations, "program" to report.programs, "activity" to report.activities)
             .forEach { (kind, lines) -> lines.filter { it.outcome in REPORTED }.forEach { logLine(kind, it) } }
+    }
+
+    // 결정 파일은 사람이 쓰므로 모르는 칸(오타)이 있으면 멈춘다: 조용히 지나가면 빼려던 항목이 그대로 들어간다.
+    // "_"로 시작하는 칸(_comment · _note)은 메모라 읽기 전에 뺀다
+    private fun decisions(path: Path): LegacyDecisions {
+        val tree = jsonMapper.readTree(RecordFiles.text(path))
+        withoutNotes(tree)
+        return try {
+            jsonMapper.rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
+                .treeToValue(tree, LegacyDecisions::class.java)
+        } catch (e: DatabindException) {
+            throw IllegalArgumentException("decisions file $path: ${e.originalMessage}", e)
+        }
+    }
+
+    private fun withoutNotes(node: JsonNode) {
+        if (node is ObjectNode) node.propertyNames().filter { it.startsWith("_") }.forEach(node::remove)
+        node.values().forEach(::withoutNotes)
     }
 
     private fun logLine(kind: String, line: LegacyLine) =

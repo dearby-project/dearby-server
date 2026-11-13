@@ -82,13 +82,16 @@ data class LegacyDecisions(
     val publishEmptyPrograms: Boolean = false,
 )
 
-// 옛 조직 하나에 대한 결정. 둘 가운데 하나만 쓴다.
+// 옛 조직 하나에 대한 결정. group · organizationId는 둘 가운데 하나만 쓰고, kind · parentId는 새로 만들 때만 쓰인다.
 // group: 묶음일 뿐인 옛 조직("연합동아리" · "대한민국")이라 만들지 않고, 그 아래에서 새로 만드는 조직의 종류로만 쓴다.
-// organizationId: 이 조직으로 맞춘다(사람 확인 목록을 푼 결과. 새로 만들어야 하면 어드민에서 만든 뒤 그 id를 적는다)
+// organizationId: 이 조직으로 맞춘다(사람 확인 목록을 푼 결과. 새로 만들어야 하면 어드민에서 만든 뒤 그 id를 적는다).
+// kind: 새로 만들 때의 종류(옛 DB에는 종류가 없다). parentId: 새로 만들 때 붙일 기존 상위 조직(옛 상위 대신. 센터는 대학 아래처럼)
 data class OrganizationDecision(
     val legacyId: Long,
     val group: OrganizationKind? = null,
     val organizationId: OrganizationId? = null,
+    val kind: OrganizationKind? = null,
+    val parentId: OrganizationId? = null,
 )
 
 // 옛 프로그램 · 활동 하나에 대한 결정. exclude는 수집 기준에 어긋나 빼는 까닭, review는 사람이 확인할 까닭이다.

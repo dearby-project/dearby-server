@@ -141,8 +141,18 @@ class LegacyImportService(
 
                 else -> when (val match = matcher.match(legacy.name, kind)) {
                     is LegacyOrganizationMatcher.Found -> matched(legacy, match.id, match.rule)
+
                     is LegacyOrganizationMatcher.Ambiguous -> review(legacy, match.reason)
-                    LegacyOrganizationMatcher.None -> if (create) create(legacy, kind) else null
+
+                    LegacyOrganizationMatcher.None -> if (create) {
+                        create(
+                            legacy,
+                            decision?.kind ?: kind,
+                            decision?.parentId,
+                        )
+                    } else {
+                        null
+                    }
                 }
             }
             resolution?.let { resolutions[legacyId] = it }
@@ -168,8 +178,14 @@ class LegacyImportService(
             return Review(reason)
         }
 
-        private fun create(legacy: LegacyOrganization, kind: OrganizationKind?): Resolution {
-            val parentId = when (val parent = legacy.parentId?.let { resolve(it, create = true) }) {
+        // 새 조직. 상위 조직은 결정 파일이 고른 조직이고, 없으면 옛 상위 조직을 찾거나 만든 것이다.
+        // 조직 만들기 API와 같은 규칙을 지난다(Organization.create · moveUnder: 상위는 확인된 조직)
+        private fun create(
+            legacy: LegacyOrganization,
+            kind: OrganizationKind?,
+            pinnedParent: OrganizationId?,
+        ): Resolution {
+            val parentId = pinnedParent ?: when (val parent = legacy.parentId?.let { resolve(it, create = true) }) {
                 is Review -> return review(legacy, "상위 조직이 사람 확인: ${parent.reason}")
                 is Resolved -> parent.id
                 is Group, null -> null
@@ -179,7 +195,8 @@ class LegacyImportService(
                 hierarchyLocked = true
             }
             val organization = try {
-                Organization.create(UUID.randomUUID(), legacy.name, parentId, null, null, null)
+                Organization.create(UUID.randomUUID(), legacy.name, null, null, null, null)
+                    .moveUnder(parentId, parentPath(parentId))
                     .describe(OrganizationAttributes(kind = kind))
             } catch (e: InvalidInputException) {
                 return review(legacy, "조직을 만들 수 없음: ${e.message}")
@@ -195,6 +212,13 @@ class LegacyImportService(
                 fillLogo(legacy, organization.id),
             )
             return Resolved(organization.id)
+        }
+
+        // 최상위부터 그 조직까지(Organization.moveUnder가 본다). 없는 조직이면 빈 사슬이고 저장할 때 걸린다
+        private fun parentPath(parentId: OrganizationId?): List<Organization> {
+            if (parentId == null) return emptyList()
+            val rows = organizationRepository.findWithAncestors(listOf(parentId)).associateBy { it.id }
+            return generateSequence(rows[parentId]) { it.parentId?.let(rows::get) }.take(rows.size).toList().reversed()
         }
 
         // 옛 로고와 색을 비어 있는 조직에만 넣는다. 올릴 파일은 uploads에 적는다
@@ -331,7 +355,11 @@ class LegacyImportService(
 
         // 규칙에 걸리면 그 활동만 사람 확인으로 돌린다
         private fun createActivity(legacy: LegacyActivity, programId: ProgramId): LegacyLine {
-            val mapped = LegacyActivityMapping.map(legacy)
+            val mapped = try {
+                LegacyActivityMapping.map(legacy)
+            } catch (e: InvalidInputException) {
+                return LegacyLine(legacy.id, legacy.name, LegacyOutcome.REVIEW, null, "활동을 옮길 수 없음: ${e.message}")
+            }
             val (id, detail) = try {
                 val activity = Activity.create(
                     id = UUID.randomUUID(),
@@ -364,9 +392,7 @@ class LegacyImportService(
                     legacy.id,
                     legacy.name,
                     LegacyOutcome.CREATED,
-                    id.takeIf {
-                        applying
-                    },
+                    id.takeIf { applying },
                     null,
                     mapped.notes,
                 )

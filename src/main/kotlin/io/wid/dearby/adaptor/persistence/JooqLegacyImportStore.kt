@@ -15,7 +15,7 @@ import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.value
 import org.springframework.stereotype.Repository
 
-// 옛 Dearby 가져오기(#238)의 읽기. 같은 이름 찾기는 유일 색인(programs_organization_name_key · activities_program_name_key)과 같은 식이다
+// 옛 Dearby 가져오기(#238)의 읽기. 같은 이름 찾기는 유일 색인(programs_organization_name_key · activities_program_name_key)처럼 lower(name)으로 견준다
 @Repository
 class JooqLegacyImportStore(private val dslContext: DSLContext) : LegacyImportStore {
 
