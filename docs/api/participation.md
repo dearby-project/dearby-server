@@ -257,7 +257,7 @@
   "next": {"type": "SCHEDULE", "scheduleId": "81c0…", "at": {"date": "2026-11-14", "time": null}},
   "date": "2026-11-14",
   "resolved": {
-    "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": 37.5013, "lng": 127.0396},
+    "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": 37.5013, "lng": 127.0396, "regionCode": "서울"},
     "eligibility": ["만 29세 이하"],
     "preferredEligibility": ["서울 거주자"],
     "fee": "무료",

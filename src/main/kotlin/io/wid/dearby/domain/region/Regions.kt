@@ -19,23 +19,18 @@ data class Region(val province: String, val city: String?) {
 // 조직과 활동 장소(#106, codeOfPlace)가 함께 쓴다. 시도 약칭이 지역 API의 시 · 도 코드다(docs/api/region-field.md)
 object Regions {
 
-    // 시 · 도 코드와 지역 목록의 순서(#106, 시안 ⑦-RL): 약칭 그대로다. 시안은 광주와 전남을 따로 17개로 셌고 위 표가 둘을
-    // 전남광주로 모았으므로 16개이고 시안의 광주 자리에 둔다
-    val CODES: List<String> = listOf(
-        "서울", "경기", "인천", "부산", "대구", "전남광주", "대전", "울산",
-        "세종", "강원", "충북", "충남", "전북", "경북", "경남", "제주",
-    )
-
-    private val ABBREVIATIONS: Map<String, String> = mapOf(
+    // 시도 약칭과 주소의 시도 표기. 적은 순서가 지역 목록의 순서다(#106, 시안 ⑦-RL). 시안은 광주와 전남을 따로 17개로 셌고
+    // 여기서는 둘을 전남광주로 모았으므로 16개이고 시안의 광주 자리에 둔다
+    private val NAMES: Map<String, String> = mapOf(
         "서울" to "서울특별시 서울시 서울",
+        "경기" to "경기도 경기",
+        "인천" to "인천광역시 인천시 인천",
         "부산" to "부산광역시 부산시 부산",
         "대구" to "대구광역시 대구시 대구",
-        "인천" to "인천광역시 인천시 인천",
+        "전남광주" to "전남광주통합특별시 광주광역시 광주 전라남도 전남",
         "대전" to "대전광역시 대전시 대전",
         "울산" to "울산광역시 울산시 울산",
         "세종" to "세종특별자치시 세종시 세종",
-        "전남광주" to "전남광주통합특별시 광주광역시 광주 전라남도 전남",
-        "경기" to "경기도 경기",
         "강원" to "강원특별자치도 강원도 강원",
         "충북" to "충청북도 충북",
         "충남" to "충청남도 충남",
@@ -43,7 +38,13 @@ object Regions {
         "경북" to "경상북도 경북",
         "경남" to "경상남도 경남",
         "제주" to "제주특별자치도 제주도 제주",
-    ).flatMap { (abbreviation, names) -> names.split(' ').map { it to abbreviation } }.toMap()
+    )
+
+    // 시 · 도 코드(약칭 그대로)와 지역 목록의 순서
+    val CODES: List<String> = NAMES.keys.toList()
+
+    private val ABBREVIATIONS: Map<String, String> =
+        NAMES.flatMap { (abbreviation, names) -> names.split(' ').map { it to abbreviation } }.toMap()
 
     // 검색어 낱말과 목록 조건이 받는 시도 표기: 주소의 표기에 약칭 자체를 더한다(전남광주는 주소에 쓰지 않아 위 표에 없다)
     private val PROVINCES = ABBREVIATIONS + ABBREVIATIONS.values.associateWith { it }

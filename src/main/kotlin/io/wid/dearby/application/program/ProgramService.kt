@@ -154,7 +154,7 @@ class ProgramService(
      * @throws NotFoundException 없는 시 · 도 코드일 때
      */
     @Throws(NotFoundException::class)
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun region(code: String): RegionSummary {
         val regionCode = regionCodeOf(code)
         return RegionSummary(
@@ -179,7 +179,7 @@ class ProgramService(
      * 분야 목록(#106): 분야는 태그다. 필터 구성(#98) 전이라 모든 태그를 붙인 공개 프로그램이 많은 순(같으면 이름 순)으로 싣는다.
      * 프로그램이 없는 태그도 싣는다
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun fields(): List<FieldSummary> {
         val counts = programRepository.countByTag()
         return tagService.all().map { FieldSummary(it, counts[it.id] ?: 0) }.sortedByDescending { it.programCount }
@@ -190,7 +190,7 @@ class ProgramService(
      * @throws NotFoundException 없는 태그일 때
      */
     @Throws(NotFoundException::class)
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun field(id: TagId): FieldSummary =
         FieldSummary(tagOf(id), programRepository.count(ProgramScope.InField(id), ProgramListFilter.PUBLIC, seoulNow()))
 
