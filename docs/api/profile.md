@@ -18,10 +18,10 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/profiles/me | USER | 없음 | 200 MyProfile |
-| POST /v1/profiles | USER | `{handle, name, employmentStatus?, currentJobs?, desiredJobIds?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 201 MyProfile |
-| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, employmentStatus?, currentJobs?, desiredJobIds?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 200 MyProfile |
+| POST /v1/profiles | USER | `{handle, name, employmentStatus?, currentJobs?, desiredJobIds?, jobSeeking?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 201 MyProfile |
+| PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, employmentStatus?, currentJobs?, desiredJobIds?, jobSeeking?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts, imageUrl, employmentStatus, currentJobs, desiredJobs}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts, imageUrl, employmentStatus, currentJobs, desiredJobs, jobSeeking}` |
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
@@ -37,13 +37,13 @@
 MyProfile:
 
 ```json
-{"handle": "doyun", "name": "김도윤", "job": null, "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false, "verified": true}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false, "verified": null}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true, "verified": null}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false, "verified": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00", "imageUrl": "https://dearby-uploads-prod.s3.ap-northeast-2.amazonaws.com/public/profile-images/22e233da-3c61-487e-93d6-ae7a85d61f62.jpg", "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "0858…", "name": "삼성전자", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼", "ancestors": [{"id": "6685…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼"}], "verified": true}, "job": {"id": "c241…", "name": "iOS", "ancestors": [{"id": "115f…", "name": "개발"}]}, "rank": {"id": "e4a2…", "name": "선임", "ancestors": [{"id": "7d10…", "name": "회사"}]}}], "desiredJobs": [{"id": "fb6b…", "name": "PM", "ancestors": [{"id": "5098…", "name": "기획 · PM"}]}]}
+{"handle": "doyun", "name": "김도윤", "job": null, "jobPublic": true, "bio": "iOS와 온디바이스 AI를 만들어요.", "bioPublic": false, "socialLinks": [{"type": "github", "username": "doyun", "url": null, "public": true}, {"type": "linkedin", "username": "doyun-kim", "url": null, "public": false}, {"type": "notion", "username": null, "url": "https://doyun.notion.site/Portfolio-0123456789abcdef0123456789abcdef", "public": true}], "links": [{"url": "https://doyun.dev", "title": "블로그", "public": true}, {"url": "https://notion.so/doyun", "title": null, "public": false}], "contacts": [{"type": "email", "value": "doyun@example.com", "externalId": null, "public": false, "verified": true}, {"type": "phone", "value": "010-1234-5678", "externalId": null, "public": false, "verified": null}, {"type": "instagram", "value": "doyun.dev", "externalId": null, "public": true, "verified": null}, {"type": "discord", "value": "doyun", "externalId": "175928847299117063", "public": false, "verified": null}], "joinedAt": "2026-10-20T01:47:09.112816+09:00", "imageUrl": "https://dearby-uploads-prod.s3.ap-northeast-2.amazonaws.com/public/profile-images/22e233da-3c61-487e-93d6-ae7a85d61f62.jpg", "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "0858…", "name": "삼성전자", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼", "ancestors": [{"id": "6685…", "name": "삼성", "logoUrl": "https://example.com/samsung.png", "brandColor": null, "initial": "삼"}], "verified": true}, "job": {"id": "c241…", "name": "iOS", "ancestors": [{"id": "115f…", "name": "개발"}]}, "rank": {"id": "e4a2…", "name": "선임", "ancestors": [{"id": "7d10…", "name": "회사"}]}}], "desiredJobs": [{"id": "fb6b…", "name": "PM", "ancestors": [{"id": "5098…", "name": "기획 · PM"}]}], "jobSeeking": true}
 ```
 
 - 비운 선택 항목은 null이다. `socialLinks`는 늘 배열이고 연결한 것(github)과 입력한 것을 합쳐 종류 순서(github, linkedin, behance, pinterest, threads, tiktok, facebook, x, notion)로 온다. 항목에는 사용자 이름(`username`)만 오고 주소는 앱이 붙인다. Notion만 `username` 대신 페이지 주소(`url`)가 오고, 쓰지 않는 쪽 칸은 null이다(아래 "소셜 링크"). `links`도 늘 배열이고 넣은 순서로 온다. `contacts`도 늘 배열이고 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp)로 온다. 디스코드만 `externalId`(디스코드 사용자 id)가 오고 다른 종류는 null이다(아래 "연락처"). 이메일·전화만 `verified`(인증한 값인지, 이메일 #163·전화 #164)가 true·false이고 다른 종류는 null이다.
 - `joinedAt`은 프로필을 만든 시각이다(`profiles.created_at`, 2026-11-09 사용자 결정 fixabley/dearby-server#25). 계정 가입 시각은 쓰지 않는다. 화면에는 "2026년 10월에 가입"처럼 보인다.
 - `jobPublic`·`bioPublic`과 항목마다의 `public`은 교환 전 프로필에 보일지다(아래 "공개용 프로필").
-- 직업은 `employmentStatus`(지금 상태) · `currentJobs`(현직업) · `desiredJobs`(희망 직무)다(#139, 아래 "직업"). 두 목록은 늘 배열이고 고른 순서로 온다. 자유 글 `job`은 늘 null이다(곧 없앤다, 아래 "자유 글 직업").
+- 직업은 `employmentStatus`(지금 상태) · `currentJobs`(현직업) · `desiredJobs`(희망 직무)와 `jobSeeking`(구직 중, 지금 상태와 따로 켜는 불리언, #233)이다(#139, 아래 "직업"). 두 목록은 늘 배열이고 고른 순서로 온다. `jobSeeking`은 늘 불리언이고 `desiredJobs` 뒤에 더했다. 자유 글 `job`은 늘 null이다(곧 없앤다, 아래 "자유 글 직업").
 - `imageUrl`은 프로필 사진의 공개 주소이고 없으면 null이다(아래 "사진"). 로그인 제공자의 사진(연결된 로그인의 `avatarUrl`)과는 따로다.
 
 ## 내 프로필
@@ -79,7 +79,7 @@ MyProfile:
 
 `job`은 보내도 읽지 않는다(모르는 칸이라 무시하고 200, 아래 "자유 글 직업").
 
-`jobPublic`·`bioPublic`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
+`jobPublic`·`bioPublic`·`jobSeeking`은 빼거나 null이면 그대로, `true`·`false`면 바꾼다. 소셜 링크·링크·연락처의 공개 여부는 목록과 함께 통째로 바뀐다(아래 "공개용 프로필").
 
 `socialLinks`로 바꾸고 지우는 것은 사용자 이름·페이지 주소를 입력하는 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)뿐이다. 연결한 GitHub는 `socialLinks`를 보내도 그대로 있고, `socialLinks`에 github를 넣으면 400이다. `contacts`도 같다: 입력하는 종류(email·phone·instagram·line·whatsapp)만 바꾸고, 디스코드는 그대로 있으며 `contacts`에 discord를 넣으면 400이다.
 
@@ -118,9 +118,9 @@ MyProfile:
 | 칸 | 필수 | 규칙 | 시안 |
 | --- | --- | --- | --- |
 | `name` | 예 | 1~30자, 한 줄 | ㉗-b `이름 *`, ㉗-a 사진 옆 큰 이름 한 줄 |
-| `employmentStatus`·`currentJobs`·`desiredJobIds` | | 아래 "직업" | ㉗-a 직업 한 줄 |
+| `employmentStatus`·`currentJobs`·`desiredJobIds`·`jobSeeking` | | 아래 "직업". `jobSeeking`은 불리언이고 만들기에서 빼거나 null이면 `false` | ㉗-a 직업 한 줄 |
 | `bio` | | 150자까지, 3줄까지(줄바꿈 두 번) | ㉗-a 소개(최대 3줄) |
-| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업(지금 상태 · 현직업 · 희망 직무가 모두 빔)·소개는 늘 `false` | |
+| `jobPublic`·`bioPublic` | | 불리언. 만들기에서 빼거나 null이면 `false`. 값이 없는 직업(지금 상태 · 현직업 · 희망 직무가 모두 비고 `jobSeeking`도 `false`)·소개는 늘 `false` | |
 | `socialLinks` | | `[{type, username?, url?, public?}]`, 입력 종류(linkedin·behance·pinterest·threads·tiktok·facebook·x·notion)만, 종류마다 하나. `username`은 그 서비스의 사용자 이름, Notion은 `username` 대신 `url`(페이지 주소)을 쓰고 종류에 맞지 않는 쪽 칸은 보지 않는다(아래 "소셜 링크"). `public`은 빼거나 null이면 `false` | ㉗-j3 SNS |
 | `links` | | `[{url, title?, public?}]`, 5개까지, `url`은 http·https 주소 500자까지, `title`은 한 줄 30자까지, 같은 `url`은 한 번만 | 개인 사이트·블로그처럼 소셜 링크 종류에 없는 주소 |
 | `contacts` | | `[{type, value, public?}]`, 입력 종류(email·phone·instagram·line·whatsapp)만, 종류마다 하나. `value`의 형식은 아래 "연락처". `public`은 빼거나 null이면 `false`. `verified`·`externalId`는 보내도 보지 않는다. 고치기에서 이메일·전화는 지금 값만(아래 "이메일 바꾸기"·"전화 바꾸기") | ㉗-b 연락처, ㉗-j 연락처·링크 |
@@ -135,20 +135,30 @@ MyProfile:
 
 ### 직업
 
-2026-11-11 사용자 결정(fixabley/dearby-server#139): 자유 글 직업(`job`)을 지금 상태 · 현직업 · 희망 직무로 정규화한다. 셋은 `jobPublic` 하나로 함께 공개한다. 이력(careerEntry)은 나중에 넣는다(지금 프로필의 이력 자리는 [참가 기록 API](participation.md)의 활동 단위 기록이다).
+2026-11-11 사용자 결정(fixabley/dearby-server#139): 자유 글 직업(`job`)을 지금 상태 · 현직업 · 희망 직무로 정규화한다. 2026-11-13 사용자 결정(#233)으로 구직 중(`jobSeeking`)을 더했다. 넷은 `jobPublic` 하나로 함께 공개한다. 이력(careerEntry)은 나중에 넣는다(지금 프로필의 이력 자리는 [참가 기록 API](participation.md)의 활동 단위 기록이다).
 
 | 칸 | 요청 | 응답 | 규칙 |
 | --- | --- | --- | --- |
 | 지금 상태 | `employmentStatus` | 같은 칸 | `EMPLOYED`(재직) · `STUDENT`(학생) · `UNEMPLOYED`(무직) · `FREELANCE`(프리랜서) 가운데 하나, 비울 수 있다. 모르는 값은 읽을 수 없는 본문(400) |
 | 현직업 | `currentJobs: [{organizationId?, organizationName?, jobId?, rankId?}]` | `currentJobs: [{organization, job, rank}]` | 5개까지, 고른 순서. 조직은 `organizationId`(목록에서 고름)와 `organizationName`(목록에 없어 새로 넣음) 가운데 하나만. `jobId`는 [직무 분류](job-category.md) id(어느 깊이든)이고 학생처럼 직무가 없으면 뺀다. `rankId`는 [직급 분류](rank-category.md) id(어느 깊이든, #227)이고 없으면 뺀다. 없는 분류면 400. 같은 조직 · 직무를 두 번 넣으면 직급이 달라도 400. 지금 상태가 무직이면 현직업이 없어야 한다(400) |
 | 희망 직무 | `desiredJobIds: [id]` | `desiredJobs: [{id, name, ancestors}]` | 직무 분류 id(어느 깊이든), 고른 순서. 정리한 뒤 5개까지(넘으면 400) |
+| 구직 중 | `jobSeeking` | 같은 칸(늘 불리언) | `true`·`false`. 지금 상태와 따로 켠다(아래 "구직 중"). 만들기에서 빼거나 null이면 `false`, 고치기에서 빼거나 null이면 그대로 |
 
 - 응답의 `currentJobs[].organization`은 [프로그램 API](program.md)의 `organization`과 같은 모양(요약 다섯 칸과 상위 조직 사슬 `ancestors`)에 `verified`(확인 여부)를 더하고, 그 뒤에 썸네일 칸 `kind`·`homepageDomain`(#176, [조직 API](organization.md) "썸네일")과 `autoIconUrl`, 지역 `region`(#212, 조직 API "지역")을 더한 것이다. `job`은 고른 분류의 `{id, name, ancestors}`이고 직무가 없으면 null이다. `rank`(#227, `job` 뒤에 더했다)는 고른 직급 분류의 같은 모양 `{id, name, ancestors}`이고 직급이 없으면 null이다.
 - 응답의 `desiredJobs[]`와 `currentJobs[].job` · `currentJobs[].rank`의 `ancestors`는 맨 위부터 바로 위 부모까지의 분류 사슬(`{id, name}`)이다. 화면은 이름만 보이고 필요하면 사슬로 묶어 보인다.
 - 분류 이름(`currentJobs[].job.name`, `currentJobs[].rank.name`, `desiredJobs[].name`, 세 곳의 `ancestors[].name`)은 요청의 `Accept-Language`로 고른 글 하나다. 내 프로필 조회 · 만들기 · 고치기와 공개용 프로필 모두 같다. 고르는 규칙(헤더 없음 · 지원하지 않는 언어면 영어, 영어가 없으면 한국어)은 [직무 분류 API](job-category.md) "이름의 언어"와 같다. 프로필 응답에는 모든 언어의 글(`names`)을 싣지 않는다. 조직 이름은 언어를 나누지 않는다. 이 문서의 응답 예는 `Accept-Language: ko`일 때다.
 - 무직 규칙은 합친 결과에 적용한다: 현직업이 남아 있는데 지금 상태만 `UNEMPLOYED`로 보내면 400이다(현직업을 저절로 지우지 않는다). `currentJobs: null`을 함께 보낸다.
+- 직업 줄의 글자(화면, #233): 재직(`EMPLOYED`) + 구직 중이면 "이직 중", 그 밖에 구직 중이면(학생 · 무직 · 프리랜서 · 지금 상태 없음) "구직 중"이다. 구직 중이 아니면 지금 상태의 글자(재직 · 학생 · 무직 · 프리랜서)만 보인다. 서버는 글자를 내려주지 않고 `employmentStatus`와 `jobSeeking` 두 칸만 준다.
 - 표시 규칙(화면, #139 댓글): 현직업은 조직 화면(⑦)의 경로 줄과 같은 꼴로 `조직 사슬 › 조직 · 고른 분류 이름`이다(예: `삼성 › 삼성전자 · 백엔드`, 직무가 없으면 `OO대학교 · 학생`처럼 지금 상태). 좁아서 넘치면 가운데 상위 조직을 `…`로 줄이고 맨 위 조직과 바로 위 조직은 남기는 것이 추천안이다. 희망 직무는 고른 것 하나가 가는 테두리 배지 하나다(회색 채움 배지는 쓰지 않는다).
 - 미확인 조직(`verified: false`)은 조직 화면이 없어(`GET /v1/organizations/{id}`가 404) 경로 줄에서 누를 수 없게 그린다.
+
+#### 구직 중
+
+- 2026-11-13 사용자 결정(#233): "이직 중일 수도 있다". 구직 중을 지금 상태(`employmentStatus`)의 값으로 두지 않고 따로 켜는 칸 `jobSeeking`으로 둔다. 재직 + 구직 중이 이직 중이고 현직업은 그대로 남는다. 지금 상태가 비어 있어도 켤 수 있다.
+- 무직 규칙은 그대로다: 지금 상태가 `UNEMPLOYED`면 현직업이 없어야 한다(400). `jobSeeking`은 이 규칙에 걸리지 않는다(무직 + 구직 중 · 재직 + 구직 중 모두 저장된다).
+- 미결이던 "무직의 화면 글자"는 이렇게 정했다: `UNEMPLOYED`의 글자는 "무직"이고, 구직 중 · 쉬는 중 같은 구분은 `employmentStatus`에 값을 더하지 않고 `jobSeeking`이 말한다. 쉬는 중은 따로 두지 않는다(`jobSeeking`이 `false`인 무직).
+- `jobSeeking: true`도 직업의 한 칸이다: 지금 상태 · 현직업 · 희망 직무가 모두 비어도 `jobSeeking`이 `true`면 값이 있는 직업이라 `jobPublic`을 켤 수 있다. 반대로 `jobSeeking`을 `false`로 꺼서 넷이 모두 비면 `jobPublic`도 `false`가 된다.
+- 기존 프로필은 모두 `false`다(V46).
 
 #### 현직업의 조직
 
@@ -176,8 +186,8 @@ MyProfile:
 
 #### 공개
 
-- `jobPublic`이 꺼져 있으면 공개용 프로필에서 지금 상태는 null, 현직업 · 희망 직무는 빈 배열이다. 켜져 있으면 셋 모두 내 프로필과 같은 모양으로 실린다(미확인 조직의 이름 포함).
-- 셋이 모두 비면 `jobPublic`은 늘 `false`다(아래 "공개용 프로필"의 값이 없는 항목 규칙).
+- `jobPublic`이 꺼져 있으면 공개용 프로필에서 지금 상태는 null, 현직업 · 희망 직무는 빈 배열, `jobSeeking`은 `false`다(`jobSeeking`은 늘 불리언이라 구직 중이 아닌 것과 숨긴 것을 가르지 않는다). 켜져 있으면 넷 모두 내 프로필과 같은 모양으로 실린다(미확인 조직의 이름 포함).
+- 넷이 모두 비면 `jobPublic`은 늘 `false`다(아래 "공개용 프로필"의 값이 없는 항목 규칙).
 
 #### 자유 글 직업
 
@@ -187,7 +197,6 @@ MyProfile:
 
 #### 정할 것
 
-- 무직의 화면 글자(구직 중, 쉬는 중 등).
 - 희망 직무 상한(지금 5, 이슈 초안은 3), 현직업 상한(지금 5, 이슈에 숫자가 없어 링크와 같게 두었다).
 - 자격 키 "취업상태"와 지금 상태가 같은 사실을 두 번 묻는 문제: 지금 상태를 원천으로 두고 자격 값은 거기서 읽는 것을 추천한다(이 작업에서는 잇지 않았다).
 - 다니는 회사 · 학교가 공개 프로필에 보인다: 직업 공개 하나로 묶을지(지금), 조직만 따로 숨길 수 있게 할지.
@@ -355,7 +364,7 @@ MyProfile:
 | --- | --- | --- |
 | 핸들·이름 | 늘 공개 | 없음(주소와 알아보기에 필요하다) |
 | 사진 | 늘 공개 | 없음(#130, 아래) |
-| 직업(지금 상태 · 현직업 · 희망 직무를 함께)·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
+| 직업(지금 상태 · 현직업 · 희망 직무 · 구직 중을 함께)·소개 | `jobPublic`·`bioPublic` | `POST /v1/profiles`, `PATCH /v1/profiles/me` |
 | 사용자 이름·페이지 주소를 입력하는 소셜 링크 각각 | 항목의 `public` | `socialLinks`(만들기·고치기) |
 | 링크 각각 | 항목의 `public` | `links`(만들기·고치기) |
 | GitHub | 항목의 `public` | `PATCH /v1/social-links/github {public}` |
@@ -363,7 +372,7 @@ MyProfile:
 | 디스코드 연락처 | 항목의 `public` | `PATCH /v1/contacts/discord {public}` |
 
 - 새로 넣은 항목은 비공개다: 만들기에서 공개 여부를 빼거나 null이면 `false`, 목록 항목에서 `public`을 빼거나 null이면 `false`, 새로 연결한 GitHub와 디스코드도 `false`다.
-- 값이 없는 직업·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
+- 값이 없는 직업(`jobSeeking: false` 포함)·소개는 공개 여부가 늘 `false`다. 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(값과 함께 `jobPublic: true`를 보내면 바로 공개).
 - 직업·소개의 값만 고치면(`jobPublic`을 빼면) 공개 여부는 그대로다.
 - `socialLinks`·`links`·`contacts`는 통째로 바뀌므로 공개 여부도 보낸 목록대로 바뀐다. 바꾸지 않는 항목도 지금의 `public`을 함께 보낸다(빼면 비공개가 된다). 앱은 내 프로필의 항목을 고쳐 보내면 되는데, `socialLinks`에서는 github 항목을, `contacts`에서는 discord 항목을 빼고 보낸다(넣으면 400).
 - GitHub와 디스코드는 고치기의 `socialLinks`·`contacts`에 넣을 수 없어 공개 여부를 따로 바꾼다. 같은 계정을 다시 연결하면 공개 여부는 그대로다.
@@ -703,10 +712,10 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 공개용 프로필(위 "공개용 프로필", #33)을 준다.
 
 ```json
-{"handle": "harin_j", "name": "정하린", "job": null, "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null, "verified": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912", "verified": null}], "imageUrl": null, "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "1c2d…", "name": "토스", "logoUrl": null, "brandColor": null, "initial": "토", "ancestors": [], "verified": false}, "job": {"id": "a4b1…", "name": "프로덕트 디자인", "ancestors": [{"id": "a4b0…", "name": "디자인"}]}, "rank": null}], "desiredJobs": []}
+{"handle": "harin_j", "name": "정하린", "job": null, "bio": null, "socialLinks": [{"type": "github", "username": "harin", "url": null}], "links": [{"url": "https://harin.design", "title": "포트폴리오"}], "contacts": [{"type": "instagram", "value": "harin.design", "externalId": null, "verified": null}, {"type": "discord", "value": "harin", "externalId": "80351110224678912", "verified": null}], "imageUrl": null, "employmentStatus": "EMPLOYED", "currentJobs": [{"organization": {"id": "1c2d…", "name": "토스", "logoUrl": null, "brandColor": null, "initial": "토", "ancestors": [], "verified": false}, "job": {"id": "a4b1…", "name": "프로덕트 디자인", "ancestors": [{"id": "a4b0…", "name": "디자인"}]}, "rank": null}], "desiredJobs": [], "jobSeeking": false}
 ```
 
-- 핸들·이름·사진(`imageUrl`, 없으면 null)은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 지금 상태 · 소개는 null, 현직업 · 희망 직무는 빈 배열이다(비어 있는 것과 구분하지 않는다). `job`은 늘 null이다.
+- 핸들·이름·사진(`imageUrl`, 없으면 null)은 늘 싣는다. 직업·소개는 주인이 공개로 켰을 때만 싣고 아니면 지금 상태 · 소개는 null, 현직업 · 희망 직무는 빈 배열, `jobSeeking`은 `false`다(비어 있는 것과 구분하지 않는다). `job`은 늘 null이다.
 - `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드"). 연락처의 `verified`는 내 프로필과 같다(이메일·전화만 true·false, #163·#164).
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다.
@@ -716,11 +725,11 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 
 ## 저장
 
-`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V29__contact_verification.sql`은 `profile_contacts.is_verified`(기존 행 false, EMAIL·PHONE 행만 true일 수 있다)와 연락처 인증 기록(`contact_verifications`, [휴대폰 인증 API](phone-verification.md) "저장")을 더했다(#163·#164). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). `V42__rank_english_company_profile.sql`은 `profile_current_jobs.rank_category_id`를 더했다(#227, 기존 행은 null). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
+`V4__profile.sql`이 만들고 `V7__profile_cleanup.sql`이 옛 핸들 기록(`handle_history`)과 소개 링크(`bio_link`)를 지우고 `profile_links`를 만들었다. `V9__profile_social_link_username.sql`은 `profile_social_links`를 사용자 이름 모양으로 다시 만들었다(그 전의 GITHUB·INSTAGRAM 주소 행은 옮길 수 없어 지워졌다). `V10__profile_visibility.sql`은 공개 여부 칸을 더했다. `V12__profile_contacts.sql`은 연락처(`profile_contacts`)를 만들었고 `V21__profile_contact_line_whatsapp.sql`은 종류 check에 `LINE`·`WHATSAPP`을 더했다(#89). `V14__soft_delete.sql`은 `profiles.deleted_at`을 더했다(#22). `V15__profile_social_link_threads.sql`·`V16__profile_social_link_tiktok_facebook_x.sql`은 소셜 링크 종류 check에 `THREADS`(#57), `TIKTOK`(#61)·`FACEBOOK`(#63)·`X`(#64)를 더했다. `V24__upload_attach.sql`은 `profiles.image_key`를 더했다(#130, 기존 프로필은 null). `V29__contact_verification.sql`은 `profile_contacts.is_verified`(기존 행 false, EMAIL·PHONE 행만 true일 수 있다)와 연락처 인증 기록(`contact_verifications`, [휴대폰 인증 API](phone-verification.md) "저장")을 더했다(#163·#164). `V28__job_normalization.sql`은 `profiles.employment_status`, 현직업(`profile_current_jobs`) · 희망 직무(`profile_desired_jobs`) · 조직별 직업(`organization_jobs`)을 만들고 `profiles.job`을 비웠다(#139). `V42__rank_english_company_profile.sql`은 `profile_current_jobs.rank_category_id`를 더했다(#227, 기존 행은 null). `V46__profile_job_seeking.sql`은 `profiles.job_seeking`을 더했다(#233, 기존 행은 `false`, 번호가 V46인 까닭은 버전 44를 Kotlin 마이그레이션 `OrganizationRegionFill`이 쓰기 때문이다). 프로필 표들은 profile이 쓴다. 조직별 직업은 현직업을 저장할 때 profile의 저장소가 만들고, 미확인 조직 합치기 때도 조직 도메인의 포트 `OrganizationJobTransfer`를 profile의 저장소가 구현해 옮긴다(조직은 profile을 모른다). 디스코드 연락처의 사용자 이름은 user의 `user_identities.username`(`V11__identity_username.sql`)을 읽기만 하고 끊은 연결은 읽지 않는다. 탈퇴했는지는 `users.deleted_at`을 읽기만 한다.
 
 | 테이블 | 내용 |
 | --- | --- |
-| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`bio`, `employment_status`(지금 상태), `job`(V28이 비운 옛 자유 글, 쓰지 않는다), `job_public`·`bio_public`, `created_at`·`updated_at`, `image_key`(사진의 공개 키, 없으면 null), `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`employment_status`·`bio`·`image_key`는 비우고 공개 여부는 끈다. 저장소의 사진 파일도 같은 하루 작업이 지운다) |
+| `profiles` | 사용자마다 하나(`user_id` 기본 키, `users` 참조). `handle`은 소문자로 저장하고 unique라 대소문자를 가리지 않는 중복 금지가 된다. `name`·`bio`, `employment_status`(지금 상태), `job_seeking`(구직 중, 기본 `false`, #233), `job`(V28이 비운 옛 자유 글, 쓰지 않는다), `job_public`·`bio_public`, `created_at`·`updated_at`, `image_key`(사진의 공개 키, 없으면 null), `deleted_at`(탈퇴 30일 뒤 내용을 파기한 시각. 그때 `name`·`job`·`employment_status`·`bio`·`image_key`는 비우고 `job_seeking`과 공개 여부는 끈다. 저장소의 사진 파일도 같은 하루 작업이 지운다) |
 | `organization_jobs` | 조직별 직업: 조직 × 직무 분류의 짝(`id`, `organization_id`, `job_category_id`, 분류 없음은 null). `(organization_id, job_category_id)`는 `nulls not distinct` 유일이라 분류 없음끼리도 하나다. 현직업을 저장할 때 없으면 만든다(`on conflict do nothing`). 고른 사람이 없어진 짝은 남아 있다가 조직 · 분류를 지울 때 cascade로 함께 지워진다 |
 | `profile_current_jobs` | `(user_id, position)` 기본 키. `position`은 고른 순서(0부터), `organization_job_id`(no action이라 고른 사람이 있는 조직 · 분류는 지울 수 없다), `rank_category_id`(고른 직급 분류, 없으면 null, no action이라 고른 사람이 있는 직급은 지울 수 없다, V42), `(user_id, organization_job_id)` 유일. 고칠 때 지우고 다시 넣는다. 쓰기 전에 옛 · 새 현직업의 조직 행들을 id 순으로 `for share`로 읽어 합치기(두 조직 행을 id 순으로 `for update`)와 차례를 정한다(그 사이 합쳐져 조직이 없으면 400) |
 | `profile_desired_jobs` | `(user_id, position)` 기본 키, `job_category_id`(no action), `(user_id, job_category_id)` 유일. 고칠 때 지우고 다시 넣는다 |
@@ -729,14 +738,14 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 | `profile_contacts` | `(user_id, type)` 기본 키. `type`은 `EMAIL`·`PHONE`·`INSTAGRAM`·`DISCORD`·`LINE`·`WHATSAPP`, `value`(254자까지, DISCORD는 null), `external_id`(DISCORD 행만: 공개 여부를 정할 때의 디스코드 사용자 id), `is_public`, `is_verified`(EMAIL·PHONE 행만 true일 수 있다, #163·#164). 고칠 때 지우고 다시 넣는다(같은 값의 이메일·전화는 인증 여부를 이어 넣는다). DISCORD 행은 공개 여부만 두고 지금 연결된 디스코드 계정의 id와 같을 때만 따른다. `user_identities`를 참조하지 않아 연결 해제가 이 행을 지우지 않는다 |
 
 - 탈퇴하면(`DELETE /v1/users/me`) 프로필은 지우지 않고 감춘다(#22, [로그인 API](auth.md) "탈퇴"): 공개 프로필·핸들로 하는 신고는 404이고 행은 핸들을 쥔다(다른 사람의 만들기·바꾸기는 409 `HANDLE_TAKEN`, 사용 가능 확인은 `HANDLE_TAKEN`). 탈퇴는 되돌릴 수 없어 다시 보이지 않는다(#71).
-- 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·지금 상태·소개·공개 여부, 소셜 링크·링크·연락처·현직업·희망 직무 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
+- 탈퇴 30일 뒤 하루 한 번 작업이 내용(이름·지금 상태·구직 중·소개·공개 여부, 소셜 링크·링크·연락처·현직업·희망 직무 행)을 지우고 `deleted_at`을 찍는다. 행은 핸들을 쥔 채 남고, 탈퇴 2년 뒤 계정 행과 함께 지워지면(on delete cascade) 핸들이 풀린다. 옛 핸들 기록 대신 이 행이 탈퇴한 계정의 핸들을 막는다.
 - 같은 핸들을 동시에 만들거나 바꾸면 unique 충돌로 하나만 성공하고 나머지는 409 `HANDLE_TAKEN`이다.
 
 ## 오류
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 읽을 수 없는 본문(모르는 `employmentStatus` 포함), 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 현직업: 조직 id와 이름을 함께 보내거나 둘 다 뺌 · 없는 조직 · 없는 직무 분류 · 없는 직급 분류 · 같은 현직업(조직 · 직무) 두 번 · 6개 이상 · 무직인데 현직업이 있음 · 조직 이름이 비었거나 100자를 넘음, 희망 직무: 없는 분류 · 정리한 뒤 6개 이상, 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
+| 400 | | 읽을 수 없는 본문(모르는 `employmentStatus`, 불리언이 아닌 `jobSeeking` 포함), 항목 규칙 위반(`detail`에 어느 칸이 왜 틀렸는지, 고치기에서 `name`에 null 포함), 현직업: 조직 id와 이름을 함께 보내거나 둘 다 뺌 · 없는 조직 · 없는 직무 분류 · 없는 직급 분류 · 같은 현직업(조직 · 직무) 두 번 · 6개 이상 · 무직인데 현직업이 있음 · 조직 이름이 비었거나 100자를 넘음, 희망 직무: 없는 분류 · 정리한 뒤 6개 이상, 모르는 소셜 링크 종류, 같은 종류의 소셜 링크가 둘 이상, `socialLinks`에 github, 사용자 이름이 비었거나 그 서비스 형식에 맞지 않음, Notion 페이지 주소가 비었거나 형식(https, 호스트, `@`, 500자)에 맞지 않음, GitHub 연결·저장소 가져오기의 허용하지 않은 `redirectUri`, 저장소 목록의 틀린 `page`, 모르는 연락처 종류, 같은 종류의 연락처가 둘 이상, `contacts`에 discord, 연락처 값이 비었거나 형식에 맞지 않음(WhatsApp 번호가 0으로 시작하는 것 포함), 연락처 공개 여부의 `public`이 빠짐 |
 | 400 | `HANDLE_INVALID` | 핸들 형식이 틀림(고치기에서 `handle`에 null 포함) |
 | 400 | `EMAIL_CHANGE_REQUIRES_VERIFICATION` | 고치기에서 이메일을 다른 주소로 바꾸거나 없던 이메일을 넣음. [이메일 인증 API](email-verification.md)로 바꾼다 |
 | 400 | `PHONE_CHANGE_REQUIRES_VERIFICATION` | 고치기에서 전화를 다른 번호로 바꾸거나 없던 번호를 넣음. [휴대폰 인증 API](phone-verification.md)로 바꾼다 |

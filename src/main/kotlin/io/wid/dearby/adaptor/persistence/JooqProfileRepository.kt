@@ -138,6 +138,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             .setNull(PROFILES.JOB)
             .setNull(PROFILES.EMPLOYMENT_STATUS)
             .setNull(PROFILES.BIO)
+            .set(PROFILES.JOB_SEEKING, false)
             .set(PROFILES.JOB_PUBLIC, false)
             .set(PROFILES.BIO_PUBLIC, false)
             .setNull(PROFILES.IMAGE_KEY)
@@ -191,6 +192,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         PROFILES.HANDLE to profile.handle,
         PROFILES.NAME to profile.name,
         PROFILES.EMPLOYMENT_STATUS to profile.employmentStatus?.name,
+        PROFILES.JOB_SEEKING to profile.jobSeeking,
         PROFILES.JOB_PUBLIC to profile.jobPublic,
         PROFILES.BIO to profile.bio,
         PROFILES.BIO_PUBLIC to profile.bioPublic,
@@ -324,6 +326,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             .where(PROFILE_DESIRED_JOBS.USER_ID.eq(userId))
             .orderBy(PROFILE_DESIRED_JOBS.POSITION)
             .fetch { it.value1()!! }
+        val jobSeeking = record.jobSeeking!!
+        val hasJob = record.employmentStatus != null || currentJobs.isNotEmpty() || desiredJobs.isNotEmpty() ||
+            jobSeeking
         return Profile(
             userId = userId,
             handle = record.handle!!,
@@ -331,10 +336,9 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             employmentStatus = record.employmentStatus?.let(EmploymentStatus::valueOf),
             currentJobs = currentJobs,
             desiredJobs = desiredJobs,
+            jobSeeking = jobSeeking,
             // 직업이 비었는데 공개가 켜진 행(옛 서버로 되돌린 동안 자유 글로 켠 것)은 끈 것으로 읽는다(Profile의 불변식)
-            jobPublic =
-            record.jobPublic!! &&
-                (record.employmentStatus != null || currentJobs.isNotEmpty() || desiredJobs.isNotEmpty()),
+            jobPublic = record.jobPublic!! && hasJob,
             bio = record.bio,
             bioPublic = record.bioPublic!!,
             socialLinks = socialLinks,

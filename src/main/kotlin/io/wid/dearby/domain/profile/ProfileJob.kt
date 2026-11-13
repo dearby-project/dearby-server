@@ -4,14 +4,15 @@ import io.wid.dearby.domain.job.JobCategoryId
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.rank.RankCategoryId
 
-// 프로필의 직업(#139, docs/api/profile.md "직업"): 지금 상태, 현직업, 희망 직무. 자유 글 직업(job)을 대신한다.
-// 공개 여부는 셋을 묶어 jobPublic 하나로 정한다
+// 프로필의 직업(#139, docs/api/profile.md "직업"): 지금 상태, 현직업, 희망 직무, 구직 중(#233). 자유 글 직업(job)을 대신한다.
+// 공개 여부는 넷을 묶어 jobPublic 하나로 정한다. 구직 중(jobSeeking)은 지금 상태와 따로 켜는 불리언이라 이 파일에 타입이 없다:
+// 재직 + 구직 중이 이직 중이다
 
 // 지금 상태. 비워 둘 수 있다. 늘릴 때는 profiles_employment_status_check와 함께 바꾼다
 enum class EmploymentStatus {
     EMPLOYED, // 재직
     STUDENT, // 학생
-    UNEMPLOYED, // 무직(현직업이 없어야 한다)
+    UNEMPLOYED, // 무직(현직업이 없어야 한다. 화면 글자는 "무직"이고 구직 여부는 jobSeeking이 말한다)
     FREELANCE, // 프리랜서
 }
 
