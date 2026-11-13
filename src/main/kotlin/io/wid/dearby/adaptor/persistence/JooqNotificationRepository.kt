@@ -78,7 +78,7 @@ class JooqNotificationRepository(private val dslContext: DSLContext, private val
     override fun updateReadAt(notification: Notification) {
         dslContext.update(NOTIFICATIONS)
             .set(NOTIFICATIONS.READ_AT, notification.readAt)
-            .where(NOTIFICATIONS.ID.eq(notification.id))
+            .where(NOTIFICATIONS.ID.eq(notification.id), NOTIFICATIONS.USER_ID.eq(notification.userId))
             .execute()
     }
 
@@ -96,6 +96,7 @@ class JooqNotificationRepository(private val dslContext: DSLContext, private val
     override fun deleteCreatedBefore(before: OffsetDateTime): Int =
         dslContext.deleteFrom(NOTIFICATIONS).where(NOTIFICATIONS.CREATED_AT.lt(before)).execute()
 
+    // 읽을 때도 Notification의 규칙(길이·예약 키)을 다시 본다. 규칙을 좁히면 옛 행이 목록을 깨므로 넓히기만 한다
     private fun NotificationsRecord.toNotification() = Notification(
         id = id!!,
         userId = userId!!,

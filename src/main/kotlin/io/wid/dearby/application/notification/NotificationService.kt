@@ -99,7 +99,7 @@ class NotificationService(
         try {
             pushSender.checkEnabled()
             val result = push(userId) { pushMessage(notification, draft, it) }
-            log.info("Notification {} pushed: {}", notification.type, result)
+            log.debug("Notification {} pushed: {}", notification.type, result)
         } catch (e: ServiceUnavailableException) {
             log.debug("Notification push off: {}", e.message)
         } catch (e: UpstreamFailedException) {
