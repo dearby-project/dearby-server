@@ -24,12 +24,12 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
 import io.wid.dearby.domain.organization.OrganizationKind
-import io.wid.dearby.domain.organization.Region
-import io.wid.dearby.domain.organization.Regions
 import io.wid.dearby.domain.organization.SchoolCategory
 import io.wid.dearby.domain.organization.SchoolDetails
 import io.wid.dearby.domain.organization.SchoolKind
 import io.wid.dearby.domain.organization.SchoolUnit
+import io.wid.dearby.domain.region.Region
+import io.wid.dearby.domain.region.Regions
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field

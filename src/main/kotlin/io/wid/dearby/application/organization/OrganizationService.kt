@@ -19,8 +19,8 @@ import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationAttributes
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
-import io.wid.dearby.domain.organization.Region
-import io.wid.dearby.domain.organization.Regions
+import io.wid.dearby.domain.region.Region
+import io.wid.dearby.domain.region.Regions
 import io.wid.dearby.domain.upload.UploadId
 import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.user.User

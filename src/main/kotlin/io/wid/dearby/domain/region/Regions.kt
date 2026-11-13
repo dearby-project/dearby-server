@@ -1,4 +1,4 @@
-package io.wid.dearby.domain.organization
+package io.wid.dearby.domain.region
 
 import java.text.Normalizer
 
@@ -15,8 +15,16 @@ data class Region(val province: String, val city: String?) {
 // 행정구역이 바뀌면 표를 고친다: 2026-11-12 데이터에 강원도 · 강원특별자치도, 전라북도 · 전북특별자치도, 광주광역시 · 전라남도 ·
 // 전남광주통합특별시가 섞여 있어 새 이름의 약칭으로 모은다(같은 곳이 두 지역으로 보이지 않게). "광주시"는 경기도 광주시와 헷갈려 넣지 않았다.
 // 검색 · 목록 조건(#228)은 저장한 지역(organizations.region_province · region_city, forSearch)을 본다. 표나 규칙을 고치면
-// 저장한 지역을 다시 채우는 마이그레이션을 더한다(OrganizationRegionFill과 같은 일)
+// 저장한 지역을 다시 채우는 마이그레이션을 더한다(OrganizationRegionFill과 같은 일).
+// 조직과 활동 장소(#106, codeOfPlace)가 함께 쓴다. 시도 약칭이 지역 API의 시 · 도 코드다(docs/api/region-field.md)
 object Regions {
+
+    // 시 · 도 코드와 지역 목록의 순서(#106, 시안 ⑦-RL): 약칭 그대로다. 시안은 광주와 전남을 따로 17개로 셌고 위 표가 둘을
+    // 전남광주로 모았으므로 16개이고 시안의 광주 자리에 둔다
+    val CODES: List<String> = listOf(
+        "서울", "경기", "인천", "부산", "대구", "전남광주", "대전", "울산",
+        "세종", "강원", "충북", "충남", "전북", "경북", "경남", "제주",
+    )
 
     private val ABBREVIATIONS: Map<String, String> = mapOf(
         "서울" to "서울특별시 서울시 서울",
@@ -60,6 +68,13 @@ object Regions {
 
     // 도로명에서 읽고, 못 읽으면 지번에서 읽는다
     fun of(road: String?, lot: String?): Region? = of(road) ?: of(lot)
+
+    // 활동 장소의 시 · 도 코드(#106): 주소 · 짧은 꼴 · 이름 차례로 첫 낱말(앞의 괄호 메모는 지운다)이 시도 표기(약칭 "전남광주" 포함)인
+    // 첫 것. 모두 못 읽으면 null이다("온라인", 시도 없이 쓴 "성남 분당구"). 장소의 기본값이고 저장소 · 채우기 마이그레이션도 같은 값을 쓴다
+    fun codeOfPlace(address: String?, short: String?, name: String?): String? =
+        listOfNotNull(address, short, name).firstNotNullOfOrNull {
+            provinceOf(it.replace(LEADING_NOTE, "").trim().split(WHITESPACE).first())
+        }
 
     // 검색 · 목록 조건이 보는 지역(#228): 주소의 지역이고, 주소가 없는 정부기관은 이름 앞의 시도 표기로 시도만(충청북도교육청 → 충북).
     // 정부기관은 원본에 주소가 없다. 응답의 region은 주소의 지역 그대로다(이름에서 읽은 시도는 싣지 않는다).

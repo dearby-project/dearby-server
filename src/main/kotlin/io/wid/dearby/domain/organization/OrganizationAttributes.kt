@@ -1,6 +1,7 @@
 package io.wid.dearby.domain.organization
 
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.region.Regions
 
 // 조직의 종류 · 학교 세부 · 홈페이지 도메인 · 주소 · 좌표(#176). 공개 데이터 가져오기와 운영자가 채우고, 모두 비어 있어도 된다
 // (기존 조직과 사용자가 더한 미확인 조직은 종류를 모른다). 학교 세부는 종류가 학교일 때만 둔다.

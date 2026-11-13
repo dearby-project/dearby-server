@@ -440,7 +440,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun schedulesOf(activityIds: Collection<ActivityId>): Condition =
         ACTIVITY_SCHEDULES.ACTIVITY_ID.`in`(activityIds).or(ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(activityIds)))
 
-    // 만들기·고치기가 함께 쓰는 값(id·시각 밖의 모든 칸). 날짜·시각은 두 칸에 나눠 넣고 장소가 없으면 다섯 칸을 모두 비운다
+    // 만들기·고치기가 함께 쓰는 값(id·시각 밖의 모든 칸). 날짜·시각은 두 칸에 나눠 넣고 장소가 없으면 여섯 칸을 모두 비운다
     private fun values(activity: Activity): Map<Field<*>, Any?> = mapOf(
         ACTIVITIES.PROGRAM_ID to activity.programId,
         ACTIVITIES.NAME to activity.name,
@@ -457,6 +457,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.PLACE_SHORT to activity.place?.short,
         ACTIVITIES.PLACE_LAT to activity.place?.lat,
         ACTIVITIES.PLACE_LNG to activity.place?.lng,
+        ACTIVITIES.PLACE_REGION_CODE to activity.place?.regionCode,
         ACTIVITIES.APPLY_URL to activity.applyUrl,
         ACTIVITIES.OFFICIAL_URL to activity.officialUrl,
         ACTIVITIES.ELIGIBILITY to activity.eligibility.toTypedArray(),
@@ -496,7 +497,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITY_SCHEDULES.SKIP_DATES to schedule.repeat?.skipDates.orEmpty().toTypedArray(),
     )
 
-    // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 다섯 칸, 활동 기간은 네 칸이 모두 null)
+    // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 여섯 칸, 활동 기간은 네 칸이 모두 null)
     private fun values(track: Track, position: Int): Map<Field<*>, Any?> = with(track.overrides) {
         mapOf(
             ACTIVITY_TRACKS.POSITION to position,
@@ -506,6 +507,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ACTIVITY_TRACKS.PLACE_SHORT to place?.short,
             ACTIVITY_TRACKS.PLACE_LAT to place?.lat,
             ACTIVITY_TRACKS.PLACE_LNG to place?.lng,
+            ACTIVITY_TRACKS.PLACE_REGION_CODE to place?.regionCode,
             ACTIVITY_TRACKS.ELIGIBILITY to eligibility?.toTypedArray(),
             ACTIVITY_TRACKS.PREFERRED_ELIGIBILITY to preferredEligibility?.toTypedArray(),
             ACTIVITY_TRACKS.FEE to fee,
@@ -615,10 +617,13 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         periodToDate?.let { Moment(it, periodToTime) },
     )
 
-    private fun ActivitiesRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+    // 시 · 도 코드는 저장한 값이다(#106, 쓸 때의 장소 값. 글 칸에서 다시 읽지 않는다)
+    private fun ActivitiesRecord.place() =
+        Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
 
-    // 항목이 덮어쓴 장소(덮어쓰지 않으면 다섯 칸이 모두 null이라 null)
-    private fun ActivityTracksRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+    // 항목이 덮어쓴 장소(덮어쓰지 않으면 다섯 칸이 모두 null이라 null). 시 · 도 코드는 위와 같다
+    private fun ActivityTracksRecord.place() =
+        Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
 
     private fun ActivityTracksRecord.toTrack(schedules: List<TrackSchedule>) = Track(
         id = id!!,
