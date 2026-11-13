@@ -133,13 +133,15 @@ fun myProfileResponse(profileView: ProfileView, uploadService: UploadService, ac
 
 // 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33).
 // imageUploadId는 PROFILE_IMAGE 용도로 올린 사진의 업로드 id다(빼거나 null이면 사진 없음, #130).
-// 직업(#139): employmentStatus, currentJobs(고른 순서), desiredJobIds(직무 분류 id, 고른 순서). 빼거나 null이면 비운다
+// 직업(#139): employmentStatus, currentJobs(고른 순서), desiredJobIds(직무 분류 id, 고른 순서). 빼거나 null이면 비운다.
+// jobSeeking(구직 중, #233)은 지금 상태와 따로 켜고 빼거나 null이면 false다
 data class ProfileRequest(
     val handle: String? = null,
     val name: String? = null,
     val employmentStatus: EmploymentStatus? = null,
     val currentJobs: List<CurrentJobBody>? = null,
     val desiredJobIds: List<UUID>? = null,
+    val jobSeeking: Boolean? = null,
     val jobPublic: Boolean? = null,
     val bio: String? = null,
     val bioPublic: Boolean? = null,
@@ -151,6 +153,7 @@ data class ProfileRequest(
     // 나머지 규칙은 Profile.create가 확인한다. 핸들과 사진은 따로 넘긴다
     fun toEdit() = ProfileEdit(
         name = name,
+        jobSeeking = jobSeeking,
         jobPublic = jobPublic,
         bio = bio,
         bioPublic = bioPublic,
@@ -168,7 +171,7 @@ data class ProfileRequest(
 
 // 고치기(PATCH) 본문: 보낸 칸만 바꾼다. 칸마다 안 보냄(null)·null을 보냄(Optional.empty, Jackson이 JSON null을 빈 Optional로 읽는다)·값으로 나뉜다.
 // null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links·contacts는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
-// 공개 여부(jobPublic·bioPublic)는 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다.
+// 공개 여부(jobPublic·bioPublic)와 구직 중(jobSeeking, #233)은 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다.
 // imageUploadId는 bio와 같다: 빼면 사진을 그대로, null이면 지우고, 업로드 id면 그 사진으로 바꾼다(#130).
 // 직업(#139)도 같다: employmentStatus는 빼면 그대로·null이면 비우고, currentJobs·desiredJobIds는 빼면 그대로·null이나 빈 배열이면 모두 지운다
 data class ProfilePatchRequest(
@@ -177,6 +180,7 @@ data class ProfilePatchRequest(
     val employmentStatus: Optional<EmploymentStatus>? = null,
     val currentJobs: Optional<List<CurrentJobBody>>? = null,
     val desiredJobIds: Optional<List<UUID>>? = null,
+    val jobSeeking: Boolean? = null,
     val jobPublic: Boolean? = null,
     val bio: Optional<String>? = null,
     val bioPublic: Boolean? = null,
@@ -188,6 +192,7 @@ data class ProfilePatchRequest(
     // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
     fun toEdit() = ProfileEdit(
         name = name?.orElse(""),
+        jobSeeking = jobSeeking,
         jobPublic = jobPublic,
         bio = bio?.orElse(""),
         bioPublic = bioPublic,
@@ -357,7 +362,8 @@ private fun ProfileJobsView.desiredJobResponses(language: Language?) =
 // links는 넣은 순서, contacts는 입력한 것과 연결한 디스코드를 합쳐 종류 순서(email, phone, instagram, discord, line, whatsapp),
 // joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다.
 // imageUrl은 사진의 공개 주소(없거나 이 서버에 공개 주소 설정이 없으면 null). 칸은 joinedAt 뒤에 더했다(#130).
-// 직업(#139)은 imageUrl 뒤에 더했다: employmentStatus(없으면 null), currentJobs·desiredJobs(고른 순서, 늘 배열). job은 늘 null이다(곧 없앤다)
+// 직업(#139)은 imageUrl 뒤에 더했다: employmentStatus(없으면 null), currentJobs·desiredJobs(고른 순서, 늘 배열). job은 늘 null이다(곧 없앤다).
+// 구직 중 jobSeeking(#233, 늘 불리언)은 desiredJobs 뒤에 더했다
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -373,6 +379,7 @@ data class MyProfileResponse(
     val employmentStatus: EmploymentStatus?,
     val currentJobs: List<CurrentJobResponse>,
     val desiredJobs: List<JobCategoryRefResponse>,
+    val jobSeeking: Boolean,
 ) {
     companion object {
         fun from(profileView: ProfileView, imageUrl: String?, language: Language?) = with(profileView) {
@@ -391,13 +398,14 @@ data class MyProfileResponse(
                 employmentStatus = profile.employmentStatus,
                 currentJobs = jobs.currentJobResponses(language),
                 desiredJobs = jobs.desiredJobResponses(language),
+                jobSeeking = profile.jobSeeking,
             )
         }
     }
 }
 
 // 공개용 프로필(#33, Profile.publicView): 핸들·이름·사진(imageUrl, #130)은 늘 싣고 직업·소개는 공개로 켰을 때만(아니면 null, 직업의
-// 현직업·희망 직무는 빈 배열, #139. job은 늘 null),
+// 현직업·희망 직무는 빈 배열, 구직 중은 false, #139·#233. job은 늘 null),
 // 소셜 링크·링크·연락처는 공개로 켠 것만 싣는다. 항목에 공개 여부는 싣지 않는다
 data class PublicProfileResponse(
     val handle: String,
@@ -411,6 +419,7 @@ data class PublicProfileResponse(
     val employmentStatus: EmploymentStatus?,
     val currentJobs: List<CurrentJobResponse>,
     val desiredJobs: List<JobCategoryRefResponse>,
+    val jobSeeking: Boolean,
 ) {
     companion object {
         fun from(view: PublicProfileView, imageUrl: String?, language: Language?) = with(view) {
@@ -430,6 +439,7 @@ data class PublicProfileResponse(
                 employmentStatus = profile.employmentStatus,
                 currentJobs = jobs.currentJobResponses(language),
                 desiredJobs = jobs.desiredJobResponses(language),
+                jobSeeking = profile.jobSeeking,
             )
         }
     }
