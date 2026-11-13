@@ -7,6 +7,7 @@ import io.wid.dearby.application.notification.required.PushResult
 import io.wid.dearby.application.notification.required.PushSender
 import io.wid.dearby.domain.ServiceUnavailableException
 import io.wid.dearby.domain.UpstreamFailedException
+import io.wid.dearby.domain.notification.DevicePlatform
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.HttpHeaders
@@ -38,14 +39,14 @@ class FcmPushSender(fcmProperties: FcmProperties, restClientBuilder: RestClient.
         enabledAccount()
     }
 
-    override fun send(token: String, pushMessage: PushMessage): PushResult {
+    override fun send(token: String, platform: DevicePlatform, pushMessage: PushMessage): PushResult {
         val fcmAccount = enabledAccount()
         val accessToken = accessToken(fcmAccount.credentials)
         return try {
             http.post().uri("/v1/projects/{projectId}/messages:send", fcmAccount.projectId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(mapOf("message" to message(token, pushMessage)))
+                .body(mapOf("message" to message(token, platform, pushMessage)))
                 .retrieve().toBodilessEntity()
             PushResult.SENT
         } catch (e: RestClientResponseException) {
@@ -56,14 +57,38 @@ class FcmPushSender(fcmProperties: FcmProperties, restClientBuilder: RestClient.
         }
     }
 
-    // 웹이 화면 안 알림(onMessage)과 시스템 알림(서비스 워커가 notification을 자동으로 띄운다)을 모두 그리게 notification과 data를 함께 싣는다.
-    // data 값은 문자열만 된다. JSON 이름은 FCM 문서대로 snake_case(fcm_options)다
-    private fun message(token: String, pushMessage: PushMessage): Map<String, Any> = buildMap {
-        put("token", token)
-        put("notification", mapOf("title" to pushMessage.title, "body" to pushMessage.body))
-        put("data", mapOf("type" to pushMessage.type))
-        webLink?.let { put("webpush", mapOf("fcm_options" to mapOf("link" to it))) }
-    }
+    // 플랫폼마다 모양이 다르다(docs/api/notification.md "페이로드"). data 값은 문자열만 된다. JSON 이름은 FCM 문서대로다
+    // * WEB: 화면 안 알림(onMessage)과 시스템 알림(서비스 워커가 notification을 자동으로 띄운다)을 모두 그리게 notification과 data를 함께
+    // * IOS: 제목·본문은 apns.payload.aps.alert에 둔다(apns.payload가 있으면 notification의 제목·본문을 덮는다, FCM ApnsConfig).
+    //   소리는 기본 소리, 행동 버튼이 있는 종류는 앱이 등록한 카테고리
+    // * ANDROID: data만(제목·본문도 data에). 앱이 뒤에 있어도 onMessageReceived가 받아 행동 버튼·채널을 앱이 그린다.
+    //   사용자에게 보이는 알림이 되므로 높은 우선순위로 보낸다(FCM Android message priority)
+    private fun message(token: String, platform: DevicePlatform, pushMessage: PushMessage): Map<String, Any> =
+        buildMap {
+            put("token", token)
+            when (platform) {
+                DevicePlatform.WEB -> {
+                    put("notification", mapOf("title" to pushMessage.title, "body" to pushMessage.body))
+                    put("data", pushMessage.data)
+                    webLink?.let { put("webpush", mapOf("fcm_options" to mapOf("link" to it))) }
+                }
+
+                DevicePlatform.IOS -> {
+                    put("data", pushMessage.data)
+                    val aps = buildMap {
+                        put("alert", mapOf("title" to pushMessage.title, "body" to pushMessage.body))
+                        put("sound", "default")
+                        pushMessage.category?.let { put("category", it) }
+                    }
+                    put("apns", mapOf("payload" to mapOf("aps" to aps)))
+                }
+
+                DevicePlatform.ANDROID -> {
+                    put("data", pushMessage.data + mapOf("title" to pushMessage.title, "body" to pushMessage.body))
+                    put("android", mapOf("priority" to "HIGH"))
+                }
+            }
+        }
 
     // 다시는 쓸 수 없는 토큰만 INVALID_TOKEN이다: UNREGISTERED(404, 앱 삭제·토큰 만료)와, INVALID_ARGUMENT(400) 가운데 틀린 칸이 토큰인 것.
     // INVALID_ARGUMENT는 본문이 틀려도 오므로(FCM manage-tokens 문서) google.rpc.BadRequest의 틀린 칸(message.token)을 보고 가른다.
