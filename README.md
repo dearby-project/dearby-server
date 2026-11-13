@@ -106,6 +106,7 @@ SPRING_PROFILES_ACTIVE=local java -jar build/libs/app.jar --server.port=0 --dear
 | `companies` | `--dearby.import.file=<corpCode.xml 응답 ZIP 또는 XML>`(없으면 API), `--dearby.import.companies-dir=<기업개황 JSON 폴더>`, 선택 `--dearby.import.year=` | 받을 것이 있으면 `OPENDART_API_KEY` |
 | `business-groups` | `--dearby.import.file=<appnGroupSttusList 응답 XML · JSON>`, `--dearby.import.affiliates-file=<appnGroupAffiList 응답 XML · JSON>`(쪽마다 저장했으면 쉼표로 여러 파일), 선택 `--dearby.import.year=` | 없음(응답은 공공데이터포털 키로 따로 받아 저장한다) |
 | `agencies` | `--dearby.import.file=<행정표준코드 기관코드 StanOrgCd2 응답 JSON · XML>`(쪽마다 쉼표로 여러 파일), 선택 `--dearby.import.max-depth=`(기본 2). 학교와 겹치는 기관을 DB의 학교와 견줘 거르므로 `universities` · `schools` · `seed` 뒤에 돌린다 | 없음(위와 같다) |
+| `legacy` | `--dearby.import.file=<legacy.json>`, 선택 `--dearby.import.decisions-file=` · `--dearby.import.report-file=` · `--dearby.import.apply=true`. 옛 Dearby 운영 DB의 조직 · 프로그램 · 활동(#238). 다른 출처와 달리 기본이 미리 보기다. [docs/import-legacy.md](docs/import-legacy.md) | 없음(적용에는 파일 저장소 설정) |
 
 - 키는 환경 변수(`.env.local`이나 셸)로만 준다. 문서 · 채팅 · 커밋에 적지 않는다. OpenDART 인증키는 약관상 제3자에게 쓰게 하지 않는다.
 - `companies-dir`에는 받은 기업개황을 `corp_code.json`으로 저장하고, 다음 실행은 받은 지 30일이 안 된 것을 먼저 읽는다(시장 이동 · 주소 · 홈페이지가 바뀌므로 그보다 오래된 것은 다시 받는다). 요청 제한을 넘기면(status 020, 개발 가이드는 "일반적으로 20,000건 이상"이라고 적었다) 받은 데까지만 가져오고 같은 명령으로 이어 간다. 키 · IP 문제 같은 다른 오류 코드는 바로 멈춘다. NEIS도 RESULT 코드가 정상 · 자료 없음이 아니면 멈춘다.

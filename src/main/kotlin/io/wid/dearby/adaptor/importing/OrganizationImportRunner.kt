@@ -25,10 +25,11 @@ import kotlin.system.exitProcess
 
 // 조직 가져오기 작업(#176, docs/api/organization.md "가져오기", README "조직 가져오기"). dearby.import.source가 있을 때만 켜지고
 // 한 출처를 가져온 뒤 서버를 끈다(종료 코드 0, 실패면 1). 웹 서버는 임의 포트로 뜬다(--server.port=0, 웹 없이 띄우면 보안 설정이 뜨지 않는다).
-// 출처: universities · departments-api · schools · companies · business-groups · agencies · seed. 읽을 파일은 file(과 출처별 보조 파일)로 받고
+// 출처: universities · departments-api · schools · companies · business-groups · agencies · seed · legacy. 읽을 파일은 file(과 출처별 보조 파일)로 받고
 // (file · affiliates-file은 쉼표로 여러 파일, API 응답을 쪽마다 저장한 것),
 // 파일이 없으면 키로 API를 부르는 출처는 schools(NEIS) · companies(OpenDART)뿐이다.
-// prune이면 가져오는 대신 정리 모드다(agencies만, #216): 지금 규칙으로 빼는 행을 이미 넣은 조직에서 찾아 지울 목록을 남기고, prune-apply면 지운다
+// prune이면 가져오는 대신 정리 모드다(agencies만, #216): 지금 규칙으로 빼는 행을 이미 넣은 조직에서 찾아 지울 목록을 남기고, prune-apply면 지운다.
+// legacy(옛 Dearby의 조직 · 프로그램 · 활동, #238)는 LegacyImport가 맡는다
 @Component
 @ConditionalOnProperty("dearby.import.source")
 @EnableConfigurationProperties(OrganizationImportProperties::class)
@@ -37,6 +38,7 @@ class OrganizationImportRunner(
     private val organizationImportService: OrganizationImportService,
     private val organizationPruneService: OrganizationPruneService,
     private val openApiClients: OpenApiClients,
+    private val legacyImport: LegacyImport,
     private val context: ConfigurableApplicationContext,
 ) : ApplicationRunner {
 
@@ -47,7 +49,11 @@ class OrganizationImportRunner(
             require(properties.prune || !properties.pruneApply) {
                 "dearby.import.prune-apply needs dearby.import.prune=true"
             }
-            if (properties.prune) prune() else import()
+            when {
+                properties.prune -> prune()
+                properties.source == "legacy" -> legacy()
+                else -> import()
+            }
             0
         } catch (e: IllegalArgumentException) {
             log.error("Import {} failed: {}", properties.source, e.message)
@@ -64,6 +70,16 @@ class OrganizationImportRunner(
         log.info("Import {}: read {} organizations", properties.source, rows.size)
         val result = organizationImportService.import(rows.asSequence())
         log.info("Import {} done: {}", properties.source, result)
+    }
+
+    // 옛 Dearby 운영 DB에서 뽑은 조직 · 프로그램 · 활동(#238). 조직만 넣는 다른 출처와 달리 기본이 미리 보기이고 apply를 줘야 쓴다
+    private fun legacy() = with(properties) {
+        legacyImport.run(
+            Path.of(required(file).single()),
+            decisionsFile?.let(Path::of),
+            reportFile?.let(Path::of),
+            apply,
+        )
     }
 
     // 정부기관 원본에 지금 규칙을 돌려 빼는 행을 고르고 하위부터 넘긴다(인수위처럼 위 기관과 아래가 함께 빠지면 아래를 먼저 지워야 하고,
@@ -156,7 +172,8 @@ class OrganizationImportRunner(
 }
 
 // 가져오기 실행 인자(--dearby.import.*). year는 연도별 표시의 기준 연도(없으면 서울 시각의 올해),
-// maxDepth는 정부기관의 차수 한도(최상위가 1). prune은 정리 모드(지울 목록만 남긴다), pruneApply를 함께 줘야 지운다
+// maxDepth는 정부기관의 차수 한도(최상위가 1). prune은 정리 모드(지울 목록만 남긴다), pruneApply를 함께 줘야 지운다.
+// legacy만: decisionsFile은 사람이 쓴 결정 파일, reportFile은 결과를 쓸 파일, apply가 없으면 미리 보기다
 @ConfigurationProperties("dearby.import")
 data class OrganizationImportProperties(
     val source: String,
@@ -170,4 +187,7 @@ data class OrganizationImportProperties(
     val maxDepth: Int = 2,
     val prune: Boolean = false,
     val pruneApply: Boolean = false,
+    val decisionsFile: String? = null,
+    val reportFile: String? = null,
+    val apply: Boolean = false,
 )
