@@ -1,6 +1,6 @@
 package io.wid.dearby.adaptor.persistence
 
-import io.wid.dearby.domain.organization.Regions
+import io.wid.dearby.domain.region.Regions
 import org.flywaydb.core.api.MigrationVersion
 import org.flywaydb.core.api.migration.Context
 import org.flywaydb.core.api.migration.JavaMigration

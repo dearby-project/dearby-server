@@ -9,7 +9,7 @@ import io.wid.dearby.domain.organization.OrganizationDesignation
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationIdentifier
 import io.wid.dearby.domain.organization.OrganizationIdentifierSource
-import io.wid.dearby.domain.organization.Region
+import io.wid.dearby.domain.region.Region
 import java.time.OffsetDateTime
 
 // 조직 저장소. 구현은 adaptor/persistence

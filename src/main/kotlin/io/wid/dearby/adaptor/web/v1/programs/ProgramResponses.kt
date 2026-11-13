@@ -5,7 +5,7 @@ import io.wid.dearby.adaptor.web.v1.tags.TagResponse
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.HostType
-import io.wid.dearby.application.program.OrganizationProgramPage
+import io.wid.dearby.application.program.ProgramGroupPage
 import io.wid.dearby.application.program.ProgramHost
 import io.wid.dearby.application.program.ProgramPage
 import io.wid.dearby.application.program.ProgramView
@@ -135,16 +135,16 @@ data class ProgramListResponse(val items: List<ProgramResponse>, val totalCount:
     }
 }
 
-// 조직별 목록 응답. totalCount는 그 조직에 바로 딸린 프로그램 수, activityCounts는 그 프로그램들 전체의 활동 개수 합이다
-// (쪽의 합이 아니다). 시안 ⑦ 개수 줄 "n 프로그램 · n 모집 중 · n 지난 활동" = totalCount · open · closed
-data class OrganizationProgramListResponse(
+// 조직 · 지역 · 분야별 목록 응답(#97, #106). totalCount는 그 범위의 프로그램 수, activityCounts는 그 프로그램들 전체의 활동
+// 개수 합이다(쪽의 합이 아니다. 지역은 그 시 · 도의 활동만). 시안 ⑦ · ⑦-R · ⑦-F 개수 줄 "n 프로그램 · n 모집 중" = totalCount · open
+data class ProgramGroupListResponse(
     val items: List<ProgramResponse>,
     val totalCount: Int,
     val activityCounts: ActivityCountsResponse,
 ) {
     companion object {
-        fun from(organizationProgramPage: OrganizationProgramPage) = with(organizationProgramPage) {
-            OrganizationProgramListResponse(
+        fun from(programGroupPage: ProgramGroupPage) = with(programGroupPage) {
+            ProgramGroupListResponse(
                 page.programs.map(ProgramResponse::from),
                 page.totalCount,
                 ActivityCountsResponse.from(activityCounts),

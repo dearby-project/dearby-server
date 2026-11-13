@@ -69,6 +69,9 @@ internal object RecruitmentConditions {
         referenceDate.isNull.or(referenceDate.ge(now.toLocalDate().minusYears(CLOSED_WINDOW_YEARS))),
     )
 
+    // 공개 목록에 나오는 것(세 묶음 모두). 지역의 프로그램 · 개수(#106)가 쓴다
+    fun listed(now: LocalDateTime): Condition = open(now).or(upcoming(now)).or(closedListed(now))
+
     fun of(status: RecruitmentStatus, now: LocalDateTime): Condition = when (status) {
         RecruitmentStatus.OPEN -> open(now)
         RecruitmentStatus.UPCOMING -> upcoming(now)

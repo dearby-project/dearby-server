@@ -1,4 +1,4 @@
-package io.wid.dearby.domain.organization
+package io.wid.dearby.domain.region
 
 import java.text.Normalizer
 
@@ -15,19 +15,22 @@ data class Region(val province: String, val city: String?) {
 // 행정구역이 바뀌면 표를 고친다: 2026-11-12 데이터에 강원도 · 강원특별자치도, 전라북도 · 전북특별자치도, 광주광역시 · 전라남도 ·
 // 전남광주통합특별시가 섞여 있어 새 이름의 약칭으로 모은다(같은 곳이 두 지역으로 보이지 않게). "광주시"는 경기도 광주시와 헷갈려 넣지 않았다.
 // 검색 · 목록 조건(#228)은 저장한 지역(organizations.region_province · region_city, forSearch)을 본다. 표나 규칙을 고치면
-// 저장한 지역을 다시 채우는 마이그레이션을 더한다(OrganizationRegionFill과 같은 일)
+// 저장한 지역을 다시 채우는 마이그레이션을 더한다(OrganizationRegionFill과 같은 일).
+// 조직과 활동 장소(#106, codeOfPlace)가 함께 쓴다. 시도 약칭이 지역 API의 시 · 도 코드다(docs/api/region-field.md)
 object Regions {
 
-    private val ABBREVIATIONS: Map<String, String> = mapOf(
+    // 시도 약칭과 주소의 시도 표기. 적은 순서가 지역 목록의 순서다(#106, 시안 ⑦-RL). 시안은 광주와 전남을 따로 17개로 셌고
+    // 여기서는 둘을 전남광주로 모았으므로 16개이고 시안의 광주 자리에 둔다
+    private val NAMES: Map<String, String> = mapOf(
         "서울" to "서울특별시 서울시 서울",
+        "경기" to "경기도 경기",
+        "인천" to "인천광역시 인천시 인천",
         "부산" to "부산광역시 부산시 부산",
         "대구" to "대구광역시 대구시 대구",
-        "인천" to "인천광역시 인천시 인천",
+        "전남광주" to "전남광주통합특별시 광주광역시 광주 전라남도 전남",
         "대전" to "대전광역시 대전시 대전",
         "울산" to "울산광역시 울산시 울산",
         "세종" to "세종특별자치시 세종시 세종",
-        "전남광주" to "전남광주통합특별시 광주광역시 광주 전라남도 전남",
-        "경기" to "경기도 경기",
         "강원" to "강원특별자치도 강원도 강원",
         "충북" to "충청북도 충북",
         "충남" to "충청남도 충남",
@@ -35,7 +38,13 @@ object Regions {
         "경북" to "경상북도 경북",
         "경남" to "경상남도 경남",
         "제주" to "제주특별자치도 제주도 제주",
-    ).flatMap { (abbreviation, names) -> names.split(' ').map { it to abbreviation } }.toMap()
+    )
+
+    // 시 · 도 코드(약칭 그대로)와 지역 목록의 순서
+    val CODES: List<String> = NAMES.keys.toList()
+
+    private val ABBREVIATIONS: Map<String, String> =
+        NAMES.flatMap { (abbreviation, names) -> names.split(' ').map { it to abbreviation } }.toMap()
 
     // 검색어 낱말과 목록 조건이 받는 시도 표기: 주소의 표기에 약칭 자체를 더한다(전남광주는 주소에 쓰지 않아 위 표에 없다)
     private val PROVINCES = ABBREVIATIONS + ABBREVIATIONS.values.associateWith { it }
@@ -60,6 +69,13 @@ object Regions {
 
     // 도로명에서 읽고, 못 읽으면 지번에서 읽는다
     fun of(road: String?, lot: String?): Region? = of(road) ?: of(lot)
+
+    // 활동 장소의 시 · 도 코드(#106): 주소 · 짧은 꼴 · 이름 차례로 첫 낱말(앞의 괄호 메모는 지운다)이 시도 표기(약칭 "전남광주" 포함)인
+    // 첫 것. 모두 못 읽으면 null이다("온라인", 시도 없이 쓴 "성남 분당구"). 장소의 기본값이고 저장소 · 채우기 마이그레이션도 같은 값을 쓴다
+    fun codeOfPlace(address: String?, short: String?, name: String?): String? =
+        listOfNotNull(address, short, name).firstNotNullOfOrNull {
+            provinceOf(it.replace(LEADING_NOTE, "").trim().split(WHITESPACE).first())
+        }
 
     // 검색 · 목록 조건이 보는 지역(#228): 주소의 지역이고, 주소가 없는 정부기관은 이름 앞의 시도 표기로 시도만(충청북도교육청 → 충북).
     // 정부기관은 원본에 주소가 없다. 응답의 region은 주소의 지역 그대로다(이름에서 읽은 시도는 싣지 않는다).

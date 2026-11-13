@@ -8,7 +8,7 @@
 
 사용자와 활동의 관계(참가 기록: 지원함·찜·캘린더에만), 고른 구분, 선발 단계의 기록과 그것으로 계산한 상태·참가자는 [참가 기록 API](participation.md)에 있다(fixabley/dearby-server#104). 활동은 참가 기록을 모른다(고치기가 고른 사람이 있는 일정·선택지를 지키려고 읽는 것만 거꾸로 참조하는 포트 `RecordedOptions`로 둔다).
 
-아직 없는 것: 소개 카드의 글(한 줄 소개·소개 글·활동 요약 줄, 아래 "정할 것"), D-day 글(화면이 `recruitment`로 센다), 발견·검색·필터, 캘린더 피드, 지오코딩과 시·도 코드, 시간표 세션, 알림. 초기 데이터는 넣지 않았고 활동은 관리자 API로 만든다.
+아직 없는 것: 소개 카드의 글(한 줄 소개·소개 글·활동 요약 줄, 아래 "정할 것"), D-day 글(화면이 `recruitment`로 센다), 발견·검색·필터, 캘린더 피드, 지오코딩(서비스 · 키 미정, 막힘 #235), 시간표 세션, 알림. 장소의 시·도 코드와 지역·분야별 프로그램은 #106이 더했다([지역 · 분야 API](region-field.md)). 초기 데이터는 넣지 않았고 활동은 관리자 API로 만든다.
 
 ## 항목
 
@@ -138,7 +138,7 @@
 ## 장소
 
 ```json
-{"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227}
+{"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227, "regionCode": "서울"}
 ```
 
 | 칸 | 뜻 | 규칙 |
@@ -147,9 +147,11 @@
 | `address` | 주소 | 선택. 한 줄 200자까지 |
 | `short` | 짧은 꼴 | 선택. 한 줄 30자까지. 목록 행의 장소 줄에 쓴다("서울 관악구", "성남 분당구", "온라인"). 시안 설명 글의 `placeShort`다 |
 | `lat`·`lng` | 좌표(WGS84) | 선택. 둘을 함께 넣는다. `lat`은 -90~90, `lng`는 -180~180 |
+| `regionCode` | 시·도 코드 | 응답에만 있다(요청 본문의 값은 무시한다). 지역 API의 코드("서울", "전남광주")이고 모르면 null. 서버가 정한다([지역 · 분야 API](region-field.md) "장소의 시 · 도", #106) |
 
 * `place`는 null이거나 위 객체다. 칸이 모두 비면 장소가 없는 것(null)으로 저장한다.
-* 짧은 꼴과 좌표는 지금은 관리자가 넣는다. 주소에서 짧은 꼴·좌표·시·도 코드를 만드는 일은 뒤 이슈다(지오코딩). 그때도 관리자가 넣은 값이 먼저이고 빈 칸만 서버가 채우는 것으로 둔다(이 칸의 뜻이 입력에서 계산으로 바뀌지 않게).
+* 짧은 꼴과 좌표는 지금은 관리자가 넣는다. 지오코딩(#106의 포트 `PlaceGeocoder`)은 서비스 · 키가 정해지지 않아 늘 못 찾는다(막힘 #235). 붙이면 관리자가 넣은 좌표가 먼저이고 빈 좌표만 서버가 채운다(이 칸의 뜻이 입력에서 계산으로 바뀌지 않게). 짧은 꼴은 채우지 않는다.
+* `regionCode`는 활동의 기본 장소와 구분 항목이 덮어쓴 장소에서는 저장한 값, 일정의 장소에서는 응답할 때 글 칸에서 읽은 값이다. 지오코딩이 찾지 못하면 주소 → 짧은 꼴 → 이름의 첫 낱말이 시·도 표기인 것을 쓴다(그래서 시·도 없이 쓴 "성남 분당구"는 null, [지역 · 분야 API](region-field.md) "장소의 시 · 도").
 * 짧은 꼴의 모양은 시안 ① 설명 글을 따른다: 시·도 + 구·군("대전 유성구"), 온라인이면 "온라인". 서버는 모양을 확인하지 않는다.
 * 한 덩어리로 묶은 까닭: 구분 덮어쓰기(뒤 이슈)가 장소를 한 칸으로 바꾼다(③-g: 캠퍼스를 고르면 이름·주소·지도가 함께 바뀐다).
 
@@ -302,7 +304,7 @@
       {
         "id": "4076…", "name": "서울",
         "overrides": {
-          "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": null, "lng": null},
+          "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": null, "lng": null, "regionCode": "서울"},
           "eligibility": null, "preferredEligibility": ["서울 거주자"], "fee": null, "benefits": null, "period": null,
           "schedules": [
             {
@@ -534,7 +536,7 @@
   "name": "FLY AI Challenger 10기",
   "recruitment": {"from": {"date": "2026-10-14", "time": null}, "to": {"date": "2026-11-08", "time": "23:59"}},
   "period": {"from": {"date": "2026-12-18", "time": null}, "to": {"date": "2027-02-26", "time": null}},
-  "place": {"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227},
+  "place": {"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227, "regionCode": "서울"},
   "applyUrl": "https://www.skttechacademy.com/apply",
   "officialUrl": "https://www.skttechacademy.com",
   "eligibility": ["만 29세 이하", "미취업자"],
@@ -613,10 +615,10 @@
   "id": "0ef9…", "programId": "6985…", "name": "SSAFY 17기",
   "recruitment": {"from": null, "to": {"date": "2026-11-09", "time": "17:00"}},
   "period": {"from": {"date": "2027-01-01", "time": null}, "to": null},
-  "place": {"name": null, "address": null, "short": "전국 5개 캠퍼스", "lat": null, "lng": null},
+  "place": {"name": null, "address": null, "short": "전국 5개 캠퍼스", "lat": null, "lng": null, "regionCode": null},
   "trackGroups": [
     {"id": "2716…", "label": "REGION", "name": "캠퍼스", "icon": "SCHOOL", "tracks": [
-      {"id": "f7c8…", "name": "서울", "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": null, "lng": null}},
+      {"id": "f7c8…", "name": "서울", "place": {"name": "SSAFY 서울 캠퍼스", "address": null, "short": "서울 관악구", "lat": null, "lng": null, "regionCode": "서울"}},
       {"id": "0ecd…", "name": "광주", "place": null}
     ]}
   ],
@@ -712,7 +714,7 @@
 
 V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행은 바꾸지 않는다.
 
-* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`. V27에서 `preferred_eligibility`(글 배열)가 더해졌다.
+* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`, V48의 시·도 코드 `place_region_code`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`. V27에서 `preferred_eligibility`(글 배열)가 더해졌다.
     * 날짜는 `date`, 시각은 `time` 칸이다(한국 시각의 달력 날짜와 벽시계 시각). 시각을 모르면 시각 칸이 null이다.
     * "시각은 날짜가 있을 때만", "끝 날짜는 시작 날짜보다 앞서지 않는다", "좌표는 둘 다 있거나 둘 다 없고 범위 안"은 DB check로도 막는다.
     * 유일 색인 `activities_program_name_key`는 `(program_id, lower(name))`이고(정렬은 `"C"`) 프로그램별 목록의 색인도 겸한다.
@@ -728,7 +730,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 * 배포 메모: V23이 적용된 DB에 이전 버전(V22까지 아는 서버)을 다시 띄워도 뜨고 기존 API의 응답이 V22 때와 같다(확인함. Flyway는 자기가 모르는 뒤 버전을 무시한다). 그때 달라지는 것은 활동이 있는 프로그램 지우기가 409가 아니라 500이라는 것 하나다(이전 서버는 이 외래 키를 모른다). 데이터는 그대로이고, 이전 서버로 프로그램을 고쳐도 `website_url`은 지워지지 않는다.
 * V25(#96)는 구분 테이블 둘과 `activity_schedules`의 칸 둘을 더한다. 기존 행의 값은 바꾸지 않는다.
     * `activity_track_groups`: `id`, `activity_id`(활동을 지우면 함께 지워진다), `position`, `label`, `name`, `icon`. `label`·`icon`의 값은 DB check로도 막는다. 이름이 겹치지 않는 것은 도메인만 본다(유일 색인을 두면 이름을 맞바꾸는 고치기가 걸린다).
-    * `activity_tracks`: `id`, `group_id`(묶음을 지우면 함께 지워진다), `position`, `name`, 덮어쓰기 칸(`place_*` 다섯, `eligibility`·`benefits` 글 배열, `fee`, `period_*` 넷, V27의 `preferred_eligibility` 글 배열). 덮어쓰지 않는 칸은 null이고, 덮어쓴 목록은 비어 있지 않다(DB check).
+    * `activity_tracks`: `id`, `group_id`(묶음을 지우면 함께 지워진다), `position`, `name`, 덮어쓰기 칸(`place_*` 다섯과 V48의 `place_region_code`, `eligibility`·`benefits` 글 배열, `fee`, `period_*` 넷, V27의 `preferred_eligibility` 글 배열). 덮어쓰지 않는 칸은 null이고, 덮어쓴 목록은 비어 있지 않다(DB check).
     * 항목 일정은 `activity_schedules`에 함께 둔다: `activity_id` 대신 `track_id`(항목을 지우면 함께 지워진다)가 있고, 대신하는 기본 일정은 `replaces_schedule_id`다. 그래서 V25는 `activity_id`의 not null을 풀고 "`activity_id`와 `track_id` 가운데 하나만, 대신하기는 항목 일정만"을 check로 둔다(기존 행은 모두 `activity_id`가 있어 그대로 지난다). 같은 표에 둔 까닭: 상태 선택지 표를 그대로 쓰고, 뒤 이슈의 단계 기록이 표 하나를 외래 키로 가리키게 하려는 것이다. 대가로 "활동의 모든 일정"을 읽는 쿼리는 `activity_id`와 `track_id`(항목 → 묶음 → 활동) 두 길로 찾는다.
     * `replaces_schedule_id`의 외래 키는 커밋 때 검사한다(`deferrable initially deferred`). 활동 지우기는 기본 일정과 항목 일정을 서로 다른 연쇄 삭제로 지우는데, 즉시 검사하면 기본 일정이 먼저 지워지는 순간 걸려 500이 된다(즉시 검사로 해 보고 확인했다). 대신하는 일정이 남은 기본 일정만 지우는 것은 여전히 막힌다.
     * 고치기 차례: 활동 값 → 빠진 선택지 지우기 → 기본 일정 → 묶음·항목·항목 일정 → 빠진 항목 일정·항목·묶음 지우기 → 빠진 기본 일정 지우기. 대신하는 일정이 새 대상으로 먼저 옮겨 간 뒤 옛 기본 일정을 지운다.
@@ -799,7 +801,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 * 날짜를 달까지만 아는 기간: ⑥의 지난 활동 소제목 "2025년 7월"이 지난 해를 달로 묶는 표시 규칙인지 끝 날짜를 모르는 데이터인지 시안에 설명이 없다. 뒤쪽이라면 `period`에는 글자 날짜가 없다.
 * 글자 날짜만 있는 일정을 화면이 어디에 어떻게 보일지(계획 Q23).
 * 관리자가 더한 `OTHER` 상태를 사용자가 고르는 메뉴(계획 Q15: 시안에 그려져 있지 않다).
-* 온라인·해외 여부를 따로 둘지: 지금은 `place.short`에 "온라인"이라고 적는다. 지역 화면이 온라인을 빼려면 구분할 칸이 필요하다(지오코딩 이슈).
+* 온라인·해외 여부를 따로 둘지: 지금은 `place.short`에 "온라인"이라고 적는다. 지역 화면(#106)은 시·도를 읽지 못한 장소로 온라인을 뺀다(`regionCode` null). 온라인임을 화면에 따로 보여야 하면 칸이 필요하다.
 * http만 되는 공식 안내 주소를 받을지.
 * 한 프로그램 안 같은 이름 막기를 유지할지.
 * 구분(#96):
@@ -827,7 +829,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 * 선발 결과 묻기: 물을 단계는 `PASSED` 선택지가 있는 선발 일정이다. 발표 시각은 그 일정의 `from`(시각이 없으면 그날 18:00, 시안 ㉖)이고 글자 날짜만 있는 일정에는 시각이 없다.
 * 캘린더 피드: 일정은 고른 구분으로 해석한 것이다(위 "서버도 해석한다"). 시각이 있는 일정은 한국 시각(Asia/Seoul)의 일정으로, 시각이 없는 일정은 종일 일정으로 낸다. 글자 날짜만 있는 일정은 넣을 수 없다.
 * 시간표: 세션은 활동이나 일정의 id를 가리킨다(시안 ⑪ "활동 · 블록": 일정 카드의 시간표 블록 행).
-* 지오코딩: `place.address`에서 `place.short`·좌표·시·도 코드를 만든다. 관리자가 넣은 값을 덮을지 비었을 때만 채울지 정한다.
+* 지오코딩(#235): 포트 `PlaceGeocoder`의 구현을 바꾸면 만들기 · 고치기가 좌표(빈 것만)와 시·도 코드를 채운다. 바깥 호출은 트랜잭션 · 활동 행 잠금 밖으로 옮긴다. 기존 장소에 한 번 돌리려면 채우기 마이그레이션을 새 버전으로 더한다([지역 · 분야 API](region-field.md) "저장").
 * 발견: 열린 활동을 찾는 조회는 `RecruitmentConditions`를 함께 쓴다. 활동이 많아지면 `recruit_to_date`·`recruit_from_date` 색인을 더한다(위 "저장"의 색인).
 * 내 활동(#104, 했다): 홈 행의 상태 라벨(지원 · 대기 중)과 내 활동 묶음은 사용자 기록이라 공개 목록에 없다. 공개 목록에 칸을 더하지 않고 내 활동 조회(`GET /v1/my-activities`)를 따로 받아 화면이 `activityId`로 맞춘다.
 * 활동 합치기: 활동을 다른 프로그램으로 옮기는 것은 `programId`를 바꾼 PUT으로 된다. 활동 둘을 하나로 합치는 것(카카오테크 5기 세 활동 → 한 활동 + 구분)은 참가 기록을 옮기는 도구가 있어야 한다([참가 기록 API](participation.md) "뒤 이슈").

@@ -16,6 +16,9 @@ interface TagRepository {
     // ids 가운데 있는 태그만. 순서는 없다
     fun findAll(ids: Collection<TagId>): List<Tag>
 
+    // 모든 태그를 이름 순으로(분야 목록, #106)
+    fun findAll(): List<Tag>
+
     /**
      * 태그를 저장한다. 만든 시각은 application이 정해 넘긴다.
      * @throws ConflictException 같은 이름의 태그가 있을 때(TAG_NAME_TAKEN)

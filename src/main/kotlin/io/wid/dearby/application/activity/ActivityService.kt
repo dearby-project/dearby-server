@@ -1,6 +1,7 @@
 package io.wid.dearby.application.activity
 
 import io.wid.dearby.application.activity.required.ActivityRepository
+import io.wid.dearby.application.activity.required.PlaceGeocoder
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.program.ProgramHostType
@@ -14,6 +15,7 @@ import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
@@ -50,6 +52,7 @@ class ActivityService(
     private val programService: ProgramService,
     private val recordedOptions: RecordedOptions,
     private val authorityService: AuthorityService,
+    private val placeGeocoder: PlaceGeocoder,
 ) {
 
     /**
@@ -194,8 +197,9 @@ class ActivityService(
      */
     @Throws(ForbiddenException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun create(user: User, activityDraft: ActivityDraft): ActivityView {
-        authorityService.requireToCreateIn(user, Permission.ACTIVITY_CREATE, Scope.program(activityDraft.programId))
+    fun create(user: User, draft: ActivityDraft): ActivityView {
+        authorityService.requireToCreateIn(user, Permission.ACTIVITY_CREATE, Scope.program(draft.programId))
+        val activityDraft = located(draft)
         val baseSchedules = schedules(activityDraft.schedules, emptyList())
         val activity = with(activityDraft) {
             Activity.create(
@@ -234,8 +238,9 @@ class ActivityService(
      */
     @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class, ConflictException::class)
     @Transactional
-    fun update(user: User, id: ActivityId, activityDraft: ActivityDraft): ActivityView {
+    fun update(user: User, id: ActivityId, draft: ActivityDraft): ActivityView {
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val activityDraft = located(draft)
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         if (activityDraft.programId != current.programId) authorityService.requireAdminToMove(user)
         // 지원함 기록(본인 기록이나 앱 참여 신청)이 있는 활동은 참여 방식을 바꾸지 않는다(#117): 바깥 지원 기록과 앱 신청이 섞이지 않게
@@ -400,6 +405,29 @@ class ActivityService(
                     TrackSchedule(schedule(scheduleDraft.schedule, knownSchedules, schedulePath), replaces)
                 },
             ),
+        )
+    }
+
+    // 활동 장소와 구분 항목이 덮어쓴 장소를 지오코딩한다(#106). 일정의 장소는 지역에 넣지 않아 보지 않는다
+    private fun located(draft: ActivityDraft) = draft.copy(
+        place = located(draft.place),
+        trackGroups = draft.trackGroups.map { group ->
+            group.copy(
+                tracks = group.tracks.map {
+                    it.copy(overrides = it.overrides.copy(place = located(it.overrides.place)))
+                },
+            )
+        },
+    )
+
+    // 관리자가 넣은 좌표가 먼저이고 빈 좌표만 채운다(docs/api/activity.md "장소"). 시 · 도는 찾은 값, 없으면 글 칸에서 읽은 값이다
+    private fun located(place: Place?): Place? {
+        if (place?.address == null) return place
+        val found = placeGeocoder.geocode(place.address) ?: return place
+        return place.copy(
+            lat = place.lat ?: found.lat,
+            lng = if (place.lat == null) found.lng else place.lng,
+            regionCode = found.regionCode ?: place.regionCode,
         )
     }
 

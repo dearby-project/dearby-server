@@ -6,8 +6,8 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.organization.OrganizationKind
-import io.wid.dearby.domain.organization.Regions
 import io.wid.dearby.domain.organization.SchoolCategory
+import io.wid.dearby.domain.region.Regions
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
