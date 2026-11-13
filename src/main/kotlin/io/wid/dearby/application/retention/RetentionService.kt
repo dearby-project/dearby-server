@@ -43,7 +43,7 @@ class RetentionService(
         projectService.destroyDeleted(at)
         participationService.destroyWithdrawn(at)
         verifiedItemService.destroyExpired(at)
-        notificationService.removeWithdrawn()
+        notificationService.destroyExpired(at)
         userService.destroyExpired(at)
         reportService.destroyExpired(at)
         inquiryService.destroyExpired(at)

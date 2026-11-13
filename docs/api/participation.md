@@ -468,7 +468,7 @@ V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 
 ## 뒤 이슈가 알아야 할 것
 
-* 선발 결과 묻기 알림: 물을 대상은 지원함이고 `status`가 `SELECTING`인 내 활동의 남은 단계 가운데 `PASSED` 선택지가 있고 기록이 없는 일정이다(`ParticipationState`가 같은 규칙으로 고른다). 발표 시각은 그 일정의 `from`(시각이 없으면 그날 18:00)이고, "다음 단계가 시작됐는데 앞 단계가 대기"도 해석된 일정의 순서로 안다. "아직 몰라요"의 다시 알림(다음 날 한 번)은 기록이 아니라 알림 쪽의 상태로 둔다. 알림 액션의 통과 · 탈락은 `PUT /v1/stage-records/{scheduleId}`와 같은 서비스 메서드를 부른다.
+* 선발 결과 묻기 알림: 물을 대상은 지원함이고 `status`가 `SELECTING`인 내 활동의 남은 단계 가운데 `PASSED` 선택지가 있고 기록이 없는 일정이다(`ParticipationState`가 같은 규칙으로 고른다). 발표 시각은 그 일정의 `from`(시각이 없으면 그날 18:00)이고, "다음 단계가 시작됐는데 앞 단계가 대기"도 해석된 일정의 순서로 안다. "아직 몰라요"의 다시 알림(다음 날 한 번)은 단계 기록이 아니라 활동 컨텍스트의 묻기 상태(`stageQuestion`, 2026-11-11 결정)로 두고, 알림은 남기기 · 보내기만 한다([알림 API](notification.md) "알림 남기기"). 알림 액션의 통과 · 탈락은 `PUT /v1/stage-records/{scheduleId}`와 같은 서비스 메서드를 부른다.
 * 캘린더 피드: 대상은 사용자의 `activity_participations` 전부(세 담은 방식)이고 일정은 `Activity.resolve(trackIds)`의 결과다. 비밀 주소로 부르는 경로라 토큰의 사용자가 아니라 주소의 토큰으로 사용자를 찾는다.
 * 위젯 · 홈: `GET /v1/my-activities?sort=STATUS`가 기준이다. 상태가 분 단위로 바뀌므로 위젯의 타임라인은 `next.at`에 맞춰 다시 받는다.
 * 명함의 활동 노출: "참여 중인 활동" · "지난 활동" 토글은 `GET /v1/profiles/me/activities`의 두 섹션 규칙(`ParticipationService.profileActivities`)을 쓴다. 남에게 줄 때는 `record` · `selectionStatus` · 선발 일정처럼 섹션에 보이지 않는 칸을 빼고 준다(지금 응답은 주인용이다).
