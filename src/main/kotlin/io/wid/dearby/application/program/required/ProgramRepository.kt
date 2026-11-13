@@ -4,16 +4,18 @@ import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
+import io.wid.dearby.application.program.ProgramScope
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
-import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
+import io.wid.dearby.domain.tag.TagId
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
 // 프로그램 저장소(프로그램과 붙인 태그). 구현은 adaptor/persistence
+@Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
 interface ProgramRepository {
 
     fun findById(id: ProgramId): Program?
@@ -24,11 +26,18 @@ interface ProgramRepository {
     // ids 가운데 있는 프로그램을 이름 순(같으면 id 순, findPage와 같은 정렬)으로. 없는 id는 빠진다
     fun findByIds(ids: Collection<ProgramId>): List<Program>
 
-    // organizationId가 없으면 이름 순 목록에서 offset번째부터 limit개. 있으면 그 조직에 바로 딸린 프로그램만이고
-    // 최근 활동 순이다(가장 늦은 활동 기준일 내림차순, 활동 날짜가 없는 프로그램은 끝, 그다음 이름 순, #97)
-    fun findPage(organizationId: OrganizationId?, filter: ProgramListFilter, offset: Long, limit: Int): List<Program>
+    // 범위(scope) 안의 프로그램을 offset번째부터 limit개. 모든 프로그램(All)은 이름 순이고, 조직 · 지역 · 분야는
+    // 최근 활동 순이다(가장 늦은 활동 기준일 내림차순, 활동 날짜가 없는 프로그램은 끝, 그다음 이름 순, #97).
+    // now는 서울 벽시계 시각(분까지)이고 지역의 공개 목록 창에 쓴다
+    fun findPage(
+        scope: ProgramScope,
+        filter: ProgramListFilter,
+        now: LocalDateTime,
+        offset: Long,
+        limit: Int,
+    ): List<Program>
 
-    fun count(organizationId: OrganizationId?, filter: ProgramListFilter): Int
+    fun count(scope: ProgramScope, filter: ProgramListFilter, now: LocalDateTime): Int
 
     // 연 사람의 프로필 요약(사용자가 연 프로그램의 host, #117). 탈퇴했거나 프로필이 없는 사람은 빠진다
     fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener>
@@ -37,8 +46,11 @@ interface ProgramRepository {
     // now는 서울 벽시계 시각(분까지)
     fun findActivityStats(ids: Collection<ProgramId>, now: LocalDateTime): Map<ProgramId, ProgramActivityStats>
 
-    // 그 조직에 바로 딸린 모든 프로그램의 활동 개수 합
-    fun countActivities(organizationId: OrganizationId, now: LocalDateTime): ActivityCounts
+    // 범위 안의 모든 공개 프로그램(listed)의 활동 개수 합. 지역은 그 시 · 도의 활동만 센다
+    fun countActivities(scope: ProgramScope, now: LocalDateTime): ActivityCounts
+
+    // 태그마다 그 태그를 붙인 공개 프로그램 수(ProgramScope.InField와 같은 규칙, #106). 붙인 공개 프로그램이 없는 태그는 빠진다
+    fun countByTag(): Map<TagId, Int>
 
     /**
      * 프로그램과 붙인 태그를 저장한다. 시각은 application이 정해 넘긴다.

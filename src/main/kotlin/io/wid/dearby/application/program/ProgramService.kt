@@ -18,6 +18,8 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramVisibility
+import io.wid.dearby.domain.region.Regions
+import io.wid.dearby.domain.tag.TagId
 import io.wid.dearby.domain.upload.UploadPurpose
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
@@ -42,6 +44,7 @@ import java.util.UUID
 // 올린 커버·로고(#130)는 만들기·고치기가 UploadService.attachAndSave로 붙여 그 공개 주소를 저장한다. 그래서 그 둘에는
 // @Transactional을 붙이지 않고 attachAndSave가 트랜잭션을 연다(붙이기는 트랜잭션과 행 잠금 밖에서 한다)
 @Service
+@Suppress("TooManyFunctions") // API 하나에 함수 하나다(조회 · 조직 · 지역 · 분야별 목록 · 쓰기)
 class ProgramService(
     private val programRepository: ProgramRepository,
     private val organizationService: OrganizationService,
@@ -95,7 +98,7 @@ class ProgramService(
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun list(page: Int, size: Int, filter: ProgramListFilter = ProgramListFilter.PUBLIC): ProgramPage =
-        page(null, filter, offsetOf(page, size), size, seoulNow())
+        page(ProgramScope.All, filter, offsetOf(page, size), size, seoulNow())
 
     /**
      * 운영자용 목록(#182): 숨긴 것 · LINK_ONLY · 사용자 프로그램을 더하고 이름으로 거른다. 정렬 · 쪽은 list와 같다.
@@ -126,16 +129,82 @@ class ProgramService(
      */
     @Throws(InvalidInputException::class, NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun listByOrganization(organizationId: OrganizationId, page: Int, size: Int): OrganizationProgramPage {
+    fun listByOrganization(organizationId: OrganizationId, page: Int, size: Int): ProgramGroupPage {
         val offset = offsetOf(page, size)
         if (!isVerifiedOrganization(organizationId)) {
             throw NotFoundException("조직을 찾을 수 없습니다", "Organization not found or unverified: $organizationId")
         }
+        return groupPage(ProgramScope.InOrganization(organizationId), offset, size)
+    }
+
+    /**
+     * 지역 목록(#106, docs/api/region-field.md): 시 · 도 16곳을 Regions.CODES 순서로, 그 지역의 공개 프로그램 수와 함께.
+     * 프로그램이 없는 시 · 도도 싣는다. 시 · 도마다 한 번씩 센다(16번, 규칙은 ProgramScope.InRegion 한 벌)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun regions(): List<RegionSummary> {
         val now = seoulNow()
-        return OrganizationProgramPage(
-            page(organizationId, ProgramListFilter.PUBLIC, offset, size, now),
-            programRepository.countActivities(organizationId, now),
+        return Regions.CODES.map {
+            RegionSummary(it, programRepository.count(ProgramScope.InRegion(it), ProgramListFilter.PUBLIC, now))
+        }
+    }
+
+    /**
+     * 시 · 도 하나와 그 공개 프로그램 수. code는 NFC로 맞춘 뒤 Regions.CODES와 글자 그대로 견준다.
+     * @throws NotFoundException 없는 시 · 도 코드일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun region(code: String): RegionSummary {
+        val regionCode = regionCodeOf(code)
+        return RegionSummary(
+            regionCode,
+            programRepository.count(ProgramScope.InRegion(regionCode), ProgramListFilter.PUBLIC, seoulNow()),
         )
+    }
+
+    /**
+     * 그 시 · 도에 공개 목록의 활동이 있는 프로그램의 최근 활동 순 목록 한 쪽과 전체 수, 그 시 · 도 활동의 개수 합.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * @throws NotFoundException 없는 시 · 도 코드일 때
+     */
+    @Throws(InvalidInputException::class, NotFoundException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun listByRegion(code: String, page: Int, size: Int): ProgramGroupPage {
+        val offset = offsetOf(page, size)
+        return groupPage(ProgramScope.InRegion(regionCodeOf(code)), offset, size)
+    }
+
+    /**
+     * 분야 목록(#106): 분야는 태그다. 필터 구성(#98) 전이라 모든 태그를 붙인 공개 프로그램이 많은 순(같으면 이름 순)으로 싣는다.
+     * 프로그램이 없는 태그도 싣는다
+     */
+    @Transactional(readOnly = true)
+    fun fields(): List<FieldSummary> {
+        val counts = programRepository.countByTag()
+        return tagService.all().map { FieldSummary(it, counts[it.id] ?: 0) }.sortedByDescending { it.programCount }
+    }
+
+    /**
+     * 분야(태그) 하나와 그 태그를 붙인 공개 프로그램 수.
+     * @throws NotFoundException 없는 태그일 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun field(id: TagId): FieldSummary =
+        FieldSummary(tagOf(id), programRepository.count(ProgramScope.InField(id), ProgramListFilter.PUBLIC, seoulNow()))
+
+    /**
+     * 그 태그를 붙인 공개 프로그램의 최근 활동 순 목록 한 쪽과 전체 수, 그 프로그램들의 활동 개수 합.
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     * @throws NotFoundException 없는 태그일 때
+     */
+    @Throws(InvalidInputException::class, NotFoundException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun listByField(id: TagId, page: Int, size: Int): ProgramGroupPage {
+        val offset = offsetOf(page, size)
+        tagOf(id)
+        return groupPage(ProgramScope.InField(id), offset, size)
     }
 
     /**
@@ -306,16 +375,28 @@ class ProgramService(
         programDraft.logo?.uploadId?.let { it to UploadPurpose.PROGRAM_LOGO },
     )
 
-    private fun page(
-        organizationId: OrganizationId?,
-        filter: ProgramListFilter,
-        offset: Long,
-        size: Int,
-        now: LocalDateTime,
-    ) = ProgramPage(
-        views(programRepository.findPage(organizationId, filter, offset, size), now),
-        programRepository.count(organizationId, filter),
-    )
+    private fun page(scope: ProgramScope, filter: ProgramListFilter, offset: Long, size: Int, now: LocalDateTime) =
+        ProgramPage(
+            views(programRepository.findPage(scope, filter, now, offset, size), now),
+            programRepository.count(scope, filter, now),
+        )
+
+    // 조직 · 지역 · 분야 화면의 목록(공개 프로그램만)과 활동 개수 합
+    private fun groupPage(scope: ProgramScope, offset: Long, size: Int): ProgramGroupPage {
+        val now = seoulNow()
+        return ProgramGroupPage(
+            page(scope, ProgramListFilter.PUBLIC, offset, size, now),
+            programRepository.countActivities(scope, now),
+        )
+    }
+
+    // 경로의 시 · 도 코드: NFC로 맞춘 정식 약칭만 받는다(정식 이름 · 옛 이름은 404, 목록 조건 region과 다르다)
+    private fun regionCodeOf(code: String): String =
+        Normalizer.normalize(code, Normalizer.Form.NFC).takeIf(Regions.CODES::contains)
+            ?: throw NotFoundException("지역을 찾을 수 없습니다", "Region not found: $code")
+
+    private fun tagOf(id: TagId) =
+        tagService.find(listOf(id))[id] ?: throw NotFoundException("분야를 찾을 수 없습니다", "Field (tag) not found: $id")
 
     private fun view(program: Program) = views(listOf(program), seoulNow()).single()
 

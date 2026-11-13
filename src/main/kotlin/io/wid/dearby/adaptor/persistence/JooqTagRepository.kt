@@ -28,6 +28,8 @@ class JooqTagRepository(private val dslContext: DSLContext) : TagRepository {
     override fun findAll(ids: Collection<TagId>): List<Tag> =
         dslContext.selectFrom(TAGS).where(TAGS.ID.`in`(ids)).fetch { it.toTag() }
 
+    override fun findAll(): List<Tag> = dslContext.selectFrom(TAGS).orderBy(TAGS.NAME).fetch { it.toTag() }
+
     override fun create(tag: Tag, createdAt: OffsetDateTime) {
         nameChecked(tag) {
             dslContext.insertInto(TAGS)

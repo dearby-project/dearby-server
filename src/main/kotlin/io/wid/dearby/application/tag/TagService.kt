@@ -30,6 +30,10 @@ class TagService(private val tagRepository: TagRepository) {
         return TagPage(tagRepository.findPage(page.toLong() * size, size), tagRepository.count())
     }
 
+    // 모든 태그를 이름 순으로. 분야 목록(#106)이 쓴다. 필터 구성(#98)이 생기면 그 분야 섹션의 태그로 좁힌다
+    @Transactional(readOnly = true)
+    fun all(): List<Tag> = tagRepository.findAll()
+
     // ids 가운데 있는 태그를 id로 찾게 둔다(태그를 붙인 도메인이 이름을 채울 때 쓴다). 없는 id는 빠진다
     @Transactional(readOnly = true)
     fun find(ids: Collection<TagId>): Map<TagId, Tag> =

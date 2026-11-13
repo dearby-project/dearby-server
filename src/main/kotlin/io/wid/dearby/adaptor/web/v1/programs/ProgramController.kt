@@ -84,7 +84,7 @@ class ProgramController(private val programService: ProgramService) {
         @PathVariable("id") organizationId: UUID,
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
-    ) = OrganizationProgramListResponse.from(programService.listByOrganization(organizationId, page, size))
+    ) = ProgramGroupListResponse.from(programService.listByOrganization(organizationId, page, size))
 
     // 201과 만든 프로그램. 없는 조직·태그 400, 그 조직에 같은 이름의 프로그램이 있으면 409 PROGRAM_NAME_TAKEN
     // 운영자이거나 그 조직에서 program.create가 있어야 한다(#136, 없으면 403). 운영자가 아닌 사람은 개설자 역할을 받는다

@@ -165,6 +165,7 @@
 | `name` | 이름 | 필수. 앞뒤 공백을 지우고 30자까지. 공백뿐이면 400. 같은 이름은 하나만(대소문자 무시, 409 `TAG_NAME_TAKEN`) |
 
 * 범주 칸은 없다. 어느 태그가 발견의 "분야"인지는 필터 구성이 정한다(시안 ⑦-FL: "분야 = 필터 구성 분야 섹션에 노출된 태그"). 분야 화면과 분야 팔로우는 태그 id를 쓴다(시안 ⑦-F 설명: "팔로우 대상 종류 FIELD (태그 id)").
+* 분야 목록 · 화면(`GET /v1/fields` · `/v1/fields/{id}` · `/v1/fields/{id}/programs`, #106)은 [지역 · 분야 API](region-field.md)에 있다. 필터 구성(#98) 전이라 지금은 모든 태그가 분야다.
 * 이름을 바꾸면 그 태그를 붙인 프로그램은 새 이름으로 보인다.
 * 붙인 곳이 있는 태그는 지울 수 없다(409 `TAG_IN_USE`). 프로그램에서 먼저 뗀다. 그 태그를 붙인 프로그램을 찾는 주소는 아직 없다(발견의 태그로 거르기가 생기면 그것을 쓴다).
 * 한글은 조합형(NFC)으로 맞춰 저장한다. 풀어 쓴 자모로 붙여 넣은 이름도 같은 이름으로 본다. 프로그램 이름도 같다.
@@ -190,6 +191,7 @@
 | DELETE /v1/programs/{id} | ADMIN 또는 개설자 | 없음 | 204 |
 | GET /v1/my-programs | 로그인 | 없음 | 200 `{items: [프로그램], totalCount}` |
 | GET /v1/tags?page=&size= | 없음 | 없음 | 200 `{items: [태그], totalCount}` |
+| GET /v1/regions/{code}/programs · /v1/fields/{id}/programs | 없음 | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}`([지역 · 분야 API](region-field.md), #106) |
 | POST /v1/tags | ADMIN | `{name}` | 201 태그 |
 | PUT /v1/tags/{id} | ADMIN | `{name}` | 200 태그 |
 | DELETE /v1/tags/{id} | ADMIN | 없음 | 204 |
@@ -380,6 +382,7 @@ V22가 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않�
 * 활동(#95, 만들었다): `activities.program_id`가 `programs.id`를 가리키고 활동이 있는 프로그램 지우기는 409 `HAS_ACTIVITIES`다. 종류와 태그는 프로그램의 것을 쓴다. 프로그램별 활동 목록은 `GET /v1/programs/{id}/activities`다([활동 API](activity.md)).
 * 공개 조회(#97, 했다): 위 "활동 개수"와 `organization.ancestors`. 조직별 목록은 최근 활동 순이다.
 * 하위 조직 행의 모집 중 배지: ⑦ 설명 글은 하위 조직 행에도 "모집 중이 있으면 오른쪽에 개수 배지"라고 적었지만, 조직 단위 개수(하위 조직의 프로그램까지 셀지)가 정해지지 않았고 조직 도메인은 프로그램·활동을 모르므로 #97은 넣지 않았다. 하위 조직 행은 지금 조직 요약(`GET /v1/organizations/{id}/children`)이다.
+* 지역 · 분야(#106, 했다): 프로그램 저장소의 목록 · 개수 · 활동 개수가 범위 `ProgramScope`(모두 · 조직 · 지역 · 분야)를 받는다. 지역은 활동 장소의 시 · 도 코드(`activities` · `activity_tracks`의 `place_region_code`)를 읽기만 해서 센다([지역 · 분야 API](region-field.md)).
 * 발견: `GET /v1/programs`는 이름 순 관리 목록이다. 발견의 순서·검색·필터는 이 주소의 뜻을 바꾸지 말고 따로 둔다. 필터 구성이 태그 id를 담으면 지워진 태그를 어떻게 다룰지 정한다(지금은 프로그램에 붙은 태그만 지우기를 막는다).
 * 팔로우·대기열: 대상은 프로그램 id와 태그 id다. 외래 키 없이 id만 담는 행은 프로그램·태그를 지울 때의 정리를 정해야 한다. 태그를 가리키는 외래 키를 더하면 태그 지우기는 그대로 409 `TAG_IN_USE`가 된다.
 * 파일 저장(#130, 했다): `cover`·`logo`가 `uploadId`를 받는다(용도 `PROGRAM_COVER`·`PROGRAM_LOGO`). 서버가 이미지 크기를 재지 않으므로 크기는 올리는 쪽이 계속 보낸다.

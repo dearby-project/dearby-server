@@ -2,6 +2,8 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
@@ -11,11 +13,11 @@ import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
+import io.wid.dearby.application.program.ProgramScope
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.UserId
-import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.Program
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramImage
@@ -28,10 +30,12 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.Record
 import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
@@ -43,6 +47,7 @@ import java.time.ZoneOffset
 // 고치기는 통째 저장이라 붙인 태그는 지우고 다시 넣는다. 여러 테이블에 쓰는 일은 ProgramService의 트랜잭션 안에서 돈다.
 // 조회는 프로그램 행과 붙인 태그를 두 번에 읽으므로 부르는 쪽이 한 시점의 DB를 보게 한다(ProgramService)
 @Repository
+@Suppress("TooManyFunctions") // 포트(ProgramRepository)의 쿼리마다 함수 하나다
 class JooqProgramRepository(private val dslContext: DSLContext) : ProgramRepository {
 
     override fun findById(id: ProgramId): Program? =
@@ -60,18 +65,20 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
     }
 
     // 이름이 같으면 id 순이라 쪽을 넘겨도 순서가 흔들리지 않는다. 이름 정렬은 열의 ICU 한국어 정렬을 따른다.
-    // 조직별 목록은 그 앞에 최근 활동 순(프로그램마다 활동 기준일의 최댓값, 내림차순, 없으면 끝)을 둔다
+    // 조직 · 지역 · 분야별 목록은 그 앞에 최근 활동 순(프로그램마다 활동 기준일의 최댓값, 내림차순, 없으면 끝)을 둔다.
+    // 지역도 그 프로그램의 모든 활동으로 센다(행에 보이는 "최근 활동"과 순서가 맞게)
     override fun findPage(
-        organizationId: OrganizationId?,
+        scope: ProgramScope,
         filter: ProgramListFilter,
+        now: LocalDateTime,
         offset: Long,
         limit: Int,
     ): List<Program> = programs(
         dslContext.selectFrom(PROGRAMS)
-            .where(of(organizationId)).and(ProgramListing.filtered(filter))
+            .where(of(scope, now)).and(ProgramListing.filtered(filter))
             .orderBy(
                 listOfNotNull(
-                    organizationId?.let { latestActivityDate().desc().nullsLast() },
+                    latestActivityDate().desc().nullsLast().takeUnless { scope == ProgramScope.All },
                     PROGRAMS.NAME.asc(),
                     PROGRAMS.ID.asc(),
                 ),
@@ -81,8 +88,8 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
             .fetch(),
     )
 
-    override fun count(organizationId: OrganizationId?, filter: ProgramListFilter): Int =
-        dslContext.fetchCount(PROGRAMS, of(organizationId).and(ProgramListing.filtered(filter)))
+    override fun count(scope: ProgramScope, filter: ProgramListFilter, now: LocalDateTime): Int =
+        dslContext.fetchCount(PROGRAMS, of(scope, now).and(ProgramListing.filtered(filter)))
 
     // 연 사람의 프로필(이름 · 핸들 · 사진 키, 이름이 비면 핸들). 탈퇴했거나 프로필이 없으면 빠진다(ProgramListing의 hostActive와 같다)
     override fun findOpeners(userIds: Collection<UserId>): Map<UserId, ProgramOpener> = if (userIds.isEmpty()) {
@@ -115,20 +122,28 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
             }
     }
 
-    override fun countActivities(organizationId: OrganizationId, now: LocalDateTime): ActivityCounts {
+    override fun countActivities(scope: ProgramScope, now: LocalDateTime): ActivityCounts {
         val counts = CountFields(now)
         return counts.of(
             dslContext.select(counts.open, counts.upcoming, counts.closed)
                 .from(ACTIVITIES)
                 .where(
                     ACTIVITIES.PROGRAM_ID.`in`(
-                        select(PROGRAMS.ID).from(PROGRAMS)
-                            .where(PROGRAMS.ORGANIZATION_ID.eq(organizationId)).and(ProgramListing.listed()),
+                        select(PROGRAMS.ID).from(PROGRAMS).where(of(scope, now)).and(ProgramListing.listed()),
                     ),
                 )
+                .and(if (scope is ProgramScope.InRegion) inRegion(scope.code) else noCondition())
                 .fetchSingle(),
         )
     }
+
+    override fun countByTag(): Map<TagId, Int> = dslContext.select(PROGRAM_TAGS.TAG_ID, count())
+        .from(PROGRAM_TAGS)
+        .join(PROGRAMS).on(PROGRAMS.ID.eq(PROGRAM_TAGS.PROGRAM_ID))
+        .where(ProgramListing.listed())
+        .groupBy(PROGRAM_TAGS.TAG_ID)
+        .fetch()
+        .associate { it.value1()!! to it.value2() }
 
     // 모집 중·모집 예정·그 밖(지난 3년 안)의 수를 세는 칸과 그 칸으로 읽기
     private class CountFields(now: LocalDateTime) {
@@ -185,8 +200,34 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         )
     }
 
-    private fun of(organizationId: OrganizationId?): Condition =
-        organizationId?.let(PROGRAMS.ORGANIZATION_ID::eq) ?: noCondition()
+    private fun of(scope: ProgramScope, now: LocalDateTime): Condition = when (scope) {
+        ProgramScope.All -> noCondition()
+
+        is ProgramScope.InOrganization -> PROGRAMS.ORGANIZATION_ID.eq(scope.organizationId)
+
+        is ProgramScope.InRegion -> exists(
+            selectOne().from(ACTIVITIES)
+                .where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID))
+                .and(RecruitmentConditions.listed(now))
+                .and(inRegion(scope.code)),
+        )
+
+        is ProgramScope.InField -> exists(
+            selectOne().from(PROGRAM_TAGS)
+                .where(PROGRAM_TAGS.PROGRAM_ID.eq(PROGRAMS.ID))
+                .and(PROGRAM_TAGS.TAG_ID.eq(scope.tagId)),
+        )
+    }
+
+    // 활동(ACTIVITIES 행)의 기본 장소나 구분 항목이 덮어쓴 장소 가운데 하나가 그 시 · 도다(#106)
+    private fun inRegion(code: String): Condition = ACTIVITIES.PLACE_REGION_CODE.eq(code).or(
+        exists(
+            selectOne().from(ACTIVITY_TRACKS)
+                .join(ACTIVITY_TRACK_GROUPS).on(ACTIVITY_TRACK_GROUPS.ID.eq(ACTIVITY_TRACKS.GROUP_ID))
+                .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(ACTIVITIES.ID))
+                .and(ACTIVITY_TRACKS.PLACE_REGION_CODE.eq(code)),
+        ),
+    )
 
     // 프로그램 행들에 붙인 태그를 한 번에 읽어 붙인 순서(position)대로 얹는다. 행의 순서는 그대로 둔다
     private fun programs(records: List<ProgramsRecord>): List<Program> {
