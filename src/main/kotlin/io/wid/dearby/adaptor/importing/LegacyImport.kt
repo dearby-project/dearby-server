@@ -34,6 +34,14 @@ class LegacyImport(private val legacyImportService: LegacyImportService, private
         log.info("Import legacy {}: {}", if (apply) "done" else "preview (nothing written)", report.summary())
         listOf("organization" to report.organizations, "program" to report.programs, "activity" to report.activities)
             .forEach { (kind, lines) -> lines.filter { it.outcome in REPORTED }.forEach { logLine(kind, it) } }
+        // 합치기는 지울 것과 만들 것을 줄마다 적는다(#240). 이미 합친 것(EXISTING)은 적지 않는다
+        report.deleted.forEach {
+            log.info("Import legacy DELETED activity {} \"{}\" {}: {}", it.legacyId, it.name, it.id, it.detail)
+        }
+        report.merges.filter { it.outcome != LegacyOutcome.EXISTING }.forEach {
+            log.info("Import legacy {} merge {} \"{}\": {}", it.outcome, it.legacyIds, it.name, it.detail)
+            it.notes.forEach { note -> log.info("Import legacy merge \"{}\" note: {}", it.name, note) }
+        }
     }
 
     // 결정 파일은 사람이 쓰므로 모르는 칸(오타)이 있으면 멈춘다: 조용히 지나가면 빼려던 항목이 그대로 들어간다.

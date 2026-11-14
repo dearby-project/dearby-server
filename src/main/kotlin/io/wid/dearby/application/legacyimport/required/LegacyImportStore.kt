@@ -16,4 +16,8 @@ interface LegacyImportStore {
 
     // 그 프로그램에 딸린 같은 이름(대소문자 무시)의 활동
     fun findActivityId(programId: ProgramId, name: String): ActivityId?
+
+    // 합치며 지울 활동(#240)을 잠그고(for update) 그 활동을 가리키는 사용자 기록을 센다: 표 이름과 행 수(있는 것만).
+    // 참가 기록, 역할과 역할 부여, 알림을 본다
+    fun lockAndCountUserRecords(id: ActivityId): Map<String, Int>
 }
