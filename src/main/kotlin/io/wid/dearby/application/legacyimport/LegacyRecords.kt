@@ -1,5 +1,7 @@
 package io.wid.dearby.application.legacyimport
 
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationKind
 import java.time.LocalDate
@@ -78,6 +80,7 @@ data class LegacyDecisions(
     val organizations: List<OrganizationDecision> = emptyList(),
     val programs: List<ItemDecision> = emptyList(),
     val activities: List<ItemDecision> = emptyList(),
+    val merges: List<MergeDecision> = emptyList(),
     val noImages: NoImages = NoImages(),
     val publishEmptyPrograms: Boolean = false,
 )
@@ -103,6 +106,23 @@ data class ItemDecision(
     val include: Boolean = false,
 )
 
+// 여러 옛 활동을 한 활동의 구분 항목으로 합치는 결정(#240). 옛 DB에는 구분이 없어 트랙마다 활동이 따로 있었다.
+// name은 합친 활동의 이름, trackGroup은 묶음의 종류와 이름("트랙" · "과정"), tracks는 구성원(옛 활동)과 그 항목 이름이다(적은 순서가 항목 순서).
+// officialUrl · applyUrl은 합친 활동의 링크다(링크는 항목이 덮어쓸 수 없다). 없으면 구성원의 값이 모두 같을 때만 그 값을 쓴다
+data class MergeDecision(
+    val name: String,
+    val trackGroup: MergeTrackGroup,
+    val tracks: List<MergeTrack>,
+    val officialUrl: String? = null,
+    val applyUrl: String? = null,
+)
+
+data class MergeTrackGroup(val label: TrackGroupLabel, val name: String)
+
+// importedActivityId: 이전 실행이 이 옛 활동을 따로 만든 활동의 id(적용 결과 파일의 id). 그 활동이 그대로 있으면 지우고 합친다.
+// 가져오기는 만든 활동에 표시를 남기지 않으므로 이 id 없이는 지우지 않는다
+data class MergeTrack(val legacyId: Long, val name: String, val importedActivityId: ActivityId? = null)
+
 data class NoImages(val organizations: Set<Long> = emptySet(), val programs: Set<Long> = emptySet())
 
 // 입력 폴더의 이미지 파일 하나. 크기와 종류는 읽는 쪽(adaptor)이 파일 머리에서 잰다
@@ -114,6 +134,8 @@ enum class LegacyOutcome {
     EXCLUDED, // 수집 기준에 어긋나 뺀다
     REVIEW, // 사람 확인
     SKIPPED, // 가져오지 않는다(초안, 묶음 조직, 프로그램이 없는 조직, 위쪽이 빠진 항목)
+    MERGED, // 다른 옛 활동과 합쳐 한 활동의 구분 항목이 된다(id는 합친 활동)
+    DELETED, // 이전 실행이 따로 만든 활동을 지운다(합친 활동으로 옮김, 미리 보기는 지울 것)
 }
 
 // 옛 항목 하나의 결과. id는 새 서버의 id이고 미리 보기에서 만들 것은 null이다(적용 결과 파일이 옛 id → 새 id 대응표다).
@@ -127,13 +149,26 @@ data class LegacyLine(
     val notes: List<String> = emptyList(),
 )
 
-// 한 번 돌린 결과. 미리 보기와 적용이 같은 모양이다. schedules는 만든 활동의 일정 수, tags는 새로 만든 태그 이름,
-// images는 올린(미리 보기는 올릴) 파일의 저장소 키다
+// 합치기 하나의 결과(#240). outcome은 CREATED(합친 활동을 만듦) · EXISTING(이미 있음) · REVIEW · SKIPPED이고
+// id는 합친 활동이다. detail은 만든 구분의 요약이나 까닭, notes는 옮기지 못한 칸이다(구성원의 것은 항목 이름을 앞에 붙인다)
+data class LegacyMergeLine(
+    val name: String,
+    val legacyIds: List<Long>,
+    val outcome: LegacyOutcome,
+    val id: UUID?,
+    val detail: String?,
+    val notes: List<String> = emptyList(),
+)
+
+// 한 번 돌린 결과. 미리 보기와 적용이 같은 모양이다. merges는 합치기, deleted는 합치며 지운(미리 보기는 지울) 따로 들어가 있던 활동,
+// schedules는 만든 활동의 일정 수, tags는 새로 만든 태그 이름, images는 올린(미리 보기는 올릴) 파일의 저장소 키다
 data class LegacyImportReport(
     val applied: Boolean,
     val organizations: List<LegacyLine>,
     val programs: List<LegacyLine>,
     val activities: List<LegacyLine>,
+    val merges: List<LegacyMergeLine>,
+    val deleted: List<LegacyLine>,
     val schedules: Int,
     val tags: List<String>,
     val images: List<String>,
@@ -143,5 +178,6 @@ data class LegacyImportReport(
         .joinToString(" · ") { (name, lines) ->
             val counts = lines.groupingBy { it.outcome }.eachCount().toSortedMap()
             "$name ${counts.entries.joinToString(" ") { "${it.key.name.lowercase()}=${it.value}" }}"
-        } + " · schedules=$schedules · tags created=${tags.size} · images=${images.size}"
+        } + " · merges created=${merges.count { it.outcome == LegacyOutcome.CREATED }}" +
+        " · deleted=${deleted.size} · schedules=$schedules · tags created=${tags.size} · images=${images.size}"
 }

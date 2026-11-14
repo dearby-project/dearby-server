@@ -9,6 +9,8 @@ import io.wid.dearby.application.upload.required.ObjectStorage
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.TrackField
 import io.wid.dearby.domain.activity.cleaned
 import io.wid.dearby.domain.organization.Organization
 import io.wid.dearby.domain.organization.OrganizationAttributes
@@ -31,6 +33,7 @@ import java.util.UUID
 // 미리 보기와 적용이 같은 일을 한다: 트랜잭션 하나에서 모두 만들어 보고 미리 보기는 되돌린다. 적용은 미리 보기로 올릴 이미지를 먼저 알아내
 // 트랜잭션 밖에서 저장소에 올린 뒤 같은 일을 다시 하고 커밋한다(계층 잠금을 쥔 채 저장소를 부르지 않는다).
 // 만들기만 한다: 이미 있는 프로그램 · 활동(같은 조직 · 프로그램의 같은 이름)은 그대로 두므로 다시 돌려도 겹치지 않고 사람이 고친 값을 덮지 않는다.
+// 하나만 지운다(#240): 결정 파일이 합치라고 한 옛 활동을 이전 실행이 따로 만들어 둔 것(merge).
 // 맞춘 기존 조직은 이름 · 상위 · 종류를 바꾸지 않고 로고와 색만 비어 있을 때 채운다.
 // 서비스(ProgramService 등)를 거치지 않고 저장소를 쓴다: 서비스의 업로드 붙이기는 트랜잭션 밖에서만 돌고 권한 있는 사용자가 필요하다.
 // 그래서 서비스가 보던 것 가운데 "프로그램의 조직은 확인된 조직"을 여기서 지킨다(후보는 확인된 조직뿐이고 새 조직은 확인된 조직이다)
@@ -79,6 +82,9 @@ class LegacyImportService(
 
     private data class Review(val reason: String) : Resolution
 
+    // 합칠 옛 활동을 이전 실행이 따로 만들어 둔 활동. blocker는 지울 수 없는 까닭이다(지워도 되면 null)
+    private class Separate(val legacy: LegacyActivity, val id: ActivityId, val blocker: String?)
+
     // 한 번의 실행(트랜잭션 하나)
     private inner class Run(
         private val export: LegacyExport,
@@ -89,6 +95,7 @@ class LegacyImportService(
         private val now = OffsetDateTime.now(ZoneOffset.UTC)
         private val legacyOrganizations = export.organizations.associateBy { it.id }
         private val organizationDecisions = decisions.organizations.associateBy { it.legacyId }
+        private val legacyActivities = export.activities.associateBy { it.id }
         private val matcher by lazy { LegacyOrganizationMatcher(legacyImportStore.findVerifiedOrganizations()) }
         private val tagIds by lazy {
             tagRepository.findAll().associateTo(mutableMapOf()) { it.name.lowercase() to it.id }
@@ -98,14 +105,25 @@ class LegacyImportService(
         private val programIds = mutableMapOf<Long, ProgramId>()
         private val organizationLines = mutableListOf<LegacyLine>()
         private val createdTags = mutableListOf<String>()
+        private val memberLines = mutableMapOf<Long, LegacyLine>()
+
+        // 합치지 않고 따로 가져오는 옛 활동의 (프로그램, 이름)
+        private val separateNames by lazy {
+            val members = decisions.merges.flatMap { merge -> merge.tracks.map { it.legacyId } }.toSet()
+            export.activities.filter { it.id !in members && verdict(it) == null }
+                .map { it.programId to cleaned(it.name).lowercase() }.toSet()
+        }
+        private val deleted = mutableListOf<LegacyLine>()
         private val uploads = mutableMapOf<String, LegacyImage>()
         private var schedules = 0
         private var hierarchyLocked = false
 
         fun execute(): Result {
+            requireValidMerges()
             val importable = export.activities.filter { verdict(it) == null }.groupBy { it.programId }
             val programs = export.programs.map { program(it, hidden = importable[it.id] == null) }
-            val activities = export.activities.map(::activity)
+            val merges = decisions.merges.map(::merge)
+            val activities = export.activities.map { memberLines[it.id] ?: activity(it) }
             export.organizations.filter { it.id !in resolutions }.forEach {
                 val group = organizationDecisions[it.id]?.group
                 val detail = if (group != null) "묶음 조직($group)이라 만들지 않음" else "가져올 프로그램이 없음"
@@ -116,6 +134,8 @@ class LegacyImportService(
                 organizations = organizationLines.sortedBy { it.legacyId },
                 programs = programs,
                 activities = activities,
+                merges = merges,
+                deleted = deleted,
                 schedules = schedules,
                 tags = createdTags,
                 images = uploads.keys.toList(),
@@ -361,22 +381,7 @@ class LegacyImportService(
                 return LegacyLine(legacy.id, legacy.name, LegacyOutcome.REVIEW, null, "활동을 옮길 수 없음: ${e.message}")
             }
             val (id, detail) = try {
-                val activity = Activity.create(
-                    id = UUID.randomUUID(),
-                    programId = programId,
-                    name = legacy.name,
-                    recruitment = mapped.recruitment,
-                    period = mapped.period,
-                    place = mapped.place,
-                    applyUrl = mapped.applyUrl,
-                    officialUrl = mapped.officialUrl,
-                    eligibility = mapped.eligibility,
-                    preferredEligibility = mapped.preferredEligibility,
-                    fee = mapped.fee,
-                    benefits = emptyList(),
-                    schedules = mapped.schedules,
-                    trackGroups = emptyList(),
-                )
+                val activity = newActivity(legacy, programId, mapped)
                 rowTemplate.executeWithoutResult { activityRepository.create(activity, now) }
                 schedules += activity.schedules.size
                 activity.id to null
@@ -397,6 +402,216 @@ class LegacyImportService(
                     mapped.notes,
                 )
             }
+        }
+
+        // 옛 활동 하나를 따로 옮긴 새 활동
+        private fun newActivity(legacy: LegacyActivity, programId: ProgramId, mapped: LegacyActivityMapping.Mapped) =
+            Activity.create(
+                id = UUID.randomUUID(),
+                programId = programId,
+                name = legacy.name,
+                recruitment = mapped.recruitment,
+                period = mapped.period,
+                place = mapped.place,
+                applyUrl = mapped.applyUrl,
+                officialUrl = mapped.officialUrl,
+                eligibility = mapped.eligibility,
+                preferredEligibility = mapped.preferredEligibility,
+                fee = mapped.fee,
+                benefits = emptyList(),
+                schedules = mapped.schedules,
+                trackGroups = emptyList(),
+            )
+
+        // 결정 파일의 합치기가 말이 되는지 본다. 사람이 쓴 파일이라 어긋나면 아무것도 하기 전에 멈춘다(모르는 칸과 같다)
+        private fun requireValidMerges() {
+            val ids = decisions.merges.flatMap { merge -> merge.tracks.map { it.legacyId } }
+            require(ids.size == ids.toSet().size) { "merges: 옛 활동이 두 번 나옴" }
+            val imported = decisions.merges.flatMap { merge -> merge.tracks.mapNotNull { it.importedActivityId } }
+            require(imported.size == imported.toSet().size) { "merges: importedActivityId가 두 번 나옴" }
+            val names = decisions.merges.map { merge ->
+                val members = merge.tracks.map {
+                    requireNotNull(legacyActivities[it.legacyId]) { "merges \"${merge.name}\": 없는 옛 활동 ${it.legacyId}" }
+                }
+                require(members.size >= 2) { "merges \"${merge.name}\": 구성원이 둘 이상이어야 함" }
+                val programId = members.first().programId
+                require(members.all { it.programId == programId }) { "merges \"${merge.name}\": 구성원의 프로그램이 서로 다름" }
+                members.forEach {
+                    require(verdict(it) == null) {
+                        "merges \"${merge.name}\": 가져오지 않는 옛 활동 ${it.id}(${verdict(it)?.second})"
+                    }
+                }
+                // 합친 이름이 이 합치기 밖의 가져오는 옛 활동(따로 가져오는 것, 다른 합치기의 구성원)과 같으면 어느 쪽 활동인지 가릴 수 없다
+                val name = cleaned(merge.name).lowercase()
+                require(
+                    export.activities.none {
+                        it !in members && it.programId == programId && verdict(it) == null &&
+                            cleaned(it.name).lowercase() == name
+                    },
+                ) { "merges \"${merge.name}\": 같은 프로그램에 이 합치기 밖의 같은 이름 옛 활동이 있음" }
+                programId to name
+            }
+            require(names.size == names.toSet().size) { "merges: 한 프로그램에 같은 이름의 합치기가 둘" }
+        }
+
+        // 여러 옛 활동을 한 활동의 구분 항목으로 합친다(#240). 합친 활동(같은 이름이고 결정 파일의 항목들을 가진 활동)이 이미 있으면
+        // 그대로 둔다. 이전 실행이 구성원을 따로 만들어 두었으면 지우고 만든다. 지우는 것은 확실할 때뿐이다(separate).
+        // 하나라도 아니면 아무것도 지우거나 만들지 않고 사람 확인으로 돌린다
+        private fun merge(decision: MergeDecision): LegacyMergeLine {
+            val members = decision.tracks.map { legacyActivities.getValue(it.legacyId) }
+            val programId = programIds[members.first().programId]
+            // 합친 이름이 구성원의 옛 이름과 같을 수 있다: 결정 파일이 지울 것으로 적은 활동이면 아래에서 지울 수 있는지 본다
+            val sameName = programId?.let { legacyImportStore.findActivityId(it, cleaned(decision.name)) }
+                ?.takeIf { id -> decision.tracks.none { it.importedActivityId == id } }
+                ?.let { activityRepository.findByIds(listOf(it)).single() }
+            val trackNames = decision.tracks.map { cleaned(it.name).lowercase() }
+            val separate = if (programId == null || sameName != null) {
+                emptyList()
+            } else {
+                decision.tracks.zip(members).mapNotNull { (track, legacy) -> separate(track, legacy, programId) }
+            }
+            val blockers = separate.mapNotNull { found -> found.blocker?.let { "옛 활동 ${found.legacy.id}: $it" } }
+            val line = when {
+                programId == null -> mergeLine(decision, LegacyOutcome.SKIPPED, null, "프로그램을 가져오지 않음")
+
+                sameName == null && blockers.isEmpty() -> createMerged(decision, members, programId, separate)
+
+                sameName == null -> mergeLine(decision, LegacyOutcome.REVIEW, null, blockers.joinToString(" / "))
+
+                sameName.trackGroups.any { group -> group.tracks.map { it.name.lowercase() } == trackNames } ->
+                    mergeLine(decision, LegacyOutcome.EXISTING, sameName.id, null)
+
+                else -> mergeLine(
+                    decision,
+                    LegacyOutcome.REVIEW,
+                    null,
+                    "같은 이름의 활동 ${sameName.id}이 있는데 결정 파일의 항목들을 가진 활동이 아님",
+                )
+            }
+            memberLines += decision.tracks.zip(members).associate { (track, legacy) ->
+                legacy.id to memberLine(decision, track, legacy, line)
+            }
+            return line
+        }
+
+        // 합쳐진 옛 활동의 줄: 합쳤으면 MERGED(id는 합친 활동), 아니면 합치기와 같은 결과
+        private fun memberLine(
+            decision: MergeDecision,
+            track: MergeTrack,
+            legacy: LegacyActivity,
+            line: LegacyMergeLine,
+        ) = when (line.outcome) {
+            LegacyOutcome.CREATED, LegacyOutcome.EXISTING -> LegacyLine(
+                legacy.id,
+                legacy.name,
+                LegacyOutcome.MERGED,
+                line.id,
+                "\"${decision.name}\"의 ${decision.trackGroup.name} \"${track.name}\"",
+            )
+
+            else ->
+                LegacyLine(legacy.id, legacy.name, line.outcome, null, "합치기 \"${decision.name}\"(까닭은 합치기 줄)")
+        }
+
+        // id는 새로 만든 것이면 적용일 때만 싣는다(미리 보기는 되돌린다)
+        private fun mergeLine(
+            decision: MergeDecision,
+            outcome: LegacyOutcome,
+            id: ActivityId?,
+            detail: String?,
+            notes: List<String> = emptyList(),
+        ) = LegacyMergeLine(
+            decision.name,
+            decision.tracks.map { it.legacyId },
+            outcome,
+            id.takeIf { applying || outcome == LegacyOutcome.EXISTING },
+            detail,
+            notes,
+        )
+
+        // 따로 들어가 있던 활동을 지우고 합친 활동을 만든다. 규칙에 걸리면 지우기도 되돌리고 사람 확인으로 돌린다
+        private fun createMerged(
+            decision: MergeDecision,
+            members: List<LegacyActivity>,
+            programId: ProgramId,
+            separate: List<Separate>,
+        ): LegacyMergeLine = try {
+            val merged = LegacyActivityMerge.merge(decision, members)
+            val activity = Activity.create(
+                id = UUID.randomUUID(),
+                programId = programId,
+                name = decision.name,
+                recruitment = merged.recruitment,
+                period = merged.period,
+                place = merged.place,
+                applyUrl = merged.applyUrl,
+                officialUrl = merged.officialUrl,
+                eligibility = merged.eligibility,
+                preferredEligibility = merged.preferredEligibility,
+                fee = merged.fee,
+                benefits = emptyList(),
+                schedules = merged.schedules,
+                trackGroups = listOf(merged.trackGroup),
+            )
+            rowTemplate.executeWithoutResult {
+                separate.forEach { activityRepository.delete(it.id) }
+                activityRepository.create(activity, now)
+            }
+            schedules += activity.allSchedules().size
+            deleted += separate.map {
+                LegacyLine(it.legacy.id, it.legacy.name, LegacyOutcome.DELETED, it.id, "\"${decision.name}\"(으)로 합침")
+            }
+            val tracks = merged.trackGroup.tracks
+            val overridden = TrackField.entries.filter { field -> tracks.any { it.overrides.overrides(field) } }
+            val detail = "${merged.trackGroup.name} ${tracks.size}개(${tracks.joinToString(" · ") { it.name }})" +
+                " · 항목이 덮어쓰는 칸 ${overridden.joinToString(" · ") { it.key }.ifEmpty { "없음" }}" +
+                " · 기본 일정 ${activity.schedules.size}개" +
+                " · 항목 일정 ${tracks.joinToString(" · ") { it.overrides.schedules.size.toString() }}개" +
+                " · 따로 있던 활동 ${separate.size}개 지움"
+            mergeLine(decision, LegacyOutcome.CREATED, activity.id, detail, merged.notes)
+        } catch (e: InvalidInputException) {
+            mergeLine(decision, LegacyOutcome.REVIEW, null, "합친 활동을 만들 수 없음: ${e.message}")
+        } catch (e: ConflictException) {
+            mergeLine(decision, LegacyOutcome.REVIEW, null, "합친 활동을 만들 수 없음: ${e.message}")
+        }
+
+        // 이전 실행이 이 구성원을 따로 만들어 둔 활동(없으면 null)과 지울 수 없는 까닭. 가져오기는 만든 활동에 출처를 남기지 않으므로
+        // 지워도 되는 것은 모두 맞을 때뿐이다: 결정 파일이 적은 id가 이 프로그램의 그 이름 활동이고, 사용자 기록이 없고,
+        // 내용이 이 옛 활동을 지금 따로 옮긴 것과 같다(사람이 만들었거나 고친 활동, 구분이 생긴 활동을 가른다)
+        private fun separate(track: MergeTrack, legacy: LegacyActivity, programId: ProgramId): Separate? {
+            val pinned = track.importedActivityId
+            // 같은 이름으로 따로 가져오는 다른 옛 활동이 있으면(다른 기수의 같은 트랙) 그 이름의 활동은 그쪽 것이다
+            val named = legacyImportStore.findActivityId(programId, cleaned(legacy.name))
+                ?.takeUnless { it != pinned && legacy.programId to cleaned(legacy.name).lowercase() in separateNames }
+            if (named == null && (pinned == null || activityRepository.findByIds(listOf(pinned)).isEmpty())) return null
+            // 이 구성원의 활동인 것이 맞을 때만 잠그고 센다
+            val userRecords = if (named == pinned) legacyImportStore.lockAndCountUserRecords(named!!) else emptyMap()
+            val blocker = when {
+                pinned == null -> "따로 들어간 활동 ${named}이 있는데 결정 파일에 importedActivityId가 없음"
+
+                named != pinned -> "importedActivityId ${pinned}이 이 프로그램의 \"${legacy.name}\"이 아님"
+
+                userRecords.isNotEmpty() ->
+                    "활동 ${pinned}에 사용자 기록이 있음(${userRecords.entries.joinToString(" · ") { "${it.key} ${it.value}" }})"
+
+                !isAsImported(pinned, legacy, programId) -> "활동 ${pinned}의 내용이 가져오기가 만든 것과 다름(사람이 만들었거나 고친 활동)"
+
+                else -> null
+            }
+            return Separate(legacy, pinned ?: named!!, blocker)
+        }
+
+        // 그 활동이 옛 활동을 따로 옮긴 그대로인지(id만 다르다). 옮길 수 없는 옛 활동이면 아니다
+        private fun isAsImported(id: ActivityId, legacy: LegacyActivity, programId: ProgramId): Boolean {
+            // 일정은 따로 견준다(같은 id의 일정들을 든 활동은 만들 수 없다)
+            fun content(activity: Activity) = activity.copy(id = LegacyActivityMerge.NO_ID, schedules = emptyList()) to
+                activity.schedules.map(LegacyActivityMerge::content)
+            val expected = try {
+                newActivity(legacy, programId, LegacyActivityMapping.map(legacy))
+            } catch (_: InvalidInputException) {
+                return false
+            }
+            return activityRepository.findByIds(listOf(id)).singleOrNull()?.let(::content) == content(expected)
         }
 
         // 가져오지 않는 활동이면 그 결과와 까닭. 게시하지 않은 초안은 결정 파일이 올린 것만 가져온다
