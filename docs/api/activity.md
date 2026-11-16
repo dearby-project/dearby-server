@@ -565,6 +565,48 @@
 * 여기에 서울 항목 하나의 일정으로 면접(`stage` 2, `STEP`)을 더하면 400이다: 서울 + AI인 사람에게 면접 진행 일시가 둘이 된다.
 * 단계를 하나 더 적고("임원 면담") 어느 그룹에도 그 일정을 넣지 않으면 모든 조합에 날짜 없는 단계로 나온다.
 
+## 관련 활동
+
+2026-11-17(dearby-contracts 02 "관련 활동", DECISIONS "관련 활동은 특정 활동(회차) 또는 시리즈 전체를 가리킬 수 있음" · "하나만 고름"). 활동 하나가 다른 활동(회차) 하나나 시리즈(서버의 프로그램) 하나를 고른다. 규칙은 `domain/relatedactivity`, 서비스는 `RelatedActivityService`(activity · program · authority를 한 방향으로 부른다). **활동 본문(`PUT /v1/activities/{id}`)에 넣지 않고 따로 된 주소로 둔다**: 그 칸을 모르는 관리 화면의 고치기가 지우지 않게.
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 보기 | `GET /v1/activities/{id}/related` → 200 관련 활동, 없으면 204 | 토큰 없이(활동을 볼 수 있으면) |
+| 고르기 · 바꾸기 | `PUT /v1/activities/{id}/related` `{"activityId": "…"}` 또는 `{"programId": "…"}`(+ 선택 `eligibility`) → 200 관련 활동 | 운영자 또는 그 활동의 `activity.edit` |
+| 끊기 | `DELETE /v1/activities/{id}/related` → 204 | 고른 활동의 `activity.edit`, 또는 가리킨 활동의 `activity.edit` · 가리킨 시리즈의 `program.edit`(계약 "고른 활동의 호스트는 … 내릴 수 있습니다") |
+| 이 활동을 고른 활동들 | `GET /v1/activities/{id}/related-activities` → 200 `{items, totalCount}` | 토큰 없이 |
+| 이 시리즈를 고른 활동들 | `GET /v1/programs/{id}/related-activities` → 200 `{items, totalCount}` | 토큰 없이 |
+
+관련 활동(응답):
+
+```json
+{"kind": "SERIES", "series": {"id": "…", "name": "테스트 부트캠프", "…": "프로그램 응답 그대로"},
+ "activity": {"id": "12f4…", "name": "3기", "…": "활동 요약(공개 목록의 항목)"},
+ "eligibility": "NONE", "sameHost": false}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `kind` | `ACTIVITY`(회차 하나) · `SERIES`(시리즈 전체) |
+| `series` | 시리즈. 활동을 가리키면 그 활동의 프로그램 |
+| `activity` | 활동을 가리키면 그 활동. 시리즈를 가리키면 **지금 회차**: 모집 중(마감이 가까운 순) → 모집 예정(시작이 가까운 순) → 지난 회차(최근 순, 지난 3년 안)의 첫째(공개 목록 `GET /v1/activities?programId=`의 순서). 회차가 없으면 null |
+| `eligibility` | 신청 자격. 지금은 늘 `NONE`(제한 없음) |
+| `sameHost` | 같은 호스트인지: 같은 프로그램, 같은 조직이 연 프로그램, 같은 사람이 연 프로그램. false면 화면이 "회원이 연 활동"과 "그 활동의 호스트가 운영하지 않음"을 적는다 |
+
+* **활동 한 건 응답**(`GET /v1/activities/{id}`)에 `related`(위 모양, 없으면 null)를 더했다. 만들기 · 고치기 · 목록 응답에는 늘 null이다. 고치기 본문에 그대로 돌려보내도 서버는 읽지 않는다.
+* 고르는 대상은 부르는 사람에게 열리는 활동 · 시리즈다(숨김 · 연 사람 탈퇴면 404). 자기 자신이나 자기가 속한 시리즈, `activityId`와 `programId`를 함께 보내거나 둘 다 빼면 400 `target`. 다시 PUT하면 바꾼다(하나만).
+* `eligibility`는 빼면 `NONE`이다. `PARTICIPATING` · `COMPLETED` · `PARTICIPATING_OR_COMPLETED`는 호스트 계약 뒤라 400 `ELIGIBILITY_NOT_SUPPORTED`다(값과 DB check만 미리 둔다). 그래서 관련 활동은 신청 · 선발에 아무 영향이 없다.
+* 대상이 나중에 숨겨지면 보는 사람에게 열리지 않는 동안 `related`는 null(보기는 204)이고 연결은 남는다. 대상 활동 · 시리즈나 고른 활동을 지우면 연결도 지워진다.
+* 이 활동을 고른 활동들의 항목: `{"activity": 활동 요약, "kind": "ACTIVITY" | "SERIES", "sameHost": true}`. 활동 주소는 이 활동을 가리킨 것과 이 활동의 시리즈를 가리킨 것을 함께 준다(계약 "시리즈를 고른 활동은 … 그 시리즈의 모든 회차 페이지에 보입니다"). 시리즈 주소는 시리즈를 가리킨 것만이다. 보는 사람에게 열리는 활동만, 고른 순서다. 쪽은 없다.
+* 저장(V64): `activity_related_links`(활동마다 한 행, 대상은 `target_activity_id`와 `target_program_id` 가운데 하나, 셋 다 cascade).
+
+계약과 다르게 정한 것 · 빈 곳:
+
+* 계약은 "회원은 활동을 열 때" 고른다지만 만들기 본문이 아니라 만든 뒤 따로 된 주소로 고른다(위 까닭).
+* 자격 제한(참가 중 · 수료자)과 "자격을 제한한 활동은 자격이 있는 회원에게만 보입니다", "자격을 제한하는 것은 관련 활동의 호스트이거나 그 자격을 스스로 갖춘 회원만"은 호스트 계약 뒤라 없다.
+* 같은 호스트의 판정은 프로그램을 연 쪽(조직 · 사람)으로 했다. 조직 프로그램은 조직이 같으면 같은 호스트로 본다(조직 안의 다른 운영자도 같은 호스트).
+* 고른 활동 쪽이 내린(끊은) 기록은 남기지 않는다. 고른 쪽이 다시 고를 수 있다.
+
 ## 공통
 
 * 기본 경로·JSON 이름·오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다(`SELECTION`, `PASSED`).

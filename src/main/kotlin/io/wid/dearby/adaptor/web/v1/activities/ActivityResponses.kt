@@ -62,6 +62,8 @@ data class ActivityResponse(
     val capacity: Int?, // 정원(앱 참여에만, 없으면 제한 없음)
     val minParticipants: Int?, // 최소 인원(앱 참여에만)
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각. 닫았으면 recruitmentStatus는 CLOSED
+    // 고른 관련 활동(docs/api/activity.md "관련 활동"). 한 건 조회(GET /v1/activities/{id})에만 싣고 다른 응답은 null이다
+    val related: RelatedActivityResponse? = null,
 ) {
     companion object {
         fun from(activityView: ActivityView) = with(activityView.activity) {
