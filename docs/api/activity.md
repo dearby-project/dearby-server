@@ -382,7 +382,7 @@
 | `APPLY` | 지원할 때 고름(캠퍼스) | 지원자가 담을 때 고른다(`PUT /v1/my-activities/{activityId}`, 앱 참여 신청) | 선발 일정 · 활동 일정 모두 |
 | `ASSIGN` | 호스트가 배정(반) | 호스트가 넣는다(`PUT /v1/activities/{id}/participants/{userId}/tracks`, [참가 기록 API](participation.md) "호스트가 구분 정하기"). 지원자가 넣으면 400 | 활동 일정만(선발 일정이 든 그룹에는 400) |
 
-* 요청에서 빼면 `APPLY`다. 지금까지의 구분은 모두 지원자가 고르는 것이었고 기존 행도 `APPLY`다(V56). 계약의 기본값은 골라 담기지만 이 칸을 모르는 클라이언트의 본문이 지금과 같은 뜻으로 읽히게 `APPLY`를 기본으로 두었다. 화면은 새 구분을 만들 때 `mode`를 꼭 보낸다.
+* 요청에서 빼면 `APPLY`다. 지금까지의 구분은 모두 지원자가 고르는 것이었고 기존 행도 `APPLY`다(V57). 계약의 기본값은 골라 담기지만 이 칸을 모르는 클라이언트의 본문이 지금과 같은 뜻으로 읽히게 `APPLY`를 기본으로 두었다. 화면은 새 구분을 만들 때 `mode`를 꼭 보낸다.
 * 모르는 값(소문자 포함)은 읽을 수 없는 본문 400이다.
 * 방식을 바꾸는 고치기는 막지 않는다. 이미 고른 사람이 있는 구분을 `PICK`으로 바꾸면 그 선택은 남지만 다음에 담을 때 400이 된다(화면이 빼고 보낸다).
 * 구분마다의 정원, "다른 트랙의 일정 가리기", 모집 마감 뒤 옮기기 막기는 아직 없다.
@@ -493,7 +493,7 @@
 
 1. `place`·`eligibility`·`preferredEligibility`·`fee`·`benefits`·`period` 칸마다: S를 앞에서부터 보며 그 칸의 덮어쓰기가 null이 아닌 마지막 항목의 값을 쓴다. 그런 항목이 없으면 활동의 값을 쓴다. 값은 통째로 쓴다.
 2. 일정: 일정그룹을 순서대로 보며 S에 맞는 그룹(위 "붙인 항목을 읽는 법", 항목을 붙이지 않은 그룹은 늘 맞는다)의 일정을 그룹 안의 순서대로 잇는다. 아무것도 버리지 않는다.
-3. 그룹의 순서: 기본 일정, 항목 하나의 일정(묶음 순서, 묶음 안에서는 항목 순서), `scheduleGroups`(본문 순서)다. V56이 옮긴 활동은 대신하던 일정의 자리가 남게 기본 일정이 여러 그룹으로 나뉘어 있을 수 있다(아래 "저장").
+3. 그룹의 순서: 기본 일정, 항목 하나의 일정(묶음 순서, 묶음 안에서는 항목 순서), `scheduleGroups`(본문 순서)다. V57이 옮긴 활동은 대신하던 일정의 자리가 남게 기본 일정이 여러 그룹으로 나뉘어 있을 수 있다(아래 "저장").
 4. 선발 단계를 적은 활동은 선발 일정을 단계 순서(같은 단계에서는 진행, 발표)로 세워 앞에 두고 활동 일정을 뒤에 둔다.
 5. 고르지 않은 묶음은 아무것도 바꾸지 않는다. 아무것도 고르지 않으면 해석된 값은 활동의 값과 기본 일정이다.
 
@@ -807,7 +807,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
     * 항목의 칸은 덮어쓰지 않으면 null이고 덮어쓴 목록은 비어 있지 않다(DB check `activity_tracks_preferred_eligibility_check`, 필수 조건의 `activity_tracks_list_check`와 같은 규칙).
     * 필수 조건(`eligibility`)은 그대로 `activities`에서 not null이다.
 * 배포 메모(V27): V27이 적용된 DB에 이전 버전(V26까지 아는 서버)을 다시 띄워도 뜨고, 기존 API의 응답이 V27 적용 뒤의 응답에서 `preferredEligibility`만 뺀 것과 같다(확인함). 다른 것은 활동 응답의 `trackConflicts`에 `preferredEligibility` 충돌이 실리지 않는 것 하나다. 이전 서버로 활동을 받은 그대로 고쳐도 활동과 항목의 우대 조건은 남는다(그 칸을 쓰지 않는다, 확인함). 이전 서버가 만든 활동·항목의 우대 조건은 null(빈 목록, 덮어쓰지 않음)이다. 되돌리기는 스키마를 두고 이전 서버로 되돌린다.
-* V56(2026-11-16)은 일정을 일정그룹으로 옮긴다. 표 셋(`activity_selection_stages`, `activity_schedule_groups`, `activity_schedule_group_tracks`)과 `activity_track_groups.mode`(기본 `APPLY`), `activity_schedules.group_id`·`stage_id`·`stage_role`을 더하고 `activity_schedules.activity_id`·`track_id`·`replaces_schedule_id`를 지운다. **되돌릴 수 없다**(이전 서버는 뜨지 않는다. 배포 스크립트의 배포 전 백업이 되돌리는 길이다).
+* V57(2026-11-16)은 일정을 일정그룹으로 옮긴다. 표 셋(`activity_selection_stages`, `activity_schedule_groups`, `activity_schedule_group_tracks`)과 `activity_track_groups.mode`(기본 `APPLY`), `activity_schedules.group_id`·`stage_id`·`stage_role`을 더하고 `activity_schedules.activity_id`·`track_id`·`replaces_schedule_id`를 지운다. **되돌릴 수 없다**(이전 서버는 뜨지 않는다. 배포 스크립트의 배포 전 백업이 되돌리는 길이다).
     * `activity_schedule_groups`: `id`, `activity_id`(활동을 지우면 함께 지워진다), `position`. `activity_schedule_group_tracks`: `(group_id, track_id)`, 그룹이나 항목을 지우면 함께 지워진다. 행이 없는 그룹이 기본 일정이다.
     * `activity_selection_stages`: `id`, `activity_id`, `position`, `name`. `activity_schedules.stage_id`의 외래 키는 커밋 때 검사한다(활동을 지울 때 단계와 일정이 서로 다른 연쇄 삭제로 지워진다, V25의 `replaces_schedule_id`와 같은 까닭). "단계와 역할은 함께, 선발 일정에만"은 DB check(`activity_schedules_stage_check`)로도 막는다.
     * 일정의 `position`은 이제 그룹 안의 순서다. 합친 일정의 순서는 그룹의 `position`, 그 안에서 일정의 `position`이다.
