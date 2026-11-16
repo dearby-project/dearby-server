@@ -1,6 +1,7 @@
 package io.wid.dearby.application.card
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.block.BlockService
 import io.wid.dearby.application.card.required.CardGrantRepository
 import io.wid.dearby.application.card.required.ExchangeCodeRepository
 import io.wid.dearby.application.notification.NotificationDraft
@@ -60,6 +61,7 @@ class CardExchangeService(
     private val cardGrantService: CardGrantService,
     private val profileService: ProfileService,
     private val activityService: ActivityService,
+    private val blockService: BlockService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -235,6 +237,18 @@ class CardExchangeService(
             ?.takeIf { it.usable(now) }
             ?: throw failed(user.id, "unknown or unusable")
         if (exchangeCode.userId == user.id) throw CardErrors.exchangeWithSelf(user.id)
+        // 차단한 사이는 교환되지 않는다(계약 "차단한 상대와는 교환되지 않습니다"). 내가 건 차단은 풀어야 한다고 알리고, 상대가 건 차단은
+        // 쓸 수 없는 코드와 같다(틀린 코드로 세지 않고, 코드는 쓰지 않은 채 남는다)
+        if (blockService.blocks(
+                user.id,
+                exchangeCode.userId,
+            )
+        ) {
+            throw blockService.blockedByMe(user.id, exchangeCode.userId)
+        }
+        if (blockService.blocks(exchangeCode.userId, user.id)) {
+            throw CardErrors.exchangeCodeInvalid("Card exchange code rejected for user ${user.id}: blocked by issuer")
+        }
         lockBoth(exchangeCode.userId, user.id) { failed(user.id, "issuer gone") }
         if (!exchangeCodeRepository.consume(exchangeCode.id, user.id, now)) throw failed(user.id, "lost the race")
         val received = cardGrantService.give(
@@ -264,6 +278,9 @@ class CardExchangeService(
     private fun handBack(user: User, receivedCardId: CardGrantId, cardId: CardId?): Handed {
         val giver = profileService.profileOf(user.id)
         val counterpartId = receivedBy(user.id, receivedCardId).giverId
+        // 차단한 사이에는 건네지 않는다: 내가 건 차단은 풀어야 한다고 알리고, 상대가 건 차단은 상대가 없는 것과 같다
+        if (blockService.blocks(user.id, counterpartId)) throw blockService.blockedByMe(user.id, counterpartId)
+        if (blockService.blocks(counterpartId, user.id)) throw CardErrors.receivedNotFound(receivedCardId)
         lockBoth(counterpartId, user.id) { CardErrors.receivedNotFound(receivedCardId) }
         // 잠근 뒤 다시 읽는다: 그 사이 내가 뺐을 수 있다
         val received = receivedBy(user.id, receivedCardId)
