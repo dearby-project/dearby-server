@@ -135,6 +135,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
         dslContext.deleteFrom(PROFILE_DESIRED_JOBS).where(PROFILE_DESIRED_JOBS.USER_ID.`in`(targets)).execute()
         return dslContext.update(PROFILES)
             .setNull(PROFILES.NAME)
+            .setNull(PROFILES.REAL_NAME)
             .setNull(PROFILES.JOB)
             .setNull(PROFILES.EMPLOYMENT_STATUS)
             .setNull(PROFILES.BIO)
@@ -191,6 +192,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
     private fun values(profile: Profile): Map<Field<*>, Any?> = mapOf(
         PROFILES.HANDLE to profile.handle,
         PROFILES.NAME to profile.name,
+        PROFILES.REAL_NAME to profile.realName,
         PROFILES.EMPLOYMENT_STATUS to profile.employmentStatus?.name,
         PROFILES.JOB_SEEKING to profile.jobSeeking,
         PROFILES.JOB_PUBLIC to profile.jobPublic,
@@ -301,10 +303,6 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
                 )
             }
             .sortedBy { it.type }
-        val links = dslContext.selectFrom(PROFILE_LINKS)
-            .where(PROFILE_LINKS.USER_ID.eq(userId))
-            .orderBy(PROFILE_LINKS.POSITION)
-            .fetch { ProfileLink(it.url!!, it.title, it.isPublic!!) }
         val storedContacts = dslContext.selectFrom(PROFILE_CONTACTS)
             .where(PROFILE_CONTACTS.USER_ID.eq(userId))
             .fetch()
@@ -333,6 +331,7 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             userId = userId,
             handle = record.handle!!,
             name = record.name!!,
+            realName = record.realName,
             employmentStatus = record.employmentStatus?.let(EmploymentStatus::valueOf),
             currentJobs = currentJobs,
             desiredJobs = desiredJobs,
@@ -342,13 +341,19 @@ class JooqProfileRepository(private val dslContext: DSLContext) :
             bio = record.bio,
             bioPublic = record.bioPublic!!,
             socialLinks = socialLinks,
-            links = links,
+            links = links(userId),
             contacts = (enteredContacts + listOfNotNull(discordContact(userId, storedContacts[ContactType.DISCORD])))
                 .sortedBy { it.type },
             createdAt = record.createdAt!!,
             imageKey = record.imageKey,
         )
     }
+
+    // 링크(넣은 순서)
+    private fun links(userId: UserId): List<ProfileLink> = dslContext.selectFrom(PROFILE_LINKS)
+        .where(PROFILE_LINKS.USER_ID.eq(userId))
+        .orderBy(PROFILE_LINKS.POSITION)
+        .fetch { ProfileLink(it.url!!, it.title, it.isPublic!!) }
 
     // 연결된 디스코드 계정의 사용자 이름(V11 전에 연결해 아직 받지 못했으면 없다). 공개 여부는 저장한 행이 지금 연결된 계정(같은 id)의 것일 때만
     // 따른다: 연결을 끊고 다른 계정을 연결하면 새 항목이라 비공개로 시작한다(#33)
