@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_CONTACT_SHARES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_CONTACT_SHARE_ASKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_CONTACT_SHARE_SETTINGS
 import io.wid.dearby.application.contactshare.required.ContactShareRepository
 import io.wid.dearby.domain.UserId
@@ -10,7 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
 
-// 참가자 목록에서 공유(activity_contact_share_settings, activity_contact_shares)
+// 참가자 목록에서 공유(activity_contact_share_settings, activity_contact_shares, activity_contact_share_asks)
 @Repository
 class JooqContactShareRepository(private val dslContext: DSLContext) : ContactShareRepository {
 
@@ -63,7 +64,26 @@ class JooqContactShareRepository(private val dslContext: DSLContext) : ContactSh
         .orderBy(ACTIVITY_CONTACT_SHARES.CREATED_AT, ACTIVITY_CONTACT_SHARES.USER_ID)
         .fetch { it.value1()!! }
 
+    override fun markAsked(userId: UserId, activityId: ActivityId, at: OffsetDateTime): Boolean = try {
+        dslContext.insertInto(ACTIVITY_CONTACT_SHARE_ASKS)
+            .set(ACTIVITY_CONTACT_SHARE_ASKS.USER_ID, userId)
+            .set(ACTIVITY_CONTACT_SHARE_ASKS.ACTIVITY_ID, activityId)
+            .set(ACTIVITY_CONTACT_SHARE_ASKS.ASKED_AT, at)
+            .onConflictDoNothing()
+            .execute()
+        true
+    } catch (e: DataIntegrityViolationException) {
+        if (constraintOf(e) != ASK_PARTICIPATION_FOREIGN_KEY) throw e
+        false
+    }
+
+    override fun isAsked(userId: UserId, activityId: ActivityId): Boolean = dslContext.fetchExists(
+        ACTIVITY_CONTACT_SHARE_ASKS,
+        ACTIVITY_CONTACT_SHARE_ASKS.USER_ID.eq(userId).and(ACTIVITY_CONTACT_SHARE_ASKS.ACTIVITY_ID.eq(activityId)),
+    )
+
     private companion object {
         const val PARTICIPATION_FOREIGN_KEY = "activity_contact_shares_participation_fkey"
+        const val ASK_PARTICIPATION_FOREIGN_KEY = "activity_contact_share_asks_participation_fkey"
     }
 }

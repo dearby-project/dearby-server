@@ -13,6 +13,7 @@
 | GET /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태 |
 | PUT /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태(목록에 나 보이기 켬) |
 | DELETE /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태(끔) |
+| PATCH /v1/my-activities/{activityId}/contact-share | 로그인. 그 활동의 참가 기록이 있음 | `{asked: true}` | 200 내 공유 상태(물었다고 남김) |
 | GET /v1/activities/{id}/contact-list | 로그인. 나도 켰거나 호스트(운영자, `participant.view`) | 없음 | 200 `{items: [목록 한 줄], totalCount}` |
 | POST /v1/activities/{id}/card-gifts | 로그인. 나도 켰고 상대가 목록에 있음 | `{handle, cardId?}` | 200 그 상대의 목록 한 줄 |
 
@@ -25,7 +26,7 @@
 ## 내 공유 상태
 
 ```json
-{"enabled": true, "participant": true, "shown": true, "closesOn": "2027-04-10", "closed": false}
+{"enabled": true, "participant": true, "shown": true, "closesOn": "2027-04-10", "closed": false, "asked": true}
 ```
 
 | 칸 | 뜻 |
@@ -34,10 +35,21 @@
 | `participant` | 내가 확정된 참가자인지. 앱에서 신청받는 활동은 승인(`APPROVED`), 바깥 신청 활동은 본인 기록의 참가자([참가 기록 API](participation.md) "참가자") |
 | `shown` | 목록에 나 보이기를 켰는지 |
 | `closed` | 목록이 닫혔는지 |
+| `asked` | "처음 들어가면 묻기"를 이미 물었는지(2026-11-17 더함, 아래) |
 
 * 켜기(PUT)는 확정된 참가자만이다(409 `NOT_PARTICIPANT`). 이미 켰으면 그대로다. 화면은 켜기 전에 "이미 상대가 받아 간 명함은 거둘 수 있지만 사본이 남을 수 있어요"를 알린다(계약 "켤 때 이 사실을 알립니다").
 * 끄기(DELETE)는 그 즉시 목록에서 사라진다. 이미 건넨 명함은 그대로다(거두기는 `DELETE /v1/given-cards/{id}`).
 * 신청을 취소하면(`DELETE /v1/my-activities/{activityId}`, 참가 기록을 지움) 켠 기록도 함께 지워진다. 거절 · 내보내기로 참가자가 아니게 되면 켠 기록은 남지만 목록에서 빠진다(다시 승인되면 다시 보인다).
+
+### 처음 들어가면 묻기
+
+화면은 활동에 처음 들어간 확정된 참가자에게 "참가자 목록에 나를 보일까요?"를 한 번 묻는다. 물었는지를 기기가 아니라 서버에 남겨 기기를 바꾸거나 웹 · 앱을 오가도 다시 묻지 않는다.
+
+* 물을지: `enabled`이고 `participant`이고 `closed`가 아니고 `shown`도 `asked`도 아니면 묻는다. 이 판단은 화면이 한다.
+* 켜기(PUT) · 끄기(DELETE)는 답한 것이라 `asked`를 함께 남긴다. "나중에"처럼 켜지도 끄지도 않고 닫으면 `PATCH …/contact-share` `{"asked": true}`로 남긴다.
+* `PATCH`는 그 활동의 참가 기록(내 활동에 담음)이 있어야 한다(없으면 404 `MY_ACTIVITY_NOT_FOUND`, 내 활동의 한 건 조회와 같다). 호스트가 켰는지 · 목록이 닫혔는지 · 확정된 참가자인지는 보지 않는다. 이미 남겼으면 그대로 200이다. `asked`가 빠졌거나 `false`면 400이다(되돌리는 화면이 없다. 필요하면 `false`를 받게 넓혀도 기존 요청은 그대로다).
+* 참가 기록을 지우면(신청 취소 · 빼기 · 탈퇴 파기) 물은 기록도 지워진다. 다시 담으면 다시 묻는다. 거절 · 탈락으로 참가자가 아니게 돼도 물은 기록은 남는다.
+* 주소를 `PATCH`로 둔 까닭: 내 공유 상태의 칸 하나를 바꾸는 것이라 알림 읽음(`PATCH /v1/notifications/{id}` `{read: true}`)과 같은 꼴로 두었다. `PUT`의 본문에 넣으면 본문 없는 `PUT`(켜기)과 뜻이 섞인다.
 
 ## 목록
 
@@ -74,10 +86,11 @@
 * 횟수 제한은 나도 명함 주기와 같은 창이다(429 `CARD_EXCHANGE_RATE_LIMITED`). 없는 명함 404 `CARD_NOT_FOUND`, 남의 명함 403.
 * 받은 사람은 지금처럼 받은 명함의 페이지에서 "나도 명함 주기"(`PUT /v1/received-cards/{id}/given-card`)로 돌려줄 수 있다. 그 기록의 `source`는 지금 규칙대로 `QR`이다.
 
-## 저장(V65)
+## 저장(V65 · V68)
 
 * `activity_contact_share_settings`: 활동마다 `enabled`(행이 없으면 꺼짐), 바꾼 사람 · 시각. 활동을 지우면 함께.
 * `activity_contact_shares`: `(user_id, activity_id)` 켠 사람. 참가 기록(`activity_participations`)을 외래 키로 가리켜 참가 기록을 지우면 함께 지워진다.
+* `activity_contact_share_asks`(V68): `(user_id, activity_id)` "처음 들어가면 묻기"를 물은 사람과 시각. 참가 기록을 외래 키로 가리켜 함께 지워진다. 새 표만 더해 이전 서버도 그대로 뜬다(그 서버는 `asked`를 모른다).
 * 건넨 기록은 `card_grants` 그대로다(`source`의 check에 `PARTICIPANT_LIST`가 V52부터 있다).
 
 ## 계약과 다르게 정한 것 · 빈 곳

@@ -87,7 +87,23 @@ class ContactShareService(
             shown = contactShareRepository.isShown(user.id, activityId),
             closesOn = ContactList.closesOn(activity),
             closed = ContactList.closed(activity, today()),
+            asked = contactShareRepository.isAsked(user.id, activityId),
         )
+    }
+
+    /**
+     * "처음 들어가면 묻기"를 물었다고 남긴다(계정에 남아 기기를 바꿔도 다시 묻지 않는다). 이미 남겼으면 그대로다. 켜기 · 끄기도 함께 남긴다.
+     * 참가 기록(내 활동에 담음)이 있어야 한다. 호스트가 켰는지 · 목록이 닫혔는지는 보지 않는다.
+     * @throws NotFoundException 없는 활동이거나 열리지 않을 때, 그 활동의 참가 기록이 없을 때(MY_ACTIVITY_NOT_FOUND, 내 활동의 한 건 조회와 같다)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun markAsked(user: User, activityId: ActivityId): MyContactShare {
+        activityService.get(activityId, user)
+        if (!contactShareRepository.markAsked(user.id, activityId, now())) {
+            throw NotFoundException("담은 활동이 아닙니다", "My activity not found: $activityId", "MY_ACTIVITY_NOT_FOUND")
+        }
+        return mine(user, activityId)
     }
 
     /**
@@ -111,6 +127,8 @@ class ContactShareService(
         } else {
             contactShareRepository.hide(user.id, activityId)
         }
+        // 켜기 · 끄기는 물음에 답한 것이기도 하다. 참가 기록이 없으면(끄기) 남기지 않는다
+        contactShareRepository.markAsked(user.id, activityId, now())
         return mine(user, activityId)
     }
 
@@ -233,13 +251,14 @@ class ContactShareService(
 // 활동의 연락처 공유: 호스트가 켰는지, 목록을 닫는 날(끝을 모르면 null)
 data class ContactShareSettings(val enabled: Boolean, val closesOn: LocalDate?)
 
-// 그 활동에서 내 공유 상태
+// 그 활동에서 내 공유 상태. asked는 "처음 들어가면 묻기"를 이미 물었는지(켜기 · 끄기 · 물음 남기기 가운데 하나를 했는지)
 data class MyContactShare(
     val enabled: Boolean,
     val participant: Boolean,
     val shown: Boolean,
     val closesOn: LocalDate?,
     val closed: Boolean,
+    val asked: Boolean,
 )
 
 // 목록 한 줄: 핸들 · 닉네임 · 사진, 본인 기록으로 참가한 활동인지(바깥 신청 활동), 내가 그 사람에게 지금 건넨 기록 id(거뒀으면 null),

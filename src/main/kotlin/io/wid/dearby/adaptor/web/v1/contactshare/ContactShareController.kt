@@ -7,6 +7,8 @@ import io.wid.dearby.adaptor.web.v1.profiles.currentJobResponses
 import io.wid.dearby.adaptor.web.v1.profiles.desiredJobResponses
 import io.wid.dearby.application.contactshare.ContactListEntry
 import io.wid.dearby.application.contactshare.ContactShareService
+import io.wid.dearby.application.contactshare.MyContactShare
+import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.Language
 import io.wid.dearby.domain.profile.EmploymentStatus
 import io.wid.dearby.domain.user.User
@@ -19,6 +21,7 @@ import jakarta.validation.constraints.Size
 import org.springframework.http.HttpHeaders
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
@@ -80,6 +83,14 @@ class ContactShareController(private val contactShareService: ContactShareServic
     @PutMapping("/my-activities/{activityId}/contact-share")
     fun show(@PathVariable activityId: UUID, user: User) = contactShareService.setShown(user, activityId, true)
 
+    // "처음 들어가면 묻기"를 물었다고 남기기. 본문 {asked: true}만 받는다(되돌리는 화면이 없다)
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PatchMapping("/my-activities/{activityId}/contact-share")
+    fun ask(@PathVariable activityId: UUID, @RequestBody request: ContactShareAskRequest, user: User): MyContactShare {
+        if (request.asked != true) throw InvalidInputException("요청 값이 올바르지 않습니다: asked")
+        return contactShareService.markAsked(user, activityId)
+    }
+
     // 목록에 나 보이기 끄기
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/my-activities/{activityId}/contact-share")
@@ -87,6 +98,9 @@ class ContactShareController(private val contactShareService: ContactShareServic
 }
 
 data class ContactShareRequest(val enabled: Boolean)
+
+// asked는 true만 받는다(빠지거나 false면 400)
+data class ContactShareAskRequest(val asked: Boolean? = null)
 
 data class CardGiftRequest(@field:NotBlank @field:Size(max = 30) val handle: String, val cardId: UUID? = null)
 
