@@ -27,6 +27,8 @@ data class Schedule(
     val onlineUrl: String?,
     val repeat: Repeat?,
     val stage: StageRef? = null, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계와 역할(진행 · 발표)
+    // 쉬는 날 · 회차 예외 · 보강 표시(ScheduleExceptions). 활동 본문과 따로 저장하고 활동을 읽을 때 붙는다. 본문에서 만든 일정은 NONE이다
+    val exceptions: ScheduleExceptions = ScheduleExceptions.NONE,
 ) {
     init {
         requireValid(stage == null || phase == SchedulePhase.SELECTION, "schedules.stage")
@@ -60,8 +62,84 @@ data class Schedule(
 
     // 회차를 이른 순서로(건너뛸 날은 뺀다): 날짜만 옮기고 시각과 길이(from에서 to까지 며칠)는 첫 회차 그대로다.
     // 끝(to가 없으면 시작)의 날짜가 notBefore 이후인 회차만, 곧 그날 끝나지 않은 회차부터 낸다. 반복이 없으면 일정 하나다
+    // 쉬는 날의 회차는 빠지고, 취소한 회차는 빠지고, 고친 회차는 고친 시각으로 나온다(Occurrence.change)
     fun occurrences(notBefore: LocalDate): Sequence<Occurrence> =
-        startDates(notBefore.minusDays(days())).filter { !it.plusDays(days()).isBefore(notBefore) }.map(::occurrenceOn)
+        startDates(notBefore.minusDays(days())).filter { !it.plusDays(days()).isBefore(notBefore) }
+            .filter { exceptions.changes[it]?.cancelled != true }
+            .map(::occurrenceOn)
+
+    // 반복 일정의 회차가 시작하는 날인지(쉬는 날은 회차가 아니다, 취소한 회차는 회차다)
+    fun startsOn(date: LocalDate): Boolean =
+        repeat != null && startDates(date).dropWhile { it.isBefore(date) }.firstOrNull() == date
+
+    /**
+     * 회차 하나를 고치거나 취소할 수 있는지 본다(계약 "이 일정만"). 반복 일정의 회차여야 하고, 시각은 시각이 있는 일정에만, 끝 시각은 끝이 있는
+     * 일정에만 바꾼다. 같은 날 끝나는 일정이면 끝이 시작보다 앞설 수 없다.
+     * @throws io.wid.dearby.domain.InvalidInputException 어길 때(date, from, to)
+     */
+    fun requireChangeable(change: OccurrenceChange) {
+        requireValid(startsOn(change.date), "date")
+        val start = from!!
+        requireValid(change.fromTime == null || start.time != null, "from")
+        requireValid(change.toTime == null || (to != null && to.time != null), "to")
+        if (to != null && days() == 0L && start.time != null) {
+            val f = change.fromTime ?: start.time
+            val t = change.toTime ?: to.time!!
+            requireValid(!t.isBefore(f), "to")
+        }
+    }
+
+    // 쉬는 날 때문에 빠진 회차의 시작 날짜(캘린더의 EXDATE). 쉬는 날마다 그 기간 안의 규칙 날짜다
+    fun holidayDates(): List<LocalDate> {
+        val start = from?.date ?: return emptyList()
+        val rule = repeat ?: return emptyList()
+        return exceptions.holidays.flatMap { holiday ->
+            rule.dates(start, maxOf(start, holiday.from)).dropWhile { it.isBefore(holiday.from) }
+                .takeWhile { !it.isAfter(holiday.to) }
+                .filter { it !in rule.skipDates }.toList()
+        }.distinct().sorted()
+    }
+
+    /**
+     * "이 일정부터"(계약 "반복 일정"): date 앞까지의 반복(이 일정)과 date부터의 반복(newId의 새 일정) 둘로 나눈다. 회차 수(count)로 끝나는
+     * 반복은 나눈 뒤 앞은 날짜(until)로, 뒤는 남은 회차 수로 끝난다. 건너뛸 날과 회차 예외는 날짜에 따라 둘로 나뉜다(예외는 저장소가 옮긴다).
+     * @throws io.wid.dearby.domain.InvalidInputException 반복 일정의 첫 회차가 아닌 회차가 아닐 때(date)
+     */
+    fun splitAt(date: LocalDate, newId: ScheduleId): Pair<Schedule, Schedule> {
+        val rule = repeat
+        val start = from
+        requireValid(rule != null && start != null && date.isAfter(start.date) && startsOn(date), "date")
+        rule!!
+        val before = rule.dates(start!!.date, start.date).takeWhile { it.isBefore(date) }.count()
+        val head = copy(
+            repeat = rule.copy(
+                until = date.minusDays(1),
+                count = null,
+                skipDates = rule.skipDates.filter {
+                    it.isBefore(date)
+                },
+            ),
+            exceptions = exceptions.copy(changes = exceptions.changes.filterKeys { it.isBefore(date) }),
+        )
+        val tail = copy(
+            id = newId,
+            from = Moment(date, start.time),
+            to = to?.let { Moment(date.plusDays(days()), it.time) },
+            repeat = rule.copy(
+                count = rule.count?.let {
+                    it - before
+                },
+                skipDates = rule.skipDates.filter { !it.isBefore(date) },
+            ),
+            exceptions = exceptions.copy(
+                changes = exceptions.changes.filterKeys {
+                    !it.isBefore(date)
+                },
+                makeup = false,
+            ),
+        )
+        return head to tail
+    }
 
     // 마지막 회차(건너뛸 날은 뺀다). 끝없는 반복이면 null이다. 반복이 없으면 일정 그대로, 회차가 모두 빠졌으면 null이다
     private fun lastOccurrence(): Occurrence? {
@@ -77,8 +155,9 @@ data class Schedule(
     // 회차의 시작 날짜(건너뛸 날은 뺀다). 끝 날짜가 9999년을 넘는 회차부터는 내지 않는다(Moment의 연도 범위)
     private fun startDates(notBefore: LocalDate): Sequence<LocalDate> {
         val start = from?.date ?: return emptySequence()
-        val dates = repeat?.let { rule -> rule.dates(start, notBefore).filter { it !in rule.skipDates } }
-            ?: sequenceOf(start)
+        val dates = repeat?.let { rule ->
+            rule.dates(start, notBefore).filter { it !in rule.skipDates && !exceptions.isHoliday(it) }
+        } ?: sequenceOf(start)
         return dates.takeWhile { it.plusDays(days()).year <= Moment.MAX_YEAR }
     }
 
@@ -86,8 +165,15 @@ data class Schedule(
     private fun days(): Long = to?.let { ChronoUnit.DAYS.between(from!!.date, it.date) } ?: 0
 
     // 시작 날짜가 date인 회차: 시각과 길이는 첫 회차 그대로다
-    private fun occurrenceOn(date: LocalDate) =
-        Occurrence(Moment(date, from!!.time), to?.let { Moment(date.plusDays(days()), it.time) })
+    // 고친 회차(OccurrenceChange)는 바꾼 시각으로
+    private fun occurrenceOn(date: LocalDate): Occurrence {
+        val change = exceptions.changes[date]?.takeIf { repeat != null && !it.cancelled }
+        return Occurrence(
+            Moment(date, change?.fromTime ?: from!!.time),
+            to?.let { Moment(date.plusDays(days()), change?.toTime ?: it.time) },
+            change,
+        )
+    }
 
     companion object {
         // 직접 개설 활동의 활동 기간(#118, docs/api/activity.md "활동 기간 자동 계산"): 날짜가 있는 활동 일정의 가장 이른 회차의 시작부터
@@ -152,8 +238,9 @@ data class Schedule(
     }
 }
 
-// 반복 일정의 회차 하나(응답의 occurrences, 내 활동의 다음 일정). to는 일정에 끝이 있을 때만 있다
-data class Occurrence(val from: Moment, val to: Moment?)
+// 반복 일정의 회차 하나(응답의 occurrences, 내 활동의 다음 일정). to는 일정에 끝이 있을 때만 있다.
+// change는 "이 일정만" 고친 회차의 예외(시각은 이미 from · to에 반영돼 있다). 고치지 않았으면 null
+data class Occurrence(val from: Moment, val to: Moment?, val change: OccurrenceChange? = null)
 
 // 일정이 속한 묶음(시안 ③·④ 일정 카드의 두 노드). DB(activity_schedules.phase)·JSON에 이름 그대로 쓴다
 enum class SchedulePhase {

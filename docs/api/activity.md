@@ -242,6 +242,53 @@
 * 항목 일정도 같은 칸을 쓴다. 반복하는 기본 일정을 반복하지 않는 항목 일정이 대신할 수 있고 거꾸로도 된다(일정을 통째로 대신한다).
 * 틀린 칸은 400이고 `detail`에 `schedules.repeat.weekdays`처럼 칸이 실린다(빈도에 맞지 않는 칸, `monthly`의 `day`와 `nth`를 함께, `nth` 5, `until`과 `count`를 함께). 범위(`interval` · `count` · `month` · `monthly.day`)와 개수는 `schedules[1].repeat.interval`처럼 자리가 실린다. 모르는 빈도 · 요일 이름은 읽을 수 없는 본문 400이다.
 
+### 쉬는 날과 회차 예외
+
+2026-11-17(dearby-contracts 02 "반복 일정" · "쉬는 날과 보강" · "캘린더로 내보내기"의 반복 표). 서버의 반복 일정은 규칙 하나(`repeat`)로 저장하고 회차를 펼쳐 쓴다(계약은 "규칙이 일정을 하나씩 만든다"). 그 위에 활동 단위의 쉬는 날과 회차 하나의 예외를 **활동 본문과 따로 된 주소**로 둔다(그 칸을 모르는 관리 화면의 고치기가 지우지 않게). 규칙은 `Schedule`(`occurrences` · `requireChangeable` · `splitAt` · `holidayDates`)과 `domain/activity/ScheduleExceptions.kt`, 서비스는 `application/schedulechange/ScheduleChangeService`.
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 쉬는 날 보기 | `GET /v1/activities/{id}/holidays` → `{holidays, overlaps}` | 토큰 없이(활동을 볼 수 있으면) |
+| 쉬는 날 바꾸기 | `PUT /v1/activities/{id}/holidays` `{"holidays": [{"id?", "from", "to?", "name?"}]}` → 같은 모양 | 운영자 또는 `activity.edit` |
+| 공휴일 불러오기 | `GET /v1/activities/{id}/holiday-candidates?from=&to=` → `{items: [{date, name}]}` | 토큰 없이. 저장하지 않는다 |
+| 회차 하나 고치기 · 취소("이 일정만") | `PUT /v1/schedules/{scheduleId}/exceptions` `{"date", "cancelled?", "title?", "fromTime?", "toTime?", "place?", "onlineUrl?"}` → `{exceptions}` | 운영자 또는 `activity.edit` |
+| 회차 예외 지우기 | `DELETE /v1/schedules/{scheduleId}/exceptions?date=` → `{exceptions}` | 같다 |
+| "이 일정부터" 나누기 | `POST /v1/schedules/{scheduleId}/splits` `{"date"}` → `{scheduleId, newScheduleId}` | 같다 |
+| 보강 표시 · 떼기 | `PUT · DELETE /v1/schedules/{scheduleId}/makeup` → 204 | 같다 |
+
+**쉬는 날**
+
+* 활동 전체에 하루(`to`를 빼면 `from`과 같다)나 기간, 이름(한 줄 30자, 선택). 100개까지, 통째로 바꾼다(빠진 것은 지운다). `id`는 응답의 것을 보내면 그대로, 빼면 새 id다.
+* 모든 반복 일정이 쉬는 날에 걸린 회차를 내지 않는다(응답 `occurrences`, 내 활동의 다음 일정, 시간표 · 내 시간표 · 오늘, 캘린더의 `EXDATE`). 회차 수(`count`)는 건너뛸 날과 같이 쉬는 날을 빼기 전에 센다. 쉬는 날을 지우면 그날 회차가 다시 나온다.
+* 반복이 아닌 일정은 쉬는 날과 겹쳐도 그대로이고 `overlaps`(`{scheduleId, title, date, holidayId}`)로 호스트에게 알린다.
+* 바꾼 뒤 앞으로 92일 안에 새로 빠진 회차가 있으면 확정된 앱 참여 신청자에게 `OCCURRENCE_SKIPPED`("○○ 12월 24일부터 쉬는 날이 생겼어요")를 한 번 남긴다.
+* 공휴일 불러오기는 `from` · `to`(빼면 활동 기간, 기간을 모르면 오늘부터 1년, 3년까지) 안의 대한민국 공휴일이다. **지금은 서버에 고정한 2026 · 2027년 목록**(`domain/activity/PublicHolidays.kt`, 대체공휴일 포함)이고 임시 공휴일은 없다. 호스트가 골라 `PUT …/holidays`로 저장해야 쉬는 날이 된다.
+
+**회차 하나 고치기 · 취소**
+
+* 반복 일정의 회차(쉬는 날이 아닌 규칙 날짜)만이다(400 `date`). `date`는 그 회차의 원래 시작 날짜이고 날짜는 옮기지 않는다(옮기려면 취소하고 보강을 하나 더한다).
+* `cancelled: true`면 다른 칸은 빼야 한다(400 `cancelled`). 취소한 회차는 `occurrences`에서 빠지고, 캘린더에는 같은 `UID`의 `RECURRENCE-ID` 항목에 `STATUS:CANCELLED`로 나간다. 확정된 앱 참여 신청자에게 `OCCURRENCE_CANCELLED`("○○ 12월 7일 정규 세션 일정이 취소됐어요", `data.scheduleId` · `data.date`)를 남긴다.
+* 고치기: `fromTime` · `toTime`(`HH:mm`)은 시각이 있는 일정에만, `toTime`은 끝이 있는 일정에만(400 `from` · `to`). 같은 날 끝나는 일정이면 끝이 시작보다 앞설 수 없다. `title`(100자) · `place`(활동 장소 모양) · `onlineUrl`(https)은 그 회차만의 값이다. 뺀 칸은 일정의 값을 쓴다. 고치기는 알림을 보내지 않는다.
+* 같은 날짜에 다시 보내면 바꾼다(통째로). 일정 응답의 `exceptions`(날짜 순)와 `occurrences[].changed` · `title` · `place` · `onlineUrl`로 보인다. 일정을 지우면 함께 지워지고, 규칙을 바꿔 더는 회차가 아닌 날의 예외는 남아도 쓰이지 않는다.
+
+**"이 일정부터"**
+
+* `date`(첫 회차 뒤의 회차)에서 반복을 둘로 나눈다: 원래 일정은 전날까지(`until`), 같은 그룹의 바로 다음 자리에 새 일정(새 id)이 `date`부터 원래 끝까지다. 회차 수로 끝나던 반복은 앞이 날짜로, 뒤가 남은 회차 수로 끝난다. 건너뛸 날과 그 날짜부터의 회차 예외는 새 일정으로 간다.
+* 새 일정의 시각 · 장소 · 요일을 바꾸는 것은 지금처럼 활동 고치기(`PUT /v1/activities/{id}`)로 한다. 원래 일정에 담긴 시간표 항목 · 담기는 새 일정으로 옮기지 않는다.
+
+**보강**: 반복이 아닌 일정에 "보강" 표시(`makeup: true`)를 붙인다(반복 일정은 400 `repeat`). 일정 응답의 `makeup`으로 보인다. 캘린더에는 보통 일정 하나다.
+
+일정 응답에 더한 칸(더하기만, 요청에서는 무시): `makeup`(늘 있음), `exceptions`(반복 일정의 회차 예외, 없으면 빈 목록). `occurrences`의 항목에 `changed` · `title` · `place` · `onlineUrl`.
+
+저장(V66): `activity_holidays`, `activity_schedule_exceptions`(`(schedule_id, occurrence_date)`), `activity_schedule_makeups`. 활동 · 일정을 지우면 함께 지워진다. 활동을 읽을 때 일정마다 붙인다(활동 고치기는 이 표들을 건드리지 않는다).
+
+계약과 다르게 정한 것 · 빈 곳:
+
+* 반복 규칙이 일정을 하나씩 만들지 않고 규칙 하나를 펼친다(#118부터의 모양). 그래서 "이 일정만"은 회차 예외로, "이 일정부터"는 일정 나누기로, "전체"는 지금처럼 활동 고치기로 한다. "지난 일정은 묶음 단위로 고치지 않는다"는 서버가 막지 않는다.
+* 회차의 날짜 옮기기, 회차 하나의 시간표 따로 고치기, 일정 시각 · 장소가 바뀐 알림, 묶음 수정의 알림 한 번은 없다. 한 트랙만 쉬는 경우는 그 트랙 일정의 회차를 취소한다(계약 그대로).
+* 반복 기간(`until`)을 활동 기간에 묶지 않는다(지금과 같다).
+* 공휴일은 공공데이터포털 특일 정보 API(D-47)가 아니라 고정 목록이다. API를 붙이려면 공공데이터포털 서비스 키(가져오기 스크립트의 `DATA_GO_KR_SERVICE_KEY`와 같은 계정에서 "한국천문연구원_특일 정보" 활용 신청)가 필요하다.
+
 ### 펼친 회차
 
 화면이 규칙을 직접 펼치지 않아도 가까운 회차를 그릴 수 있게 응답이 펼쳐서 준다.

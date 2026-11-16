@@ -28,6 +28,7 @@ import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackTarget
+import io.wid.dearby.domain.activity.splitSchedule
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.program.ProgramId
@@ -346,8 +347,31 @@ class ActivityService(
             )
         }
         activityRepository.update(activity, now())
-        return view(activity)
+        // 다시 읽는다: 쉬는 날 · 회차 예외(따로 저장)가 붙은 일정으로 응답한다
+        return view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: activity)
     }
+
+    /**
+     * 반복 일정 하나를 date에서 둘로 나눈다("이 일정부터", docs/api/activity.md "쉬는 날과 회차 예외"): 앞은 그 일정(date 앞까지), 뒤는 같은 그룹의
+     * 다음 자리에 새 일정이다. 운영자이거나 activity.edit이 있어야 한다. 회차 예외를 옮기는 일은 부르는 쪽이 같은 트랜잭션에서 한다.
+     * @return 나눈 일정이 딸린 활동의 id와 새 일정의 id
+     * @throws NotFoundException 없는 일정일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     * @throws InvalidInputException 그 일정의 회차가 아닐 때(date), 반복 일정이 아닐 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class)
+    @Transactional
+    fun splitSchedule(user: User, scheduleId: ScheduleId, date: java.time.LocalDate): Pair<ActivityId, ScheduleId> {
+        val id = findIdBySchedule(scheduleId) ?: throw scheduleNotFound(scheduleId)
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val newId = UUID.randomUUID()
+        activityRepository.update(current.splitSchedule(scheduleId, date, newId), now())
+        return id to newId
+    }
+
+    private fun scheduleNotFound(scheduleId: ScheduleId) =
+        NotFoundException("일정을 찾을 수 없습니다", "Schedule not found: $scheduleId", "SCHEDULE_NOT_FOUND")
 
     /**
      * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다. 운영자나 개설자(이 활동이나 위쪽 범위의 개설자 역할)만 지운다(#136).

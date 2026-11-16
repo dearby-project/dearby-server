@@ -93,8 +93,8 @@ data class IcsCalendar(val name: String, val events: List<IcsEvent>) {
 // start · end는 시각이 둘 다 있거나(시각이 있는 항목) 둘 다 없다(종일 항목). end는 그 순간(종일이면 그날)까지다.
 // busy는 바쁨(TRANSP:OPAQUE) · 한가함(TRANSPARENT)이다. onlineUrl은 받는 사람이 볼 수 있는 접속 링크, pageUrl은 활동 페이지 링크다.
 // repeat가 있으면 반복 묶음이다(RRULE, 건너뛸 날은 EXDATE). 제목에 회차 번호를 넣지 않는다: 모든 회차의 제목이 같다.
-// recurrenceId · cancelled는 반복 묶음의 한 회차만 바꾸거나 취소한 예외 항목의 자리다(같은 uid, 그 회차의 원래 시작). 지금 서버에는
-// 회차 하나를 따로 고치는 자료가 없어 만드는 곳이 없다(fixabley/dearby-server#145가 붙인다)
+// recurrenceId · cancelled는 반복 묶음의 한 회차만 바꾸거나 취소한 예외 항목의 자리다(같은 uid, 그 회차의 원래 시작, "이 일정만").
+// exdates는 건너뛸 날 밖에 더 빼는 회차의 날짜다(쉬는 날, EXDATE)
 data class IcsEvent(
     val uid: String,
     val summary: String,
@@ -108,6 +108,7 @@ data class IcsEvent(
     val recurrenceId: Moment? = null,
     val cancelled: Boolean = false,
     val agenda: List<String> = emptyList(), // 설명에 적을 시간표 줄(공통 항목과 담은 항목, 순서대로)
+    val exdates: List<LocalDate> = emptyList(),
 ) {
     init {
         require(end == null || (start.time == null) == (end.time == null)) { "시작과 끝의 시각은 함께 있거나 함께 없다" }
@@ -128,7 +129,7 @@ data class IcsEvent(
         }
         repeat?.let { rule ->
             add("RRULE:${rrule(rule)}")
-            rule.skipDates.forEach { add("EXDATE${value(it, start.time)}") }
+            (rule.skipDates + exdates).distinct().sorted().forEach { add("EXDATE${value(it, start.time)}") }
         }
         add("SUMMARY:${IcsCalendar.text(summary)}")
         addAll(locationLines())
