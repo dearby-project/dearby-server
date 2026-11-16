@@ -36,6 +36,8 @@ import java.util.UUID
 // 받은 사람에게 보이는 것은 사본이 아니다: 볼 때마다 건넨 사람의 지금 프로필과 지금 그 명함에 담긴 항목으로 만든다(SharedProfile).
 // 캐시하지 않으므로 프로필이나 명함의 항목을 고치면, 건넨 명함을 바꾸거나 거두면 다음 조회부터 바로 반영된다.
 // 받은 사람에게는 명함 id · 이름 · 장수와 받지 못한 항목의 표시를 주지 않는다. 건넨 사람에게는 받은 사람의 메모 · 만난 활동을 주지 않는다.
+// 받은 명함에는 반대 방향도 함께 준다(2026-11-16 사용자 결정 "나도 명함 주기"): 내가 그 사람에게 지금 건넨 내 명함(MyGivenCard).
+// 건네는 것 자체는 CardExchangeService.giveBack이 한다.
 // 바꾸기 · 거두기는 조용하다: 알림을 남기지 않는다.
 // 탈퇴했거나 프로필이 없는 상대의 기록은 목록에서 빠지고 하나 보기는 404다(참가자 목록이 탈퇴한 사람을 빼는 것과 같다).
 // 쓰기는 건넨 기록 행을 잠그고(select for update) 읽어 받은 사람의 고치기와 건넨 사람의 바꾸기가 서로 덮지 않는다. 건넨 사람의
@@ -63,12 +65,15 @@ class CardGrantService(
         profileService.profileOf(user.id)
         val grants = cardGrantRepository.findAllReceived(user.id, metActivityId)
         val activities = activityService.findOpenTo(grants.mapNotNull { it.metActivityId }, user)
+        val given = cardGrantRepository.findAllGiven(user.id).associateBy { it.receiverId }
+        val names = cardRepository.findAllByUser(user.id).associate { it.id to it.name }
         return grants.mapNotNull { grant ->
             profileService.findProfile(grant.giverId)?.let {
                 ReceivedCardView(
                     grant,
                     shared(it, grant, user, detail = false),
                     grant.metActivityId?.let(activities::get),
+                    given[grant.giverId]?.let { mine -> myGivenCard(mine, names::get) },
                 )
             }
         }
@@ -137,8 +142,11 @@ class CardGrantService(
         val grants = cardGrantRepository.findAllGiven(user.id)
         val activities = activityService.findOpenTo(grants.mapNotNull { it.activityId }, user)
         return grants.mapNotNull { grant ->
-            profileService.findProfile(grant.receiverId)?.let {
-                GivenCardView(grant, it, grant.activityId?.let(activities::get))
+            val activity = grant.activityId?.let(activities::get)
+            if (grant.receiverId == null) {
+                GivenCardView(grant, null, activity)
+            } else {
+                profileService.findProfile(grant.receiverId)?.let { GivenCardView(grant, it, activity) }
             }
         }
     }
@@ -187,8 +195,10 @@ class CardGrantService(
         return shared(giver, cardGrant, viewer, detail = true)
     }
 
-    // 건넨다(교환이 부른다, 두 사람의 프로필 행을 잠근 트랜잭션 안에서): 그 방향의 기록이 없으면 만들고 있으면 같은 기록을 고친다
-    // (CardGrant.givenAgain: 명함 · 건넨 길 · 활동 · 시각을 바꾸고 받은 사람의 메모는 남긴다). 건넨 기록의 id
+    // 건넨다(QR 찍기와 "나도 명함 주기"가 부른다, 두 사람의 프로필 행을 잠근 트랜잭션 안에서): 그 방향의 기록이 없으면 만들고
+    // 있으면 같은 기록을 고친다(CardGrant.givenAgain: 명함 · 건넨 길 · 활동 · 시각을 바꾸고 받은 사람의 기록은 남긴다).
+    // metAt은 새 기록의 만난 시각이다(기본은 지금. 돌려 건넬 때는 먼저 받은 기록의 만난 시각). 건넨 기록의 id
+    @Suppress("LongParameterList") // 건넨 기록의 칸이다
     @Transactional
     fun give(
         giverId: UserId,
@@ -197,15 +207,26 @@ class CardGrantService(
         source: GrantSource,
         activityId: ActivityId?,
         at: OffsetDateTime,
+        metAt: OffsetDateTime = at,
     ): CardGrantId {
         val current = cardGrantRepository.findByPairForUpdate(giverId, receiverId)
         if (current == null) {
-            val cardGrant = CardGrant.given(UUID.randomUUID(), giverId, receiverId, cardId, source, activityId, at)
+            val cardGrant =
+                CardGrant.given(UUID.randomUUID(), giverId, receiverId, cardId, source, activityId, at, metAt)
             cardGrantRepository.create(cardGrant, at)
             return cardGrant.id
         }
         cardGrantRepository.update(current.givenAgain(cardId, source, activityId, at), at)
         return current.id
+    }
+
+    // 게스트 세션이 받은 기록 하나를 게스트에게 보이는 모습으로(GuestCardService가 부른다). 회원의 받은 명함과 같은 규칙이고 보는
+    // 사람이 로그인하지 않은 사람이다: 활동은 누구에게나 열리는 것만 든다. 메모와 내가 건넨 명함은 없다. 건넨 사람이 탈퇴했으면 null
+    @Transactional(readOnly = true)
+    fun guestView(cardGrant: CardGrant, detail: Boolean): ReceivedCardView? {
+        val giver = profileService.findProfile(cardGrant.giverId) ?: return null
+        val metActivity = cardGrant.metActivityId?.let { activityService.findOpenTo(listOf(it), null)[it] }
+        return ReceivedCardView(cardGrant, shared(giver, cardGrant, null, detail), metActivity)
     }
 
     // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정이 건넸거나 받은 기록(받은 사람의 메모 포함).
@@ -226,11 +247,19 @@ class CardGrantService(
     private fun receivedView(user: User, cardGrant: CardGrant): ReceivedCardView {
         val giver = profileService.findProfile(cardGrant.giverId) ?: throw CardErrors.receivedNotFound(cardGrant.id)
         val metActivity = cardGrant.metActivityId?.let { activityService.findOpenTo(listOf(it), user)[it] }
-        return ReceivedCardView(cardGrant, shared(giver, cardGrant, user, detail = true), metActivity)
+        val given = cardGrantRepository.findByPair(user.id, cardGrant.giverId)
+            ?.let { mine -> myGivenCard(mine) { cardRepository.find(it)?.name } }
+        return ReceivedCardView(cardGrant, shared(giver, cardGrant, user, detail = true), metActivity, given)
     }
 
+    // 내가 그 사람에게 지금 건넨 명함. 거뒀으면(또는 그 명함이 없어졌으면) null이다
+    private fun myGivenCard(mine: CardGrant, nameOf: (CardId) -> String?): MyGivenCard? =
+        mine.cardId?.let { cardId -> nameOf(cardId)?.let { MyGivenCard(mine, cardId, it) } }
+
     private fun givenView(user: User, cardGrant: CardGrant): GivenCardView {
-        val receiver = profileService.findProfile(cardGrant.receiverId) ?: throw CardErrors.givenNotFound(cardGrant.id)
+        val receiver = cardGrant.receiverId?.let {
+            profileService.findProfile(it) ?: throw CardErrors.givenNotFound(cardGrant.id)
+        }
         return GivenCardView(
             cardGrant,
             receiver,
@@ -242,7 +271,7 @@ class CardGrantService(
 
     // 건넨 사람의 지금 프로필과 지금 그 명함에 담긴 항목으로 viewer에게 보이는 모습을 만든다. 거둔 기록이면 공개 항목만 남는다.
     // 활동 기록은 viewer에게 열리는 활동만, 프로젝트는 지우지 않은 것만 든다. detail이 아니면(목록) 활동 기록과 프로젝트를 읽지 않는다
-    private fun shared(giver: Profile, cardGrant: CardGrant, viewer: User, detail: Boolean): SharedProfileView {
+    private fun shared(giver: Profile, cardGrant: CardGrant, viewer: User?, detail: Boolean): SharedProfileView {
         val granted = cardGrant.cardId?.let(cardRepository::find)?.items.orEmpty()
         val shared = giver.sharedWith(granted)
         val activities = participationService.takeIf {

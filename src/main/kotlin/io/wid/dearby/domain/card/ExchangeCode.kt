@@ -22,6 +22,7 @@ data class ExchangeCode(
     val usedAt: OffsetDateTime? = null,
     val usedBy: UserId? = null, // 쓴 사람(V53). 만든 사람에게만 보인다. 그 사람의 프로필 행이 지워지면 null
     val revokedAt: OffsetDateTime? = null,
+    val usedByGuest: GuestSessionId? = null, // 쓴 쪽이 게스트면 그 세션(V56). 이관하면 usedBy로 옮긴다. 세션이 지워지면 null
 ) {
     // 만든 사람에게 보이는 상태. 끈 코드는 없는 것(NONE)으로 보인다
     fun status(now: OffsetDateTime): ExchangeCodeStatus = when {

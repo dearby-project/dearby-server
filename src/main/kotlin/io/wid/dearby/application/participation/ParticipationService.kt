@@ -158,7 +158,7 @@ class ParticipationService(
     // docs/api/card-exchange.md). 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 빠진다(ActivityService.findOpenTo와 같은 판정).
     // 누구에게 보일지(건넨 명함에 그 묶음이 담겼는지)는 부르는 쪽(card)이 정한다
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun sharedProfileActivities(userId: UserId, viewer: User): ProfileActivities {
+    fun sharedProfileActivities(userId: UserId, viewer: User?): ProfileActivities {
         val activities = profileActivities(userId)
         val open = activityService.findOpenTo(
             (activities.participating + activities.past).map {

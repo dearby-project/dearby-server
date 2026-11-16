@@ -10,7 +10,9 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
@@ -47,7 +49,7 @@ class CardExchangeController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun revoke(user: User) = cardExchangeService.revokeCurrent(user.id)
 
-    // 찍은 코드로 교환한다. 200과 방금 받은 명함
+    // 찍은 코드로 QR을 띄운 사람의 명함을 받는다. 200과 방금 받은 명함. 찍은 사람의 명함은 건네지지 않는다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/card-exchanges")
     fun redeem(
@@ -55,7 +57,22 @@ class CardExchangeController(
         user: User,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
     ) = ReceivedCardResponse.from(
-        cardExchangeService.redeem(user, request.code.orEmpty(), request.cardId),
+        cardExchangeService.redeem(user, request.code.orEmpty()),
+        uploadService,
+        preferredLanguage(acceptLanguage),
+    )
+
+    // 나도 명함 주기: 받은 명함({id})을 건넨 사람에게 내 명함을 건넨다. 본문이 없거나 {}이면 먼저 골라 둘 명함.
+    // 이미 건넨 상태면 cardId로 바꾸고(없으면 그대로) 200과 받은 명함(givenCard가 채워진다)
+    @RolesAllowed(UserRole.Name.USER)
+    @PutMapping("/received-cards/{id}/given-card")
+    fun giveBack(
+        @PathVariable("id") id: UUID,
+        @RequestBody(required = false) request: GiveBackRequest?,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ) = ReceivedCardResponse.from(
+        cardExchangeService.giveBack(user, id, request?.cardId),
         uploadService,
         preferredLanguage(acceptLanguage),
     )
@@ -64,5 +81,9 @@ class CardExchangeController(
 // cardId: 건넬 내 명함(빼거나 null이면 먼저 골라 둘 명함). activityId: QR을 띄운 활동 화면(빼거나 null이면 활동 밖)
 data class ExchangeCodeRequest(val cardId: UUID? = null, val activityId: UUID? = null)
 
-// code: QR에서 읽은 코드(빠졌거나 비었으면 못 쓰는 코드와 같은 400). cardId: 내가 건넬 명함(빼거나 null이면 먼저 골라 둘 명함)
-data class CardExchangeRequest(val code: String? = null, val cardId: UUID? = null)
+// code: QR에서 읽은 코드(빠졌거나 비었으면 못 쓰는 코드와 같은 400). 다른 칸은 읽지 않는다: 옛 앱이 보내는 cardId(찍은 사람이 건넬
+// 명함)도 무엇이든 읽지 않는다. 찍은 사람의 명함은 "나도 명함 주기"로만 나간다
+data class CardExchangeRequest(val code: String? = null)
+
+// 나도 명함 주기 본문. cardId: 건넬 내 명함(빼거나 null이면 먼저 골라 둘 명함, 이미 건넨 상태면 그대로)
+data class GiveBackRequest(val cardId: UUID? = null)
