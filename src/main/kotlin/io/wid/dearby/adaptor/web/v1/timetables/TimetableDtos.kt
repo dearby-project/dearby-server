@@ -2,14 +2,21 @@ package io.wid.dearby.adaptor.web.v1.timetables
 
 import io.wid.dearby.adaptor.web.v1.activities.MomentResponse
 import io.wid.dearby.adaptor.web.v1.activities.PlaceRequest
+import io.wid.dearby.application.timetable.MyActivityTimetable
+import io.wid.dearby.application.timetable.MyBlock
 import io.wid.dearby.application.timetable.TimetableDraft
 import io.wid.dearby.application.timetable.TimetableItemDraft
 import io.wid.dearby.application.timetable.TimetableResult
+import io.wid.dearby.application.timetable.TodayCard
+import io.wid.dearby.application.timetable.TodayState
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.timetable.DayTime
+import io.wid.dearby.domain.timetable.MyChoice
+import io.wid.dearby.domain.timetable.MyEntry
+import io.wid.dearby.domain.timetable.MyItem
 import io.wid.dearby.domain.timetable.Speaker
 import io.wid.dearby.domain.timetable.Timetable
 import io.wid.dearby.domain.timetable.TimetableItem
@@ -22,6 +29,7 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -113,10 +121,14 @@ data class PartRequest(
 
 // 활동의 시간표("전체" 보기). view는 호스트가 고른 기본 보기, tags는 항목에 쓰인 태그(처음 나온 순서), sections는 전체 시간마다의
 // 항목이다: 활동의 전체 시간에 바로 딸린 항목(scheduleId null, 이벤트)이 먼저, 이어서 일정마다(활동의 일정 순서). 항목이 없는 일정은 없다
+// participant는 보는 사람이 확정된 참가자인지("내 일정"이 있고 담을 수 있다), pickedCount는 그 사람이 담은 항목 수다
+// (하나라도 담았으면 화면이 "내 일정"을 먼저 보인다). 확정된 참가자가 아니면 false · 0이다
 data class TimetableResponse(
     val activityId: UUID,
     val view: TimetableView,
     val tags: List<String>,
+    val participant: Boolean,
+    val pickedCount: Int,
     val sections: List<TimetableSectionResponse>,
 ) {
     companion object {
@@ -130,6 +142,8 @@ data class TimetableResponse(
                 activityId = activity.id,
                 view = result.timetable.view,
                 tags = result.timetable.items.flatMap { it.tags }.distinct(),
+                participant = result.participant,
+                pickedCount = result.picked.size,
                 sections = owners.map { (scheduleId, title, whole) ->
                     TimetableSectionResponse(
                         scheduleId = scheduleId,
@@ -137,7 +151,13 @@ data class TimetableResponse(
                         from = whole.from?.let(MomentResponse::from),
                         to = whole.to?.let(MomentResponse::from),
                         items = byOwner.getValue(scheduleId).sortedBy { it.start }.map { item ->
-                            TimetableItemResponse.from(item, activity, whole, item.id in result.linkVisible)
+                            TimetableItemResponse.from(
+                                item,
+                                activity,
+                                whole.from?.date,
+                                item.id in result.linkVisible,
+                                item.id in result.picked,
+                            )
                         },
                     )
                 },
@@ -158,7 +178,8 @@ data class TimetableSectionResponse(
 
 // 항목 하나. start · end는 전체 시간의 시작 날짜에서 며칠째의 몇 시이고, startAt · endAt은 그것을 날짜로 옮긴 값이다(전체 시간의 시작
 // 날짜를 모르면 null, 반복 일정이면 첫 회차의 날짜: 다른 회차는 그 회차의 시작 날짜에 day를 더한다).
-// pickable은 골라 담는 항목인지(대상에 골라 담기 구분의 항목이 있다)다. online은 접속 링크가 있는지이고 onlineUrl은 볼 수 있는 사람에게만 실린다
+// pickable은 골라 담는 항목인지(대상에 골라 담기 구분의 항목이 있다), picked는 보는 사람이 담았는지다.
+// online은 접속 링크가 있는지이고 onlineUrl은 볼 수 있는 사람에게만 실린다
 data class TimetableItemResponse(
     val id: UUID,
     val kind: TimetableItemKind,
@@ -173,6 +194,7 @@ data class TimetableItemResponse(
     val onlineUrl: String?,
     val trackIds: List<UUID>,
     val pickable: Boolean,
+    val picked: Boolean,
     val tags: List<String>,
     val label: String?,
     val audience: String?,
@@ -181,30 +203,32 @@ data class TimetableItemResponse(
     val sourceUrl: String?,
 ) {
     companion object {
-        fun from(item: TimetableItem, activity: Activity, whole: MomentRange, linkVisible: Boolean) = with(item) {
-            val anchor = whole.from?.date
-            TimetableItemResponse(
-                id = id,
-                kind = kind,
-                title = title,
-                description = description,
-                start = DayTimeResponse.from(start),
-                end = DayTimeResponse.from(end),
-                startAt = anchor?.let { MomentResponse.from(start.momentOn(it)) },
-                endAt = anchor?.let { MomentResponse.from(end.momentOn(it)) },
-                place = place,
-                online = onlineUrl != null,
-                onlineUrl = onlineUrl.takeIf { linkVisible },
-                trackIds = trackIds,
-                pickable = pickable(activity),
-                tags = tags,
-                label = label,
-                audience = audience,
-                speakers = speakers,
-                parts = parts,
-                sourceUrl = sourceUrl,
-            )
-        }
+        // anchor는 전체 시간의 시작 날짜(모르면 null)
+        fun from(item: TimetableItem, activity: Activity, anchor: LocalDate?, linkVisible: Boolean, picked: Boolean) =
+            with(item) {
+                TimetableItemResponse(
+                    id = id,
+                    kind = kind,
+                    title = title,
+                    description = description,
+                    start = DayTimeResponse.from(start),
+                    end = DayTimeResponse.from(end),
+                    startAt = anchor?.let { MomentResponse.from(start.momentOn(it)) },
+                    endAt = anchor?.let { MomentResponse.from(end.momentOn(it)) },
+                    place = place,
+                    online = onlineUrl != null,
+                    onlineUrl = onlineUrl.takeIf { linkVisible },
+                    trackIds = trackIds,
+                    pickable = pickable(activity),
+                    picked = picked,
+                    tags = tags,
+                    label = label,
+                    audience = audience,
+                    speakers = speakers,
+                    parts = parts,
+                    sourceUrl = sourceUrl,
+                )
+            }
     }
 }
 
@@ -215,3 +239,108 @@ data class DayTimeResponse(val day: Int, val time: String) {
         fun from(dayTime: DayTime) = DayTimeResponse(dayTime.day, dayTime.time.format(TIME))
     }
 }
+
+// "내 일정"의 한 줄. type이 ITEM이면 내 항목(item, picked: 담은 항목인지, overlapping: 내 다른 항목과 겹치는지)이고,
+// CHOICE면 고를 것이 남은 시간대다: 같은 시간에 열리는 골라 담는 항목이 count개 있고 아직 아무것도 담지 않았다.
+// CHOICE에는 그 항목들의 제목 · 대상 · 발표자를 싣지 않는다(고르는 화면인 "전체"에서만 보인다). 시각은 항목과 같은 모양이다
+data class MyEntryResponse(
+    val type: MyEntryType,
+    val start: DayTimeResponse,
+    val end: DayTimeResponse,
+    val startAt: MomentResponse?,
+    val endAt: MomentResponse?,
+    val item: TimetableItemResponse?,
+    val overlapping: Boolean?,
+    val count: Int?,
+) {
+    companion object {
+        fun from(entry: MyEntry, activity: Activity, anchor: LocalDate?) = MyEntryResponse(
+            type = if (entry is MyItem) MyEntryType.ITEM else MyEntryType.CHOICE,
+            start = DayTimeResponse.from(entry.start),
+            end = DayTimeResponse.from(entry.end),
+            startAt = anchor?.let { MomentResponse.from(entry.start.momentOn(it)) },
+            endAt = anchor?.let { MomentResponse.from(entry.end.momentOn(it)) },
+            // 내 항목의 접속 링크는 보인다(확정된 참가자이고 대상이다)
+            item = (entry as? MyItem)?.let { TimetableItemResponse.from(it.item, activity, anchor, true, it.picked) },
+            overlapping = (entry as? MyItem)?.overlapping,
+            count = (entry as? MyChoice)?.count,
+        )
+    }
+}
+
+enum class MyEntryType { ITEM, CHOICE }
+
+// 전체 시간 하나(일정의 한 회차나 활동 기간)와 그 안의 내 일정. scheduleId가 null이면 활동(이벤트)의 전체 시간이다.
+// place는 일정의 장소(없으면 내 구분으로 해석한 활동의 장소), onlineUrl은 일정의 접속 링크다.
+// overlapping은 같은 응답의 다른 칸과 시간이 겹치는지다(계약 "시간이 겹치는 칸은 겹친다고 표시")
+data class MyBlockResponse(
+    val activityId: UUID,
+    val activityName: String,
+    val scheduleId: UUID?,
+    val title: String?,
+    val from: MomentResponse?,
+    val to: MomentResponse?,
+    val place: Place?,
+    val onlineUrl: String?,
+    val overlapping: Boolean,
+    val entries: List<MyEntryResponse>,
+) {
+    companion object {
+        fun from(block: MyBlock, others: List<MyBlock> = emptyList()) = with(block) {
+            val span = span()
+            MyBlockResponse(
+                activityId = activity.activity.id,
+                activityName = activity.activity.name,
+                scheduleId = scheduleId,
+                title = title,
+                from = from?.let(MomentResponse::from),
+                to = to?.let(MomentResponse::from),
+                place = place,
+                onlineUrl = onlineUrl,
+                overlapping = span != null && others.any { other ->
+                    other !== block && other.span()?.let { it.first < span.second && span.first < it.second } == true
+                },
+                entries = entries.map { MyEntryResponse.from(it, activity.activity, from?.date) },
+            )
+        }
+    }
+}
+
+// 한 활동의 "내 일정": 전체 시간마다(활동의 전체 시간이 먼저, 이어서 내 일정의 순서). 날짜는 그 일정의 것이다(반복 일정이면 첫 회차)
+data class MyActivityTimetableResponse(val activityId: UUID, val pickedCount: Int, val blocks: List<MyBlockResponse>) {
+    companion object {
+        fun from(mine: MyActivityTimetable) = MyActivityTimetableResponse(
+            mine.activity.activity.id,
+            mine.pickedCount,
+            mine.blocks.map { MyBlockResponse.from(it) },
+        )
+    }
+}
+
+// 내 시간표: from부터 to까지 걸친 칸(시작 순서)
+data class MyTimetableResponse(val from: LocalDate, val to: LocalDate, val blocks: List<MyBlockResponse>)
+
+// 홈의 "오늘" 카드 하나: 오늘의 전체 시간과 지금(current) · 다음(next). block의 entries는 그날의 내 일정 전부다
+data class TodayCardResponse(
+    val block: MyBlockResponse,
+    val state: TodayState,
+    val current: MyEntryResponse?,
+    val next: MyEntryResponse?,
+) {
+    companion object {
+        fun from(card: TodayCard, all: List<MyBlock>) = with(card) {
+            val activity = block.activity.activity
+            TodayCardResponse(
+                MyBlockResponse.from(block, all),
+                state,
+                current?.let { MyEntryResponse.from(it, activity, block.from?.date) },
+                next?.let { MyEntryResponse.from(it, activity, block.from?.date) },
+            )
+        }
+    }
+}
+
+data class TodayResponse(val date: LocalDate, val cards: List<TodayCardResponse>)
+
+// 담은 결과: 담은 항목과, 그 항목과 시간이 겹치는 내 다른 항목(겹친다고 알리되 막지 않는다)
+data class PickResponse(val itemId: UUID, val picked: Boolean, val overlapItemIds: List<UUID>)
