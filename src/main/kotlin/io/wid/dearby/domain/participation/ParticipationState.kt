@@ -74,6 +74,7 @@ data class ParticipationState(
                     selection.records,
                     currentStageId,
                     now,
+                    participation.position(activity),
                 ),
             )
         }

@@ -217,12 +217,14 @@ enum class SaveType {
 // 앱 참여 신청의 상태(#117). 대기 → 승인 · 거절, 승인 ↔ 거절. 바로 참여는 신청하면 바로 승인이다
 enum class ApprovalStatus { PENDING, APPROVED, REJECTED }
 
-// 신청 하나: 상태, 신청한 시각, 결정한 사람(바로 참여의 자동 승인과 결정한 사람의 계정이 지워진 경우는 null)과 시각
+// 신청 하나: 상태, 신청한 시각, 결정한 사람(바로 참여의 자동 승인과 결정한 사람의 계정이 지워진 경우는 null)과 시각,
+// 선발 단계마다 호스트가 정한 결과(docs/api/participation.md "선발 결과 발표"). 거절된 뒤 다시 신청하면 새 신청이라 결과가 비워진다
 data class Application(
     val status: ApprovalStatus,
     val appliedAt: OffsetDateTime,
     val decidedBy: UserId?,
     val decidedAt: OffsetDateTime?,
+    val results: List<StageResult> = emptyList(),
 )
 
 // 선발 단계 하나에 사용자가 남긴 결과: 그 일정의 상태 선택지 하나와 남긴 시각

@@ -4,12 +4,15 @@ import io.wid.dearby.application.participation.ApplicantDetail
 import io.wid.dearby.application.participation.ApplicantView
 import io.wid.dearby.application.participation.ApplicationDetail
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.application.participation.SelectionService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.applicationform.AnswerDraft
 import io.wid.dearby.domain.applicationform.ApplicationForm
 import io.wid.dearby.domain.applicationform.Question
 import io.wid.dearby.domain.applicationform.QuestionKind
 import io.wid.dearby.domain.participation.ApprovalStatus
+import io.wid.dearby.domain.participation.SelectionPosition
+import io.wid.dearby.domain.participation.StageOutcome
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
@@ -30,7 +33,10 @@ import java.util.UUID
 @RestController
 @RequestMapping("/v1/activities/{activityId}")
 @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
-class ApplicationController(private val participationService: ParticipationService) {
+class ApplicationController(
+    private val participationService: ParticipationService,
+    private val selectionService: SelectionService,
+) {
 
     // 200과 내 활동. 이미 대기 · 승인이면 고른 구분만 바꾼다
     @PostMapping("/applications")
@@ -68,7 +74,7 @@ class ApplicationController(private val participationService: ParticipationServi
         user: User,
     ): ApplicantResponse {
         if (request.status == ApprovalStatus.PENDING) throw InvalidInputException("요청 값이 올바르지 않습니다: status")
-        return ApplicantResponse.from(participationService.decide(user, activityId, userId, request.status))
+        return ApplicantResponse.from(selectionService.decide(user, activityId, userId, request.status))
     }
 
     // 호스트가 참가자의 구분 항목을 정한다(호스트가 배정하는 구분, 지원할 때 고른 항목 바꾸기). 운영자나 participant.decide.
@@ -105,7 +111,8 @@ data class AnswerRequest(
 
 data class ApprovalRequest(val status: ApprovalStatus)
 
-// 신청자: 기본 프로필(프로필이 없으면 handle · name · imageUrl이 null)과 신청 상태 · 시각
+// 신청자: 기본 프로필(프로필이 없으면 handle · name · imageUrl이 null)과 신청 상태 · 시각, 지금 구분 항목(trackIds),
+// 선발 자리(selection, docs/api/participation.md "선발 결과 발표")
 data class ApplicantResponse(
     val userId: UUID,
     val handle: String?,
@@ -114,6 +121,8 @@ data class ApplicantResponse(
     val approvalStatus: ApprovalStatus,
     val appliedAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
+    val trackIds: List<UUID>,
+    val selection: ApplicantSelectionResponse?,
 ) {
     companion object {
         fun from(view: ApplicantView) = with(view.applicant) {
@@ -125,8 +134,27 @@ data class ApplicantResponse(
                 application.status,
                 application.appliedAt,
                 application.decidedAt,
+                view.trackIds,
+                view.position?.let(ApplicantSelectionResponse::from),
             )
         }
+    }
+}
+
+// 선발 자리: 지금 단계(대기일 때. 단계를 적지 않은 활동은 id · name이 null), 거기에 해 둔 발표 전 표시, 불합격한 단계(거절됐고 단계 결과로 끝났을 때)
+data class ApplicantSelectionResponse(
+    val currentStage: StageRef?,
+    val mark: StageOutcome?,
+    val failedStage: StageRef?,
+) {
+    data class StageRef(val id: UUID?, val name: String?)
+
+    companion object {
+        fun from(position: SelectionPosition) = ApplicantSelectionResponse(
+            position.current?.let { StageRef(it.stageId, it.name) },
+            position.mark?.outcome,
+            position.failed?.let { StageRef(it.stageId, it.name) },
+        )
     }
 }
 
@@ -134,6 +162,7 @@ data class ApplicantListResponse(val items: List<ApplicantResponse>, val totalCo
 
 // 신청자 한 사람: 목록의 칸에 고른 구분과 지원서 답을 더한 것
 data class ApplicantDetailResponse(
+    val selection: ApplicantSelectionResponse?,
     val userId: UUID,
     val handle: String?,
     val name: String?,
@@ -148,6 +177,7 @@ data class ApplicantDetailResponse(
         fun from(detail: ApplicantDetail): ApplicantDetailResponse {
             val row = ApplicantResponse.from(detail.applicant)
             return ApplicantDetailResponse(
+                row.selection,
                 row.userId,
                 row.handle,
                 row.name,

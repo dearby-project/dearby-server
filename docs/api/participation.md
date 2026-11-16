@@ -217,7 +217,7 @@
 | 단계 건너뛰기, 날짜 미정 단계 | 위 "선발 단계 묶기" | 된다 |
 | "지원할 때 고름"인 구분의 트랙만 선발 일정의 그룹에 | 400 `scheduleGroups.trackIds` | 된다. 활동 일정의 그룹에는 호스트가 배정하는 구분의 항목도 붙인다 |
 | 트랙을 골라야 일정이 보임, 일정이 적힌 구분만 묻기 | `trackChoice` · `datesHidden` | 된다 |
-| 트랙마다, 단계마다 따로 결과 발표 | 결과는 사용자가 스스로 남기거나(바깥 신청) 개설자가 한 번에 승인 · 거절한다 | 안 된다 |
+| 트랙마다, 단계마다 따로 결과 발표 | 앱 참여 활동은 아래 "선발 결과 발표"(바깥 신청은 사용자가 스스로 남긴다) | 된다(V60) |
 | 모집 마감 뒤 트랙 옮기기 막기 | 막지 않는다 | 안 된다 |
 
 ### 호스트가 구분 정하기
@@ -228,6 +228,7 @@
 * 골라 담기가 아닌 구분의 항목을 묶음마다 하나까지 보낸다. 보내지 않은 구분은 비운다(통째로 바꾼다). 이 활동의 항목이 아니거나 골라 담기 구분의 항목, 한 묶음에서 둘 이상이면 400이다.
 * 호스트가 배정하는 구분(`ASSIGN`)은 이 주소로만 정해진다. 지원할 때 고르는 구분의 항목을 호스트가 바꿀 때도 쓴다.
 * 참가자에게 알림은 아직 보내지 않는다.
+* 지금 항목은 신청자 목록 · 한 사람의 `trackIds`로 읽는다(V60 뒤, 아래 "선발 결과 발표").
 
 ### 화면 상태 `status`
 
@@ -340,7 +341,7 @@
 * 새 열거 값을 만들지 않고 기존 값으로 나타냈다(앱의 열거 디코딩을 깨지 않게). 화면은 `approvalStatus`가 있으면 그것으로 "승인 대기 · 거절됨"을 그린다.
 * **참가자**(위 "참가자")는 앱 참여 활동에서는 개설자가 승인한 사람이다(이것은 주최 측 확인이다). 본인 기록 활동은 지금처럼 사용자가 남긴 단계 결과에서 나온다.
 
-신청자(`GET …/participants`의 `items`, 신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다. `totalCount`는 `items` 수):
+신청자(`GET …/participants`의 `items`, 신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다. `totalCount`는 `items` 수. V60이 `trackIds` · `selection`을 더했다, 아래 "선발 결과 발표"):
 
 ```json
 {"userId": "94ea…", "handle": "other_t", "name": "김다른", "imageUrl": null, "approvalStatus": "PENDING", "appliedAt": "2026-11-11T13:48:02.12Z", "decidedAt": null}
@@ -404,6 +405,66 @@
 
 저장(V59): `activity_questions`(활동을 지우면 함께), `activity_application_answers`(`(user_id, activity_id)` → 참가 기록 cascade, 질문 외래 키는 no action). 기존 표는 바꾸지 않는다.
 
+## 선발 결과 발표
+
+2026-11-17(dearby-contracts 02 "결과를 알리는 방식" · "선발 단계" · "트랙마다 다른 선발 과정" · "게스트에게 보이는 문구"). 앱에서 신청받는 활동에서 호스트가 단계마다 지원자에게 합격 · 불합격을 표시하고 발표한다. 규칙은 `domain/participation/Selection.kt`, 쓰기와 알림은 `SelectionService`.
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 방식과 단계 보기 | `GET /v1/activities/{id}/selection` → `{resultNotice, stages: [{id, name}]}` | 운영자 또는 `participant.view` · `participant.decide` · `activity.edit` 가운데 하나 |
+| 방식 바꾸기 | `PUT /v1/activities/{id}/selection` `{"resultNotice": "BATCH"}` | 운영자 또는 `activity.edit` |
+| 표시 | `PUT /v1/activities/{id}/selection-marks` `{"stageId": "…", "marks": [{"userId": "…", "outcome": "PASSED"}]}` → 200 `{items: [신청자], totalCount}`(바뀐 사람들) | 운영자 또는 `participant.decide` |
+| 발표 | `POST /v1/activities/{id}/selection-announcements` `{"stageId": "…", "trackIds": ["…"]}` → 200 `{advanced, confirmed, rejected}` | 운영자 또는 `participant.decide` |
+
+* **단계**: 활동에 적은 선발 단계(`selectionStages`) 가운데 그 지원자(고른 구분)에게 맞는 것이다. 그 사람에게 일정이 없고 다른 구분에는 있는 단계는 건너뛴다(활동 API "선발 단계"와 같은 규칙, 대전 지원자는 서울에만 있는 면접을 건너뛴다). **단계를 적지 않은 활동은 단계가 하나**이고 `stageId`를 빼거나 null로 보낸다(단계를 적은 활동에서 빼거나 이 활동의 단계가 아닌 id면 400 `stageId`).
+* **결과를 알리는 방식** `resultNotice`: `IMMEDIATE`(바로 알림, 기본. 설정하지 않은 활동은 모두 이것) · `BATCH`(한꺼번에 발표). 앱 참여 활동에만 둔다(`EXTERNAL`이면 409 `NOT_APP_JOIN`). 활동 본문(`PUT /v1/activities/{id}`)에는 넣지 않았다: 그 칸을 모르는 관리 화면이 고치기로 지우지 않게 따로 둔다.
+* **표시**: `outcome`은 `PASSED` · `FAILED` · null(표시 지우기). 대기 중이고 지금 그 단계에 있는 지원자에게만 한다(아니면 409 `NOT_AT_STAGE`, 한 사람이라도 걸리면 아무것도 바뀌지 않는다). `BATCH`에서는 발표 전까지 지원자에게 보이지 않고(내 활동은 그대로 승인 대기) 얼마든지 바꾼다. `IMMEDIATE`에서는 표시가 곧 발표다.
+* **발표**: 그 단계에 있는 지원자 가운데 표시한 사람만 반영한다. 표시하지 않은 사람은 그 단계에 남는다(추가 합격에 쓴다). 여러 번 할 수 있다. `trackIds`를 넣으면 그 대상(일정그룹과 같은 읽는 법: 다른 구분은 그리고, 같은 구분은 또는)의 지원자만 발표한다(계약 "결과 발표는 트랙마다, 단계마다 따로"). 빼면 모두다.
+
+| 표시 | 발표하면 |
+| --- | --- |
+| 합격 | 다음 단계로 넘어간다(신청은 대기). 그 사람의 마지막 단계였으면 확정(`approvalStatus: APPROVED`) |
+| 불합격 | 거절(`REJECTED`). 어느 단계에서 끝났는지 남는다 |
+| 표시 없음 | 그 단계에 남는다 |
+
+* 확정되는 수가 정원(승인된 수 + 이번에 확정되는 수)을 넘으면 409 `FULL`이고 아무것도 발표하지 않는다.
+* 발표한 결과는 바꿀 수 없다. 거절된 사람을 되살리는 것은 지금처럼 `PUT …/participants/{userId}/approval` `APPROVED`다(정원 안이면 바로 확정).
+* **기존 승인 · 거절 주소(`PUT …/approval`)는 그대로다**: 방식과 단계에 관계없이 바로 결정하고, 이제 바뀌었을 때 지원자에게 알린다(계약 "바로 알림"). 단계가 하나뿐인 활동은 이 주소만 써도 지금과 같다.
+* 결과를 정한(표시하거나 발표한) 지원자가 있는 단계는 활동 고치기로 지울 수 없다(409 `STAGE_IN_USE`, 계약 "지원자가 아직 도달하지 않은 단계만 추가 · 삭제"). 이름 바꾸기와 새 단계 더하기는 된다.
+* 거절된 뒤 다시 신청하면(`APPROVAL`) 결과가 비워지고 첫 단계부터다.
+
+**알림** `SELECTION_RESULT`(새 종류, 끄는 설정 없음): 발표 · 바로 결정마다 그 지원자에게 하나. `data.result`가 `ADVANCED`(다음 단계로) · `CONFIRMED`(확정) · `REJECTED`(거절)이고 `data.stageId`(적은 단계일 때), `data.nextStageId`(`ADVANCED`일 때)가 붙는다. 누르면 `activityId`의 활동 상세를 연다.
+
+| `result` | 목록 글(`message`) 예 |
+| --- | --- |
+| `ADVANCED` | "새싹 3기 서류 단계를 통과했어요. 다음은 면접 단계예요" |
+| `CONFIRMED` | "새싹 3기 서울에 합격했어요"(골라 담기가 아닌 구분의 그 사람 트랙을 " · "로 잇는다. 트랙이 없으면 "새싹 3기에 합격했어요") |
+| `REJECTED` | "새싹 3기 선발 결과가 나왔어요" |
+
+**지원자에게 보이는 것**: 내 활동 · 타임라인의 `selection`(위 "선발 과정")은 단계를 적은 앱 참여 활동에서 발표한 결과로 그린다: 통과를 발표한 단계는 `PASSED`, 지금 단계는 `CURRENT`, 불합격으로 끝난 단계는 `FAILED`(그 뒤는 `UPCOMING`). **신청하면 첫 단계가 지금 단계다**(V60 전에는 날짜로 정했다: 지나지 않은 일정이 있는 첫 단계). 단계가 하나인 활동은 지금처럼 날짜로 본다. 캘린더 구독 주소의 "지금 단계"도 같은 단계다(다음 단계로 넘어가면 그 단계의 진행 일시 · 발표 예정일로 바뀐다). `approvalStatus` · `status` · `selectionStatus`의 뜻은 그대로다(대기 중에는 `SELECTING`).
+
+**신청자 목록 · 한 사람**(`GET …/participants`, `…/participants/{userId}`)의 항목에 칸 둘을 더했다:
+
+```json
+{"userId": "…", "…": "지금까지의 칸", "trackIds": ["4044…"],
+ "selection": {"currentStage": {"id": "6757…", "name": "서류"}, "mark": "PASSED", "failedStage": null}}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `trackIds` | 그 사람의 지금 구분 항목(묶음 순서, 지원할 때 고른 것과 호스트가 배정한 것 모두). `PUT …/participants/{userId}/tracks`는 통째로 바꾸기이므로 배정 구분만 바꿀 때도 이 값에서 고쳐 보낸다 |
+| `selection.currentStage` | 대기 중일 때 지금 단계. 단계를 적지 않은 활동은 `{"id": null, "name": null}`. 대기가 아니면 null |
+| `selection.mark` | 지금 단계에 해 둔 발표 전 표시(`PASSED` · `FAILED`). 없으면 null |
+| `selection.failedStage` | 거절됐고 단계 발표로 끝났을 때 그 단계. 바로 결정(`…/approval`)으로 거절했으면 null |
+
+저장(V60): `activity_selection_settings`(활동마다 방식, 행이 없으면 `IMMEDIATE`), `activity_stage_results`(`(user_id, activity_id, stage_key)`, `stage_key`는 단계 id이고 단계가 하나면 활동 id, `announced_at`이 null이면 발표 전. 참가 기록을 지우면 함께 지워진다). 알림 종류 check에 `SELECTION_RESULT`를 더했다.
+
+계약과 다르게 정한 것 · 빈 곳:
+
+* "정한 날에 한꺼번에 발표"는 두지 않았다. 계약(02 "결과를 알리는 방식")과 DECISIONS("발표 예정일은 안내용이고 발표는 호스트가 직접 함")가 발표 예정일에 자동으로 발표하지 않는다고 정했다.
+* 단계의 안내 글은 서버에 없어 알림에 싣지 않는다(다음 단계 이름만). 활동 본문의 `selectionStages`에 칸을 더하면 그 칸을 모르는 관리 화면의 고치기가 지우므로 따로 정해야 한다.
+* 선발 과정 중의 안내 보내기, 호스트 메모, 모집 마감 뒤 트랙 옮기기 막기는 아직 없다.
+
 ## 공통
 
 * 기본 경로 · JSON 이름 · 오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다.
@@ -426,6 +487,9 @@
 | GET · PUT /v1/activities/{activityId}/questions | PUT은 `{questions}` | 200 `{questions, locked}`(위 "지원서 질문과 답변") |
 | GET /v1/my-applications/{activityId} | 없음 | 200 내 신청과 답 |
 | GET /v1/activities/{activityId}/participants/{userId} | 없음 | 200 신청자 한 사람과 답 |
+| GET · PUT /v1/activities/{activityId}/selection | PUT은 `{resultNotice}` | 200 `{resultNotice, stages}`(아래 "선발 결과 발표") |
+| PUT /v1/activities/{activityId}/selection-marks | `{stageId?, marks}` | 200 `{items: [신청자], totalCount}` |
+| POST /v1/activities/{activityId}/selection-announcements | `{stageId?, trackIds?}` | 200 `{advanced, confirmed, rejected}` |
 
 ### 내 활동(응답 하나)
 
@@ -558,6 +622,8 @@
 | 400 | `ANSWER_REQUIRED` | 필수 지원서 질문에 답하지 않고 신청 |
 | 409 | `QUESTIONS_LOCKED` | 신청이 있는 활동에서 지금 질문을 지우거나 고침 |
 | 409 | `APPLICATION_DECIDED` | 승인된 신청의 답 바꾸기 |
+| 409 | `NOT_AT_STAGE` | 대기 중이고 그 단계에 있는 지원자가 아닌 사람에게 표시 |
+| 409 | `STAGE_IN_USE` | 결과를 정한 지원자가 있는 선발 단계를 활동 고치기에서 지움 |
 | 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 | 409 | `SCHEDULE_IN_USE` | 활동 고치기에서 고른 사람이 있는 일정을 뺌(관리자, [활동 API](activity.md)) |

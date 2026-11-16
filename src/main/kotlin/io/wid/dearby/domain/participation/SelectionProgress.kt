@@ -27,27 +27,22 @@ data class SelectionProgress(
             records: Map<ScheduleId, RecordedStatus>,
             currentScheduleId: ScheduleId?,
             now: LocalDateTime,
+            position: SelectionPosition? = null,
         ): SelectionProgress {
             val stages = resolved.stages
             if (participation.saveType != SaveType.APPLIED) {
                 return SelectionProgress(stages.map { StageProgress(it, null) }, null, false, null)
             }
             val kinds = stages.map { records[it.announcement?.id]?.option?.kind }
-            val failed = kinds.indexOf(StatusKind.FAILED)
-            val current = when {
-                selectionStatus != SelectionStatus.REMAINING -> -1
-
-                // 앱 참여 신청의 대기는 단계 기록이 없어 날짜로 본다: 지나지 않은 일정이 있는 첫 단계
-                participation.application != null -> stages.indexOfFirst { stage ->
-                    stage.schedules.any { !it.isOver(now) }
-                }
-
-                else -> stages.indexOfFirst { stage -> stage.schedules.any { it.id == currentScheduleId } }
-            }
+            // 앱 참여 신청(#117)에서 호스트가 단계마다 발표한 결과(선발 결과 발표)가 있으면 그것으로 지금 · 불합격 단계를 정한다
+            val failed = position?.failed?.stageId?.let { id -> stages.indexOfFirst { it.id == id } }
+                ?: kinds.indexOf(StatusKind.FAILED)
+            val current = currentIndex(stages, participation, selectionStatus, currentScheduleId, now, position)
             // 지금 단계가 없으면: 모두 지났으면(DONE) 전부 통과, 그 밖에는 통과를 남긴 마지막 단계까지만 통과
             val passedUntil = when {
                 current >= 0 -> current
                 selectionStatus == SelectionStatus.DONE -> stages.size
+                failed >= 0 && position?.failed != null -> failed
                 else -> kinds.lastIndexOf(StatusKind.PASSED) + 1
             }
             val progress = stages.mapIndexed { index, stage ->
@@ -64,6 +59,30 @@ data class SelectionProgress(
                         ?: it.announcement?.let { announcement -> dateOf(announcement, StageDateKind.ANNOUNCEMENT) }
                 },
             )
+        }
+
+        // 지금 단계의 자리(없으면 -1). 앱 참여 신청에서 호스트가 발표한 결과로 정한 지금 단계가 있으면 그것, 단계가 하나뿐인 앱 참여 신청의
+        // 대기는 단계 기록이 없어 날짜로 본다(지나지 않은 일정이 있는 첫 단계), 본인 기록은 남은 첫 선발 일정이 든 단계다
+        private fun currentIndex(
+            stages: List<SelectionStage>,
+            participation: Participation,
+            selectionStatus: SelectionStatus?,
+            currentScheduleId: ScheduleId?,
+            now: LocalDateTime,
+            position: SelectionPosition?,
+        ): Int {
+            val decided = position?.current?.stageId
+            return when {
+                selectionStatus != SelectionStatus.REMAINING -> -1
+
+                decided != null -> stages.indexOfFirst { it.id == decided }
+
+                participation.application != null -> stages.indexOfFirst { stage ->
+                    stage.schedules.any { !it.isOver(now) }
+                }
+
+                else -> stages.indexOfFirst { stage -> stage.schedules.any { it.id == currentScheduleId } }
+            }
         }
 
         private fun statusOf(index: Int, failed: Int, current: Int, passedUntil: Int): StageStatus = when {
