@@ -2,6 +2,7 @@ package io.wid.dearby.application.contactshare
 
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.authority.AuthorityService
+import io.wid.dearby.application.block.BlockService
 import io.wid.dearby.application.card.CardExchangeService
 import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.contactshare.required.ContactShareRepository
@@ -46,6 +47,7 @@ class ContactShareService(
     private val cardExchangeService: CardExchangeService,
     private val authorityService: AuthorityService,
     private val uploadService: UploadService,
+    private val blockService: BlockService,
 ) {
 
     /**
@@ -145,7 +147,10 @@ class ContactShareService(
         val host = authorityService.allows(user, Permission.PARTICIPANT_VIEW, Scope.activity(activityId))
         if (!host && !visible(user.id, activityId)) throw shareOff(user.id, activityId)
         val selfRecorded = activity.joining.mode == JoinMode.EXTERNAL
-        return members(activityId).filter { it != user.id }.mapNotNull { entry(user.id, it, selfRecorded) }
+        // 차단한 사이(어느 쪽이든)와 나를 신고한 사람은 서로의 목록에 보이지 않는다(계약 "신고 · 차단한 상대에게는 내 카드가 보이지 않습니다")
+        val others = members(activityId).filter { it != user.id }
+        val hidden = blockService.hiddenFrom(user.id, others)
+        return others.filter { it !in hidden }.mapNotNull { entry(user.id, it, selfRecorded) }
     }
 
     /**
@@ -170,6 +175,7 @@ class ContactShareService(
             requireOpen(activityService.lockForRecord(activityId))
             if (!visible(user.id, activityId)) throw shareOff(user.id, activityId)
             if (!visible(receiverId, activityId)) throw notInList(handle)
+            if (receiverId in blockService.hiddenFrom(user.id, listOf(receiverId))) throw notInList(handle)
         }
         return entry(user.id, receiverId, activity.joining.mode == JoinMode.EXTERNAL) ?: throw notInList(handle)
     }

@@ -1,6 +1,7 @@
 package io.wid.dearby.application.card
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.block.BlockService
 import io.wid.dearby.application.card.required.CardGrantRepository
 import io.wid.dearby.application.card.required.CardRepository
 import io.wid.dearby.application.participation.ParticipationService
@@ -51,6 +52,7 @@ class CardGrantService(
     private val projectService: ProjectService,
     private val participationService: ParticipationService,
     private val activityService: ActivityService,
+    private val blockService: BlockService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -193,6 +195,7 @@ class CardGrantService(
         val giver = profileService.findByHandle(handle)
         val cardGrant =
             cardGrantRepository.findByPair(giver.userId, viewer.id)?.takeUnless { it.revoked } ?: return null
+        if (blockService.blocks(giver.userId, viewer.id)) return null
         return shared(giver, cardGrant, viewer, detail = true)
     }
 
@@ -283,8 +286,10 @@ class CardGrantService(
 
     // 건넨 사람의 지금 프로필과 지금 그 명함에 담긴 항목으로 viewer에게 보이는 모습을 만든다. 거둔 기록이면 공개 항목만 남는다.
     // 활동 기록은 viewer에게 열리는 활동만, 프로젝트는 지우지 않은 것만 든다. detail이 아니면(목록) 활동 기록과 프로젝트를 읽지 않는다
+    // 건넨 사람이 viewer를 차단했으면 거둔 것처럼 공개 항목만 남는다(계약 "차단한 상대에게는 내 카드가 보이지 않습니다". 기록은 그대로라 풀면 돌아온다)
     private fun shared(giver: Profile, cardGrant: CardGrant, viewer: User?, detail: Boolean): SharedProfileView {
-        val granted = cardGrant.cardId?.let(cardRepository::find)?.items.orEmpty()
+        val hidden = viewer != null && blockService.blocks(giver.userId, viewer.id)
+        val granted = cardGrant.cardId?.takeUnless { hidden }?.let(cardRepository::find)?.items.orEmpty()
         val shared = giver.sharedWith(granted)
         val activities = participationService.takeIf {
             detail &&
