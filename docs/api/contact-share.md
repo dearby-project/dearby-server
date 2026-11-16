@@ -1,0 +1,81 @@
+# 참가자 목록에서 공유 API
+
+2026-11-17(dearby-contracts 02 "연락처 공유" · "참가자 목록에서 공유", 05-profile "명함 건네기", 01 `contactShareEnabled` · `ContactShare`). 같은 활동의 확정된 참가자끼리 보는 목록이다. 목록에 보이는 사람에게 명함을 건넨다. 건넨 기록은 [명함 건네기 API](card-exchange.md)의 기록과 같고 건넨 길(`source`)만 `PARTICIPANT_LIST`다. 규칙은 `domain/contactshare`, 서비스는 `ContactShareService`(activity · participation · card · profile · authority를 한 방향으로 부른다).
+
+원칙(계약): 본인이 켠 사람만 보인다(기본은 꺼짐). 서로 켠 사람끼리만 본다([미정 D-7] 기본안). 호스트가 연락처 공유를 켠 활동에서만 쓴다. 활동이 끝난 뒤 30일이 지나면 닫는다([미정 D-9] 기본안).
+
+## 엔드포인트
+
+| 메서드 · 경로 | 판정 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| GET /v1/activities/{id}/contact-share | 토큰 없이(활동을 볼 수 있으면) | 없음 | 200 `{enabled, closesOn}` |
+| PUT /v1/activities/{id}/contact-share | 운영자 또는 `activity.edit` | `{enabled}` | 200 `{enabled, closesOn}` |
+| GET /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태 |
+| PUT /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태(목록에 나 보이기 켬) |
+| DELETE /v1/my-activities/{activityId}/contact-share | 로그인 | 없음 | 200 내 공유 상태(끔) |
+| GET /v1/activities/{id}/contact-list | 로그인. 나도 켰거나 호스트(운영자, `participant.view`) | 없음 | 200 `{items: [목록 한 줄], totalCount}` |
+| POST /v1/activities/{id}/card-gifts | 로그인. 나도 켰고 상대가 목록에 있음 | `{handle, cardId?}` | 200 그 상대의 목록 한 줄 |
+
+## 호스트의 켜기
+
+* `enabled`(계약 `contactShareEnabled`)는 활동 본문(`PUT /v1/activities/{id}`)에 넣지 않고 이 주소로만 바꾼다(그 칸을 모르는 관리 화면의 고치기가 끄지 않게). 설정하지 않은 활동은 꺼짐이다.
+* 끄면 목록 · 켜기 · 건네기가 409 `CONTACT_SHARE_DISABLED`다. 참가자가 켠 기록은 남아 다시 켜면 그대로 보인다.
+* `closesOn`: 이날부터 목록이 닫힌다(서울 날짜). 활동 기간의 끝과 구분 항목이 덮어쓴 기간의 끝 가운데 가장 늦은 날 + 31일(끝난 뒤 30일 동안 열림). 끝을 모르면 null이고 닫지 않는다. 닫히면 목록 · 켜기 · 건네기가 409 `CONTACT_LIST_CLOSED`다. 끄기는 언제나 된다.
+
+## 내 공유 상태
+
+```json
+{"enabled": true, "participant": true, "shown": true, "closesOn": "2027-04-10", "closed": false}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `enabled` | 호스트가 켰는지 |
+| `participant` | 내가 확정된 참가자인지. 앱에서 신청받는 활동은 승인(`APPROVED`), 바깥 신청 활동은 본인 기록의 참가자([참가 기록 API](participation.md) "참가자") |
+| `shown` | 목록에 나 보이기를 켰는지 |
+| `closed` | 목록이 닫혔는지 |
+
+* 켜기(PUT)는 확정된 참가자만이다(409 `NOT_PARTICIPANT`). 이미 켰으면 그대로다. 화면은 켜기 전에 "이미 상대가 받아 간 명함은 거둘 수 있지만 사본이 남을 수 있어요"를 알린다(계약 "켤 때 이 사실을 알립니다").
+* 끄기(DELETE)는 그 즉시 목록에서 사라진다. 이미 건넨 명함은 그대로다(거두기는 `DELETE /v1/given-cards/{id}`).
+* 신청을 취소하면(`DELETE /v1/my-activities/{activityId}`, 참가 기록을 지움) 켠 기록도 함께 지워진다. 거절 · 내보내기로 참가자가 아니게 되면 켠 기록은 남지만 목록에서 빠진다(다시 승인되면 다시 보인다).
+
+## 목록
+
+```json
+{"items": [{"handle": "user_4", "name": "넷", "imageUrl": null, "selfRecorded": false,
+            "givenCardId": "8a99…", "receivedCardId": null}], "totalCount": 1}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `handle` · `name` · `imageUrl` | 늘 보이는 것(핸들, 닉네임, 사진). 명함의 항목은 싣지 않는다(계약 "누가 어떤 명함을 냈는지는 나오지 않습니다") |
+| `selfRecorded` | 바깥 신청 활동이라 참가가 본인 기록이다(D-24 기본안 "검증되지 않았음을 알림") |
+| `givenCardId` | 내가 그 사람에게 지금 건넨 기록 id(거뒀거나 없으면 null). 있으면 "건넨 명함 · 바꾸기 · 거두기"(`PATCH` · `DELETE /v1/given-cards/{id}`) |
+| `receivedCardId` | 그 사람에게서 받은 기록 id. 있으면 받은 명함(`GET /v1/received-cards/{id}`)으로 간다 |
+
+* 목록에 나 보이기를 켰고 지금 확정된 참가자인 사람만, 켠 순이다. 나는 빠진다. 탈퇴한 사람은 빠진다. 쪽은 없다.
+* 나도 켜야 본다(409 `CONTACT_SHARE_OFF`). 호스트(운영자, 그 활동의 `participant.view`)는 켜지 않아도 본다(계약 "공개 대상은 같은 활동의 확정된 게스트와 호스트"). 그 밖의 사람은 409 `CONTACT_SHARE_OFF`다.
+
+## 목록에서 명함 건네기
+
+`POST /v1/activities/{id}/card-gifts` `{"handle": "user_4", "cardId": "…"}`
+
+* 나와 상대가 모두 목록에 보여야 한다. 상대가 목록에 없거나(끔, 참가자 아님, 없는 핸들, 나 자신) 404 `CONTACT_NOT_IN_LIST`, 내가 켜지 않았으면 409 `CONTACT_SHARE_OFF`.
+* `cardId`를 빼면 먼저 골라 둘 명함이다(이 활동에서 마지막으로 건넨 명함 → 마지막으로 건넨 명함 → 기본 명함, [명함 건네기 API](card-exchange.md) "먼저 골라 둘 명함").
+* 건넨 적이 없거나 거뒀던 상대면 건넨다: `source` `PARTICIPANT_LIST`, 활동은 이 활동이다. 처음 건넬 때 받은 사람의 만난 시각은 지금, 만난 활동은 이 활동이다(뒤의 교환이 덮지 않는 것은 QR과 같다). 받은 사람에게 알림 `CARD_EXCHANGED`(`data.kind: GIVEN`, "○○님이 명함을 줬어요")을 남긴다.
+* 이미 건넨 상태면 `cardId`가 있을 때만 그 명함으로 바꾸고(알림 없음) 없으면 그대로다.
+* 횟수 제한은 나도 명함 주기와 같은 창이다(429 `CARD_EXCHANGE_RATE_LIMITED`). 없는 명함 404 `CARD_NOT_FOUND`, 남의 명함 403.
+* 받은 사람은 지금처럼 받은 명함의 페이지에서 "나도 명함 주기"(`PUT /v1/received-cards/{id}/given-card`)로 돌려줄 수 있다. 그 기록의 `source`는 지금 규칙대로 `QR`이다.
+
+## 저장(V65)
+
+* `activity_contact_share_settings`: 활동마다 `enabled`(행이 없으면 꺼짐), 바꾼 사람 · 시각. 활동을 지우면 함께.
+* `activity_contact_shares`: `(user_id, activity_id)` 켠 사람. 참가 기록(`activity_participations`)을 외래 키로 가리켜 참가 기록을 지우면 함께 지워진다.
+* 건넨 기록은 `card_grants` 그대로다(`source`의 check에 `PARTICIPANT_LIST`가 V52부터 있다).
+
+## 계약과 다르게 정한 것 · 빈 곳
+
+* 계약 원칙 2 "연락처 카드에서 이 활동에 보여 줄 항목을 고릅니다": 켜는 것만으로 명함이 모두에게 나가지 않고, 목록에서 상대마다 명함을 골라 건넨다(QR과 같은 "내 명함은 내가 고를 때만 나갑니다"). 목록 자체에는 늘 보이는 것만 나온다.
+* 호스트는 목록을 보기만 한다. 호스트에게는 참가 기록이 없어 목록에 보이거나 목록에서 건넬 수 없다(호스트도 참가자처럼 명함을 건네려면 QR을 쓴다).
+* 프로그램은 프로그램 전체가 한 단위다(일정마다 따로 켜지 않는다). 계약 그대로다.
+* 기기 연락처 앱에 저장은 출시 뒤다.
