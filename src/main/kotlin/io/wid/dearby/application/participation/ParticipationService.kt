@@ -132,6 +132,11 @@ class ParticipationService(
         )
     }
 
+    // 그 활동에 대한 그 사용자의 기록과 지금 시각으로 계산한 상태. 담지 않았으면 null(시간표가 내 구분과 확정 여부를 읽는다)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun find(userId: UserId, activityId: ActivityId): ParticipationView? =
+        participationRepository.find(userId, activityId)?.let { views(listOf(it)).single() }
+
     // 그 사용자의 참가 기록 전부(지원함 · 찜 · 캘린더에만)와 지금 시각으로 계산한 상태. 캘린더 구독 주소(docs/api/calendar-feed.md)가 쓴다.
     // 순서는 정하지 않는다
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
