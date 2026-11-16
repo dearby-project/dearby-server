@@ -11,6 +11,7 @@ import io.wid.dearby.domain.card.CardGrant
 import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.GrantSource
+import io.wid.dearby.domain.card.GuestSessionId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
@@ -48,8 +49,29 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
             .orderBy(CARD_GRANTS.MET_AT.desc(), CARD_GRANTS.ID)
             .fetch(::toCardGrant)
 
+    override fun findByGuest(giverId: UserId, guestSessionId: GuestSessionId): CardGrant? =
+        dslContext.selectFrom(CARD_GRANTS).where(guest(giverId, guestSessionId)).fetchOne()?.let(::toCardGrant)
+
+    override fun findByGuestForUpdate(giverId: UserId, guestSessionId: GuestSessionId): CardGrant? =
+        dslContext.selectFrom(CARD_GRANTS).where(guest(giverId, guestSessionId)).forUpdate().fetchOne()
+            ?.let(::toCardGrant)
+
+    override fun findAllReceivedByGuest(guestSessionId: GuestSessionId): List<CardGrant> =
+        dslContext.selectFrom(CARD_GRANTS)
+            .where(CARD_GRANTS.GUEST_SESSION_ID.eq(guestSessionId), live(CARD_GRANTS.GIVER_ID))
+            .orderBy(CARD_GRANTS.MET_AT.desc(), CARD_GRANTS.ID)
+            .fetch(::toCardGrant)
+
+    override fun findAllByGuestForUpdate(guestSessionId: GuestSessionId): List<CardGrant> =
+        dslContext.selectFrom(CARD_GRANTS)
+            .where(CARD_GRANTS.GUEST_SESSION_ID.eq(guestSessionId))
+            .orderBy(CARD_GRANTS.ID)
+            .forUpdate()
+            .fetch(::toCardGrant)
+
+    // 게스트에게 건넨 기록은 받은 사람의 프로필이 없으므로 늘 든다
     override fun findAllGiven(giverId: UserId): List<CardGrant> = dslContext.selectFrom(CARD_GRANTS)
-        .where(CARD_GRANTS.GIVER_ID.eq(giverId), live(CARD_GRANTS.RECEIVER_ID))
+        .where(CARD_GRANTS.GIVER_ID.eq(giverId), CARD_GRANTS.RECEIVER_ID.isNull.or(live(CARD_GRANTS.RECEIVER_ID)))
         .orderBy(CARD_GRANTS.GIVEN_AT.desc(), CARD_GRANTS.ID)
         .fetch(::toCardGrant)
 
@@ -57,7 +79,6 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
         dslContext.insertInto(CARD_GRANTS)
             .set(CARD_GRANTS.ID, cardGrant.id)
             .set(CARD_GRANTS.GIVER_ID, cardGrant.giverId)
-            .set(CARD_GRANTS.RECEIVER_ID, cardGrant.receiverId)
             .set(values(cardGrant))
             .set(CARD_GRANTS.CREATED_AT, at)
             .set(CARD_GRANTS.UPDATED_AT, at)
@@ -103,6 +124,9 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
             .execute()
     }
 
+    private fun guest(giverId: UserId, guestSessionId: GuestSessionId) =
+        CARD_GRANTS.GIVER_ID.eq(giverId).and(CARD_GRANTS.GUEST_SESSION_ID.eq(guestSessionId))
+
     private fun pair(giverId: UserId, receiverId: UserId) =
         CARD_GRANTS.GIVER_ID.eq(giverId).and(CARD_GRANTS.RECEIVER_ID.eq(receiverId))
 
@@ -111,8 +135,10 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
         DSL.selectOne().from(PROFILES).where(PROFILES.USER_ID.eq(userId), PROFILES.DELETED_AT.isNull),
     ).and(DSL.notExists(DSL.selectOne().from(USERS).where(USERS.ID.eq(userId), USERS.DELETED_AT.isNotNull)))
 
-    // 만들기 · 고치기가 함께 쓰는 값(id · 두 사람 · 시각 밖의 칸)
+    // 만들기 · 고치기가 함께 쓰는 값(id · 건넨 사람 · 시각 밖의 칸). 받은 쪽은 이관할 때 게스트 세션에서 회원으로 바뀐다
     private fun values(cardGrant: CardGrant): Map<Field<*>, Any?> = mapOf(
+        CARD_GRANTS.RECEIVER_ID to cardGrant.receiverId,
+        CARD_GRANTS.GUEST_SESSION_ID to cardGrant.guestSessionId,
         CARD_GRANTS.CARD_ID to cardGrant.cardId,
         CARD_GRANTS.SOURCE to cardGrant.source.name,
         CARD_GRANTS.ACTIVITY_ID to cardGrant.activityId,
@@ -125,7 +151,7 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
     private fun toCardGrant(record: CardGrantsRecord) = CardGrant(
         id = record.id!!,
         giverId = record.giverId!!,
-        receiverId = record.receiverId!!,
+        receiverId = record.receiverId,
         cardId = record.cardId,
         source = GrantSource.valueOf(record.source!!),
         activityId = record.activityId,
@@ -133,5 +159,6 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
         metAt = record.metAt!!,
         memo = record.memo,
         givenAt = record.givenAt!!,
+        guestSessionId = record.guestSessionId,
     )
 }

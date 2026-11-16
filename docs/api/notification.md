@@ -92,7 +92,7 @@
 | `EVENT_REMINDER` | 행사 D-n(㉗-g, ㉘-f) | #111 | 없음 | 없음 | 없음(늘) | 없음 |
 | `CARD_EXCHANGE_REQUEST` | 받은 명함 교환 요청(㉘-f) | 명함 교환 이슈 | 수락(돌려줄 명함 고르기 시트, ㉘-f2) | 없음(시트가 필요) | 없음(늘) | 요청 id 등은 그 이슈가 정한다 |
 | `RECRUITMENT_OPENED` | "열리면 알림"을 건 활동의 모집이 시작됨([발견 API](discover.md) "열리면 알림") | 발견(V55) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | 없음 |
-| `CARD_EXCHANGED` | 명함을 주고받음([명함 건네기 API](card-exchange.md) "알림"). `data.kind`로 둘을 가른다: `RECEIVED`는 누가 내 QR을 찍어 내 명함을 받음(QR을 띄운 사람에게), `GIVEN`은 상대가 "나도 명함 주기"로 명함을 줌(받는 사람에게) | 명함 건네기(V53) | 없음(누르면 받은 명함, 없으면 상대 프로필) | 없음 | 없음(늘) | `kind`(`RECEIVED` · `GIVEN`) · `givenCardId`(내가 그 사람에게 건넨 명함의 id) · `receivedCardId`(내가 그 사람에게서 받은 명함의 id. `GIVEN`에는 늘, `RECEIVED`에는 전에 받은 것이 있을 때만) · `handle`(상대의 핸들) |
+| `CARD_EXCHANGED` | 명함을 주고받음([명함 건네기 API](card-exchange.md) "알림"). `data.kind`로 둘을 가른다: `RECEIVED`는 누가 내 QR을 찍어 내 명함을 받음(QR을 띄운 사람에게), `GIVEN`은 상대가 "나도 명함 주기"로 명함을 줌(받는 사람에게) | 명함 건네기(V53) | 없음(누르면 받은 명함, 없으면 상대 프로필) | 없음 | 없음(늘) | `kind`(`RECEIVED` · `GIVEN`) · `givenCardId`(내가 그 사람에게 건넨 명함의 id) · `receivedCardId`(내가 그 사람에게서 받은 명함의 id. `GIVEN`에는 늘, `RECEIVED`에는 전에 받은 것이 있을 때만) · `handle`(상대의 핸들) · `guest`(`"true"`: 가입하지 않은 사람이 받았다. 이때 `handle` · `receivedCardId` · `iconUrl`이 없고 글은 "가입하지 않은 사람이 내 명함을 받았어요"다) |
 | `REVIEW_REQUEST` | 후기 요청(둘째 시안 ①-c) | #143 | 없음(누르면 후기 시트) | 없음 | 없음(정할 것 D33) | 그 이슈가 정한다 |
 | `NOTICE` | 개설자의 공지(②-i) | #146 | 없음(누르면 그 공지) | 없음 | 없음(D33) | 공지 id는 그 이슈가 정한다 |
 | `ASSIGNMENT_EVALUATED` | 과제 평가 | #150 | 없음 | 없음 | 없음(D33) | 그 이슈가 정한다 |
