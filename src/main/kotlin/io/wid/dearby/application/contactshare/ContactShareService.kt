@@ -7,6 +7,7 @@ import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.contactshare.required.ContactShareRepository
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.profile.ProfileService
+import io.wid.dearby.application.profile.PublicProfileView
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
@@ -169,18 +170,26 @@ class ContactShareService(
     private fun members(activityId: ActivityId): List<UserId> =
         contactShareRepository.findShown(activityId).filter { participationService.isParticipant(it, activityId) }
 
-    // 목록 한 줄: 늘 보이는 것(핸들 · 닉네임 · 사진)과 나와 그 사람 사이의 건넨 기록. 탈퇴했으면 null
+    // 목록 한 줄: 늘 보이는 것(핸들 · 닉네임 · 사진), 공개 프로필의 직업 · 소개(Profile.publicView, 공개로 켠 것만)와 나와 그 사람
+    // 사이의 건넨 기록(내가 건넨 명함의 이름 포함). 명함으로 건넨 항목은 싣지 않는다(계약 "누가 어떤 명함을 냈는지는 나오지 않습니다").
+    // 탈퇴했으면 null
     private fun entry(viewerId: UserId, memberId: UserId, selfRecorded: Boolean): ContactListEntry? {
         val profile = profileService.findProfile(memberId) ?: return null
-        val given = cardGrantService.between(viewerId, memberId)?.takeIf { !it.revoked }
+        val publicProfile = profile.publicView()
+        val given = cardGrantService.givenTo(viewerId, memberId)
         val received = cardGrantService.between(memberId, viewerId)
         return ContactListEntry(
             handle = profile.handle,
             name = profile.name,
             imageUrl = uploadService.publicUrl(profile.imageKey),
             selfRecorded = selfRecorded,
-            givenCardId = given?.id,
+            givenCardId = given?.grant?.id,
             receivedCardId = received?.id,
+            profile = PublicProfileView(
+                publicProfile,
+                profileService.jobsOf(publicProfile.currentJobs, publicProfile.desiredJobs),
+            ),
+            givenCardName = given?.cardName,
         )
     }
 
@@ -234,7 +243,7 @@ data class MyContactShare(
 )
 
 // 목록 한 줄: 핸들 · 닉네임 · 사진, 본인 기록으로 참가한 활동인지(바깥 신청 활동), 내가 그 사람에게 지금 건넨 기록 id(거뒀으면 null),
-// 그 사람에게서 받은 기록 id(받은 명함 페이지로 간다)
+// 그 사람에게서 받은 기록 id(받은 명함 페이지로 간다), 공개 프로필(직업 · 소개를 그린다), 내가 지금 건넨 명함의 이름(본인만 보는 이름)
 data class ContactListEntry(
     val handle: String,
     val name: String,
@@ -242,4 +251,6 @@ data class ContactListEntry(
     val selfRecorded: Boolean,
     val givenCardId: CardGrantId?,
     val receivedCardId: CardGrantId?,
+    val profile: PublicProfileView,
+    val givenCardName: String?,
 )

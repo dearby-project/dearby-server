@@ -370,10 +370,10 @@ data class CurrentJobResponse(
     }
 }
 
-private fun ProfileJobsView.currentJobResponses(language: Language?) =
+internal fun ProfileJobsView.currentJobResponses(language: Language?) =
     currentJobs.map { CurrentJobResponse.from(it, language) }
 
-private fun ProfileJobsView.desiredJobResponses(language: Language?) =
+internal fun ProfileJobsView.desiredJobResponses(language: Language?) =
     desiredJobs.map { JobCategoryRefResponse.from(it, language) }
 
 // 선택 항목은 비었으면 null, socialLinks는 입력한 것과 연결한 것(github)을 합쳐
