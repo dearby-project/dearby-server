@@ -22,6 +22,9 @@ object CardErrors {
     const val RECEIVED_CARD_NOT_FOUND = "RECEIVED_CARD_NOT_FOUND"
     const val GIVEN_CARD_NOT_FOUND = "GIVEN_CARD_NOT_FOUND"
     const val MET_ACTIVITY_NOT_PARTICIPATED = "MET_ACTIVITY_NOT_PARTICIPATED"
+    const val GUEST_SESSION_NOT_FOUND = "GUEST_SESSION_NOT_FOUND"
+    const val GUEST_SIGN_UP_REQUIRED = "GUEST_SIGN_UP_REQUIRED"
+    const val GUEST_CLAIM_INVALID = "GUEST_CLAIM_INVALID"
 
     fun notFound(cardId: CardId) = NotFoundException("명함을 찾을 수 없습니다", "Card not found: $cardId", CARD_NOT_FOUND)
 
@@ -85,6 +88,18 @@ object CardErrors {
         "Met activity is not participated by user $userId",
         MET_ACTIVITY_NOT_PARTICIPATED,
     )
+
+    // 게스트 세션 값이 없거나 모르는 값이거나 지났다(404). 웹은 쥐고 있던 값을 버린다
+    fun guestSessionNotFound() =
+        NotFoundException("게스트 세션을 찾을 수 없습니다", "Guest session not found", GUEST_SESSION_NOT_FOUND)
+
+    // 게스트가 회원만 하는 일(메모, 만난 곳 바꾸기, 나도 명함 주기)을 하려 했다(403). 웹은 가입으로 안내한다
+    fun guestSignUpRequired() =
+        ForbiddenException("가입한 뒤에 할 수 있습니다", "Guest tried a member-only action", GUEST_SIGN_UP_REQUIRED)
+
+    // 옮길 게스트 세션을 찾지 못했다(400): 모르는 · 지난 세션 값, 모르는 · 이미 쓴 · 지난 · 꺼진 이관 코드를 가르지 않는다
+    fun guestClaimInvalid(logMessage: String) =
+        InvalidInputException("옮길 수 없습니다. 웹에서 다시 시도해 주세요", logMessage, GUEST_CLAIM_INVALID)
 
     // 모르는 종류(400)
     fun unknownItemKind() = InvalidInputException("모르는 명함 항목 종류입니다", "Unknown card item kind", CARD_ITEM_INVALID)

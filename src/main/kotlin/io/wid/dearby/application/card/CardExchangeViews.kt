@@ -21,6 +21,7 @@ data class ExchangeCodeState(
     val status: ExchangeCodeStatus,
     val expiresAt: OffsetDateTime?,
     val redeemedBy: Profile? = null,
+    val redeemedByGuest: Boolean = false, // 가입하지 않은 사람(게스트)이 받았다. 이때 redeemedBy · receivedCardId는 null이다
     val receivedCardId: CardGrantId? = null,
     val givenCardId: CardGrantId? = null,
 )
@@ -51,5 +52,8 @@ data class ReceivedCardView(
 // 내가 상대에게 지금 건넨 명함: 건넨 기록(id로 바꾸고 거둔다)과 그 명함의 이름. 나에게만 나간다
 data class MyGivenCard(val grant: CardGrant, val cardId: CardId, val cardName: String)
 
-// 건넨 기록 하나(건넨 사람이 본다): 받은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다)과 건넬 때의 활동
-data class GivenCardView(val grant: CardGrant, val receiver: Profile, val activity: ActivityView?)
+// 건넨 기록 하나(건넨 사람이 본다): 받은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다. 게스트가 받았으면 null)과 건넬 때의 활동
+data class GivenCardView(val grant: CardGrant, val receiver: Profile?, val activity: ActivityView?)
+
+// 게스트가 코드를 써서 받은 결과: 방금 받은 명함과, 이번에 세션을 새로 만들었으면 그 값(이 응답에만 나간다. 이미 있던 세션이면 null)
+data class GuestRedeemed(val received: ReceivedCardView, val newSession: String?)

@@ -27,14 +27,9 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.util.Base64
-import java.util.HexFormat
 import java.util.UUID
 
 // QR 교환(docs/api/card-exchange.md, 2026-11-16 사용자 결정, dearby-contracts product/02-states-policies.md "QR 교환"):
@@ -68,11 +63,10 @@ class CardExchangeService(
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
-    private val secureRandom = SecureRandom()
-    private val issues = RateWindows(ISSUE_LIMIT, RATE_WINDOW)
-    private val redemptions = RateWindows(REDEEM_LIMIT, RATE_WINDOW)
-    private val failures = RateWindows(FAILURE_LIMIT, RATE_WINDOW)
-    private val givings = RateWindows(GIVE_BACK_LIMIT, RATE_WINDOW)
+    private val issues = RateWindows<UserId>(ISSUE_LIMIT, RATE_WINDOW)
+    private val redemptions = RateWindows<UserId>(REDEEM_LIMIT, RATE_WINDOW)
+    private val failures = RateWindows<UserId>(FAILURE_LIMIT, RATE_WINDOW)
+    private val givings = RateWindows<UserId>(GIVE_BACK_LIMIT, RATE_WINDOW)
 
     /**
      * QR에 넣을 코드를 만든다. cardId가 없으면 먼저 골라 둘 명함(CardService.suggested)을 건넨다. activityId는 QR을 띄운 활동 화면이고
@@ -98,9 +92,9 @@ class CardExchangeService(
             ).card
         val now = now()
         exchangeCodeRepository.revokeUnused(user.id, now)
-        val code = newCode()
+        val code = OneTimeValues.new()
         val exchangeCode = ExchangeCode.issue(UUID.randomUUID(), user.id, card.id, activityId, now)
-        exchangeCodeRepository.create(exchangeCode, hash(code))
+        exchangeCodeRepository.create(exchangeCode, OneTimeValues.hash(code))
         return IssuedExchangeCode(code, exchangeCode.expiresAt)
     }
 
@@ -117,12 +111,17 @@ class CardExchangeService(
         val latest = exchangeCodeRepository.findLatest(userId)
         val status = latest?.status(now()) ?: ExchangeCodeStatus.NONE
         val usedBy = latest?.usedBy?.takeIf { status == ExchangeCodeStatus.USED }
+        val usedByGuest = latest?.usedByGuest?.takeIf { status == ExchangeCodeStatus.USED }
         return ExchangeCodeState(
             status = status,
             expiresAt = latest?.expiresAt.takeIf { status != ExchangeCodeStatus.NONE },
             redeemedBy = usedBy?.let(profileService::findProfile),
+            redeemedByGuest = usedByGuest != null,
             receivedCardId = usedBy?.let { cardGrantRepository.findByPair(it, userId) }?.id,
-            givenCardId = usedBy?.let { cardGrantRepository.findByPair(userId, it) }?.id,
+            givenCardId = (
+                usedBy?.let { cardGrantRepository.findByPair(userId, it) }
+                    ?: usedByGuest?.let { cardGrantRepository.findByGuest(userId, it) }
+                )?.id,
         )
     }
 
@@ -178,7 +177,8 @@ class CardExchangeService(
     private fun receive(user: User, code: String): Handed {
         val redeemer = profileService.profileOf(user.id)
         val now = now()
-        val exchangeCode = code.takeIf { it.length in 1..CODE_MAX }?.let { exchangeCodeRepository.findByHash(hash(it)) }
+        val exchangeCode = OneTimeValues.plausible(code)
+            ?.let { exchangeCodeRepository.findByHash(OneTimeValues.hash(it)) }
             ?.takeIf { it.usable(now) }
             ?: throw failed(user.id, "unknown or unusable")
         if (exchangeCode.userId == user.id) throw CardErrors.exchangeWithSelf(user.id)
@@ -316,21 +316,12 @@ class CardExchangeService(
         retryAfter,
     )
 
-    private fun newCode(): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(CODE_BYTES).also(secureRandom::nextBytes))
-
-    private fun hash(code: String): String =
-        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(StandardCharsets.UTF_8)))
-
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
     // 건넨 결과: 응답으로 줄 받은 명함과, 커밋 뒤 notifiedId에게 남길 알림(없으면 null)
     private class Handed(val received: ReceivedCardView, val notifiedId: UserId, val notification: NotificationDraft?)
 
     private companion object {
-        const val CODE_BYTES = 32 // 256비트. base64url로 43자
-        const val CODE_MAX = 200 // 이보다 긴 값은 해시하지 않고 틀린 코드로 본다
-
         // 횟수 제한(기본값, 확인 필요): 사용자마다 10분 고정 창. 만들기는 화면이 60초마다 새로 받고 찍힐 때마다 또 받으므로 넉넉히 둔다
         val RATE_WINDOW: Duration = Duration.ofMinutes(10)
         const val ISSUE_LIMIT = 60

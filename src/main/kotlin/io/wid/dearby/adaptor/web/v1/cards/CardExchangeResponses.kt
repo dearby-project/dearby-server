@@ -32,11 +32,13 @@ data class ExchangeCodeResponse(val code: String, val expiresAt: OffsetDateTime)
 // 내 가장 최근 코드의 상태. NONE이면 expiresAt은 null. USED면 redeemedBy(찍은 사람의 핸들 · 닉네임 · 사진, 탈퇴했으면 null)와
 // 그 사람과의 건넨 기록 id 둘이 온다: givenCardId(그 사람이 받아 간 내 명함, DELETE /v1/given-cards/{id}로 그 자리에서 거둘 수 있다)와
 // receivedCardId(그 사람이 "나도 명함 주기"로 건넨 명함, GET /v1/received-cards/{id}. 아직 주지 않았으면 null).
-// 그 밖의 상태에서는 셋 다 null이다. 상대의 명함 id · 이름은 없다
+// 그 밖의 상태에서는 셋 다 null이다. 상대의 명함 id · 이름은 없다.
+// redeemedByGuest가 true면 가입하지 않은 사람(게스트)이 받은 것이다: redeemedBy · receivedCardId는 null이고 givenCardId로 거둔다
 data class ExchangeCodeStateResponse(
     val status: ExchangeCodeStatus,
     val expiresAt: OffsetDateTime?,
     val redeemedBy: CardReceiverResponse?,
+    val redeemedByGuest: Boolean,
     val receivedCardId: UUID?,
     val givenCardId: UUID?,
 ) {
@@ -47,6 +49,7 @@ data class ExchangeCodeStateResponse(
             redeemedBy = state.redeemedBy?.let {
                 CardReceiverResponse(it.handle, it.name, uploadService.publicUrl(it.imageKey))
             },
+            redeemedByGuest = state.redeemedByGuest,
             receivedCardId = state.receivedCardId,
             givenCardId = state.givenCardId,
         )
@@ -166,12 +169,13 @@ data class ReceivedCardListResponse(val items: List<ReceivedCardSummaryResponse>
 // 건넨 기록 · 코드 상태에서 상대를 알아보는 칸(늘 보이는 것: 핸들 · 닉네임 · 사진)
 data class CardReceiverResponse(val handle: String, val name: String, val imageUrl: String?)
 
-// 내가 건넨 명함 하나. id는 건넨 기록의 id, cardId는 지금 건넨 내 명함(거뒀으면 null), metAt은 처음 건넨(만난) 시각,
+// 내가 건넨 명함 하나. receiver는 받은 사람이고 가입하지 않은 사람(게스트)이 받았으면 null이다(guest가 true). id는 건넨 기록의 id, cardId는 지금 건넨 내 명함(거뒀으면 null), metAt은 처음 건넨(만난) 시각,
 // givenAt은 마지막으로 건넨(교환한) 시각, activity는 마지막으로 건넬 때 QR을 띄운 활동이다.
 // 받은 사람의 메모와 받은 사람이 고친 만난 활동은 싣지 않는다
 data class GivenCardResponse(
     val id: UUID,
-    val receiver: CardReceiverResponse,
+    val receiver: CardReceiverResponse?,
+    val guest: Boolean,
     val cardId: UUID?,
     val metAt: OffsetDateTime,
     val source: GrantSource,
@@ -181,11 +185,10 @@ data class GivenCardResponse(
     companion object {
         fun from(view: GivenCardView, uploadService: UploadService) = GivenCardResponse(
             id = view.grant.id,
-            receiver = CardReceiverResponse(
-                view.receiver.handle,
-                view.receiver.name,
-                uploadService.publicUrl(view.receiver.imageKey),
-            ),
+            receiver = view.receiver?.let {
+                CardReceiverResponse(it.handle, it.name, uploadService.publicUrl(it.imageKey))
+            },
+            guest = view.receiver == null,
             cardId = view.grant.cardId,
             metAt = view.grant.metAt,
             source = view.grant.source,
@@ -196,3 +199,41 @@ data class GivenCardResponse(
 }
 
 data class GivenCardListResponse(val items: List<GivenCardResponse>)
+
+// 게스트가 받은 명함 하나: 회원의 받은 명함에서 회원만 갖는 칸(memo · givenCard)을 뺀 것이다
+data class GuestReceivedCardResponse(
+    val id: UUID,
+    val metAt: OffsetDateTime,
+    val source: GrantSource,
+    val activity: ActivitySummaryResponse?,
+    val profile: CardProfileResponse,
+) {
+    companion object {
+        fun from(view: ReceivedCardView, uploadService: UploadService, language: Language?) =
+            with(ReceivedCardResponse.from(view, uploadService, language)) {
+                GuestReceivedCardResponse(id, metAt, source, activity, profile)
+            }
+    }
+}
+
+// 게스트의 받은 명함 목록의 한 줄
+data class GuestReceivedCardSummaryResponse(
+    val id: UUID,
+    val metAt: OffsetDateTime,
+    val source: GrantSource,
+    val activity: ActivitySummaryResponse?,
+    val profile: ReceivedProfileSummaryResponse,
+) {
+    companion object {
+        fun from(view: ReceivedCardView, uploadService: UploadService, language: Language?) =
+            with(ReceivedCardSummaryResponse.from(view, uploadService, language)) {
+                GuestReceivedCardSummaryResponse(id, metAt, source, activity, profile)
+            }
+    }
+}
+
+data class GuestReceivedCardListResponse(val items: List<GuestReceivedCardSummaryResponse>)
+
+// 게스트가 코드를 쓴 응답. session은 이번에 새로 만든 게스트 세션 값이다(이 응답에만 나온다. 웹이 보관해 X-Guest-Session으로 보낸다).
+// 이미 있던 세션으로 받았으면 null이다
+data class GuestRedeemedResponse(val session: String?, val receivedCard: GuestReceivedCardResponse)
