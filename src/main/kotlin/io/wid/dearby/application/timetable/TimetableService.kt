@@ -11,8 +11,11 @@ import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.Holiday
 import io.wid.dearby.domain.activity.Occurrence
+import io.wid.dearby.domain.activity.OccurrenceChange
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
@@ -160,16 +163,22 @@ class TimetableService(
         val picked = timetableRepository.findPicks(user.id, listOf(activityId))
         val byOwner = timetable.items.groupBy { it.scheduleId }
         val mine = state.resolved.tracks.map { it.id }
-        fun block(schedule: Schedule?) = MyBlock(
-            activity = activity,
-            scheduleId = schedule?.id,
-            title = schedule?.title,
-            from = if (schedule == null) state.resolved.period.from else schedule.from,
-            to = if (schedule == null) state.resolved.period.to else schedule.to,
-            place = schedule?.place ?: state.resolved.place,
-            onlineUrl = schedule?.onlineUrl,
-            entries = MySchedule.of(activity.activity, byOwner.getValue(schedule?.id), mine, picked),
-        )
+        val holidays = holidaysOf(activity.activity)
+        fun block(schedule: Schedule?): MyBlock {
+            val from = if (schedule == null) state.resolved.period.from else schedule.from
+            return MyBlock(
+                activity = activity,
+                scheduleId = schedule?.id,
+                title = schedule?.title,
+                from = from,
+                to = if (schedule == null) state.resolved.period.to else schedule.to,
+                place = schedule?.place ?: state.resolved.place,
+                onlineUrl = schedule?.onlineUrl,
+                entries = MySchedule.of(activity.activity, byOwner.getValue(schedule?.id), mine, picked),
+                makeup = schedule?.exceptions?.makeup == true,
+                holiday = from?.let { moment -> holidays.firstOrNull { it.contains(moment.date) } },
+            )
+        }
         val blocks = listOfNotNull(byOwner[null]?.let { block(null) }) +
             state.resolved.schedules.filter { it.id in byOwner }.map(::block)
         return MyActivityTimetable(activity, blocks, picked.size)
@@ -195,23 +204,32 @@ class TimetableService(
             val resolved = view.state.resolved
             val byOwner = timetables.getValue(activity.id).items.groupBy { it.scheduleId }
             val mine = resolved.tracks.map { it.id }
-            fun block(schedule: Schedule?, occurrence: Occurrence) = MyBlock(
-                activity = view.activity,
-                scheduleId = schedule?.id,
-                title = schedule?.title,
-                from = occurrence.from,
-                to = occurrence.to,
-                place = schedule?.place ?: resolved.place,
-                onlineUrl = schedule?.onlineUrl,
-                entries = MySchedule.of(activity, byOwner[schedule?.id].orEmpty(), mine, picked),
-            )
+            val holidays = holidaysOf(activity)
+            fun block(schedule: Schedule?, occurrence: Occurrence, cancelled: Boolean = false): MyBlock {
+                val change = occurrence.change
+                return MyBlock(
+                    activity = view.activity,
+                    scheduleId = schedule?.id,
+                    title = change?.title ?: schedule?.title,
+                    from = occurrence.from,
+                    to = occurrence.to,
+                    place = change?.place ?: schedule?.place ?: resolved.place,
+                    onlineUrl = change?.onlineUrl ?: schedule?.onlineUrl,
+                    entries = MySchedule.of(activity, byOwner[schedule?.id].orEmpty(), mine, picked),
+                    changed = change?.let(::changedFields).orEmpty(),
+                    cancelled = cancelled,
+                    makeup = schedule?.exceptions?.makeup == true,
+                    holiday = holidays.firstOrNull { it.contains(occurrence.from.date) },
+                )
+            }
             val schedules = resolved.schedules.filter { it.phase == SchedulePhase.ACTIVITY && it.from != null }
             if (schedules.isEmpty()) {
                 // 일정이 없는 활동(이벤트)은 활동 기간이 전체 시간이다
                 listOfNotNull(resolved.period.from?.let { block(null, Occurrence(it, resolved.period.to)) })
             } else {
                 schedules.flatMap { schedule ->
-                    schedule.occurrences(from).takeWhile { it.from.date <= to }.map { block(schedule, it) }.toList()
+                    schedule.occurrencesWithCancelled(from).takeWhile { (it, _) -> it.from.date <= to }
+                        .map { (occurrence, cancelled) -> block(schedule, occurrence, cancelled) }.toList()
                 }
             }
         }.filter { block ->
@@ -242,7 +260,8 @@ class TimetableService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun today(user: User): List<TodayCard> {
         val now = LocalDateTime.now(SEOUL).truncatedTo(ChronoUnit.MINUTES)
-        return days(user, now.toLocalDate(), now.toLocalDate()).map { block ->
+        // 취소한 회차는 오늘 카드에 두지 않는다(진행되지 않는다. 내 시간표에는 "취소됨"으로 남는다)
+        return days(user, now.toLocalDate(), now.toLocalDate()).filter { !it.cancelled }.map { block ->
             val (start, end) = block.span()!!
             val anchor = block.from!!.date
             val state = when {
@@ -257,6 +276,20 @@ class TimetableService(
             TodayCard(block, state, current, next)
         }.sortedBy { it.state.order }
     }
+
+    // 활동의 쉬는 날(저장소가 모든 일정에 같은 목록을 붙인다, ScheduleExceptions). 일정이 하나도 없으면 빈 목록이다
+    private fun holidaysOf(activity: Activity): List<Holiday> = activity.scheduleGroups.firstNotNullOfOrNull { group ->
+        group.schedules.firstOrNull()
+    }?.exceptions?.holidays.orEmpty()
+
+    // 회차 하나만 바꾼 칸의 이름(응답의 칸 이름)
+    private fun changedFields(change: OccurrenceChange): List<String> = listOfNotNull(
+        "title".takeIf { change.title != null },
+        "from".takeIf { change.fromTime != null },
+        "to".takeIf { change.toTime != null },
+        "place".takeIf { change.place != null },
+        "onlineUrl".takeIf { change.onlineUrl != null },
+    )
 
     // 그 활동의 확정된 참가자인 그 사람이 속한 구분 항목
     private fun participantTracks(user: User, activityId: ActivityId): List<TrackId> =

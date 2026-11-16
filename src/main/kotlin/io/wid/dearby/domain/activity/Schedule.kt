@@ -68,6 +68,12 @@ data class Schedule(
             .filter { exceptions.changes[it]?.cancelled != true }
             .map(::occurrenceOn)
 
+    // occurrences와 같되 취소한 회차도 넣는다(두 번째 값이 true). 내 시간표가 취소한 회차를 지우지 않고 "취소됨"으로 보이는 데 쓴다
+    // (계약 02 "취소된 일정과 항목은 지우지 않고 취소됐다고 표시합니다"). 취소한 회차의 시각은 일정 그대로다
+    fun occurrencesWithCancelled(notBefore: LocalDate): Sequence<Pair<Occurrence, Boolean>> =
+        startDates(notBefore.minusDays(days())).filter { !it.plusDays(days()).isBefore(notBefore) }
+            .map { occurrenceOn(it) to (repeat != null && exceptions.changes[it]?.cancelled == true) }
+
     // 반복 일정의 회차가 시작하는 날인지(쉬는 날은 회차가 아니다, 취소한 회차는 회차다)
     fun startsOn(date: LocalDate): Boolean =
         repeat != null && startDates(date).dropWhile { it.isBefore(date) }.firstOrNull() == date

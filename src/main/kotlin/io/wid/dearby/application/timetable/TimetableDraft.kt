@@ -1,6 +1,7 @@
 package io.wid.dearby.application.timetable
 
 import io.wid.dearby.application.activity.ActivityView
+import io.wid.dearby.domain.activity.Holiday
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.ScheduleId
@@ -65,6 +66,10 @@ data class MyBlock(
     val place: Place?,
     val onlineUrl: String?,
     val entries: List<MyEntry>,
+    val changed: List<String> = emptyList(), // 이 회차만 바꾼 칸(title · from · to · place · onlineUrl). 바꾼 값은 위 칸에 이미 들어 있다
+    val cancelled: Boolean = false, // 취소한 회차(지우지 않고 보인다)
+    val makeup: Boolean = false, // 보강으로 표시한 일정
+    val holiday: Holiday? = null, // 시작한 날이 쉬는 날이면 그 쉬는 날(반복이 아닌 일정 · 활동 기간만 쉬는 날에 놓일 수 있다)
 ) {
     // 시작과 끝의 순간(시각을 모르면 그날 00:00부터 끝 날짜의 23:59까지, 끝이 없으면 시작한 날의 끝까지). 날짜를 모르면 null
     fun span(): Pair<LocalDateTime, LocalDateTime>? {
