@@ -21,6 +21,8 @@ import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.participation.Application
 import io.wid.dearby.domain.participation.ApprovalStatus
+import io.wid.dearby.domain.participation.Completion
+import io.wid.dearby.domain.participation.CompletionSource
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ResultNotice
 import io.wid.dearby.domain.participation.SaveType
@@ -254,6 +256,13 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 results,
             )
         },
+        completion = completedAt?.let {
+            Completion(
+                it.withOffsetSameInstant(ZoneOffset.UTC),
+                CompletionSource.valueOf(completionSource!!),
+                completedBy,
+            )
+        },
     )
 
     private fun ActivityStageResultsRecord.toResult() = StageResult(
@@ -329,12 +338,16 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
         .where(ACTIVITY_STAGE_RESULTS.ACTIVITY_ID.eq(activityId), ACTIVITY_STAGE_RESULTS.STAGE_KEY.ne(activityId))
         .fetchSet { it.value1()!! }
 
+    // 신청 칸(#117)과 수료 칸(V61). 읽은 기록의 값을 그대로 다시 쓴다
     private fun applicationValues(participation: Participation): Map<Field<*>, Any?> = with(participation.application) {
         mapOf(
             ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS to this?.status?.name,
             ACTIVITY_PARTICIPATIONS.APPLIED_AT to this?.appliedAt,
             ACTIVITY_PARTICIPATIONS.DECIDED_BY to this?.decidedBy,
             ACTIVITY_PARTICIPATIONS.DECIDED_AT to this?.decidedAt,
+            ACTIVITY_PARTICIPATIONS.COMPLETED_AT to participation.completion?.completedAt,
+            ACTIVITY_PARTICIPATIONS.COMPLETION_SOURCE to participation.completion?.source?.name,
+            ACTIVITY_PARTICIPATIONS.COMPLETED_BY to participation.completion?.completedBy,
         )
     }
 

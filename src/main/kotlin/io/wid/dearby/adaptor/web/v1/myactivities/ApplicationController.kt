@@ -18,6 +18,7 @@ import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Size
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -65,6 +66,27 @@ class ApplicationController(
     fun participant(@PathVariable activityId: UUID, @PathVariable userId: UUID, user: User) =
         ApplicantDetailResponse.from(participationService.applicant(user, activityId, userId))
 
+    // 수료 표시 · 지우기(docs/api/participation.md "수료"). 운영자나 participant.decide. 200과 그 신청자
+    @PutMapping("/participants/{userId}/completion")
+    fun complete(@PathVariable activityId: UUID, @PathVariable userId: UUID, user: User) =
+        ApplicantResponse.from(participationService.setCompleted(user, activityId, listOf(userId), true).single())
+
+    @DeleteMapping("/participants/{userId}/completion")
+    fun uncomplete(@PathVariable activityId: UUID, @PathVariable userId: UUID, user: User) =
+        ApplicantResponse.from(participationService.setCompleted(user, activityId, listOf(userId), false).single())
+
+    // 한꺼번에 수료 표시. userIds를 빼거나 비우면 확정된 참가자 전원. 200과 바꾼 신청자들
+    @PostMapping("/completions")
+    fun completeAll(
+        @PathVariable activityId: UUID,
+        @Valid @RequestBody(required = false) request: CompletionsRequest?,
+        user: User,
+    ): ApplicantListResponse {
+        val items = participationService.setCompleted(user, activityId, request?.userIds.orEmpty(), true)
+            .map(ApplicantResponse::from)
+        return ApplicantListResponse(items, items.size)
+    }
+
     // 승인(APPROVED) · 거절(REJECTED). 200과 그 신청자
     @PutMapping("/participants/{userId}/approval")
     fun decide(
@@ -111,6 +133,8 @@ data class AnswerRequest(
 
 data class ApprovalRequest(val status: ApprovalStatus)
 
+data class CompletionsRequest(@field:Size(max = 10000) val userIds: List<UUID> = emptyList())
+
 // 신청자: 기본 프로필(프로필이 없으면 handle · name · imageUrl이 null)과 신청 상태 · 시각, 지금 구분 항목(trackIds),
 // 선발 자리(selection, docs/api/participation.md "선발 결과 발표")
 data class ApplicantResponse(
@@ -123,6 +147,7 @@ data class ApplicantResponse(
     val decidedAt: OffsetDateTime?,
     val trackIds: List<UUID>,
     val selection: ApplicantSelectionResponse?,
+    val completedAt: OffsetDateTime?, // 호스트가 수료로 표시한 시각(docs/api/participation.md "수료"). 없으면 null
 ) {
     companion object {
         fun from(view: ApplicantView) = with(view.applicant) {
@@ -136,6 +161,7 @@ data class ApplicantResponse(
                 application.decidedAt,
                 view.trackIds,
                 view.position?.let(ApplicantSelectionResponse::from),
+                view.completion?.completedAt,
             )
         }
     }

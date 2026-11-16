@@ -26,13 +26,18 @@ data class Participation(
     val records: List<StageRecord>,
     val savedAt: OffsetDateTime, // 처음 담은 시각
     val application: Application? = null, // 앱 참여 활동에 한 신청(#117). null이면 본인 기록이다
+    val completion: Completion? = null, // 수료 표시(Completion.kt). 지원함일 때만
 ) {
 
     // 담은 방식과 고른 구분을 통째로 바꾼다(지원함 ↔ 찜 ↔ 캘린더에만, 구분 바꾸기). 단계 기록은 그대로 둔다:
     // 지원함이 아닌 동안과 해석 결과에서 빠진 일정의 기록은 숨겨질 뿐이다
     @Throws(InvalidInputException::class)
-    fun save(activity: Activity, saveType: SaveType, trackIds: Collection<TrackId>): Participation =
-        copy(saveType = saveType, trackIds = chosen(activity, trackIds, this.trackIds))
+    fun save(activity: Activity, saveType: SaveType, trackIds: Collection<TrackId>): Participation = copy(
+        saveType = saveType,
+        trackIds = chosen(activity, trackIds, this.trackIds),
+        // 수료는 확정된(지원함) 기록에 붙는 표시다: 지원함이 아니게 되면 지운다
+        completion = completion.takeIf { saveType == SaveType.APPLIED },
+    )
 
     /**
      * 선발 단계의 결과를 남기거나 바꾼다(그 일정의 상태 선택지 하나).
@@ -93,7 +98,11 @@ data class Participation(
         require(status != ApprovalStatus.PENDING) { "대기로는 되돌리지 않는다" }
         if (status == current.status) return this
         if (status == ApprovalStatus.APPROVED) requireSeat(activity, approved)
-        return copy(application = current.copy(status = status, decidedBy = by, decidedAt = at))
+        // 거절(내보내기)되면 수료 표시도 지운다(확정된 신청에 붙는 표시다)
+        return copy(
+            application = current.copy(status = status, decidedBy = by, decidedAt = at),
+            completion = completion.takeIf { status == ApprovalStatus.APPROVED },
+        )
     }
 
     /**

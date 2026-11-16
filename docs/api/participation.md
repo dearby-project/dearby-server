@@ -465,6 +465,32 @@
 * 단계의 안내 글은 서버에 없어 알림에 싣지 않는다(다음 단계 이름만). 활동 본문의 `selectionStages`에 칸을 더하면 그 칸을 모르는 관리 화면의 고치기가 지우므로 따로 정해야 한다.
 * 선발 과정 중의 안내 보내기, 호스트 메모, 모집 마감 뒤 트랙 옮기기 막기는 아직 없다.
 
+## 수료
+
+2026-11-17(dearby-contracts 02 "수료", 01 `completedAt`, 02 "외부에서 수집한 활동"의 본인 기록 "수료함"). 프로그램을 끝까지 마쳤다는 표시다. 신청 상태가 아니라 확정된 지원함 기록에 붙고, 이벤트(프로그램 종류가 `ProgramMode.EVENT`)에는 없다. 규칙은 `domain/participation/Completion.kt`.
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 호스트가 표시 | `PUT /v1/activities/{id}/participants/{userId}/completion` → 200 신청자 | 운영자 또는 `participant.decide` |
+| 호스트가 지우기 | `DELETE /v1/activities/{id}/participants/{userId}/completion` → 200 신청자 | 같다 |
+| 한꺼번에 표시 | `POST /v1/activities/{id}/completions` `{"userIds": [...]}`(빼거나 비우면 확정된 참가자 전원) → 200 `{items: [신청자], totalCount}`(바꾼 사람) | 같다 |
+| 본인 기록 남기기 · 지우기 | `PUT · DELETE /v1/my-activities/{activityId}/completion` → 200 내 활동 | 로그인(본인) |
+
+* 호스트 표시(앱 참여 활동): 확정(`APPROVED`)된 사람만(409 `NOT_CONFIRMED`), 그 사람의 활동 기간(해석된 `period.from`)이 시작한 뒤만(409 `PROGRAM_NOT_STARTED`, 시작을 모르면 막지 않는다). 바깥 신청 활동에는 신청이 없어 404 `APPLICATION_NOT_FOUND`다. 이미 수료면 그대로다(시각을 바꾸지 않는다).
+* 본인 기록(바깥 신청 활동, `EXTERNAL`): 지원함이고 참가자(위 "참가자")일 때만(409 `NOT_PARTICIPANT`). 앱 참여 활동에는 409 `APP_JOIN_ACTIVITY`(수료는 호스트가 표시한다, 지우기도 같다). 담지 않았으면 404 `MY_ACTIVITY_NOT_FOUND`.
+* 이벤트는 둘 다 409 `NOT_PROGRAM`.
+* 거절(내보내기)되거나 지원함이 아니게(찜 · 캘린더에만) 바꾸면 수료 표시가 지워진다. 과제 제출과는 이어지지 않는다(호스트가 제출 현황을 보고 표시한다).
+* 수료는 알림을 보내지 않는다(계약에 없다).
+
+응답에 더한 칸:
+
+| 곳 | 칸 |
+| --- | --- |
+| 내 활동(`GET /v1/my-activities` · 한 건 · 담기 응답)과 프로필의 활동 섹션(`GET /v1/profiles/me/activities`) | `completion`: `{"completedAt": "2026-11-16T16:03:37.75Z", "recordedBy": "HOST"}`. `recordedBy`는 `HOST` · `SELF`이고 화면은 `SELF`에 "본인이 기록함"을 붙인다. 참가자가 아니거나 수료가 아니면 null |
+| 신청자 목록 · 한 사람 | `completedAt`(호스트가 표시한 시각, 없으면 null) |
+
+저장(V61): `activity_participations`에 `completed_at` · `completion_source`(`HOST` · `SELF`) · `completed_by`(계정을 지우면 null)를 더한다. 기존 행은 null이다. check: 수료면 지원함이다.
+
 ## 공통
 
 * 기본 경로 · JSON 이름 · 오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다.
@@ -489,6 +515,9 @@
 | GET /v1/activities/{activityId}/participants/{userId} | 없음 | 200 신청자 한 사람과 답 |
 | GET · PUT /v1/activities/{activityId}/selection | PUT은 `{resultNotice}` | 200 `{resultNotice, stages}`(아래 "선발 결과 발표") |
 | PUT /v1/activities/{activityId}/selection-marks | `{stageId?, marks}` | 200 `{items: [신청자], totalCount}` |
+| PUT · DELETE /v1/activities/{activityId}/participants/{userId}/completion | 없음 | 200 신청자(아래 "수료") |
+| POST /v1/activities/{activityId}/completions | `{userIds?}` | 200 `{items: [신청자], totalCount}` |
+| PUT · DELETE /v1/my-activities/{activityId}/completion | 없음 | 200 내 활동 |
 | POST /v1/activities/{activityId}/selection-announcements | `{stageId?, trackIds?}` | 200 `{advanced, confirmed, rejected}` |
 
 ### 내 활동(응답 하나)
@@ -623,6 +652,7 @@
 | 409 | `QUESTIONS_LOCKED` | 신청이 있는 활동에서 지금 질문을 지우거나 고침 |
 | 409 | `APPLICATION_DECIDED` | 승인된 신청의 답 바꾸기 |
 | 409 | `NOT_AT_STAGE` | 대기 중이고 그 단계에 있는 지원자가 아닌 사람에게 표시 |
+| 409 | `NOT_PROGRAM` · `NOT_CONFIRMED` · `PROGRAM_NOT_STARTED` · `NOT_PARTICIPANT` | 수료 표시(위 "수료") |
 | 409 | `STAGE_IN_USE` | 결과를 정한 지원자가 있는 선발 단계를 활동 고치기에서 지움 |
 | 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |

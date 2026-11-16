@@ -75,6 +75,17 @@ class MyActivityController(private val participationService: ParticipationServic
     fun remove(@PathVariable("activityId") activityId: UUID, user: User) =
         participationService.remove(user.id, activityId)
 
+    // 본인 기록의 수료(수집한 활동, docs/api/participation.md "수료"). 200과 내 활동
+    @RolesAllowed(UserRole.Name.USER)
+    @PutMapping("/my-activities/{activityId}/completion")
+    fun complete(@PathVariable("activityId") activityId: UUID, user: User) =
+        MyActivityResponse.from(participationService.setSelfCompleted(user.id, activityId, true))
+
+    @RolesAllowed(UserRole.Name.USER)
+    @DeleteMapping("/my-activities/{activityId}/completion")
+    fun uncomplete(@PathVariable("activityId") activityId: UUID, user: User) =
+        MyActivityResponse.from(participationService.setSelfCompleted(user.id, activityId, false))
+
     // 선발 단계의 결과를 남기거나 바꾼다(사용자가 스스로 남기는 기록). 200과 그 활동의 내 기록
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/stage-records/{scheduleId}")

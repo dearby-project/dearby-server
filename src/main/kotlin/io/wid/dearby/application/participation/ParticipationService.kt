@@ -28,7 +28,10 @@ import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.complete
+import io.wid.dearby.domain.participation.completeSelf
 import io.wid.dearby.domain.participation.position
+import io.wid.dearby.domain.program.ProgramMode
 import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -381,6 +384,7 @@ class ParticipationService(
         uploadService.publicUrl(applicant.imageKey),
         participation?.trackIds.orEmpty(),
         participation?.position(activity),
+        participation?.completion,
     )
 
     // 활동(열림 판정 없이: 숨긴 프로그램에서도 운영하는 사람이 본다)
@@ -470,6 +474,78 @@ class ParticipationService(
         val (activity, _) = locked(userId, scheduleId)
         participationRepository.deleteRecord(userId, scheduleId)
         return view(userId, activity.id)
+    }
+
+    /**
+     * 호스트가 참가자를 수료로 표시하거나(completed) 지운다(docs/api/participation.md "수료"). 운영자이거나 participant.decide가 있어야 한다.
+     * userIds가 비어 있으면(한꺼번에 표시) 그 활동의 확정된 참가자 전원이다.
+     * @return 바꾼 신청자들
+     * @throws NotFoundException 없는 활동, 신청이 없는 사람(APPLICATION_NOT_FOUND)
+     * @throws ConflictException 이벤트(NOT_PROGRAM), 바깥 신청 활동(NOT_APP_JOIN), 확정되지 않은 사람(NOT_CONFIRMED), 시작 전(PROGRAM_NOT_STARTED)
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
+    @Transactional
+    fun setCompleted(
+        user: User,
+        activityId: ActivityId,
+        userIds: Collection<UserId>,
+        completed: Boolean,
+    ): List<ApplicantView> {
+        authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
+        val view = activityService.find(listOf(activityId), seoulNow())[activityId]
+            ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
+        val activity = activityService.lockForJoining(activityId)
+        val event = view.program.program.kind.mode == ProgramMode.EVENT
+        val targets = if (userIds.isEmpty()) {
+            participationRepository.findApplications(activityId, forUpdate = true)
+                .filter { it.application?.status == ApprovalStatus.APPROVED }
+        } else {
+            userIds.distinct().map {
+                participationRepository.findForUpdate(it, activityId)?.takeIf { p -> p.application != null }
+                    ?: throw applicationNotFound(activityId, it)
+            }
+        }
+        val at = now()
+        val changed = targets.map {
+            if (completed) it.complete(activity, event, user.id, at, seoulNow()) else it.copy(completion = null)
+        }
+        changed.zip(targets).filter { (after, before) ->
+            after != before
+        }.forEach { participationRepository.save(it.first, at) }
+        val applicants = participationRepository.findApplicants(activityId).associateBy { it.userId }
+        return changed.mapNotNull { p -> applicants[p.userId]?.let { applicantView(it, activity, p) } }
+    }
+
+    /**
+     * 본인 기록으로 수료를 남기거나(completed) 지운다(수집한 활동, 계약 "수집한 프로그램은 참가자가 본인 기록으로 표시합니다").
+     * @throws NotFoundException 담지 않은 활동(MY_ACTIVITY_NOT_FOUND)
+     * @throws ConflictException 이벤트(NOT_PROGRAM), 앱 참여 활동(APP_JOIN_ACTIVITY), 참가자가 아닐 때(NOT_PARTICIPANT)
+     */
+    @Throws(NotFoundException::class, ConflictException::class)
+    @Transactional
+    fun setSelfCompleted(userId: UserId, activityId: ActivityId, completed: Boolean): ParticipationView {
+        val activity = activityService.lockForRecord(activityId)
+        val current = participationRepository.findForUpdate(userId, activityId) ?: throw notSaved(activityId)
+        if (!completed && activity.joining.mode != JoinMode.EXTERNAL) {
+            throw ConflictException(
+                "앱에서 참여한 활동의 수료는 호스트가 표시합니다",
+                "Self completion on app join: $activityId",
+                "APP_JOIN_ACTIVITY",
+            )
+        }
+        val updated = if (completed) {
+            val view = views(listOf(current)).single()
+            current.completeSelf(
+                activity,
+                view.activity.program.program.kind.mode == ProgramMode.EVENT,
+                view.state.participant,
+                now(),
+            )
+        } else {
+            current.copy(completion = null)
+        }
+        if (updated != current) participationRepository.save(updated, now())
+        return view(userId, activityId)
     }
 
     // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정의 참가 기록(고른 구분·단계 기록 포함)
