@@ -131,6 +131,22 @@ END:VEVENT
 
 - 반복 항목의 제목에는 회차 번호를 넣지 않는다. 모든 회차의 제목이 같다.
 
+## 파일로 받기
+
+2026-11-17(계약 "캘린더로 내보내기"의 "파일로 받기"). 활동 하나(이벤트, 프로그램의 일정 전체)나 일정 하나를 ics 파일 하나로 내려받는다. 받은 시점의 내용이고 바뀌어도 반영되지 않는다(반영은 구독 주소). 규칙은 `domain/calendar/CalendarFile`, 서비스는 `CalendarFileService`.
+
+| 메서드 · 경로 | 성공 응답 |
+| --- | --- |
+| GET /v1/activities/{id}/calendar.ics?trackIds= | 200 `text/calendar`, `Content-Disposition: attachment; filename*=UTF-8''<활동 이름>.ics` |
+| GET /v1/schedules/{scheduleId}/calendar.ics?trackIds= | 같다(그 일정 하나) |
+
+* 토큰 없이 부른다. 토큰이 있고 그 활동의 확정된 참가자([참가 기록 API](participation.md) "참가자")면 내 구분으로 해석한 일정을 **바쁨**(`TRANSP:OPAQUE`)으로, 접속 링크(`CONFERENCE` · 설명)를 넣어 준다.
+* 그 밖의 방문자는 `trackIds`(고른 구분, 쉼표로 15개까지. 빼면 공통 일정만)로 해석한 일정을 **한가함**(`TRANSPARENT`)으로, 접속 링크 없이 준다.
+* 승인이 필요한 활동(`joinMode: APPROVAL`)은 확정된 참가자만 받는다(409 `NOT_CONFIRMED`, 계약 "파일로 받기도 확정된 뒤에만 됩니다").
+* 활동 일정(`ACTIVITY`, 날짜가 있는 것)만 넣는다. 일정이 없는 이벤트는 활동 기간 하나다. 반복 일정은 구독 주소와 같다(RRULE, 쉬는 날 EXDATE, 회차 예외 RECURRENCE-ID · 취소). 시간표(담은 항목)는 적지 않는다.
+* 일정 하나: 그 일정이 해석한 일정에 없으면(다른 구분의 일정, 선발 일정, 날짜 없는 일정) 404 `SCHEDULE_NOT_FOUND`. 없는 활동 · 열리지 않는 활동은 404.
+* 캐시하지 않는다(`Cache-Control: no-store`).
+
 ## 구독 주소
 
 - 토큰은 43자(256비트를 base64url로 적은 값)다: `HMAC-SHA256(서버 키, 주소 id)`. 주소 id는 무작위 UUID이고 새로 만들 때마다 바뀐다. 서버 키는 access token 서명 키(`JWT_KEY_PATH`)에서 용도 문자열로 갈라 쓴다(`HmacItemKeyHasher`와 같은 방식, 새 환경 변수 없음).
@@ -179,7 +195,6 @@ DESCRIPTION:온라인 접속: https://…\n10:00 기조연설 · 그랜드볼룸
 - 접속 안내(회의 ID · 비밀번호), "모두에게 공개"로 바꾼 접속 링크, 링크가 아직 없는 온라인 일정의 표시: 일정에는 접속 링크(`onlineUrl`) 하나뿐이다.
 - "다른 트랙의 일정 가리기": 고른 구분으로 해석한 일정(기본 일정과 내 항목에 맞는 일정그룹의 일정, [활동 API](activity.md) "일정그룹")만 낸다. 다른 항목의 일정은 넣지 않는다.
 - 트랙마다 다른 선발 과정: 같은 까닭으로 고른 구분의 선발 일정만 낸다.
-- 파일로 받기(ics 파일 하나): 이 변경은 구독 주소만 다룬다.
 
 ## 결정과 근거
 
