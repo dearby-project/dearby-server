@@ -1,6 +1,7 @@
 package io.wid.dearby.application.user
 
 import io.wid.dearby.application.user.required.IdentityProfile
+import io.wid.dearby.application.user.required.UnlinkedIdentityReferences
 import io.wid.dearby.application.user.required.UserIdentityRepository
 import io.wid.dearby.application.user.required.UserRepository
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -26,6 +27,7 @@ import java.util.UUID
 class UserService(
     private val userRepository: UserRepository,
     private val userIdentityRepository: UserIdentityRepository,
+    private val unlinkedIdentityReferences: UnlinkedIdentityReferences,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -98,6 +100,7 @@ class UserService(
 
     /**
      * 연결을 끊는다(끊은 연결은 보관만 하고 30일 뒤 지운다). 사용자 행을 잠가 두 수단을 동시에 끊어 하나도 남지 않는 일을 막는다.
+     * 그 계정에서 나오던 항목(디스코드 연락처)을 가리키는 명함 항목도 같은 트랜잭션에서 지운다(UnlinkedIdentityReferences).
      * @throws ConflictException 마지막 로그인 수단일 때(LAST_SIGN_IN_METHOD)
      * @throws NotFoundException 그 제공자의 계정이 연결돼 있지 않을 때(탈퇴한 계정은 연결이 없어 언제나 그렇다)
      * @throws AuthenticationFailedException 사용자가 없을 때
@@ -118,6 +121,7 @@ class UserService(
             )
         }
         userIdentityRepository.delete(provider, userId, at)
+        unlinkedIdentityReferences.forgetUnlinked(userId, provider)
     }
 
     // 탈퇴: 계정 행에 탈퇴 시각을 찍고(User.withdraw) 연결을 같은 시각으로 모두 끊는다. 그 뒤 같은 외부 계정으로 로그인하면 새 계정이다.

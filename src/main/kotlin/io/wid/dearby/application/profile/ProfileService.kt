@@ -2,6 +2,7 @@ package io.wid.dearby.application.profile
 
 import io.wid.dearby.application.job.JobCategoryService
 import io.wid.dearby.application.organization.OrganizationService
+import io.wid.dearby.application.profile.required.ProfileItemReferences
 import io.wid.dearby.application.profile.required.ProfileRepository
 import io.wid.dearby.application.rank.RankCategoryService
 import io.wid.dearby.application.upload.AttachedFile
@@ -47,11 +48,14 @@ import java.time.ZoneOffset
 // attachAndSave가 트랜잭션을 연다(사진 붙이기는 트랜잭션과 행 잠금 밖에서 한다).
 // 직업(#139)은 organization(현직업의 조직, 이름으로 더하는 미확인 조직)과 job(직무 분류), rank(현직업의 직급 분류, #227)를 한 방향으로
 // 부른다. 그쪽은 profile을 모른다.
-// 이름으로 더하는 미확인 조직은 저장 트랜잭션 안에서 만들어 저장이 실패하면 함께 되돌린다. 응답은 조직 사슬과 분류 이름을 붙인 ProfileView다
+// 이름으로 더하는 미확인 조직은 저장 트랜잭션 안에서 만들어 저장이 실패하면 함께 되돌린다. 응답은 조직 사슬과 분류 이름을 붙인 ProfileView다.
+// 명함(card)은 이 클래스를 한 방향으로 불러 담을 항목을 읽고(profileOf), 명함을 쓰기 전에 프로필 행을 잠근다(lockedProfileOf).
+// 프로필을 고치면 없어진 항목을 가리키는 명함 항목을 포트 ProfileItemReferences로 지운다(profile은 card를 모른다)
 @Service
 @Suppress("TooManyFunctions") // 공개 함수 하나가 프로필의 쓰임새 하나다(만들기·고치기·연결·공개 여부·연락처 인증 반영·찾기·파기)
 class ProfileService(
     private val profileRepository: ProfileRepository,
+    private val profileItemReferences: ProfileItemReferences,
     private val uploadService: UploadService,
     private val organizationService: OrganizationService,
     private val jobCategoryService: JobCategoryService,
@@ -67,6 +71,32 @@ class ProfileService(
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true)
     fun myProfile(userId: UserId): ProfileView = view(profileRepository.find(userId) ?: throw notFound(userId))
+
+    /**
+     * 내 프로필(직업을 그릴 값 없이). 명함이 담을 수 있는 항목을 읽을 때 쓴다.
+     * @throws NotFoundException myProfile과 같다
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true)
+    fun profileOf(userId: UserId): Profile = profileRepository.find(userId) ?: throw notFound(userId)
+
+    // 그 사용자의 프로필. 없거나 탈퇴한 계정이면 null. 명함이 건넨 사람 · 받은 사람의 프로필을 읽을 때 쓴다
+    @Transactional(readOnly = true)
+    fun findProfile(userId: UserId): Profile? = profileRepository.find(userId)
+
+    // 현직업 · 희망 직무를 그릴 값(조직 사슬, 분류 이름). 명함이 받은 사람에게 보일 직업을 고른 뒤 부른다
+    @Transactional(readOnly = true)
+    fun jobsOf(currentJobs: List<CurrentJob>, desiredJobs: List<JobCategoryId>): ProfileJobsView =
+        jobsView(currentJobs, desiredJobs)
+
+    /**
+     * 내 프로필 행을 잠그고(select for update) 읽는다. 명함 쓰기가 같은 트랜잭션에서 부른다: 한 주인의 명함 쓰기가 차례로 처리되고,
+     * 그 사이 프로필 고치기가 항목을 지우지 못한다.
+     * @throws NotFoundException myProfile과 같다
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun lockedProfileOf(userId: UserId): Profile = profileRepository.findForUpdate(userId) ?: throw notFound(userId)
 
     /**
      * 인증을 마친 연락처(이메일 #163, 전화 #164)로 프로필의 그 종류 연락처를 바꾼다(Profile.verifyContact).
@@ -290,11 +320,15 @@ class ProfileService(
         )
     }
 
-    // 프로필 행을 잠그고 불러와 바꾸기를 적용하고, 바뀌었으면 저장한다(고친 시각은 지금)
+    // 프로필 행을 잠그고 불러와 바꾸기를 적용하고, 바뀌었으면 저장한다(고친 시각은 지금). 저장한 프로필에 더는 없는 항목을 가리키는
+    // 명함 항목도 함께 지운다(ProfileItemReferences)
     private fun update(userId: UserId, change: (Profile) -> Profile): Profile {
         val current = profileRepository.findForUpdate(userId) ?: throw notFound(userId)
         val profile = change(current)
-        if (profile != current) profileRepository.update(profile, now())
+        if (profile != current) {
+            profileRepository.update(profile, now())
+            profileItemReferences.forgetMissing(profile)
+        }
         return profile
     }
 

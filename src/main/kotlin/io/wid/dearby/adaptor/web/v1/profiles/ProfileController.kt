@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
 import io.wid.dearby.adaptor.web.preferredLanguage
+import io.wid.dearby.adaptor.web.v1.cards.CardProfileResponse
 import io.wid.dearby.adaptor.web.v1.jobcategories.JobCategorySummaryResponse
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.adaptor.web.v1.rankcategories.RankCategorySummaryResponse
+import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.profile.CurrentJobInput
 import io.wid.dearby.application.profile.CurrentJobView
 import io.wid.dearby.application.profile.ProfileJobInput
@@ -31,6 +33,7 @@ import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -53,22 +56,32 @@ import java.util.UUID
 // 무시) 응답에는 늘 null로 남긴다(웹·앱이 새 칸으로 옮긴 뒤 뺀다)
 @RestController
 @RequestMapping("/v1/profiles")
-class ProfileController(private val profileService: ProfileService, private val uploadService: UploadService) {
+class ProfileController(
+    private val profileService: ProfileService,
+    private val cardGrantService: CardGrantService,
+    private val uploadService: UploadService,
+) {
 
     // 다른 사람의 공개용 프로필(시안 ㉗-i 교환 전): 핸들·이름·사진과 주인이 공개로 켠 항목만(#33). 비로그인도 이것을 본다(#18).
-    // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
+    // 로그인한 사람이 그 주인에게서 받은(거두지 않은) 명함이 있으면 같은 칸에 그 명함의 항목을 합치고 명함으로만 건네는 칸을 더한
+    // CardProfileResponse를 준다(docs/api/card-exchange.md "명함을 받은 사람이 보는 프로필"). 그 밖의 사람(비로그인, 받지 않은 사람,
+    // 거둔 뒤, 본인)에게는 지금까지와 같은 PublicProfileResponse다. 같은 주소의 응답이 토큰에 따라 달라 Vary: Authorization을 붙인다
     @PermitAll
     @GetMapping("/{handle}")
     fun get(
         @PathVariable("handle") handle: String,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
-    ): PublicProfileResponse {
-        val publicProfile = profileService.publicProfile(handle)
-        return PublicProfileResponse.from(
-            publicProfile,
-            uploadService.publicUrl(publicProfile.profile.imageKey),
-            preferredLanguage(acceptLanguage),
-        )
+        user: User?,
+    ): ResponseEntity<Any> {
+        val language = preferredLanguage(acceptLanguage)
+        val shared = user?.let { cardGrantService.sharedProfile(it, handle) }
+        val body: Any = if (shared != null) {
+            CardProfileResponse.from(shared, uploadService, language)
+        } else {
+            val publicProfile = profileService.publicProfile(handle)
+            PublicProfileResponse.from(publicProfile, uploadService.publicUrl(publicProfile.profile.imageKey), language)
+        }
+        return ResponseEntity.ok().varyBy(HttpHeaders.AUTHORIZATION).body(body)
     }
 
     @RolesAllowed(UserRole.Name.USER)
@@ -134,10 +147,12 @@ fun myProfileResponse(profileView: ProfileView, uploadService: UploadService, ac
 // 만들기(POST) 본문. 핸들·이름이 빠지면 400이고 선택 항목은 빼거나 null이면 비운다. 공개 여부는 빼거나 null이면 비공개다(#33).
 // imageUploadId는 PROFILE_IMAGE 용도로 올린 사진의 업로드 id다(빼거나 null이면 사진 없음, #130).
 // 직업(#139): employmentStatus, currentJobs(고른 순서), desiredJobIds(직무 분류 id, 고른 순서). 빼거나 null이면 비운다.
-// jobSeeking(구직 중, #233)은 지금 상태와 따로 켜고 빼거나 null이면 false다
+// jobSeeking(구직 중, #233)은 지금 상태와 따로 켜고 빼거나 null이면 false다.
+// realName(실명)은 선택이고 빼거나 null이면 비운다. name은 닉네임이다(칸 이름은 그대로 둔다)
 data class ProfileRequest(
     val handle: String? = null,
     val name: String? = null,
+    val realName: String? = null,
     val employmentStatus: EmploymentStatus? = null,
     val currentJobs: List<CurrentJobBody>? = null,
     val desiredJobIds: List<UUID>? = null,
@@ -153,6 +168,7 @@ data class ProfileRequest(
     // 나머지 규칙은 Profile.create가 확인한다. 핸들과 사진은 따로 넘긴다
     fun toEdit() = ProfileEdit(
         name = name,
+        realName = realName.orEmpty(),
         jobSeeking = jobSeeking,
         jobPublic = jobPublic,
         bio = bio,
@@ -173,10 +189,12 @@ data class ProfileRequest(
 // null을 보낸 칸은 빈 값으로 넘겨 선택 칸(job·bio)과 socialLinks·links·contacts는 비우고, 핸들·이름은 형식·필수 규칙에 걸려 400이 되게 한다.
 // 공개 여부(jobPublic·bioPublic)와 구직 중(jobSeeking, #233)은 안 보냄과 null을 가르지 않는다: 둘 다 그대로 둔다.
 // imageUploadId는 bio와 같다: 빼면 사진을 그대로, null이면 지우고, 업로드 id면 그 사진으로 바꾼다(#130).
-// 직업(#139)도 같다: employmentStatus는 빼면 그대로·null이면 비우고, currentJobs·desiredJobIds는 빼면 그대로·null이나 빈 배열이면 모두 지운다
+// 직업(#139)도 같다: employmentStatus는 빼면 그대로·null이면 비우고, currentJobs·desiredJobIds는 빼면 그대로·null이나 빈 배열이면 모두 지운다.
+// realName(실명)은 bio와 같다: 빼면 그대로, null이나 빈 문자열이면 비우고, 값이면 바꾼다
 data class ProfilePatchRequest(
     val handle: Optional<String>? = null,
     val name: Optional<String>? = null,
+    val realName: Optional<String>? = null,
     val employmentStatus: Optional<EmploymentStatus>? = null,
     val currentJobs: Optional<List<CurrentJobBody>>? = null,
     val desiredJobIds: Optional<List<UUID>>? = null,
@@ -192,6 +210,7 @@ data class ProfilePatchRequest(
     // 핸들 밖의 칸(Profile.edit). 핸들은 handle?.orElse("")로 따로 넘긴다
     fun toEdit() = ProfileEdit(
         name = name?.orElse(""),
+        realName = realName?.orElse(""),
         jobSeeking = jobSeeking,
         jobPublic = jobPublic,
         bio = bio?.orElse(""),
@@ -363,7 +382,8 @@ private fun ProfileJobsView.desiredJobResponses(language: Language?) =
 // joinedAt은 가입 시각(프로필을 만든 시각). 공개 여부(jobPublic·bioPublic·항목의 public)를 함께 준다.
 // imageUrl은 사진의 공개 주소(없거나 이 서버에 공개 주소 설정이 없으면 null). 칸은 joinedAt 뒤에 더했다(#130).
 // 직업(#139)은 imageUrl 뒤에 더했다: employmentStatus(없으면 null), currentJobs·desiredJobs(고른 순서, 늘 배열). job은 늘 null이다(곧 없앤다).
-// 구직 중 jobSeeking(#233, 늘 불리언)은 desiredJobs 뒤에 더했다
+// 구직 중 jobSeeking(#233, 늘 불리언)은 desiredJobs 뒤에 더했다.
+// 실명 realName(없으면 null)은 jobSeeking 뒤에 더했다. 내 프로필에만 싣는다: 공개용 프로필(PublicProfileResponse)과 신청자 · 참가자 응답에는 없다
 data class MyProfileResponse(
     val handle: String,
     val name: String,
@@ -380,6 +400,7 @@ data class MyProfileResponse(
     val currentJobs: List<CurrentJobResponse>,
     val desiredJobs: List<JobCategoryRefResponse>,
     val jobSeeking: Boolean,
+    val realName: String?,
 ) {
     companion object {
         fun from(profileView: ProfileView, imageUrl: String?, language: Language?) = with(profileView) {
@@ -399,6 +420,7 @@ data class MyProfileResponse(
                 currentJobs = jobs.currentJobResponses(language),
                 desiredJobs = jobs.desiredJobResponses(language),
                 jobSeeking = profile.jobSeeking,
+                realName = profile.realName,
             )
         }
     }

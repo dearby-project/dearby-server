@@ -22,11 +22,14 @@ import java.util.Optional
 // 여기서는 공개 여부만 바꾼다.
 // jobPublic·bioPublic과 항목의 isPublic은 교환 전 프로필에 보일지다(#33). createdAt은 프로필을 만든 시각이고 가입 시각(joinedAt)으로 보인다(#25).
 // imageKey는 프로필 사진의 공개 키(UploadService.attach가 준 키, #130)다. 주소가 아니라 키라서 응답에서 공개 주소와 합친다.
-// 사진은 이름처럼 늘 공개다(공개 여부 없음). 로그인 제공자의 아바타(user_identities.avatar_url)와는 따로다
+// 사진은 이름처럼 늘 공개다(공개 여부 없음). 로그인 제공자의 아바타(user_identities.avatar_url)와는 따로다.
+// name은 닉네임이다(늘 공개, 칸 이름은 그대로 둔다). realName은 실명이고 본인만 본다(2026-11-16 결정, dearby-contracts
+// product/05-profile.md): publicView에 넣지 않고 공개 여부도 없다. 다른 사람에게는 명함(domain/card)에 담았을 때만 건넨다
 data class Profile(
     val userId: UserId,
     val handle: String,
     val name: String,
+    val realName: String?,
     val employmentStatus: EmploymentStatus?,
     val currentJobs: List<CurrentJob>,
     val desiredJobs: List<JobCategoryId>,
@@ -46,6 +49,7 @@ data class Profile(
         }
         if (name.isEmpty()) throw InvalidInputException("이름을 입력해 주세요")
         requireText(name, "이름", NAME_MAX)
+        requireText(realName, "실명", REAL_NAME_MAX)
         requireText(bio, "소개", BIO_MAX, multiline = true)
         if (bio != null && bio.lines().size > BIO_MAX_LINES) {
             throw InvalidInputException("소개는 ${BIO_MAX_LINES}줄까지 쓸 수 있습니다")
@@ -76,7 +80,7 @@ data class Profile(
         get() = employmentStatus != null || currentJobs.isNotEmpty() || desiredJobs.isNotEmpty() || jobSeeking
 
     /**
-     * 보낸 칸만 바꾼 프로필(ProfileEdit에서 null인 칸은 그대로 둔다). 선택 칸(bio)은 빈 문자열이면 비우고 소개의 \r\n은 \n으로 바꾼다.
+     * 보낸 칸만 바꾼 프로필(ProfileEdit에서 null인 칸은 그대로 둔다). 선택 칸(realName·bio)은 빈 문자열이면 비우고 소개의 \r\n은 \n으로 바꾼다.
      * 지금 상태는 빈 Optional이면 비운다. 현직업·희망 직무는 주면 통째로 바꾸고(빈 목록이면 모두 지운다), 희망 직무는 조상과 자손을 함께
      * 고르면 자손만 남긴다(deepestOnly, #139). 구직 중은 true·false로 바꾼다(지금 상태가 무엇이든 켤 수 있다, #233).
      * 값이 없는 직업(넷 다 비었음)·소개는 공개 여부도 끈다: 비운 뒤 다시 넣으면 새로 넣은 항목이라 비공개로 시작한다(#33).
@@ -113,6 +117,7 @@ data class Profile(
         val newBio = if (profileEdit.bio == null) bio else trimmedOrNull(profileEdit.bio.replace("\r\n", "\n"))
         return editJobs(profileEdit).copy(
             name = profileEdit.name?.trim() ?: name,
+            realName = if (profileEdit.realName == null) realName else trimmedOrNull(profileEdit.realName),
             bio = newBio,
             bioPublic = (profileEdit.bioPublic ?: bioPublic) && newBio != null,
             socialLinks = profileEdit.socialLinks
@@ -242,6 +247,7 @@ data class Profile(
 
     companion object {
         const val NAME_MAX = 30
+        const val REAL_NAME_MAX = 30 // profiles.real_name
         const val CURRENT_JOBS_MAX = 5
         const val DESIRED_JOBS_MAX = 5
         const val BIO_MAX = 150
@@ -269,6 +275,7 @@ data class Profile(
                 userId = userId,
                 handle = wellFormedHandle(handle),
                 name = profileEdit.name?.trim().orEmpty(),
+                realName = null,
                 employmentStatus = null,
                 currentJobs = emptyList(),
                 desiredJobs = emptyList(),
@@ -294,13 +301,14 @@ data class Profile(
     }
 }
 
-// 만들기·고치기에서 보낸 칸(Profile.create·edit). null인 칸은 보내지 않은 것이라 그대로 둔다. 선택 칸(bio)에 빈 문자열을 주면 비운다.
+// 만들기·고치기에서 보낸 칸(Profile.create·edit). null인 칸은 보내지 않은 것이라 그대로 둔다. 선택 칸(realName·bio)에 빈 문자열을 주면 비운다.
 // employmentStatus는 빈 Optional이면 비운다. currentJobs·desiredJobs는 application이 조직·직무 분류를 찾아 만든 값이고 주면 통째로 바꾼다.
 // jobSeeking(#233)은 공개 여부처럼 불리언이라 null이면 그대로 둔다(만들기에서는 false).
 // socialLinks·contacts(입력 종류만)·links는 SocialLink.entered·Contact.entered·ProfileLink.entered로 만든 값이고 주면 통째로 바꾼다.
 // 항목의 공개 여부도 보낸 대로 바뀐다. imageKey는 사용자가 보내는 값이 아니라 application이 붙인 사진의 공개 키(빈 문자열이면 지운다)다
 data class ProfileEdit(
     val name: String? = null,
+    val realName: String? = null,
     val employmentStatus: Optional<EmploymentStatus>? = null,
     val currentJobs: List<CurrentJob>? = null,
     val desiredJobs: List<DesiredJobChoice>? = null,

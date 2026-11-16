@@ -80,6 +80,20 @@ class ActivityService(
         }
     }
 
+    // ids 가운데 viewer에게 열리는 활동(get과 같은 판정: 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 뺀다)을 id로 찾게 둔다.
+    // 명함(docs/api/card-exchange.md)이 만난 활동과 건넨 사람의 활동 기록을 받은 사람에게 보일 때 쓴다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun findOpenTo(ids: Collection<ActivityId>, viewer: User?): Map<ActivityId, ActivityView> {
+        if (ids.isEmpty()) return emptyMap()
+        val now = seoulNow()
+        val activities = activityRepository.findByIds(ids.distinct())
+        val programs = programService.find(activities.map { it.programId }, now)
+        return activities
+            .map { ActivityView(it, programs.getValue(it.programId), it.recruitmentStatus(now)) }
+            .filter { programService.opensTo(it.program, viewer) }
+            .associateBy { it.activity.id }
+    }
+
     /**
      * 사용자 기록(내 활동, #104)을 쓰기 전에 부른다: 활동 행을 잠그고(key share) 읽는다. 부른 쪽의 트랜잭션이 끝날 때까지 이 활동의
      * 고치기·지우기가 기다리므로 읽은 일정·선택지·항목으로 검증하고 저장해도 그 사이에 지워지지 않는다. 사용자끼리는 서로 막지 않는다.
