@@ -303,10 +303,12 @@ class CardGrantService(
         )
     }
 
-    // 신청(앱 참여, 주최 측이 승인)이 아닌 기록은 본인이 남긴 것이다(계약 "본인이 기록함")
+    // 신청(앱 참여, 주최 측이 승인)이 아닌 기록은 본인이 남긴 것이다(계약 "본인이 기록함"). 수료는 참가자의 수료 표시만 싣는다
+    // (내 활동의 completion과 같은 판정)
     private fun sharedActivity(view: ParticipationView) = SharedActivity(
         view.activity,
         view.participation.application == null,
+        view.participation.completion?.takeIf { view.state.participant },
     )
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
