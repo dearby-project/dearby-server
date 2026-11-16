@@ -11,8 +11,8 @@ import java.util.UUID
 
 typealias CardGrantId = UUID
 
-// 건넨 길. 지금은 QR뿐이다: QR을 찍어 받은 것과, 그렇게 받은 사람이 "나도 명함 주기"로 돌려 건넨 것 모두 QR이다(만난 곳이 같다).
-// 참가자 목록 공유(PARTICIPANT_LIST)는 다음 단계라 값만 둔다.
+// 건넨 길. QR을 찍어 받은 것과, 그렇게 받은 사람이 "나도 명함 주기"로 돌려 건넨 것 모두 QR이다(만난 곳이 같다).
+// 활동의 참가자 목록에서 건넨 것은 PARTICIPANT_LIST다(V65).
 // 늘릴 때는 card_grants_source_check와 함께 바꾼다
 enum class GrantSource { QR, PARTICIPANT_LIST }
 

@@ -173,6 +173,59 @@ class CardExchangeService(
         return handed.received
     }
 
+    /**
+     * 활동의 참가자 목록에서 건네기(docs/api/card-exchange.md "참가자 목록에서 건네기"): 같은 활동에서 목록에 보이는 상대(receiverId)에게
+     * 내 명함을 건넨다. 건넨 길은 PARTICIPANT_LIST, 활동은 그 활동이다(받은 사람의 만난 활동도 처음 건넬 때 그 활동이 된다).
+     * check는 두 사람의 프로필 행을 잠근 뒤 같은 트랜잭션 안에서 부른다(목록에 보이는지는 부르는 쪽이 본다).
+     * 건넨 적이 없거나 거뒀던 상대면 건네고 상대에게 알림을 남긴다. 이미 건넨 상태면 cardId가 있을 때만 그 명함으로 바꾼다(알림 없음).
+     * @return 내가 상대에게 건넨 기록의 id
+     * @throws TooManyRequestsException 너무 자주 건넸을 때(CARD_EXCHANGE_RATE_LIMITED)
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 없는 명함일 때(CARD_NOT_FOUND), 상대의 프로필이 없을 때(notFound)
+     * @throws ForbiddenException 다른 사용자의 명함일 때
+     */
+    @Throws(TooManyRequestsException::class, NotFoundException::class, ForbiddenException::class)
+    fun giveInActivity(
+        user: User,
+        receiverId: UserId,
+        cardId: CardId?,
+        activityId: ActivityId,
+        notFound: () -> Exception,
+        check: () -> Unit,
+    ): CardGrantId {
+        givings.count(user.id)?.let { throw rateLimited(user.id, "give in list", it) }
+        val (grantId, notification) = transactionTemplate.execute {
+            val giver = profileService.profileOf(user.id)
+            lockBoth(receiverId, user.id, notFound)
+            check()
+            val current = cardGrantRepository.findByPair(user.id, receiverId)
+            if (current == null || current.revoked) {
+                val own = cardId?.let { cardService.get(user.id, it) } ?: cardService.suggested(user.id, activityId)
+                val given = cardGrantService.give(
+                    user.id,
+                    receiverId,
+                    own.card.id,
+                    GrantSource.PARTICIPANT_LIST,
+                    activityId,
+                    now(),
+                )
+                given to notification(
+                    kind = KIND_GIVEN,
+                    from = giver,
+                    text = "${giver.name}님이 명함을 줬어요",
+                    pushBody = "받은 명함을 확인해 보세요",
+                    activityId = activityId,
+                    receivedCardId = given,
+                    givenCardId = cardGrantRepository.findByPair(receiverId, user.id)?.id,
+                )
+            } else {
+                cardId?.let { cardGrantService.switch(user, current.id, it) }
+                current.id to null
+            }
+        }!!
+        notification?.let { notificationService.notify(receiverId, it) }
+        return grantId
+    }
+
     // 찍기의 트랜잭션 부분. 받은 명함과, 커밋 뒤 코드를 만든 사람에게 남길 알림을 돌려준다
     private fun receive(user: User, code: String): Handed {
         val redeemer = profileService.profileOf(user.id)
@@ -266,7 +319,7 @@ class CardExchangeService(
         pushBody: String,
         activityId: ActivityId?,
         receivedCardId: CardGrantId?,
-        givenCardId: CardGrantId,
+        givenCardId: CardGrantId?,
     ) = NotificationDraft(
         type = NotificationType.CARD_EXCHANGED,
         subject = from.name,
@@ -278,7 +331,7 @@ class CardExchangeService(
         data = listOfNotNull(
             "kind" to kind,
             receivedCardId?.let { "receivedCardId" to it.toString() },
-            "givenCardId" to givenCardId.toString(),
+            givenCardId?.let { "givenCardId" to it.toString() },
             "handle" to from.handle,
         ).toMap(),
     )

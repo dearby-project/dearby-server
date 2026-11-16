@@ -43,6 +43,7 @@ import java.util.UUID
 // 쓰기는 건넨 기록 행을 잠그고(select for update) 읽어 받은 사람의 고치기와 건넨 사람의 바꾸기가 서로 덮지 않는다. 건넨 사람의
 // 쓰기는 그 앞에 프로필 행을 잠가 명함 지우기 · 고치기와 차례를 정한다(프로필 → 건넨 기록 순서)
 @Service
+@Suppress("TooManyFunctions") // 받은 쪽 · 건넨 쪽 · 건네기 · 파기의 일마다 하나다
 class CardGrantService(
     private val cardGrantRepository: CardGrantRepository,
     private val cardRepository: CardRepository,
@@ -219,6 +220,10 @@ class CardGrantService(
         cardGrantRepository.update(current.givenAgain(cardId, source, activityId, at), at)
         return current.id
     }
+
+    // 두 사람 사이의 지금 건넨 기록(giverId → receiverId). 없으면 null. 참가자 목록이 줄마다 "건넨 명함 · 받은 명함"을 붙일 때 쓴다
+    @Transactional(readOnly = true)
+    fun between(giverId: UserId, receiverId: UserId): CardGrant? = cardGrantRepository.findByPair(giverId, receiverId)
 
     // 게스트 세션이 받은 기록 하나를 게스트에게 보이는 모습으로(GuestCardService가 부른다). 회원의 받은 명함과 같은 규칙이고 보는
     // 사람이 로그인하지 않은 사람이다: 활동은 누구에게나 열리는 것만 든다. 메모와 내가 건넨 명함은 없다. 건넨 사람이 탈퇴했으면 null
