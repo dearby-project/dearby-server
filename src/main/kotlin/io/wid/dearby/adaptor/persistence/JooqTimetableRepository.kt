@@ -5,8 +5,10 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TIMETAB
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TIMETABLE_ITEMS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.TIMETABLE_ITEM_PICKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TIMETABLE_ITEM_TRACKS
 import io.wid.dearby.application.timetable.required.TimetableRepository
+import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.TrackId
@@ -93,6 +95,35 @@ class JooqTimetableRepository(private val dslContext: DSLContext, private val js
                     .execute()
             }
         }
+    }
+
+    override fun findActivityId(itemId: TimetableItemId): ActivityId? = dslContext
+        .select(TIMETABLE_ITEMS.ACTIVITY_ID)
+        .from(TIMETABLE_ITEMS)
+        .where(TIMETABLE_ITEMS.ID.eq(itemId))
+        .fetchOne()
+        ?.value1()
+
+    override fun findPicks(userId: UserId, activityIds: Collection<ActivityId>): Set<TimetableItemId> = dslContext
+        .select(TIMETABLE_ITEM_PICKS.ITEM_ID)
+        .from(TIMETABLE_ITEM_PICKS)
+        .where(TIMETABLE_ITEM_PICKS.USER_ID.eq(userId), TIMETABLE_ITEM_PICKS.ITEM_ID.`in`(itemsOf(activityIds)))
+        .fetch { it.value1()!! }
+        .toSet()
+
+    override fun pick(userId: UserId, itemId: TimetableItemId, at: OffsetDateTime) {
+        dslContext.insertInto(TIMETABLE_ITEM_PICKS)
+            .set(TIMETABLE_ITEM_PICKS.USER_ID, userId)
+            .set(TIMETABLE_ITEM_PICKS.ITEM_ID, itemId)
+            .set(TIMETABLE_ITEM_PICKS.CREATED_AT, at)
+            .onConflictDoNothing()
+            .execute()
+    }
+
+    override fun unpick(userId: UserId, itemId: TimetableItemId) {
+        dslContext.deleteFrom(TIMETABLE_ITEM_PICKS)
+            .where(TIMETABLE_ITEM_PICKS.USER_ID.eq(userId), TIMETABLE_ITEM_PICKS.ITEM_ID.eq(itemId))
+            .execute()
     }
 
     private fun itemsOf(activityIds: Collection<ActivityId>) =

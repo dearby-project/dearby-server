@@ -2,7 +2,7 @@
 
 시간표는 전체 시간 안을 나눈 세부 순서다(dearby-contracts product/02-states-policies.md "일정과 시간표", product/01-domain.md "시간표 항목", fixabley/dearby-server#109). 전체 시간은 이벤트에서는 활동 기간이고 프로그램에서는 일정 하나다. 활동과 별개 도메인이고(`domain/timetable`, `application/timetable`, adaptor의 저장소 · 컨트롤러) [활동](activity.md)과 [참가 기록](participation.md), [권한](role.md)을 한 방향으로 참조한다. 그쪽은 시간표를 모른다.
 
-지금 있는 것: 시간표 항목과 기본 보기를 호스트가 통째로 바꾸기, 누구나 보는 "전체" 보기. 아직 없는 것은 아래 "아직 없는 것"에 적었다(항목 담기와 "내 일정", 내 시간표, 홈의 오늘, 캘린더 내보내기의 담은 항목은 뒤 PR).
+지금 있는 것: 시간표 항목과 기본 보기를 호스트가 통째로 바꾸기, 누구나 보는 "전체" 보기, 확정된 참가자의 항목 담기 · 빼기와 "내 일정", 여러 활동을 모은 내 시간표, 홈의 "오늘" 카드. 아직 없는 것은 아래 "아직 없는 것"에 적었다.
 
 ## 모델
 
@@ -72,6 +72,11 @@
 | --- | --- | --- | --- |
 | GET /v1/activities/{activityId}/timetable | 없음 | 없음 | 200 시간표 |
 | PUT /v1/activities/{activityId}/timetable | ADMIN 또는 `activity.edit` | 시간표 본문 | 200 시간표 |
+| GET /v1/activities/{activityId}/timetable/mine | 로그인(확정된 참가자) | 없음 | 200 내 일정 |
+| PUT /v1/timetable-picks/{itemId} | 로그인(확정된 참가자) | 없음 | 200 `{itemId, picked, overlapItemIds}` |
+| DELETE /v1/timetable-picks/{itemId} | 로그인 | 없음 | 204 |
+| GET /v1/timetables/me?from=&to= | 로그인 | 없음 | 200 내 시간표 |
+| GET /v1/timetables/me/today | 로그인 | 없음 | 200 오늘 카드 |
 
 ### 시간표(응답)
 
@@ -80,6 +85,8 @@
   "activityId": "b480…",
   "view": "GRID",
   "tags": ["AI/ML", "백엔드"],
+  "participant": true,
+  "pickedCount": 1,
   "sections": [
     {
       "scheduleId": null, "title": null,
@@ -91,7 +98,7 @@
           "startAt": {"date": "2026-11-16", "time": "10:00"}, "endAt": {"date": "2026-11-16", "time": "11:00"},
           "place": {"name": "그랜드볼룸", "address": null, "short": null, "lat": null, "lng": null, "regionCode": null},
           "online": false, "onlineUrl": null,
-          "trackIds": [], "pickable": false,
+          "trackIds": [], "pickable": false, "picked": false,
           "tags": ["AI/ML"], "label": "KEYNOTE", "audience": null,
           "speakers": [{"name": "김디어", "affiliation": "Dearby · CTO", "bio": "백엔드를 만듭니다", "imageUrl": null}],
           "parts": [], "sourceUrl": null
@@ -101,14 +108,14 @@
           "start": {"day": 0, "time": "11:00"}, "end": {"day": 0, "time": "12:00"},
           "startAt": {"date": "2026-11-16", "time": "11:00"}, "endAt": {"date": "2026-11-16", "time": "12:00"},
           "place": null, "online": false, "onlineUrl": null,
-          "trackIds": ["4076…"], "pickable": true,
+          "trackIds": ["4076…"], "pickable": true, "picked": true,
           "tags": ["AI/ML"], "label": null, "audience": null, "speakers": [], "parts": [], "sourceUrl": null
         },
         {
           "id": "9a0b…", "kind": "BREAK", "title": "점심", "description": null,
           "start": {"day": 0, "time": "12:00"}, "end": {"day": 0, "time": "13:00"},
           "startAt": {"date": "2026-11-16", "time": "12:00"}, "endAt": {"date": "2026-11-16", "time": "13:00"},
-          "place": null, "online": false, "onlineUrl": null, "trackIds": [], "pickable": false,
+          "place": null, "online": false, "onlineUrl": null, "trackIds": [], "pickable": false, "picked": false,
           "tags": [], "label": null, "audience": null, "speakers": [], "parts": [], "sourceUrl": null
         }
       ]
@@ -121,6 +128,9 @@
 | --- | --- |
 | `view` | 호스트가 고른 기본 보기. 방문자는 바꿔 볼 수 있다(화면이 한다). 트랙이 없는 시간표는 격자가 없으니 화면이 목록으로 그린다 |
 | `tags` | 항목에 쓰인 태그를 처음 나온 순서로 모은 것(걸러 보기의 선택지) |
+| `participant` | 보는 사람이 확정된 참가자인지. true면 "내 일정"이 있고 골라 담는 항목을 담을 수 있다. 비로그인 · 담지 않은 회원 · 선발 중은 false |
+| `pickedCount` | 그 사람이 이 활동에서 담은 항목 수. 화면은 확정된 참가자가 하나라도 담았으면 "내 일정"을, 아니면 "전체"를 먼저 보인다(계약) |
+| 항목의 `picked` | 그 사람이 담은 항목인지(확정된 참가자가 아니면 늘 false) |
 | `sections` | 전체 시간마다의 항목. 활동의 전체 시간에 바로 딸린 항목(`scheduleId` null, `from` · `to`는 활동 기간)이 먼저, 이어서 일정마다(활동의 일정 순서, `title`은 일정 제목, `from` · `to`는 일정의 것)다. **항목이 없는 일정은 싣지 않는다**(시간표가 없으면 화면은 전체 시간만 보인다) |
 | `sections[].items` | 시작 순서. 시작이 같으면 호스트가 보낸 순서다 |
 
@@ -153,14 +163,114 @@
 * 같은 활동의 시간표 고치기 · 활동 고치기와는 차례로 저장된다(활동 행 잠금).
 * 200과 바꾼 시간표.
 
+### 항목 담기와 빼기
+
+`PUT /v1/timetable-picks/{itemId}` → 200 `{"itemId": "77e2…", "picked": true, "overlapItemIds": ["5b3c…"]}`, `DELETE /v1/timetable-picks/{itemId}` → 204
+
+* 담는 것은 신청이 아니다. 자리를 보장하지 않고 정원도 없으며 언제든 뺀다(계약 "항목 담기").
+* **확정된 참가자만 담는다**([참가 기록 API](participation.md) "참가자": 지원함이고 남은 선발 단계가 없다. 앱 참여는 승인된 사람). 아니면 409 `NOT_PARTICIPANT`다.
+* **골라 담는 항목만 담는다**: `pickable`이 true이고(대상에 골라 담기 구분의 항목이 있다) 내가 대상인 항목(대상의 다른 구분 항목에 내가 속한다). 아니면 400이다. 공통 항목과 내 구분의 항목은 담지 않아도 내 일정에 나온다.
+* **겹쳐도 막지 않는다.** `overlapItemIds`는 방금 담은 항목과 시간이 겹치는 내 다른 항목(공통 · 내 구분 · 담은 항목, 쉬는 시간 제외)의 id다. 화면이 겹친다고 알린다.
+* 이미 담은 항목을 다시 담아도 200이고, 담지 않은 항목을 빼도 204다. 없는 항목을 담으면 404 `TIMETABLE_ITEM_NOT_FOUND`다.
+* 반복 일정의 항목은 한 번 담으면 모든 회차에 담긴다(시간표를 묶음에 한 번 적으므로 계약의 "이 트랙을 계속 담기"가 늘 켜진 것과 같다. 회차마다 따로 담기는 없다).
+* 호스트가 항목을 지우면 그 항목을 담은 기록도 지워진다. 참가 기록을 지우거나(내 활동에서 빼기) 확정이 풀려도 담은 기록은 남고, 다시 확정되면 그대로 보인다.
+
+### 내 일정
+
+`GET /v1/activities/{activityId}/timetable/mine`
+
+```json
+{
+  "activityId": "b480…",
+  "pickedCount": 1,
+  "blocks": [
+    {
+      "activityId": "b480…", "activityName": "Dearby Conf 2026",
+      "scheduleId": null, "title": null,
+      "from": {"date": "2026-11-16", "time": "10:00"}, "to": {"date": "2026-11-17", "time": "18:00"},
+      "place": null, "onlineUrl": null, "overlapping": false,
+      "entries": [
+        {"type": "ITEM", "start": {"day": 0, "time": "10:00"}, "end": {"day": 0, "time": "11:00"},
+         "startAt": {"date": "2026-11-16", "time": "10:00"}, "endAt": {"date": "2026-11-16", "time": "11:00"},
+         "item": {"id": "0c1d…", "title": "기조연설", "picked": false, "…": "전체 보기의 항목과 같은 칸"},
+         "overlapping": false, "count": null},
+        {"type": "ITEM", "start": {"day": 0, "time": "11:00"}, "end": {"day": 0, "time": "12:00"},
+         "startAt": {"date": "2026-11-16", "time": "11:00"}, "endAt": {"date": "2026-11-16", "time": "12:00"},
+         "item": {"id": "77e2…", "title": "에이전트 만들기", "picked": true, "…": "…"},
+         "overlapping": false, "count": null},
+        {"type": "CHOICE", "start": {"day": 0, "time": "13:00"}, "end": {"day": 0, "time": "14:00"},
+         "startAt": {"date": "2026-11-16", "time": "13:00"}, "endAt": {"date": "2026-11-16", "time": "14:00"},
+         "item": null, "overlapping": null, "count": 2}
+      ]
+    }
+  ]
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `blocks` | 전체 시간마다 한 줄기(트랙을 나누지 않는다). 활동의 전체 시간(`scheduleId` null)이 먼저, 이어서 내 구분으로 해석한 일정의 순서다. 시간표 항목이 없는 일정은 없다. `from` · `to`는 그 일정의 것(반복 일정이면 첫 회차), `place`는 일정의 장소(없으면 내 구분으로 해석한 활동의 장소), `onlineUrl`은 일정의 접속 링크다 |
+| `entries[].type` | `ITEM`(내 항목) · `CHOICE`(고를 것이 남은 시간대) |
+| `ITEM` | 공통 항목, 내가 속한 구분 항목의 항목(대상의 읽는 법대로 내가 대상인 것), 내가 담은 항목이다. `item`은 전체 보기의 항목과 같은 칸이고 접속 링크가 실린다. `overlapping`은 내 다른 항목(쉬는 시간 제외)과 시간이 겹치는지다 |
+| `CHOICE` | 같은 시간에 열리는 골라 담는 항목이 `count`개 있고 그 가운데 아무것도 담지 않았다. `start` · `end`는 그 항목들 전체의 시작과 끝이다. 화면은 "고를 항목 2개 · 고르기"를 보이고 누르면 "전체"의 그 시간대로 보낸다 |
+
+* **고르는 화면이 아닌 응답에는 고를 항목의 제목 · 대상 · 발표자를 싣지 않는다**(계약). `CHOICE`에는 시간과 개수만 있다. 내 일정, 내 시간표, 오늘 카드가 모두 같다. 제목은 "전체"(`GET …/timetable`)에서만 보인다.
+* 시간대: 내가 대상인 골라 담는 항목들을 시간이 이어 겹치는 것끼리 묶은 것이다(11:00~12:00 둘과 11:30~12:30 하나는 한 시간대, 13:00~14:00은 다른 시간대). 한 시간대에서 하나라도 담았으면 `CHOICE`는 나오지 않는다.
+* 호스트가 배정하는 구분에서 아직 배정받지 않은 참가자에게는 그 구분의 항목이 나오지 않는다(공통 항목만, 계약).
+* 확정된 참가자가 아니면 409 `NOT_PARTICIPANT`다("내 일정"은 확정된 참가자에게만 있다). 없는 활동은 404다.
+
+### 내 시간표
+
+`GET /v1/timetables/me?from=2026-11-16&to=2026-11-22` → `{"from": "2026-11-16", "to": "2026-11-22", "blocks": [칸]}`
+
+* 확정된 참가자인 모든 활동의, `from`부터 `to`까지(그날 포함) 걸친 칸이다. 칸의 모양은 위 "내 일정"의 `blocks` 항목과 같다. 시작 순서다.
+* 칸: 활동 일정(내 구분으로 해석한 것, 날짜가 있는 것)의 **회차마다 하나**다. 활동 일정이 하나도 없는 활동(이벤트)은 활동 기간이 한 칸이다. 여러 날에 걸친 칸은 하나로 온다(화면이 여러 날을 잇는다). `entries`의 `startAt` · `endAt`은 그 회차의 날짜다.
+* 시간표가 없는 일정도 칸으로 온다(`entries`가 빈 목록: 전체 시간과 장소만 보인다).
+* `overlapping`은 같은 응답의 다른 칸과 시간이 겹치는지다(계약 "시간이 겹치는 칸은 겹친다고 표시"). 시각을 모르는 칸은 그날 하루 전체로 본다.
+* `from` · `to`는 `yyyy-MM-dd`다. 둘 다 빼면 오늘(서울) 하루, `to`만 빼면 `from` 하루다. `to`가 `from`보다 앞서거나 31일을 넘으면 400이다. 주간 격자는 한 주를, 목록은 필요한 만큼 나눠 부른다.
+* 승인 대기 · 선발 중 · 찜은 나오지 않는다. 내가 호스트인 활동은 아직 나오지 않는다(아래 "계약과 다르게 정한 것").
+
+### 오늘 카드
+
+`GET /v1/timetables/me/today`
+
+```json
+{
+  "date": "2026-11-16",
+  "cards": [
+    {
+      "block": {"activityId": "b480…", "activityName": "Dearby Conf 2026", "scheduleId": null, "title": null,
+                "from": {"date": "2026-11-16", "time": "10:00"}, "to": {"date": "2026-11-17", "time": "18:00"},
+                "place": null, "onlineUrl": null, "overlapping": false, "entries": ["그날의 내 일정 전부"]},
+      "state": "LIVE",
+      "current": {"type": "ITEM", "item": {"title": "기조연설", "…": "…"}, "…": "내 일정의 한 줄과 같은 칸"},
+      "next": {"type": "CHOICE", "count": 2, "startAt": {"date": "2026-11-16", "time": "11:00"}, "…": "…"}
+    }
+  ]
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `cards` | 오늘(서울) 걸친 칸마다 하나. 진행 중(`LIVE`), 시작 전(`BEFORE`, 시작이 이른 순), 끝남(`ENDED`) 순이다. 오늘 걸친 칸이 없으면 빈 목록이다(화면은 카드를 두지 않는다). 화면은 둘까지 보이고 나머지는 내 시간표로 보낸다 |
+| `state` | `BEFORE`(시작 전) · `LIVE`(진행 중) · `ENDED`(끝났어요: 그날이 지나면 칸이 오늘에 걸치지 않아 사라진다) |
+| `current` | 지금 진행 중인 내 일정의 줄(`LIVE`일 때만, 쉬는 시간도 든다). 없으면 null |
+| `next` | 다음에 시작하는 줄(`ENDED`면 null). 시작 전이면 첫 항목이다 |
+
+* `current` · `next`가 고를 것이 남은 시간대면 `type`이 `CHOICE`이고 제목 없이 `count`만 온다(계약 "항목 제목 대신 몇 개인지와 고르기").
+* 빠른 단추의 "오늘 시간표"는 `cards`가 비어 있지 않을 때 보이고 `LIVE`인 카드가 있으면 LIVE 표시를 붙인다.
+* 시간표가 없는 칸은 `current` · `next`가 null이다(전체 시간과 장소만 보인다).
+
 ## 오류
 
 | 상태 | code | 언제 |
 | --- | --- | --- |
-| 400 | | 형식이 틀린 값(`detail`에 칸), 읽을 수 없는 본문(빠진 `title` · `start` · `end`, 모르는 `kind` · `view`), 끝이 시작보다 앞이거나 같음(`items.end`), 대상이 같은 항목이 겹침 · 전체 시간 밖(`items.start, items.end`), 이 활동에 없는 항목 id · 일정 · 구분 항목, UUID가 아닌 `{activityId}` |
+| 400 | | 골라 담는 항목이 아니거나 내가 대상이 아닌 항목 담기, 내 시간표의 `from` · `to`(순서, 31일 초과, 모양), 형식이 틀린 값(`detail`에 칸), 읽을 수 없는 본문(빠진 `title` · `start` · `end`, 모르는 `kind` · `view`), 끝이 시작보다 앞이거나 같음(`items.end`), 대상이 같은 항목이 겹침 · 전체 시간 밖(`items.start, items.end`), 이 활동에 없는 항목 id · 일정 · 구분 항목, UUID가 아닌 `{activityId}` |
 | 401 | | 쓰기에 토큰이 없음 · 잘못됨 · 만료, 잘못되거나 만료된 Bearer(조회 포함) |
 | 403 | | `activity.edit`이 없는 토큰으로 쓰기 |
 | 404 | | 없는 활동, 부르는 사람에게 열리지 않는 활동 |
+| 404 | `TIMETABLE_ITEM_NOT_FOUND` | 없는 항목 담기 |
+| 409 | `NOT_PARTICIPANT` | 확정된 참가자가 아닌데 담기, 내 일정 보기 |
 
 ## 저장
 
@@ -169,7 +279,7 @@ V58이 표 넷을 더한다. 기존 행은 바꾸지 않는다.
 * `activity_timetables`: `activity_id`(기본 키, 활동을 지우면 함께 지워진다), `view`, `updated_at`. 행이 없으면 목록 보기다.
 * `timetable_items`: `id`, `activity_id`, `schedule_id`(null이면 활동의 전체 시간, 일정을 지우면 함께 지워진다), `position`(보낸 순서), `kind`, `title`, `description`, `start_day` · `start_time` · `end_day` · `end_time`, 장소(`place_name` · `place_address` · `place_lat` · `place_lng`), `online_url`, `label`, `audience`, `source_url`, `tags`(글 배열), `speakers` · `parts`(JSON 배열: 글자로만 적는 목록이라 표를 나누지 않았다), `created_at`, `updated_at`.
 * `timetable_item_tracks`: `(item_id, track_id)`. 항목이나 구분 항목을 지우면 함께 지워진다(구분 항목을 지우면 그 대상이 떨어진다, 계약 "트랙을 지우면 … 트랙이 떨어집니다").
-* `timetable_item_picks`: `(user_id, item_id)`, `created_at`. 담은 항목(뒤 PR이 쓴다). 항목이나 계정 행을 지우면 함께 지워진다.
+* `timetable_item_picks`: `(user_id, item_id)`, `created_at`. 담은 항목. 항목이나 계정 행을 지우면 함께 지워진다. 담기는 활동 행을 key share로 잡아 그 사이 시간표 고치기가 그 항목을 지우지 못하게 한다.
 * 고치기는 항목 행을 지우고 다시 넣지 않는다: id가 같은 행은 값만 고치고 대상 행만 다시 넣는다.
 * 조회는 한 시점의 DB를 본다(REPEATABLE READ).
 * 배포 메모: 더하기만이라 이전 서버(V57까지 아는 서버)를 다시 띄워도 뜬다.
@@ -181,10 +291,13 @@ V58이 표 넷을 더한다. 기존 행은 바꾸지 않는다.
 * 대상: 계약 "일정과 시간표 항목의 대상"은 구분마다 하나까지지만 2026-11-16 결정("그룹에 붙은 트랙을 읽는 법", 같은 구분은 "또는")을 따라 한 구분의 항목을 여럿 붙일 수 있다.
 * 발표자 사진은 주소(https)로만 받는다. 업로드 용도([파일 업로드 API](uploads.md))는 아직 없다.
 * 항목의 취소 표시("취소된 일정과 항목은 지우지 않고 취소됐다고 표시")는 없다: 지우면 사라진다.
+* 내 시간표 · 오늘 카드에 내가 호스트인 활동은 나오지 않는다(계약 "내가 호스트인 활동도 나옵니다"): 확정된 참가자인 활동만이다. 호스트는 속한 구분도 담은 항목도 없어 "내 일정"을 정할 수 없어 뺐다.
+* "이 트랙을 계속 담기": 반복 일정의 시간표는 묶음에 한 번 적으므로 한 번 담으면 모든 회차에 담긴다. 회차마다 따로 담기는 없다.
+* "시간이 겹치는 칸"의 겹침은 응답에 실린 칸끼리만 본다(부른 기간 밖의 칸과는 견주지 않는다).
 
 ## 아직 없는 것
 
-* 항목 담기와 빼기, "내 일정", 내 시간표, 홈의 오늘, 캘린더 내보내기의 담은 항목(뒤 PR).
+* 캘린더 내보내기의 설명에 담은 항목 적기(#152, 뒤 PR).
 * 반복 일정의 특정 회차만 고치기 · "이 일정부터" 범위, 쉬는 날.
 * 활동 · 일정을 고쳐 항목이 전체 시간 밖으로 나가는 것 막기(활동은 시간표를 모른다. 거꾸로 참조하는 포트가 필요하다).
 * 항목의 시간 · 장소가 바뀌었을 때의 알림, 호스트가 보는 담은 사람 수, "다른 트랙의 일정 가리기".

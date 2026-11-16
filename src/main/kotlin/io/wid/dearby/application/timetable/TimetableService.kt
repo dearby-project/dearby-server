@@ -5,20 +5,33 @@ import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.timetable.required.TimetableRepository
+import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.Occurrence
+import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.timetable.MyItem
+import io.wid.dearby.domain.timetable.MySchedule
 import io.wid.dearby.domain.timetable.Timetable
 import io.wid.dearby.domain.timetable.TimetableItem
+import io.wid.dearby.domain.timetable.TimetableItemId
+import io.wid.dearby.domain.timetable.TimetableItemKind
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 // 시간표(docs/api/timetable.md, 계약 "일정과 시간표", #109): 활동(이벤트)의 전체 시간이나 일정 하나를 나눈 세부 순서.
@@ -87,6 +100,157 @@ class TimetableService(
         return result(activityService.get(activityId, user), timetable, user)
     }
 
+    /**
+     * 항목을 담는다(계약 "항목 담기": 신청이 아니고 정원도 없으며 겹쳐도 막지 않는다). 확정된 참가자가, 자기가 대상인 골라 담는 항목을 담는다.
+     * 이미 담았으면 그대로다. 반복 일정의 항목은 모든 회차에 담긴다(시간표를 묶음에 한 번 적는다).
+     * @return 담은 항목과, 그 항목과 시간이 겹치는 내 다른 항목
+     * @throws NotFoundException 없는 항목일 때(TIMETABLE_ITEM_NOT_FOUND)
+     * @throws ConflictException 그 활동의 확정된 참가자가 아닐 때(NOT_PARTICIPANT)
+     * @throws InvalidInputException 골라 담는 항목이 아니거나 내가 대상이 아닌 항목일 때
+     */
+    @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
+    @Transactional
+    fun pick(user: User, itemId: TimetableItemId): PickResult {
+        val activityId = timetableRepository.findActivityId(itemId) ?: throw itemNotFound(itemId)
+        // 활동 행을 key share로 잡아 그 사이 시간표 고치기(활동 행을 잠근다)가 이 항목을 지우지 못하게 한다
+        val activity = activityService.lockForRecord(activityId)
+        val mine = participantTracks(user, activityId)
+        val timetable = timetableRepository.find(listOf(activityId)).getValue(activityId)
+        val item = timetable.items.firstOrNull { it.id == itemId } ?: throw itemNotFound(itemId)
+        if (!item.pickable(activity) || !item.appliesTo(activity, mine)) {
+            throw InvalidInputException("골라 담는 항목이 아닙니다", "Not a pickable item: $itemId")
+        }
+        timetableRepository.pick(user.id, itemId, OffsetDateTime.now(ZoneOffset.UTC))
+        val picked = timetableRepository.findPicks(user.id, listOf(activityId))
+        val overlaps = MySchedule.of(
+            activity,
+            timetable.items.filter {
+                it.scheduleId == item.scheduleId
+            },
+            mine,
+            picked,
+        )
+            .filterIsInstance<MyItem>()
+            .filter { it.item.id != itemId && it.item.kind == TimetableItemKind.ITEM }
+            .filter { it.start < item.end && item.start < it.end }
+        return PickResult(itemId, overlaps.map { it.item.id })
+    }
+
+    // 담은 항목을 뺀다. 담지 않았거나 없는 항목이어도 그대로 끝난다
+    @Transactional
+    fun unpick(user: User, itemId: TimetableItemId) = timetableRepository.unpick(user.id, itemId)
+
+    /**
+     * 그 활동의 "내 일정"(계약 "활동의 시간표"): 공통 항목, 내가 속한 구분 항목의 항목, 내가 담은 항목과, 고를 것이 남은 시간대.
+     * 고를 항목의 제목은 싣지 않고 몇 개인지만 싣는다. 일정마다 한 줄기이고 날짜는 그 일정의 것(반복 일정이면 첫 회차)이다.
+     * @throws NotFoundException 없는 활동이거나 그 프로그램이 viewer에게 열리지 않을 때
+     * @throws ConflictException 확정된 참가자가 아닐 때(NOT_PARTICIPANT)
+     */
+    @Throws(NotFoundException::class, ConflictException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun mine(user: User, activityId: ActivityId): MyActivityTimetable {
+        val activity = activityService.get(activityId, user)
+        val state = participationService.find(user.id, activityId)?.state?.takeIf { it.participant }
+            ?: throw notParticipant(activityId)
+        val timetable = timetableRepository.find(listOf(activityId)).getValue(activityId)
+        val picked = timetableRepository.findPicks(user.id, listOf(activityId))
+        val byOwner = timetable.items.groupBy { it.scheduleId }
+        val mine = state.resolved.tracks.map { it.id }
+        fun block(schedule: Schedule?) = MyBlock(
+            activity = activity,
+            scheduleId = schedule?.id,
+            title = schedule?.title,
+            from = if (schedule == null) state.resolved.period.from else schedule.from,
+            to = if (schedule == null) state.resolved.period.to else schedule.to,
+            place = schedule?.place ?: state.resolved.place,
+            onlineUrl = schedule?.onlineUrl,
+            entries = MySchedule.of(activity.activity, byOwner.getValue(schedule?.id), mine, picked),
+        )
+        val blocks = listOfNotNull(byOwner[null]?.let { block(null) }) +
+            state.resolved.schedules.filter { it.id in byOwner }.map(::block)
+        return MyActivityTimetable(activity, blocks, picked.size)
+    }
+
+    /**
+     * 내 시간표(계약 "내 시간표"): 확정된 참가자인 모든 활동의, from부터 to까지(그날 포함) 걸친 전체 시간과 그 안의 내 일정.
+     * 활동 일정이 있는 활동은 일정의 회차마다, 없는 활동(이벤트)은 활동 기간이 한 칸이다. 시작 순서로 준다.
+     * @throws InvalidInputException to가 from보다 앞서거나 기간이 MAX_DAYS일을 넘을 때
+     */
+    @Throws(InvalidInputException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun days(user: User, from: LocalDate, to: LocalDate): List<MyBlock> {
+        if (to < from || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: from, to")
+        }
+        val views = participationService.all(user.id).filter { it.state.participant }
+        val activityIds = views.map { it.activity.activity.id }
+        val timetables = timetableRepository.find(activityIds)
+        val picked = timetableRepository.findPicks(user.id, activityIds)
+        return views.flatMap { view ->
+            val activity = view.activity.activity
+            val resolved = view.state.resolved
+            val byOwner = timetables.getValue(activity.id).items.groupBy { it.scheduleId }
+            val mine = resolved.tracks.map { it.id }
+            fun block(schedule: Schedule?, occurrence: Occurrence) = MyBlock(
+                activity = view.activity,
+                scheduleId = schedule?.id,
+                title = schedule?.title,
+                from = occurrence.from,
+                to = occurrence.to,
+                place = schedule?.place ?: resolved.place,
+                onlineUrl = schedule?.onlineUrl,
+                entries = MySchedule.of(activity, byOwner[schedule?.id].orEmpty(), mine, picked),
+            )
+            val schedules = resolved.schedules.filter { it.phase == SchedulePhase.ACTIVITY && it.from != null }
+            if (schedules.isEmpty()) {
+                // 일정이 없는 활동(이벤트)은 활동 기간이 전체 시간이다
+                listOfNotNull(resolved.period.from?.let { block(null, Occurrence(it, resolved.period.to)) })
+            } else {
+                schedules.flatMap { schedule ->
+                    schedule.occurrences(from).takeWhile { it.from.date <= to }.map { block(schedule, it) }.toList()
+                }
+            }
+        }.filter { block ->
+            block.span()?.let { it.first.toLocalDate() <= to && it.second.toLocalDate() >= from } ==
+                true
+        }
+            .sortedBy { it.span()!!.first }
+    }
+
+    // 홈의 "오늘" 카드(계약 "홈의 오늘과 내 활동"): 오늘(서울) 걸친 전체 시간마다 지금 진행 중인 항목과 다음 항목.
+    // 진행 중인 것, 곧 시작하는 것, 끝난 것 순이다. 지금 · 다음이 고를 것이 남은 시간대면 제목 없이 몇 개인지만 든다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun today(user: User): List<TodayCard> {
+        val now = LocalDateTime.now(SEOUL).truncatedTo(ChronoUnit.MINUTES)
+        return days(user, now.toLocalDate(), now.toLocalDate()).map { block ->
+            val (start, end) = block.span()!!
+            val anchor = block.from!!.date
+            val state = when {
+                now < start -> TodayState.BEFORE
+                now > end -> TodayState.ENDED
+                else -> TodayState.LIVE
+            }
+            // 쉬는 시간도 지금 · 다음에 든다(지금은 점심)
+            val current = block.entries.firstOrNull { it.start.on(anchor) <= now && now < it.end.on(anchor) }
+                .takeIf { state == TodayState.LIVE }
+            val next = block.entries.firstOrNull { it.start.on(anchor) > now }.takeIf { state != TodayState.ENDED }
+            TodayCard(block, state, current, next)
+        }.sortedBy { it.state.order }
+    }
+
+    // 그 활동의 확정된 참가자인 그 사람이 속한 구분 항목
+    private fun participantTracks(user: User, activityId: ActivityId): List<TrackId> =
+        participationService.find(user.id, activityId)?.state?.takeIf {
+            it.participant
+        }?.resolved?.tracks?.map { it.id }
+            ?: throw notParticipant(activityId)
+
+    private fun itemNotFound(itemId: TimetableItemId) =
+        NotFoundException("시간표 항목을 찾을 수 없습니다", "Timetable item not found: $itemId", "TIMETABLE_ITEM_NOT_FOUND")
+
+    private fun notParticipant(activityId: ActivityId) =
+        ConflictException("참가가 확정된 활동이 아닙니다", "Not a participant: $activityId", "NOT_PARTICIPANT")
+
     // 접속 링크는 호스트(activity.edit)에게 모두, 확정된 참가자에게는 자기가 대상인 항목의 것만 보인다
     private fun result(activity: ActivityView, timetable: Timetable, viewer: User?): TimetableResult {
         val online = timetable.items.filter { it.onlineUrl != null }
@@ -101,6 +265,29 @@ class TimetableService(
                 online.filter { mine != null && it.appliesTo(activity.activity, mine) }
             }
         }
-        return TimetableResult(activity, timetable, visible.map { it.id }.toSet())
+        val participant =
+            viewer?.let { participationService.find(it.id, activity.activity.id) }?.state?.participant == true
+        val picked = if (participant) {
+            timetableRepository.findPicks(
+                viewer!!.id,
+                listOf(activity.activity.id),
+            )
+        } else {
+            emptySet()
+        }
+        return TimetableResult(activity, timetable, visible.map { it.id }.toSet(), participant, picked)
+    }
+
+    private companion object {
+        const val MAX_DAYS = 31L
+        val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
+        // 오늘 카드의 순서: 진행 중, 곧 시작, 끝남
+        val TodayState.order: Int
+            get() = when (this) {
+                TodayState.LIVE -> 0
+                TodayState.BEFORE -> 1
+                TodayState.ENDED -> 2
+            }
     }
 }
