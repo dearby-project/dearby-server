@@ -106,6 +106,13 @@ data class Activity(
         return TrackConflict(field, replaces, groups.flatMap { group -> group.tracks.filter(overrides).map { it.id } })
     }
 
+    // 일정이 갈리는 구분: 일정(대신하거나 더하는 항목 일정)이나 활동 기간을 덮어쓰는 항목이 하나라도 있는 묶음. 이 구분을 모두 골라야
+    // 선발 과정과 활동 일정의 날짜를 보여 준다(docs/api/participation.md "활동의 타임라인", 계약 "트랙을 골라야 일정이 보입니다").
+    // 일정을 적지 않은 구분은 묻지 않는다
+    fun scheduleGroups(): List<TrackGroup> = trackGroups.filter { group ->
+        group.tracks.any { it.overrides.schedules.isNotEmpty() || it.overrides.period != null }
+    }
+
     // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙", 앱과 같은 규칙을 서버에 한 벌 둔다: 내 활동, 캘린더 피드, 알림).
     // trackIds 가운데 이 활동에 없는 id는 고르지 않은 것으로 보고, 한 묶음의 항목이 둘 이상이면 그 묶음의 항목 순서로 처음 것만 고른 것으로 본다.
     // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 기본 일정의 순서대로, 그 일정을 대신하는

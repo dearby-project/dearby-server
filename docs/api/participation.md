@@ -104,6 +104,118 @@
 
 `currentStageId`는 남은 단계 가운데 첫 단계의 일정 id다(`status`가 `SELECTING`일 때만). 화면의 "선발 중" 라벨(현재 단계 이름)과 결과 질문의 대상이다. 묻는 단계가 없는 선발에서 날짜가 모두 지났거나 고르지 않은 묶음 때문에 선발 중이면 남은 단계가 없어 null일 수 있다(화면은 단계 이름 없이 "선발 중"). 첫 선발 단계가 시작하기 전의 "지원" 단계(모집 마감 전)는 일정이 아니라 화면이 `activity.recruitment`로 그린다.
 
+### 선발 단계 묶기
+
+활동 상세의 선발 과정 카드(진행 막대와 날짜 목록, dearby-contracts "선발 단계")는 단계 하나에 진행 일시와 발표 예정일이 함께 있다. 서버의 선발 일정에는 그 둘이 따로 없어 일정의 순서와 통과 선택지로 묶는다(`SelectionStage.of`). 캘린더 내보내기의 "지금 단계"와 같은 규칙이다.
+
+* 통과 선택지(`PASSED`)가 없는 선발 일정은 **진행**(시험 날, 면접 기간), 있는 선발 일정은 **발표**다.
+* 선발 일정을 순서대로 보며 진행 일정을 모으다가 발표를 만나면 거기까지가 한 단계다. 진행 없이 발표만 있어도 한 단계다(서류).
+* 끝에 발표 없이 남은 진행 일정들은 발표가 없는 한 단계다.
+* 단계의 `id`는 그 단계의 마지막 일정(발표, 없으면 마지막 진행 일정)의 id다. `name`은 첫 진행 일정의 제목이고 진행이 없으면 발표의 제목이다. 단계 이름을 따로 저장하지 않으므로 관리자는 진행 일정의 제목을 단계 이름으로 적는다("코딩테스트", 그 발표는 "코딩테스트 발표").
+
+| 일정(순서대로) | 통과 선택지 | 단계 |
+| --- | --- | --- |
+| 서류 | 있음 | 서류(발표만) |
+| 코딩테스트 | 없음 | 코딩테스트(진행 + 발표) |
+| 코딩테스트 발표 | 있음 | ↑ |
+| 면접 | 없음 | 면접(진행 + 발표) |
+| 최종 발표 | 있음 | ↑ |
+
+### 선발 과정 `selection`
+
+내 활동 응답(`GET /v1/my-activities` · `/v1/my-activities/{activityId}` 등)의 `selection`은 고른 구분으로 해석한 선발 일정을 단계로 묶고 단계마다 내 상태를 붙인 것이다. 홈 · 내 활동 목록의 가로 진행 막대가 쓴다.
+
+```json
+"selection": {
+  "stages": [
+    {"id": "a3d9…", "name": "서류", "steps": [],
+     "announcement": {"scheduleId": "a3d9…", "title": "서류", "from": {"date": "2026-11-07", "time": null}, "to": null, "dateLabel": null},
+     "status": "PASSED"},
+    {"id": "9404…", "name": "코딩테스트",
+     "steps": [{"scheduleId": "7ac6…", "title": "코딩테스트", "from": {"date": "2026-11-15", "time": "14:00"}, "to": {"date": "2026-11-15", "time": "16:00"}, "dateLabel": null}],
+     "announcement": {"scheduleId": "9404…", "title": "코딩테스트 발표", "from": {"date": "2026-11-19", "time": null}, "to": null, "dateLabel": null},
+     "status": "CURRENT"},
+    {"id": "c6ac…", "name": "면접", "steps": ["…"], "announcement": {"…": "…"}, "status": "UPCOMING"}
+  ],
+  "currentStageId": "9404…",
+  "awaitingResult": true,
+  "next": {"kind": "ANNOUNCEMENT", "scheduleId": "9404…", "at": {"date": "2026-11-19", "time": null}}
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `stages[].status` | `PASSED`(지나간 단계) · `CURRENT`(지금 단계) · `UPCOMING`(남은 단계) · `FAILED`(탈락을 남긴 단계). 지원함이 아니면(찜 · 캘린더에만) null |
+| `currentStageId` | 지금 단계의 `id`. 없으면 null |
+| `awaitingResult` | 지금 단계의 진행 일정이 모두 지나 발표만 남았는지("결과를 기다리고 있어요"). 진행이 없는 단계(서류)는 처음부터 true다 |
+| `next` | 지금 단계에서 다음에 올 날짜: 아직 지나지 않은 첫 진행 일정(`STEP`), 없으면 발표(`ANNOUNCEMENT`). 날짜를 모르면 null. 발표 날짜가 지났는데 결과를 남기지 않았으면 지난 날짜가 그대로 온다 |
+
+* 지금 단계는 `currentStageId`(위 "선발 진행")의 일정이 든 단계다. 그 앞 단계는 `PASSED`, 뒤는 `UPCOMING`이다. 통과를 남긴 단계의 앞 단계는 기록이 없어도 `PASSED`다.
+* 앱 참여 신청의 대기(`approvalStatus: PENDING`)는 단계 기록이 없어 날짜로 본다: 지나지 않은 일정이 있는 첫 단계가 지금 단계다.
+* 탈락을 남긴 단계는 `FAILED`, 그 뒤 단계는 `UPCOMING`이다(화면이 흐리게 둔다). 이때 `currentStageId` · `next`는 null이다. 앱 참여 신청의 거절은 어느 단계에서 끝났는지 서버가 모른다(`approvalStatus: REJECTED`만 온다).
+* 선발을 모두 지났으면(`selectionStatus: DONE`) 모든 단계가 `PASSED`다. 확정된 참가자에게 선발 과정을 보이지 않는 것은 화면이 `status`로 정한다.
+* 선발 일정이 없는 활동은 `stages`가 빈 목록이다. 단계가 하나뿐이면 화면은 막대 없이 "승인 대기"만 보인다(계약).
+
+### 활동의 타임라인
+
+`GET /v1/activities/{activityId}/timeline?trackIds=`
+
+활동 상세의 선발 과정 카드와 일정 카드의 재료를 고른 구분 조합으로 계산해 준다(dearby-contracts "트랙마다 다른 선발 과정"의 "트랙을 골라야 일정이 보입니다"). 토큰 없이 부르고, 토큰이 있으면 내 구분과 진행 상태가 붙는다.
+
+| 쿼리 | 뜻 |
+| --- | --- |
+| `trackIds` | 고른 구분 항목(쉼표로 여러 개, 묶음마다 하나). 빼면 내 참가 기록의 구분으로 계산한다(담지 않았거나 토큰이 없으면 아무것도 고르지 않은 것). `trackIds=`(빈 값)은 아무것도 고르지 않은 것이다. 이 활동에 없는 id는 무시한다. UUID가 아니면 400 |
+
+```json
+{
+  "activityId": "783d…",
+  "trackChoice": {
+    "required": true,
+    "groups": [{"id": "9290…", "label": "REGION", "name": "캠퍼스", "icon": null, "tracks": [{"id": "4076…", "name": "서울"}, {"id": "ba6f…", "name": "대전"}]}],
+    "trackIds": ["4076…", "22fe…"],
+    "myTrackIds": ["4076…", "22fe…"],
+    "mine": true
+  },
+  "datesHidden": false,
+  "selection": {"stages": ["위 selection의 stages와 같은 모양"], "currentStageId": "a3d9…", "awaitingResult": true, "next": {"…": "…"}},
+  "period": {"from": {"date": "2026-12-16", "time": null}, "to": {"date": "2027-04-15", "time": null}},
+  "schedules": ["활동 일정(phase ACTIVITY)만, 활동 응답의 일정과 같은 모양"]
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `trackChoice.required` | 이 활동의 일정이 구분에 따라 갈리는지 |
+| `trackChoice.groups` | 골라야 하는 구분과 그 항목. **일정을 적은 구분만**이다: 항목 일정(대신하거나 더하는 일정)이나 활동 기간을 덮어쓴 항목이 하나라도 있는 묶음. 장소 · 참여비만 다른 구분은 묻지 않는다 |
+| `trackChoice.trackIds` | 이번 응답을 계산한 항목(묶음 순서). 기기에 기억해 둔 값이 지워진 항목이면 여기에 없다 |
+| `trackChoice.myTrackIds` | 내 참가 기록이 고른 구분(지원함 · 찜 · 캘린더에만 모두). 담지 않았거나 토큰이 없으면 null |
+| `trackChoice.mine` | 이번 응답이 내 구분으로 계산한 것인지. `groups`의 구분에서 고른 항목이 내 것과 같으면 true이고, 그때는 내 구분 전부로 계산한다 |
+| `datesHidden` | `groups`의 구분을 다 고르지 않았다. 날짜를 주지 않는다 |
+| `selection` | 선발 단계. `mine`이 true이고 지원함으로 담았을 때만 `status` · `currentStageId` · `awaitingResult` · `next`가 채워진다(다른 구분을 둘러볼 때는 내 진행 상태를 주지 않는다) |
+| `period` | 고른 구분으로 해석한 활동 기간(개강 · 수료). `datesHidden`이면 null |
+| `schedules` | 고른 구분으로 해석한 활동 일정. `datesHidden`이면 빈 목록 |
+
+* `datesHidden`이 true면 `selection.stages`는 활동의 기본 일정(공통 과정)으로 묶은 단계의 이름만 준다: `steps` · `announcement`의 `from` · `to` · `dateLabel`이 모두 null이다. 화면은 "트랙을 고르면 일정을 볼 수 있어요"와 고르기를 보이고, 고른 뒤 `trackIds`를 붙여 다시 받는다.
+* `groups`가 비어 있으면(`required: false`) 고르기를 건너뛰고 공통 일정을 바로 준다. 구분이 여럿이어도 일정을 적은 구분만 묻는다.
+* 일정 카드: 개강은 `period.from`, 수료는 `period.to`, 정규 일정은 `schedules` 가운데 `repeat`가 있는 일정이다. "매주 월~금 10:00 ~ 18:00" 같은 글은 화면이 `repeat`(`frequency` · `interval` · `weekdays` …, [활동 API](activity.md) "반복")와 `from.time` · `to.time`으로 짓는다. 반복이 없는 일정은 날짜 줄이다.
+* 없는 활동이거나 부르는 사람에게 열리지 않는 활동이면 404다(활동 상세와 같다).
+* 활동 응답(`GET /v1/activities/{id}`)의 `schedules` · `trackGroups`는 그대로다(관리 화면과 [활동 API](activity.md) "표시 규칙"이 쓴다). 상세 화면의 두 카드는 이 주소를 쓴다.
+
+지금 모델이 계약의 "공통 과정 + 트랙별 일정"을 나타내는 범위:
+
+| 계약 | 지금 서버 | 됨 |
+| --- | --- | --- |
+| 공통 과정(단계의 순서와 이름, 공통 날짜) | 활동의 기본 일정(`schedules`) | 된다. 다만 날짜 없는 단계는 글자 날짜(`dateLabel`)라도 적어야 한다(일정은 날짜나 글자 날짜가 꼭 있다) |
+| 한 구분의 트랙별 날짜("서울 캠퍼스"의 면접) | 그 항목의 대신하는 일정(`replaces`) | 된다 |
+| 한 구분만 적으면 다른 구분의 모든 트랙에 적용 | 고르지 않은 묶음은 아무것도 바꾸지 않는다 | 된다 |
+| 트랙마다 단계 이름 바꾸기 | 대신하는 일정의 제목 | 된다 |
+| 여러 구분의 트랙을 짝지은 일정("서울 캠퍼스 · AI 과정") | 없다. 덮어쓰기는 항목 하나에 딸린다 | 안 된다 |
+| 좁게 짝지은 것이 이김(짝 > 한 구분 > 공통) | 같은 기본 일정을 두 묶음이 대신하면 뒤 묶음이 이긴다(`trackConflicts`) | 한 구분 > 공통만 된다. 짝이 없어 "더 좁은 것"을 가릴 것이 없다 |
+| 트랙별로 단계 건너뛰기 | 없다("없음으로 덮어쓰기"가 없다) | 안 된다 |
+| "지원할 때 고름"인 구분에만 트랙별 일정 | 구분에 방식(골라 담기 · 지원할 때 고름 · 호스트가 배정)이 없다 | 안 된다(모든 구분이 지원할 때 고르는 것처럼 동작한다) |
+| 트랙마다, 단계마다 따로 결과 발표 | 결과는 사용자가 스스로 남기거나(바깥 신청) 개설자가 한 번에 승인 · 거절한다 | 안 된다(단계별 발표 자체가 없다) |
+| 모집 마감 뒤 트랙 옮기기 막기 | 막지 않는다 | 안 된다 |
+
 ### 화면 상태 `status`
 
 | 값 | 뜻 | 조건 |
@@ -236,6 +348,7 @@
 | --- | --- | --- |
 | GET /v1/my-activities?status=&from=&to=&sort=&page=&size= | 없음 | 200 `{items: [내 활동], totalCount}` |
 | GET /v1/my-activities/{activityId} | 없음 | 200 내 활동 |
+| GET /v1/activities/{activityId}/timeline?trackIds= | 없음 | 200 활동의 타임라인(위 "활동의 타임라인"). 토큰이 있으면 내 구분과 진행 상태가 붙는다 |
 | PUT /v1/my-activities/{activityId} | `{saveType, trackIds?}` | 200 내 활동 |
 | DELETE /v1/my-activities/{activityId} | 없음 | 204 |
 | PUT /v1/stage-records/{scheduleId} | `{statusOptionId}` | 200 내 활동(그 일정의 활동) |
