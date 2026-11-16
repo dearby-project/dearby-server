@@ -6,6 +6,7 @@ import io.wid.dearby.application.card.required.ExchangeCodeRepository
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.card.ExchangeCode
 import io.wid.dearby.domain.card.ExchangeCodeId
+import io.wid.dearby.domain.card.GuestSessionId
 import org.jooq.DSLContext
 import org.springframework.stereotype.Repository
 import java.time.OffsetDateTime
@@ -60,6 +61,25 @@ class JooqExchangeCodeRepository(private val dslContext: DSLContext) : ExchangeC
             )
             .execute() == 1
 
+    override fun consumeByGuest(exchangeCodeId: ExchangeCodeId, guestSessionId: GuestSessionId, at: OffsetDateTime) =
+        dslContext.update(CARD_EXCHANGE_CODES)
+            .set(CARD_EXCHANGE_CODES.USED_AT, at)
+            .set(CARD_EXCHANGE_CODES.USED_BY_GUEST, guestSessionId)
+            .where(
+                CARD_EXCHANGE_CODES.ID.eq(exchangeCodeId),
+                CARD_EXCHANGE_CODES.USED_AT.isNull,
+                CARD_EXCHANGE_CODES.REVOKED_AT.isNull,
+                CARD_EXCHANGE_CODES.EXPIRES_AT.gt(at),
+            )
+            .execute() == 1
+
+    override fun moveGuestUse(guestSessionId: GuestSessionId, userId: UserId): Int =
+        dslContext.update(CARD_EXCHANGE_CODES)
+            .set(CARD_EXCHANGE_CODES.USED_BY, userId)
+            .setNull(CARD_EXCHANGE_CODES.USED_BY_GUEST)
+            .where(CARD_EXCHANGE_CODES.USED_BY_GUEST.eq(guestSessionId))
+            .execute()
+
     override fun deleteExpiredBefore(before: OffsetDateTime): Int =
         dslContext.deleteFrom(CARD_EXCHANGE_CODES).where(CARD_EXCHANGE_CODES.EXPIRES_AT.lt(before)).execute()
 
@@ -73,5 +93,6 @@ class JooqExchangeCodeRepository(private val dslContext: DSLContext) : ExchangeC
         usedAt = record.usedAt,
         usedBy = record.usedBy,
         revokedAt = record.revokedAt,
+        usedByGuest = record.usedByGuest,
     )
 }
