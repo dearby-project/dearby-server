@@ -107,6 +107,7 @@ data class IcsEvent(
     val repeat: Repeat? = null,
     val recurrenceId: Moment? = null,
     val cancelled: Boolean = false,
+    val agenda: List<String> = emptyList(), // 설명에 적을 시간표 줄(공통 항목과 담은 항목, 순서대로)
 ) {
     init {
         require(end == null || (start.time == null) == (end.time == null)) { "시작과 끝의 시각은 함께 있거나 함께 없다" }
@@ -159,11 +160,10 @@ data class IcsEvent(
         onlineUrl?.let { add("CONFERENCE;VALUE=URI:$it") }
     }
 
-    // 설명: 접속 링크, 활동 페이지 링크 순서로 한 줄씩. CONFERENCE를 읽지 못하는 앱에서도 누를 수 있게 접속 링크를 여기에도 적는다
-    private fun description(): String? = listOfNotNull(
-        onlineUrl?.let { "온라인 접속: $it" },
-        pageUrl?.let { "활동 페이지: $it" },
-    ).joinToString("\n").ifEmpty { null }
+    // 설명: 접속 링크, 시간표 줄, 활동 페이지 링크 순서로 한 줄씩. CONFERENCE를 읽지 못하는 앱에서도 누를 수 있게 접속 링크를 여기에도 적는다
+    private fun description(): String? = (
+        listOfNotNull(onlineUrl?.let { "온라인 접속: $it" }) + agenda + listOfNotNull(pageUrl?.let { "활동 페이지: $it" })
+        ).joinToString("\n").ifEmpty { null }
 
     // docs/api/activity.md "피드로 내보낼 때": FREQ · INTERVAL · WKST=SU를 늘 적고 나머지는 있을 때만 붙인다. UNTIL은 시각이 있는
     // 일정이면 그날 23:59:59 서울을 UTC로 바꾼 값, 종일 일정이면 날짜다(DTSTART와 값 종류가 같아야 한다, RFC 5545 3.3.10)
