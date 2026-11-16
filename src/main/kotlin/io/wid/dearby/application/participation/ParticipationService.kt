@@ -53,7 +53,9 @@ import java.time.temporal.ChronoUnit
 // 쓰기는 먼저 활동 행을 잠그고(ActivityService.lockForRecord) 읽은 활동으로 검증한다: 관리자의 고치기·지우기와 차례가 정해진다.
 // 조회는 참가 기록과 활동·프로그램을 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ)
 @Service
-@Suppress("TooManyFunctions") // 공개 함수 하나가 참가 기록의 쓰임새 하나다(담기 · 신청 · 단계 기록 · 조회 · 명함에 보일 활동 · 파기)
+// 공개 함수 하나가 참가 기록의 쓰임새 하나다(담기 · 신청 · 단계 기록 · 조회 · 명함에 보일 활동 · 파기, 팀 지원).
+// 팀 지원(team이 부름)도 신청과 같은 잠금 · 정원 셈을 써야 해 이 클래스에 둔다
+@Suppress("TooManyFunctions", "LargeClass")
 class ParticipationService(
     private val participationRepository: ParticipationRepository,
     private val activityService: ActivityService,
@@ -241,8 +243,13 @@ class ParticipationService(
         val at = now()
         val current = participationRepository.findForUpdate(userId, activityId)
         requireSaveFitsJoinMode(activity, current, saveType)
-        val saved = current?.save(activity, saveType, trackIds)
-            ?: Participation.create(userId, activity, saveType, trackIds, at)
+        val saved = current?.save(
+            activity,
+            saveType,
+            trackIds,
+            approvedByTrack(activity, userId),
+            tracksLocked = appJoin && activity.recruitmentStatus(seoulNow()) == RecruitmentStatus.CLOSED,
+        ) ?: Participation.create(userId, activity, saveType, trackIds, at)
         participationRepository.save(saved, at)
         return view(userId, activityId)
     }
@@ -299,6 +306,7 @@ class ParticipationService(
             at,
             participationRepository.countApproved(activityId, user.id),
             approvedByTrack(activity, user.id),
+            tracksLocked = closed,
         )
         participationRepository.save(applied, at)
         answers?.let { applicationFormService.saveAnswers(activityId, user.id, it) }
@@ -616,6 +624,18 @@ class ParticipationService(
         return activity.trackGroups.filter { it.mode != io.wid.dearby.domain.activity.TrackMode.PICK }
             .flatMap { it.tracks }
             .map { TrackCount(it.id, it.name, it.capacity, approved[it.id] ?: 0) }
+    }
+
+    // 정원이 찬 트랙("지원할 때 고름" 구분의 정원을 둔 항목 가운데 확정된 수가 정원에 닿은 것). 활동 상세의 고르기가 신청 전에 막는 데 쓴다
+    @Transactional(readOnly = true)
+    fun fullTracks(activity: Activity): Set<TrackId> {
+        val counts = approvedByTrack(activity, null)
+        return activity.trackGroups.filter {
+            it.mode == io.wid.dearby.domain.activity.TrackMode.APPLY
+        }.flatMap { it.tracks }
+            .filter { track -> track.capacity?.let { (counts[track.id] ?: 0) >= it } == true }
+            .map { it.id }
+            .toSet()
     }
 
     // 트랙마다 지금 확정된 수(except와 탈퇴한 사람은 빼고, docs/api/activity.md "트랙 설정"의 정원). 정원을 둔 트랙이 없으면 읽지 않는다.
