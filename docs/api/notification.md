@@ -4,7 +4,7 @@
 
 * 기기 토큰 등록·지우기(로그인 사용자, 기기마다 여러 개, 플랫폼 `WEB`·`ANDROID`·`IOS`), 시험 알림, FCM이 다시는 쓸 수 없다고 한 토큰 지우기(#53)
 * 알림 기록과 내 알림 목록·안 읽은 수·읽음(하나·모두), 알림 설정, 플랫폼(Android·iOS·웹)마다의 푸시 페이로드, 다른 도메인이 부르는 알림 남기기(#110, 알림 1단계)
-* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표"), 과제(`ASSIGNMENT_POSTED` · `ASSIGNMENT_DUE`, [챕터와 과제 API](assignment.md))다.
+* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표"), 과제(`ASSIGNMENT_POSTED` · `ASSIGNMENT_DUE`, [챕터와 과제 API](assignment.md)), 모집 마감 임박 · 시작 하루 전(`RECRUITMENT_DEADLINE` · `EVENT_REMINDER`, 아래 "모집 마감 · 시작 알림")이다.
 
 화면 기준은 메인 시안의 ㉗-d · ㉗-d2(알림 설정), ㉗-g · ㉗-g2 · ㉗-gA(알림 목록), ㉘-f(받은 교환 요청 행), ㉖-a · ㉖-e(선발 결과 묻기의 잠금 화면 문구)와 둘째 시안의 ①-c(후기 요청 알림)다.
 
@@ -88,8 +88,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `STAGE_QUESTION` | 선발 결과 묻기(㉖, ㉗-g) | #112 | 통과 · 탈락 · 아직 몰라요 | 통과 · 탈락 | `stageQuestion` | `scheduleId`(묻는 일정). 버튼 처리에 더 필요한 키는 #112가 정한다 |
 | `NEW_RECRUITMENT` | 팔로우한 곳의 새 모집(㉗-g) | #111 | 없음 | 없음 | `newRecruitment` | 없음 |
-| `RECRUITMENT_DEADLINE` | 모집 마감 임박(㉗-g) | #111 | 없음 | 없음 | 없음(늘) | 없음 |
-| `EVENT_REMINDER` | 행사 D-n(㉗-g, ㉘-f) | #111 | 없음 | 없음 | 없음(늘) | 없음 |
+| `RECRUITMENT_DEADLINE` | 모집 마감 임박(㉗-g). 아래 "모집 마감 · 시작 알림" | V63 | 없음 | 없음 | 없음(늘) | 없음 |
+| `EVENT_REMINDER` | 시작 하루 전(㉗-g, ㉘-f). 아래 "모집 마감 · 시작 알림" | V63 | 없음 | 없음 | 없음(늘) | 없음 |
 | `CARD_EXCHANGE_REQUEST` | 받은 명함 교환 요청(㉘-f) | 명함 교환 이슈 | 수락(돌려줄 명함 고르기 시트, ㉘-f2) | 없음(시트가 필요) | 없음(늘) | 요청 id 등은 그 이슈가 정한다 |
 | `RECRUITMENT_OPENED` | "열리면 알림"을 건 활동의 모집이 시작됨([발견 API](discover.md) "열리면 알림") | 발견(V55) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | 없음 |
 | `CARD_EXCHANGED` | 명함을 주고받음([명함 건네기 API](card-exchange.md) "알림"). `data.kind`로 둘을 가른다: `RECEIVED`는 누가 내 QR을 찍어 내 명함을 받음(QR을 띄운 사람에게), `GIVEN`은 상대가 "나도 명함 주기"로 명함을 줌(받는 사람에게) | 명함 건네기(V53) | 없음(누르면 받은 명함, 없으면 상대 프로필) | 없음 | 없음(늘) | `kind`(`RECEIVED` · `GIVEN`) · `givenCardId`(내가 그 사람에게 건넨 명함의 id) · `receivedCardId`(내가 그 사람에게서 받은 명함의 id. `GIVEN`에는 늘, `RECEIVED`에는 전에 받은 것이 있을 때만) · `handle`(상대의 핸들) · `guest`(`"true"`: 가입하지 않은 사람이 받았다. 이때 `handle` · `receivedCardId` · `iconUrl`이 없고 글은 "가입하지 않은 사람이 내 명함을 받았어요"다) |
@@ -109,6 +109,20 @@
 * 새 종류도 누르면 그 활동 상세를 열고, 종류에 따라 상세 위에 시트(후기 요청은 후기 시트)나 그 공지를 바로 띄운다(#110 댓글, 화면 이슈가 같은 규칙을 쓴다).
 * 이름: 선발 결과 묻기는 활동 컨텍스트의 `stageQuestion`(2026-11-11 결정)을 따라 `STAGE_QUESTION`, 활동 공간 승인은 정할 것 D17 추천안(값을 활동으로)을 따라 `ACTIVITY_SPACE_APPROVAL`이다.
 * 시스템 알림의 행동 버튼은 지금 `STAGE_QUESTION`만 있다(㉖-a2 · ㉖-e: 통과 · 탈락, 고정 이름이고 각각 `PASSED`·`FAILED` 종류 상태로 기록). 명함 교환 수락은 돌려줄 명함을 골라야 해서 시스템 알림에서 끝낼 수 없다.
+
+## 모집 마감 · 시작 알림
+
+2026-11-17. 계약에 이 두 알림의 규칙이 없어(02에는 "열리면 알림"과 과제 알림만 있다) 가장 단순하게 정했다. `application/reminder/ReminderService`를 1분마다 `adaptor/scheduling/ReminderScheduler`가 부른다(`dearby.reminder.cron`, `REMINDER_CRON`, 기본 매분 45초 서울 시각, advisory lock 220_004).
+
+| `type` | 언제 | 받는 사람 | 글 |
+| --- | --- | --- | --- |
+| `RECRUITMENT_DEADLINE` | 모집 마감(`recruitment.to`, 시각을 모르면 23:59)이 24시간 안으로 들어옴 | 그 활동을 찜(`BOOKMARKED`)하고 아직 지원하지 않은 사람. 모집 중(`OPEN`)이고 열린 프로그램의 활동만, 닫은 활동은 뺀다 | "{활동} 모집 마감까지 하루 남았어요" |
+| `EVENT_REMINDER` | 그 사람의 구분으로 해석한 활동 기간의 시작(시각을 모르면 00:00)이 24시간 안으로 들어옴 | 참가가 정해졌고 아직 시작하지 않은 사람(내 활동 `status: WAITING`, 이벤트 · 프로그램 모두) | "{활동} 곧 시작해요" |
+
+* 사람마다 그 마감 · 시작 시각에 한 번이다. 보낸 기록(`activity_reminders`, V63)을 먼저 남기고 보낸다. 마감 · 시작을 바꾸면 새 시각으로 다시 한 번 나간다. 끄는 설정은 없다(늘 푸시, 위 "알림 설정").
+* `data`는 없다. 누르면 `activityId`의 활동 상세를 연다.
+* 지원함(본인 기록)이나 앱 참여 신청을 한 사람, 캘린더에만 넣은 사람은 마감 알림을 받지 않는다. 시작 알림은 선발 중 · 찜에는 가지 않는다.
+* 서버가 꺼져 있던 동안 24시간 창이 지나간 것은 보내지 않는다(지난 시각은 고르지 않는다).
 
 ## 내 알림
 
