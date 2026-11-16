@@ -1,7 +1,6 @@
 package io.wid.dearby.domain.calendar
 
 import io.wid.dearby.domain.activity.Activity
-import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
@@ -20,8 +19,9 @@ import java.time.LocalTime
 //   일정(시험 날 · 면접)을 진행 일시(바쁨)로, 결과를 묻는 일정(통과 선택지가 있다)을 발표 예정일(종일, 한가함)로 본다.
 //   지금 단계는 남은 첫 일정부터 처음 만나는 결과를 묻는 일정까지다. 활동 일정은 넣지 않는다
 // - 거절 · 탈락: 아무것도 넣지 않는다(취소는 참가 기록을 지우므로 기록이 없다)
-// - 찜 · 캘린더에만(계약의 "확정되지 않은 방문자"): 활동 일정을 한가함으로, 참가자에게만 보이는 접속 링크 없이. 승인이 필요한 활동
-//   (개설자 승인이거나 선발 일정이 있다)은 확정되기 전에 실제 일정을 내보내지 않으므로 아무것도 넣지 않는다
+// - 찜 · 캘린더에만: 지원 마감일(모집 기간의 끝)만 종일 항목에 한가함으로. 일정은 넣지 않는다. 모집 마감을 모르거나 개설자가
+//   모집을 닫은 활동은 아무것도 넣지 않는다. 지원하면 위 규칙을 따른다
+// 제목은 "일정 제목 · 활동 이름"이다(좁은 달력 칸에서 일정 제목이 먼저 보이게). 일정이 없는 이벤트는 활동 이름만 적는다
 // 날짜가 글자뿐인 일정(dateLabel)은 캘린더에 놓을 수 없어 뺀다. 일정은 고른 구분으로 해석한 것이다(ParticipationState.resolved)
 object CalendarEntries {
 
@@ -37,10 +37,9 @@ object CalendarEntries {
     ): List<IcsEvent> {
         val context = Context(activity, state, pageUrl)
         return when {
-            participation.saveType != SaveType.APPLIED ->
-                if (context.needsApproval()) emptyList() else context.activityEvents(event, confirmed = false)
+            participation.saveType != SaveType.APPLIED -> listOfNotNull(context.deadlineEvent())
 
-            state.selectionStatus == SelectionStatus.DONE -> context.activityEvents(event, confirmed = true)
+            state.selectionStatus == SelectionStatus.DONE -> context.activityEvents(event)
 
             state.selectionStatus == SelectionStatus.REMAINING ->
                 context.currentStage(participation, now).mapNotNull(context::stageEvent)
@@ -53,26 +52,35 @@ object CalendarEntries {
 
         private val stages = state.resolved.schedules.filter { it.phase == SchedulePhase.SELECTION }
 
-        fun needsApproval(): Boolean = activity.joining.mode == JoinMode.APPROVAL || stages.isNotEmpty()
+        // 지원 마감일: 모집 기간의 끝 날짜를 종일 항목으로(시각이 있어도 날짜만). 접속 링크와 장소는 싣지 않는다
+        fun deadlineEvent(): IcsEvent? {
+            val deadline = activity.recruitment.to?.takeIf { activity.closedAt == null } ?: return null
+            return IcsEvent(
+                uid = uid("recruitment-end", activity.id.toString()),
+                summary = "지원 마감 · ${activity.name}",
+                start = deadline.copy(time = null),
+                end = null,
+                busy = false,
+                pageUrl = pageUrl,
+            )
+        }
 
-        // 확정된 참가자의 일정은 바쁨이고 접속 링크를 싣는다. 확정되지 않았으면 한가함이고 링크를 싣지 않는다(계약 "장소와 온라인":
-        // 접속 링크는 확정된 참가자에게만 보인다)
-        fun activityEvents(event: Boolean, confirmed: Boolean): List<IcsEvent> {
+        // 확정된 참가자의 일정은 바쁨이고 접속 링크를 싣는다(계약 "장소와 온라인": 접속 링크는 확정된 참가자에게 보인다)
+        fun activityEvents(event: Boolean): List<IcsEvent> {
             val schedules = state.resolved.schedules.filter { it.phase == SchedulePhase.ACTIVITY }
-            if (schedules.isEmpty() && event) return listOfNotNull(wholeEvent(confirmed))
+            if (schedules.isEmpty() && event) return listOfNotNull(wholeEvent())
             return schedules.mapNotNull { schedule ->
                 val start = schedule.from ?: return@mapNotNull null
                 // 일정에 장소도 접속 링크도 없으면 활동의 장소를 물려받는다(계약 "장소와 온라인": 비우면 위의 것)
                 val place = schedule.place ?: state.resolved.place.takeIf { schedule.onlineUrl == null }
                 IcsEvent(
                     uid = uid("schedule", schedule.id.toString()),
-                    summary = "${activity.name} ${schedule.title}",
+                    summary = "${schedule.title} · ${activity.name}",
                     start = start,
                     end = schedule.to,
-                    busy = confirmed,
+                    busy = true,
                     place = place,
-                    online = schedule.onlineUrl != null,
-                    onlineUrl = schedule.onlineUrl.takeIf { confirmed },
+                    onlineUrl = schedule.onlineUrl,
                     pageUrl = pageUrl,
                     repeat = schedule.repeat,
                 )
@@ -80,7 +88,7 @@ object CalendarEntries {
         }
 
         // 일정이 없는 이벤트의 전체 시간: 활동 기간. 시작을 모르면 놓을 수 없다. 한쪽에만 시각이 있으면 종일로 낸다
-        private fun wholeEvent(confirmed: Boolean): IcsEvent? {
+        private fun wholeEvent(): IcsEvent? {
             val period = state.resolved.period
             val start = period.from ?: return null
             val timed = start.time != null && period.to?.time != null
@@ -89,7 +97,7 @@ object CalendarEntries {
                 summary = activity.name,
                 start = if (timed || period.to == null) start else start.copy(time = null),
                 end = period.to?.let { if (timed) it else it.copy(time = null) },
-                busy = confirmed,
+                busy = true,
                 place = state.resolved.place,
                 pageUrl = pageUrl,
             )
@@ -117,12 +125,11 @@ object CalendarEntries {
             val announcement = stage.asksResult()
             return IcsEvent(
                 uid = uid("schedule", stage.id.toString()),
-                summary = "${activity.name} ${stage.title}",
+                summary = "${stage.title} · ${activity.name}",
                 start = if (announcement) start.copy(time = null) else start,
                 end = stage.to?.let { if (announcement) it.copy(time = null) else it },
                 busy = !announcement,
                 place = stage.place,
-                online = stage.onlineUrl != null,
                 onlineUrl = stage.onlineUrl,
                 pageUrl = pageUrl,
             )

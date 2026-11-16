@@ -91,8 +91,7 @@ data class IcsCalendar(val name: String, val events: List<IcsEvent>) {
 
 // 캘린더 항목 하나(VEVENT): 일정 하나나 반복 묶음 하나, 발표 예정일 하나.
 // start · end는 시각이 둘 다 있거나(시각이 있는 항목) 둘 다 없다(종일 항목). end는 그 순간(종일이면 그날)까지다.
-// busy는 바쁨(TRANSP:OPAQUE) · 한가함(TRANSPARENT)이다. online은 온라인으로 진행하는지이고, 받는 사람이 볼 수 있는 접속 링크만
-// onlineUrl에 싣는다(없으면 장소에 "온라인"이라고만 적는다). pageUrl은 활동 페이지 링크다.
+// busy는 바쁨(TRANSP:OPAQUE) · 한가함(TRANSPARENT)이다. onlineUrl은 받는 사람이 볼 수 있는 접속 링크, pageUrl은 활동 페이지 링크다.
 // repeat가 있으면 반복 묶음이다(RRULE, 건너뛸 날은 EXDATE). 제목에 회차 번호를 넣지 않는다: 모든 회차의 제목이 같다.
 // recurrenceId · cancelled는 반복 묶음의 한 회차만 바꾸거나 취소한 예외 항목의 자리다(같은 uid, 그 회차의 원래 시작). 지금 서버에는
 // 회차 하나를 따로 고치는 자료가 없어 만드는 곳이 없다(fixabley/dearby-server#145가 붙인다)
@@ -103,7 +102,6 @@ data class IcsEvent(
     val end: Moment?,
     val busy: Boolean,
     val place: Place? = null,
-    val online: Boolean = false,
     val onlineUrl: String? = null,
     val pageUrl: String? = null,
     val repeat: Repeat? = null,
@@ -140,11 +138,11 @@ data class IcsEvent(
         add("END:VEVENT")
     }
 
-    // 계약의 표: LOCATION은 장소 이름과 주소(없으면 접속 링크, 링크도 없으면 "온라인"), GEO와 애플 전용 칸은 좌표가 있을 때만,
+    // 계약의 표: LOCATION은 장소 이름과 주소(없으면 접속 링크), GEO와 애플 전용 칸은 좌표가 있을 때만,
     // CONFERENCE는 접속 링크가 있을 때만
     private fun locationLines(): List<String> = buildList {
         val placeText = place?.let { listOfNotNull(it.name, it.address).joinToString(", ").ifEmpty { it.short } }
-        (placeText ?: onlineUrl ?: ONLINE.takeIf { online })?.let { add("LOCATION:${IcsCalendar.text(it)}") }
+        (placeText ?: onlineUrl)?.let { add("LOCATION:${IcsCalendar.text(it)}") }
         val lat = place?.lat
         val lng = place?.lng
         if (place != null && lat != null && lng != null) {
@@ -189,7 +187,6 @@ data class IcsEvent(
     ).joinToString(";")
 
     private companion object {
-        const val ONLINE = "온라인"
         const val APPLE_RADIUS = 72 // 애플 캘린더가 장소 주변으로 잡는 반경(m)의 기본값
         val DATE: DateTimeFormatter = DateTimeFormatter.BASIC_ISO_DATE
         val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
