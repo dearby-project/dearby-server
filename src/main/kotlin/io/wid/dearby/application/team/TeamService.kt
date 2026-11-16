@@ -7,7 +7,9 @@ import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.contactshare.ContactShareService
 import io.wid.dearby.application.notification.NotificationDraft
 import io.wid.dearby.application.notification.NotificationService
+import io.wid.dearby.application.participation.ApplicantView
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.application.participation.SelectionService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.team.required.TeamRepository
 import io.wid.dearby.application.upload.UploadService
@@ -20,6 +22,8 @@ import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.applicationform.AnswerDraft
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.notification.NotificationType
@@ -33,6 +37,7 @@ import io.wid.dearby.domain.team.TeamInvitationId
 import io.wid.dearby.domain.team.TeamOrigin
 import io.wid.dearby.domain.team.TeamSettings
 import io.wid.dearby.domain.team.TeamStatus
+import io.wid.dearby.domain.team.started
 import io.wid.dearby.domain.team.teamDeadlinePassed
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
@@ -54,6 +59,7 @@ class TeamService(
     private val teamRepository: TeamRepository,
     private val activityService: ActivityService,
     private val participationService: ParticipationService,
+    private val selectionService: SelectionService,
     private val profileService: ProfileService,
     private val cardGrantService: CardGrantService,
     private val contactShareService: ContactShareService,
@@ -218,7 +224,7 @@ class TeamService(
      */
     @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class, InvalidInputException::class)
     fun removeMember(user: User, teamId: TeamId, memberId: UserId, successor: UserId?) {
-        inTransaction {
+        inTransaction<Team?> {
             val (activity, team) = lockedTeam(user, teamId)
             if (!team.has(memberId)) throw memberNotFound(teamId, memberId)
             val self = memberId == user.id
@@ -237,7 +243,15 @@ class TeamService(
             val handedOver = if (leaderLeaving && successor != null) team.ledBy(successor) else team
             val after = handedOver.without(memberId)
             if (after.members.isEmpty()) teamRepository.delete(teamId) else teamRepository.update(after, now())
-        }
+            // 지원한 팀에서 나가면 그 사람의 신청만 취소되고 팀은 남는다(계약 "본인의 신청만 취소되고 팀은 유지")
+            if (team.status == TeamStatus.APPLIED && leavesApplication(activity, team)) {
+                participationService.remove(memberId, team.activityId)
+            }
+            after.takeIf {
+                team.status == TeamStatus.APPLIED && it.members.isNotEmpty() &&
+                    !settingsOf(activity.id).fits(it.members.size)
+            }
+        }?.let(::notifyBelowMin)
     }
 
     /**
@@ -310,6 +324,12 @@ class TeamService(
                 requireNotApplied(team.activityId, current.userId)
                 requireRoom(team)
                 teamRepository.update(team.joined(current.userId, now()), now())
+                // 지원한 팀에 든 팀원은 같은 팀의 신청을 따른다(계약 "팀원 추가: 모집 마감 전 가능")
+                if (team.status == TeamStatus.APPLIED) {
+                    val template = participationService.teamApplications(team.activityId, team.id).firstOrNull()
+                        ?: throw teamLocked(team.activityId)
+                    participationService.joinTeamApplication(current.userId, team.activityId, template)
+                }
             }
             teamRepository.updateInvitation(answered)
             team to answered
@@ -329,6 +349,149 @@ class TeamService(
                 ?: throw invitationNotFound(invitationId)
             current.requirePending()
             teamRepository.updateInvitation(current.cancelled(now()))
+        }
+    }
+
+    /**
+     * 팀으로 지원한다(docs/api/team.md "팀으로 지원하기"). 팀장이 하고, 수락한 팀원이 최소 인원 이상 최대 인원 이하여야 한다. 팀원마다 신청이 생기고
+     * 같은 팀에 묶인다(ParticipationService.applyAsTeam). 아직 답하지 않은 초대는 사라진다. 이미 지원한 팀이면 구분 · 답을 바꾼다(모집 마감 전).
+     * @throws ConflictException TEAMS_NOT_ACCEPTED, TEAM_SIZE_OUT_OF_RANGE, TEAM_LOCKED, 신청의 409(RECRUITMENT_NOT_OPEN, MEMBER_ALREADY_APPLIED,
+     *   FULL, TRACK_FULL, APPLICATION_DECIDED)
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class, InvalidInputException::class)
+    fun apply(user: User, teamId: TeamId, trackIds: Collection<TrackId>, answers: List<AnswerDraft>?): TeamView {
+        val team = inTransaction {
+            val (activity, team) = lockedTeam(user, teamId)
+            requireLeader(team, user.id)
+            if (team.origin != TeamOrigin.PRE_APPLY) throw teamsNotAccepted(team.activityId)
+            val settings = settingsOf(team.activityId)
+            if (!settings.acceptsTeams) throw teamsNotAccepted(team.activityId)
+            if (!settings.fits(team.members.size)) {
+                throw ConflictException(
+                    "팀 인원이 ${settings.minMembers}~${settings.maxMembers}명이어야 지원할 수 있습니다",
+                    "Team size out of range: $teamId ${team.members.size}",
+                    "TEAM_SIZE_OUT_OF_RANGE",
+                )
+            }
+            requireEditable(activity, team)
+            participationService.applyAsTeam(user, team.activityId, team.id, team.memberIds, trackIds, answers)
+            val at = now()
+            teamRepository.findPendingOfTeam(teamId).forEach { teamRepository.updateInvitation(it.cancelled(at)) }
+            (team.takeIf { it.appliedAt != null } ?: team.applied(at)).also { teamRepository.update(it, at) }
+        }
+        return view(team, user)
+    }
+
+    /**
+     * 팀 지원을 취소한다(팀장, 활동 시작 전까지): 팀원 모두의 신청이 취소되고 팀은 꾸리는 중으로 돌아간다(계약 "팀 지원 취소").
+     * @throws ConflictException 지원하지 않은 팀(TEAM_NOT_APPLIED), 활동이 시작함(ACTIVITY_STARTED)
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
+    fun cancelApplication(user: User, teamId: TeamId): TeamView {
+        val team = inTransaction {
+            val (activity, team) = lockedTeam(user, teamId)
+            requireLeader(team, user.id)
+            if (team.status != TeamStatus.APPLIED) {
+                throw ConflictException("지원한 팀이 아닙니다", "Team not applied: $teamId", "TEAM_NOT_APPLIED")
+            }
+            if (activity.started(seoulNow())) {
+                throw ConflictException("활동이 시작한 뒤에는 팀 지원을 취소할 수 없습니다", "Started: ${activity.id}", "ACTIVITY_STARTED")
+            }
+            participationService.teamApplications(team.activityId, team.id)
+                .forEach { participationService.remove(it.userId, team.activityId) }
+            team.applied(null).also { teamRepository.update(it, now()) }
+        }
+        return view(team, user)
+    }
+
+    /**
+     * 호스트가 팀 단위로 승인 · 거절한다(계약 "팀의 선발"): 그 팀으로 낸 신청 모두. 운영자이거나 participant.decide.
+     * @throws ConflictException 지원한 팀이 아님(TEAM_NOT_APPLIED), 정원(FULL, TRACK_FULL)
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
+    fun decide(user: User, teamId: TeamId, status: ApprovalStatus): List<ApplicantView> {
+        val team = teamRepository.find(teamId) ?: throw teamNotFound(teamId)
+        authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(team.activityId))
+        if (status == ApprovalStatus.PENDING) throw InvalidInputException("요청 값이 올바르지 않습니다: status")
+        val members = participationService.teamApplications(team.activityId, teamId).map { it.userId }
+        if (members.isEmpty()) {
+            throw ConflictException("지원한 팀이 아닙니다", "Team not applied: $teamId", "TEAM_NOT_APPLIED")
+        }
+        return selectionService.decideTeam(user, team.activityId, members, status)
+    }
+
+    /**
+     * 활동의 팀 목록(호스트: 운영자, participant.view · participant.decide). 지원자 목록의 팀 묶음과 팀 화면에 쓴다.
+     * @throws ForbiddenException 호스트가 아닐 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    fun teams(user: User, activityId: ActivityId): List<TeamView> {
+        activityService.get(activityId, user)
+        if (!isHost(user, activityId)) {
+            throw ForbiddenException("호스트만 볼 수 있습니다", "Team list by ${user.id}: $activityId")
+        }
+        return teamRepository.findByActivity(activityId).map { view(it, user) }
+    }
+
+    /**
+     * 개인 지원을 받아도 되는지(계약 "지원 단계에서는 개인 지원과 팀 지원을 함께 할 수 없습니다"): 팀으로만 받는 활동이면 409 TEAM_ONLY,
+     * 그 활동의 지원 전 팀에 들었으면 409 IN_TEAM, 팀으로 지원한 신청이면 409 TEAM_APPLICATION(구분 · 답은 팀장이 팀 지원으로 바꾼다).
+     */
+    @Throws(ConflictException::class)
+    fun requireIndividualApplication(user: User, activityId: ActivityId) {
+        val mine = participationService.find(user.id, activityId)?.participation
+        if (mine?.teamId != null && mine.application?.status != ApprovalStatus.REJECTED) {
+            throw ConflictException(
+                "팀으로 지원한 신청은 팀장이 팀 지원으로 바꿉니다",
+                "Team application changed alone: $activityId ${user.id}",
+                "TEAM_APPLICATION",
+            )
+        }
+        if (!settingsOf(activityId).acceptsIndividuals && mine?.application == null) {
+            throw ConflictException("팀으로만 지원받는 활동입니다", "Team only: $activityId", "TEAM_ONLY")
+        }
+        val team = teamRepository.findByMember(activityId, user.id)
+        if (team != null && team.origin == TeamOrigin.PRE_APPLY) {
+            throw ConflictException("팀에 든 회원은 팀으로 지원합니다", "In team: $activityId ${user.id}", "IN_TEAM")
+        }
+    }
+
+    /**
+     * 내 활동에서 빼기(신청 취소)가 팀으로 지원한 신청이면 팀에서 나가는 것으로 한다(본인의 신청만 취소되고 팀은 남는다). 팀으로 지원한 신청이 아니면 null.
+     * @throws ConflictException 팀장이 넘길 사람 없이 나갈 때(LEADER_MUST_TRANSFER)
+     */
+    fun cancelMine(user: User, activityId: ActivityId): Unit? {
+        val mine = participationService.find(user.id, activityId)?.participation ?: return null
+        val teamId = mine.teamId ?: return null
+        val team =
+            teamRepository.find(teamId)?.takeIf { it.has(user.id) && it.status == TeamStatus.APPLIED } ?: return null
+        removeMember(user, team.id, user.id, null)
+        // 활동 안 팀 꾸리기 기간이라 신청이 남았으면 여기서 지운다(빼기는 신청 취소다)
+        participationService.remove(user.id, activityId)
+        return Unit
+    }
+
+    // 지원한 팀에서 나갈 때 그 사람의 신청도 취소하는지: 활동 안 팀 꾸리기 기간에는 참가를 유지한 채 팀만 옮긴다(계약)
+    private fun leavesApplication(activity: Activity, team: Team): Boolean =
+        !settingsOf(team.activityId).formationOpen(activity, seoulNow())
+
+    // 팀원이 나가 최소 인원보다 적어지면 호스트(participant.decide)에게 알린다(계약 "자동으로 취소하지 않습니다. 호스트에게 알리고")
+    private fun notifyBelowMin(team: Team) {
+        val settings = settingsOf(team.activityId)
+        val text = "${team.name} 팀이 최소 인원(${settings.minMembers}명)보다 적어졌어요"
+        authorityService.holders(Scope.activity(team.activityId), Permission.PARTICIPANT_DECIDE).forEach {
+            notificationService.notify(
+                it,
+                NotificationDraft(
+                    type = NotificationType.TEAM_BELOW_MIN,
+                    subject = team.name,
+                    message = text,
+                    pushTitle = text,
+                    pushBody = "지금 ${team.members.size}명이에요",
+                    activityId = team.activityId,
+                    data = mapOf("teamId" to team.id.toString(), "memberCount" to team.members.size.toString()),
+                ),
+            )
         }
     }
 

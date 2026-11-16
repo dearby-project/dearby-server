@@ -52,6 +52,7 @@ data class MyActivityResponse(
     val approvalStatus: ApprovalStatus?, // 앱 참여 신청의 상태(#117). 신청이 아닌 본인 기록이면 null
     val selection: SelectionProgressResponse, // 선발 단계와 단계마다 내 상태(진행 막대 · 날짜 목록)
     val completion: CompletionResponse?, // 수료(docs/api/participation.md "수료"). 참가자이고 수료로 표시됐을 때만
+    val teamId: UUID? = null, // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기")
 ) {
     companion object {
         fun from(view: ParticipationView) = with(view.state) {
@@ -73,6 +74,7 @@ data class MyActivityResponse(
                 completion = view.participation.completion?.takeIf { participant }?.let {
                     CompletionResponse(it.completedAt, it.source)
                 },
+                teamId = view.participation.teamId,
             )
         }
     }

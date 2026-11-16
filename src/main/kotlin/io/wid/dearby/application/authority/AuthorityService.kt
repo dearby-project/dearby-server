@@ -250,6 +250,17 @@ class AuthorityService(private val authorityRepository: AuthorityRepository) {
         if (!authority.allows(Permission.ROLE_MANAGE, chain)) authority.require(Permission.ROLE_ASSIGN, chain)
     }
 
+    // 그 범위(와 위쪽)에서 permission이 든 역할을 받은 사람들(알림을 받을 호스트, docs/api/team.md "알림"). 운영자 계정 역할은 세지 않는다
+    @Transactional(readOnly = true)
+    fun holders(scope: Scope, permission: Permission): Set<UserId> {
+        val chain = authorityRepository.findChain(scope) ?: return emptySet()
+        return chain.path.flatMap { authorityRepository.findAssignments(it) }
+            .filter { permission in it.role.granted }
+            .map { it.userId }
+            .filterNot { authorityRepository.isWithdrawn(it) }
+            .toSet()
+    }
+
     // 운영자(계정 역할 ADMIN)인지. 비로그인이면 false
     fun isAdmin(user: User?) = Authority(user, emptyList()).admin
 

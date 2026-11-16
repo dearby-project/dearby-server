@@ -349,7 +349,8 @@
 {"userId": "94ea…", "handle": "other_t", "name": "김다른", "imageUrl": null, "approvalStatus": "PENDING", "appliedAt": "2026-11-11T13:48:02.12Z", "decidedAt": null}
 ```
 
-* 기본 프로필(이름 · 핸들 · 사진)만 싣는다(개설자에게 전달되는 범위, #136의 `participant.view`). 프로필이 없으면 셋이 null, 이름이 비면 핸들이다. 탈퇴한 사람은 빠진다.
+* 기본 프로필(이름 · 핸들 · 사진)만 싣는다(개설자에게 전달되는 범위, #136의 `participant.view`).
+* 줄마다 `teamId`(팀으로 지원했으면 그 팀, V74), 목록에 `trackCounts`(트랙마다 지금 확정된 수와 정원)를 더했다([팀 API](team.md) "팀의 선발"). 프로필이 없으면 셋이 null, 이름이 비면 핸들이다. 탈퇴한 사람은 빠진다.
 * `userId`는 결정 주소와 역할 부여(`POST …/role-assignments`)에 쓴다.
 
 ## 지원서 질문과 답변
@@ -662,6 +663,7 @@
 | 409 | `NOT_APP_JOIN` | 앱 참여 활동이 아닌 곳에 신청(#117) |
 | 409 | `RECRUITMENT_NOT_OPEN` | 모집 중이 아닌 앱 참여 활동에 신청 |
 | 409 | `FULL` | 정원이 참(바로 참여 신청, 승인) |
+| 409 | `DECIDE_AS_TEAM` · `TEAM_ONLY` · `IN_TEAM` · `TEAM_APPLICATION` | 팀으로 지원한 신청 · 팀 활동의 개인 신청([팀 API](team.md) "팀으로 지원하기" · "팀의 선발") |
 | 409 | `TRACK_FULL` | 고른 트랙의 정원이 참(바로 참여 신청, 확정된 사람의 트랙 바꾸기, 승인, 호스트의 구분 정하기, 발표). [활동 API](activity.md) "트랙 설정" |
 | 409 | `APPLICATION_REJECTED` | 바로 참여에서 거절된 뒤 다시 신청 |
 | 409 | `USE_APPLICATION` | 앱 참여 활동을 신청 없이 지원함으로 담음 |

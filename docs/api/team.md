@@ -21,6 +21,10 @@
 | GET /v1/team-invitations/me | 로그인 | 없음 | 200 `{received, sent}` |
 | PUT /v1/team-invitations/{id} | 받은 사람(초대) · 팀장(합류 요청) | `{status: ACCEPTED · DECLINED, reply?}` | 200 초대 |
 | DELETE /v1/team-invitations/{id} | 보낸 사람 | 없음 | 204 |
+| POST /v1/teams/{teamId}/application | 팀장 | `{trackIds?, answers?}`(개인 신청과 같은 본문) | 200 팀 |
+| DELETE /v1/teams/{teamId}/application | 팀장(활동 시작 전) | 없음 | 200 팀 |
+| PUT /v1/teams/{teamId}/approval | 운영자 또는 `participant.decide` | `{status: APPROVED · REJECTED}` | 200 `{items: [신청자], totalCount}` |
+| GET /v1/activities/{id}/teams | 호스트(운영자, `participant.view` · `participant.decide`) | 없음 | 200 `{items: [팀], totalCount}` |
 
 * 주소: 팀 하나는 `/v1/teams/{teamId}`, 그 활동에서 내가 든 팀은 활동 id로 가리키는 내 자원 `/v1/my-teams/{activityId}`(README "주소", `/v1/activities/{id}/teams/me`는 깊이 4라 피했다).
 * 팀원 · 팀장은 사용자 id(`userId`)로 가리킨다(신청자 목록 · 역할 부여와 같다). 초대는 연락처함 · 참가자 목록이 아는 `handle`로도 보낸다(둘 다 오면 `userId`).
@@ -116,12 +120,50 @@
 
 `GET /v1/team-invitations/me` → `{received: [초대], sent: [초대]}`: 나에게 온 기다리는 초대와 내가 팀장인 팀에 온 기다리는 합류 요청(최근 순), 내가 보낸 기다리는 초대 · 요청.
 
+## 팀으로 지원하기
+
+`POST /v1/teams/{teamId}/application` `{"trackIds": ["…"], "answers": [...]}` → 200 팀(`status: APPLIED`, `appliedAt`)
+
+* 팀장이 한다(403 `NOT_TEAM_LEADER`). 지원 전 팀만, 팀을 받는 활동만(409 `TEAMS_NOT_ACCEPTED`). 수락한 팀원이 최소 이상 최대 이하여야 한다(409 `TEAM_SIZE_OUT_OF_RANGE`). 고칠 수 있는 때(모집 마감 전)만이고 신청 규칙대로 모집 중이어야 한다(409 `RECRUITMENT_NOT_OPEN`).
+* **팀원마다 신청이 하나씩 생기고 같은 팀에 묶인다**(계약). 그래서 내 활동 · 내 시간표 · 연락처 공유 · 수료는 개인 신청과 똑같이 사람마다 따진다. 내 활동(`GET /v1/my-activities…`)과 신청자 목록 · 한 사람의 줄에 `teamId`를 더했다(개인 신청은 null).
+* 구분은 팀장이 고른 것이 팀원 모두에게 간다(D-45). 지원서 답은 팀장이 팀을 대표해 한 번 낸다(D-39, 팀장의 신청에 붙는다. 호스트는 팀장의 신청자 한 사람 화면에서 본다).
+* 바로 참여(`INSTANT`)면 팀원 모두가 바로 승인된다. 정원은 사람 수다(D-38): 이 팀원을 뺀 확정된 수에 한 사람씩 더해 활동 정원 · 트랙 정원을 넘으면 409 `FULL` · `TRACK_FULL`이고 아무도 신청되지 않는다. 승인 방식이면 모두 대기다.
+* 팀원 가운데 이미 대기 · 확정인 신청이 있으면 409 `MEMBER_ALREADY_APPLIED`(거절된 신청은 다시 낸다). 이미 이 팀으로 지원했으면 다시 부르는 것은 구분 · 답 바꾸기다(확정된 팀의 답은 409 `APPLICATION_DECIDED`).
+* 아직 답하지 않은 초대는 사라진다(`CANCELLED`, 계약).
+* **개인 신청**(`POST /v1/activities/{id}/applications`): 팀으로만 받는 활동은 409 `TEAM_ONLY`, 지원 전 팀에 든 사람은 409 `IN_TEAM`(계약 "개인 지원과 팀 지원을 함께 할 수 없습니다"), 팀으로 지원한 신청을 혼자 바꾸면 409 `TEAM_APPLICATION`.
+
+## 팀의 선발
+
+* 호스트는 팀 단위로 승인 · 거절한다: `PUT /v1/teams/{teamId}/approval` `{"status": "APPROVED"}`. 그 팀으로 낸 신청이 모두 바뀌고(정원은 사람 수, 넘으면 409 `FULL` · `TRACK_FULL`로 아무것도 바뀌지 않는다) 바뀐 팀원마다 `SELECTION_RESULT`를 알린다. 지원하지 않은 팀은 409 `TEAM_NOT_APPLIED`.
+* 기존 한 사람 결정(`PUT …/participants/{userId}/approval`)으로 팀의 **대기 중인** 신청을 바꾸면 409 `DECIDE_AS_TEAM`이다. 확정된 팀원 한 명을 거절(취소)하거나 거절된 한 명을 되살리는 것은 된다(계약 "호스트는 팀원 한 명만 따로 취소할 수 있습니다").
+* 선발 단계의 표시(`PUT …/selection-marks`)는 팀원 한 명에게 해도 그 팀의 대기 중인 팀원 모두에게 같은 표시가 붙는다(응답에 모두 실린다). 발표는 지금처럼 사람마다 반영되므로 팀이 함께 넘어가고 함께 확정 · 거절된다.
+* 지원자 목록은 줄마다 `teamId`가 있어 화면이 팀을 한 줄로 묶고 펼친다. 팀 이름과 팀원은 `GET /v1/activities/{id}/teams`(호스트)로 받는다.
+* 신청자 목록(`GET …/participants`)에 `trackCounts`를 더했다: 골라 담기가 아닌 구분의 항목마다 `{trackId, name, capacity, confirmedCount}`(지금 확정된 수와 트랙 정원). 409 `TRACK_FULL` 본문에는 `trackId` · `trackName` 칸이 더 실린다(2026-11-17 어드민 요청).
+* 안내 보내기(계약 "안내 보내기는 팀원 모두에게")는 서버에 안내 기능이 아직 없다.
+
+### 지원한 뒤
+
+| 변경 | 모집 마감 전 | 모집 마감 뒤 |
+| --- | --- | --- |
+| 팀원 추가(초대 → 수락) | 된다. 새 팀원의 신청이 같은 팀의 신청을 따라 생긴다(대기면 대기, 확정이면 정원을 보고 확정) | 409 `TEAM_LOCKED` |
+| 팀원 내보내기 | 된다. 그 사람의 신청이 취소된다 | 409 `TEAM_LOCKED` |
+| 이름 · 소개, 지원서 답(`POST …/application` 다시) | 된다 | 409 `TEAM_LOCKED` |
+| 팀장 넘기기 | 된다 | 나가면서만(`?successor=`) |
+| 팀원이 스스로 나감(`DELETE …/members/{내 id}` 또는 `DELETE /v1/my-activities/{activityId}`) | 된다. 본인의 신청만 취소되고 팀은 남는다 | 같다 |
+| 팀 지원 취소(`DELETE …/application`) | 된다. 팀원 모두의 신청이 취소되고 팀은 꾸리는 중으로 | 활동 시작 전까지(뒤는 409 `ACTIVITY_STARTED`) |
+
+* 팀장이 넘길 사람 없이 내 활동에서 빼면 409 `LEADER_MUST_TRANSFER`다.
+* 팀원이 나가 최소 인원보다 적어져도 취소하지 않고 호스트에게 `TEAM_BELOW_MIN`을 알린다(그 활동 범위와 위쪽에서 `participant.decide`가 든 역할을 받은 사람들. 운영자 계정은 받지 않는다).
+* 팀장이 나가면 팀장이 낸 지원서 답도 그 신청과 함께 지워진다(답은 신청에 붙는다). 새 팀장이 마감 전에 다시 낸다.
+* 활동 안 팀 꾸리기 기간에는 팀원이 참가를 유지한 채 나가고 옮긴다(다음 PR).
+
 ## 알림
 
 | 종류 | 언제 · 누구에게 | 글 | `data` |
 | --- | --- | --- | --- |
 | `TEAM_INVITED` | 초대를 받음, 받은 사람에게 | "회원3님이 알파 팀에 초대했어요"(`subject`는 보낸 사람의 닉네임, 푸시 본문은 메시지) | `teamId`, `invitationId` |
-| `TEAM_JOIN_REQUESTED` · `TEAM_ASSIGNED` · `TEAM_BELOW_MIN` | 다음 PR들 | | |
+| `TEAM_BELOW_MIN` | 지원한 팀의 팀원이 나가 최소 인원보다 적어짐, 호스트에게 | "알파 팀이 최소 인원(2명)보다 적어졌어요"(`subject`는 팀 이름) | `teamId`, `memberCount` |
+| `TEAM_JOIN_REQUESTED` · `TEAM_ASSIGNED` | 다음 PR | | |
 
 끄는 설정은 없다(늘). 누르면 `activityId`의 활동 상세를 열고 화면은 `data.invitationId`로 초대를 띄운다. V73이 네 종류를 알림 종류 check에 함께 더했다.
 
@@ -135,6 +177,10 @@
 * `team_invitations`: `kind`, `user_id`, `sender_id`, `message` · `reply`(300자), `status`, 시각. 같은 팀과 같은 사람 사이의 기다리는 것은 하나(부분 유일 색인).
 * 쓰기는 활동 행을 key share로 잡고 팀 행을 잠근 뒤 한다(팀원 수 · 팀장을 보는 쓰기끼리 차례).
 * 탈퇴한 사람은 팀원 목록 · 인원에서 빠진다. 행은 계정 행이 지워질 때 함께 지워진다.
+
+## 저장(V74)
+
+`activity_participations.team_id`(팀을 가리키는 외래 키, 팀이 지워지면 null, check: 신청에만). 기존 행은 null(개인 신청). 지원한 팀은 지원 취소 전에 해체할 수 없다.
 
 ## 계약에서 정한 것 · 기본값으로 둔 것
 

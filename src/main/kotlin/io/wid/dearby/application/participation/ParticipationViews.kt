@@ -41,6 +41,7 @@ data class ApplicantView(
     val trackIds: List<TrackId> = emptyList(),
     val position: SelectionPosition? = null,
     val completion: Completion? = null,
+    val teamId: java.util.UUID? = null, // 팀으로 지원했으면 그 팀
 )
 
 // 신청 하나의 자세한 것: 참가 기록(신청 · 고른 구분), 그 활동의 지원서 질문, 낸 답(질문 순서)
@@ -70,3 +71,6 @@ data class Decision(val applicant: ApplicantView, val changed: Boolean, val part
 
 // 확정된 참가자 한 사람과 그 사람의 해석된 구분 항목(과제의 대상을 정한다)
 data class ConfirmedParticipant(val applicant: ApplicantView, val trackIds: List<TrackId>)
+
+// 트랙 하나의 지금 확정된 수와 정원(없으면 null)
+data class TrackCount(val trackId: TrackId, val name: String, val capacity: Int?, val confirmedCount: Int)
