@@ -26,7 +26,7 @@ import org.springframework.stereotype.Repository
 import tools.jackson.databind.json.JsonMapper
 import java.time.OffsetDateTime
 
-// 시간표(activity_timetables · timetable_items · timetable_item_tracks, V57). 발표자와 파트는 글자로만 적는 목록이라 JSON 칸에 둔다.
+// 시간표(activity_timetables · timetable_items · timetable_item_tracks, V58). 발표자와 파트는 글자로만 적는 목록이라 JSON 칸에 둔다.
 // 고치기는 항목 행을 지우고 다시 넣지 않는다: id가 같은 행은 값만 고쳐(upsert) 그 항목을 담은 기록(timetable_item_picks)이 남게 한다.
 // 여러 표에 쓰는 일은 TimetableService의 트랜잭션 안에서 돈다
 @Repository

@@ -235,4 +235,4 @@ docker compose -f compose.prod.yaml --env-file .env.production up -d --build
 
 `src/main/resources/db/migration`에 `V{번호}__{설명}.sql`을 추가한다. 앱이 뜰 때 Flyway가 적용한다. DB 이름(테이블·컬럼)만 snake_case로 쓰고 JSON·쿼리·코드는 camelCase로 쓴다.
 
-서버의 Kotlin 규칙으로 계산하는 값을 기존 행에 채울 때는 규칙을 SQL로 다시 짜지 않고 Flyway `JavaMigration` 빈으로 둔다(#228, `OrganizationRegionFill`이 버전 44, #106 `ActivityPlaceRegionFill`이 버전 49). jOOQ 코드 생성은 SQL 파일만 돌리므로 칸 · 색인은 앞 버전의 SQL이 더하고, 빈은 채우기만 한다. 버전 번호를 SQL 파일과 겹치지 않게 고른다: 버전 44 · 49는 이 빈들이 쓰므로 폴더에는 그 번호의 SQL 파일이 없다(V50 ~ V57은 SQL 파일이고 다음 SQL 파일은 V58부터다). 채우기가 끝나도 이 클래스는 SQL 파일처럼 지우지 않고 버전 · 설명도 바꾸지 않는다(지우면 적용된 버전을 찾지 못하고, 설명을 바꾸면 적용된 것과 달라 Flyway 검증이 기동을 막는다).
+서버의 Kotlin 규칙으로 계산하는 값을 기존 행에 채울 때는 규칙을 SQL로 다시 짜지 않고 Flyway `JavaMigration` 빈으로 둔다(#228, `OrganizationRegionFill`이 버전 44, #106 `ActivityPlaceRegionFill`이 버전 49). jOOQ 코드 생성은 SQL 파일만 돌리므로 칸 · 색인은 앞 버전의 SQL이 더하고, 빈은 채우기만 한다. 버전 번호를 SQL 파일과 겹치지 않게 고른다: 버전 44 · 49는 이 빈들이 쓰므로 폴더에는 그 번호의 SQL 파일이 없다(V50 ~ V58은 SQL 파일이고 다음 SQL 파일은 V59부터다). 채우기가 끝나도 이 클래스는 SQL 파일처럼 지우지 않고 버전 · 설명도 바꾸지 않는다(지우면 적용된 버전을 찾지 못하고, 설명을 바꾸면 적용된 것과 달라 Flyway 검증이 기동을 막는다).

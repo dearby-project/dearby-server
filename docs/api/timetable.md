@@ -164,7 +164,7 @@
 
 ## 저장
 
-V57이 표 넷을 더한다. 기존 행은 바꾸지 않는다.
+V58이 표 넷을 더한다. 기존 행은 바꾸지 않는다.
 
 * `activity_timetables`: `activity_id`(기본 키, 활동을 지우면 함께 지워진다), `view`, `updated_at`. 행이 없으면 목록 보기다.
 * `timetable_items`: `id`, `activity_id`, `schedule_id`(null이면 활동의 전체 시간, 일정을 지우면 함께 지워진다), `position`(보낸 순서), `kind`, `title`, `description`, `start_day` · `start_time` · `end_day` · `end_time`, 장소(`place_name` · `place_address` · `place_lat` · `place_lng`), `online_url`, `label`, `audience`, `source_url`, `tags`(글 배열), `speakers` · `parts`(JSON 배열: 글자로만 적는 목록이라 표를 나누지 않았다), `created_at`, `updated_at`.
@@ -172,7 +172,7 @@ V57이 표 넷을 더한다. 기존 행은 바꾸지 않는다.
 * `timetable_item_picks`: `(user_id, item_id)`, `created_at`. 담은 항목(뒤 PR이 쓴다). 항목이나 계정 행을 지우면 함께 지워진다.
 * 고치기는 항목 행을 지우고 다시 넣지 않는다: id가 같은 행은 값만 고치고 대상 행만 다시 넣는다.
 * 조회는 한 시점의 DB를 본다(REPEATABLE READ).
-* 배포 메모: 더하기만이라 이전 서버(V56까지 아는 서버)를 다시 띄워도 뜬다.
+* 배포 메모: 더하기만이라 이전 서버(V57까지 아는 서버)를 다시 띄워도 뜬다.
 
 ## 계약과 다르게 정한 것
 
