@@ -8,6 +8,7 @@ import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.applicationform.Answer
 import io.wid.dearby.domain.applicationform.ApplicationForm
+import io.wid.dearby.domain.participation.Completion
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.SelectionPosition
@@ -39,6 +40,7 @@ data class ApplicantView(
     val imageUrl: String?,
     val trackIds: List<TrackId> = emptyList(),
     val position: SelectionPosition? = null,
+    val completion: Completion? = null,
 )
 
 // 신청 하나의 자세한 것: 참가 기록(신청 · 고른 구분), 그 활동의 지원서 질문, 낸 답(질문 순서)

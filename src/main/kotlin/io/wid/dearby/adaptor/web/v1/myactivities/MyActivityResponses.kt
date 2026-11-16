@@ -13,6 +13,7 @@ import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.participation.ApprovalStatus
+import io.wid.dearby.domain.participation.CompletionSource
 import io.wid.dearby.domain.participation.EndReason
 import io.wid.dearby.domain.participation.NextEvent
 import io.wid.dearby.domain.participation.NextEventType
@@ -32,6 +33,9 @@ import java.util.UUID
 // 내 활동 하나(docs/api/participation.md "내 활동"): 참가 기록과 지금 시각으로 계산한 상태, 고른 구분으로 해석한 값, 그 활동의 요약.
 // status·selectionStatus·endReason·next·date는 저장한 값이 아니라 사용자가 남긴 기록과 날짜로 응답을 만들 때 정한 것이다.
 // 모두 사용자가 스스로 남긴 기록이고 주최 측 확인이 아니다. trackIds는 지금 그 활동에 있는 고른 항목(묶음 순서)이다
+// 수료: 표시한 시각과 누가 남겼는지(HOST 호스트 · SELF 본인 기록, 화면은 SELF에 "본인이 기록함"을 붙인다)
+data class CompletionResponse(val completedAt: OffsetDateTime, val recordedBy: CompletionSource)
+
 data class MyActivityResponse(
     val activityId: UUID,
     val saveType: SaveType,
@@ -47,6 +51,7 @@ data class MyActivityResponse(
     val activity: ActivitySummaryResponse,
     val approvalStatus: ApprovalStatus?, // 앱 참여 신청의 상태(#117). 신청이 아닌 본인 기록이면 null
     val selection: SelectionProgressResponse, // 선발 단계와 단계마다 내 상태(진행 막대 · 날짜 목록)
+    val completion: CompletionResponse?, // 수료(docs/api/participation.md "수료"). 참가자이고 수료로 표시됐을 때만
 ) {
     companion object {
         fun from(view: ParticipationView) = with(view.state) {
@@ -65,6 +70,9 @@ data class MyActivityResponse(
                 activity = ActivitySummaryResponse.from(view.activity),
                 approvalStatus = view.participation.application?.status,
                 selection = SelectionProgressResponse.from(selection),
+                completion = view.participation.completion?.takeIf { participant }?.let {
+                    CompletionResponse(it.completedAt, it.source)
+                },
             )
         }
     }
