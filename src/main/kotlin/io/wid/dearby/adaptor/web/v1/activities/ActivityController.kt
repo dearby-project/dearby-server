@@ -3,6 +3,7 @@ package io.wid.dearby.adaptor.web.v1.activities
 import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.program.ProgramHostType
+import io.wid.dearby.application.relatedactivity.RelatedActivityService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.activity.RecruitmentStatus
@@ -30,7 +31,10 @@ import java.util.UUID
 // 프로그램별 목록은 프로그램 주소 아래에 두지만(README "주소") activity가 program을 참조하는 방향이라 이 컨트롤러가 받는다
 @RestController
 @RequestMapping("/v1")
-class ActivityController(private val activityService: ActivityService) {
+class ActivityController(
+    private val activityService: ActivityService,
+    private val relatedActivityService: RelatedActivityService,
+) {
 
     // 운영자용 조건(#182) includeHiddenPrograms · includeLinkOnlyPrograms · programHost · includeClosed는 하나라도 보내면 운영자만 쓴다
     // (토큰이 없으면 401, ADMIN이 없으면 403). 안 보내면 지금과 같은 공개 목록이다
@@ -76,7 +80,11 @@ class ActivityController(private val activityService: ActivityService) {
     // 없으면 404, id가 UUID 모양이 아니면 400
     @PermitAll
     @GetMapping("/activities/{id}")
-    fun get(@PathVariable("id") id: UUID, user: User?) = ActivityResponse.from(activityService.get(id, user))
+    fun get(@PathVariable("id") id: UUID, user: User?): ActivityResponse {
+        val view = activityService.get(id, user)
+        val related = relatedActivityService.of(view, user)
+        return ActivityResponse.from(view).copy(related = related?.let(RelatedActivityResponse::from))
+    }
 
     // 그 프로그램에 딸린 활동을 최근에 만든 순으로. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400, 없는 프로그램 404
     @PermitAll
