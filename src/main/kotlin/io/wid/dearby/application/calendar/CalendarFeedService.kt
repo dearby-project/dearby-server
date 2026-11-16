@@ -1,5 +1,6 @@
 package io.wid.dearby.application.calendar
 
+import io.wid.dearby.application.assignment.AssignmentService
 import io.wid.dearby.application.calendar.required.CalendarFeedRepository
 import io.wid.dearby.application.calendar.required.CalendarFeedTokens
 import io.wid.dearby.application.calendar.required.CalendarLinks
@@ -8,6 +9,7 @@ import io.wid.dearby.application.timetable.TimetableService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.calendar.AssignmentDeadlines
 import io.wid.dearby.domain.calendar.CalendarEntries
 import io.wid.dearby.domain.calendar.CalendarFeed
 import io.wid.dearby.domain.calendar.IcsCalendar
@@ -37,6 +39,7 @@ class CalendarFeedService(
     private val calendarLinks: CalendarLinks,
     private val participationService: ParticipationService,
     private val timetableService: TimetableService,
+    private val assignmentService: AssignmentService,
 ) {
 
     /**
@@ -82,6 +85,7 @@ class CalendarFeedService(
         // 먼저 담은 활동부터, 활동 안에서는 일정 순서로(가져갈 때마다 같은 순서)
         val views = participationService.all(userId)
         val myEntries = timetableService.myEntries(userId, views)
+        val deadlines = assignmentService.deadlines(views)
         val events = views
             .sortedWith(compareBy({ it.participation.savedAt }, { it.participation.activityId }))
             .flatMap { view ->
@@ -93,6 +97,10 @@ class CalendarFeedService(
                     now = now,
                     pageUrl = calendarLinks.activityUrl(view.participation.activityId),
                     myEntries = myEntries[view.participation.activityId].orEmpty(),
+                ) + AssignmentDeadlines.events(
+                    view.activity.activity,
+                    deadlines[view.participation.activityId].orEmpty(),
+                    calendarLinks.activityUrl(view.participation.activityId),
                 )
             }
         return IcsCalendar(CALENDAR_NAME, events).write(OffsetDateTime.now(ZoneOffset.UTC))

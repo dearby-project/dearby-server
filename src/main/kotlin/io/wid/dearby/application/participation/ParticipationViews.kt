@@ -67,3 +67,6 @@ data class ActivityTimeline(
 
 // 승인 · 거절 하나: 그 신청자, 바뀌었는지(같은 결정이면 그대로다), 바뀐 기록
 data class Decision(val applicant: ApplicantView, val changed: Boolean, val participation: Participation)
+
+// 확정된 참가자 한 사람과 그 사람의 해석된 구분 항목(과제의 대상을 정한다)
+data class ConfirmedParticipant(val applicant: ApplicantView, val trackIds: List<TrackId>)

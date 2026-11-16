@@ -378,6 +378,23 @@ class ParticipationService(
         )
     }
 
+    // 그 활동의 확정된 앱 참여 신청자(탈퇴한 사람은 빼고, 신청 순)와 그 사람의 해석된 구분 항목. 과제가 대상과 제출 현황을 정한다(인가는 부르는 쪽이 한다)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun confirmed(activityId: ActivityId): List<ConfirmedParticipant> {
+        val activity = activityOf(activityId)
+        val participations = participationRepository.findApplications(activityId, forUpdate = false)
+            .filter { it.application?.status == ApprovalStatus.APPROVED }
+            .associateBy { it.userId }
+        return participationRepository.findApplicants(activityId).mapNotNull { applicant ->
+            participations[applicant.userId]?.let {
+                ConfirmedParticipant(
+                    applicantView(applicant, activity, it),
+                    activity.resolve(it.trackIds).tracks.map { track -> track.id },
+                )
+            }
+        }
+    }
+
     // 신청자 한 줄: 프로필 사진의 공개 주소, 지금 구분 항목, 선발 자리
     internal fun applicantView(applicant: Applicant, activity: Activity, participation: Participation?) = ApplicantView(
         applicant,
