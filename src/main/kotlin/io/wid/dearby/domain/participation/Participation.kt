@@ -174,7 +174,7 @@ data class Participation(
 enum class SaveType {
     APPLIED, // 지원함("신청했어요"): 밖에서 지원했다는 사용자의 기록. 내 활동
     BOOKMARKED, // 찜("나중에 볼게요"). 내 활동
-    CALENDAR_ONLY, // 캘린더에만 추가: 내 활동에 담지 않고 캘린더 집합에만 넣었다(캘린더 피드는 뒤 이슈)
+    CALENDAR_ONLY, // 캘린더에만 추가: 내 활동에 담지 않고 캘린더 집합에만 넣었다(docs/api/calendar-feed.md)
 }
 
 // 앱 참여 신청의 상태(#117). 대기 → 승인 · 거절, 승인 ↔ 거절. 바로 참여는 신청하면 바로 승인이다

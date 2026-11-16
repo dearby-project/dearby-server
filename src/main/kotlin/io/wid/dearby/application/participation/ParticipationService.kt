@@ -96,6 +96,11 @@ class ParticipationService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun get(userId: UserId, activityId: ActivityId): ParticipationView = view(userId, activityId)
 
+    // 그 사용자의 참가 기록 전부(지원함 · 찜 · 캘린더에만)와 지금 시각으로 계산한 상태. 캘린더 구독 주소(docs/api/calendar-feed.md)가 쓴다.
+    // 순서는 정하지 않는다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun all(userId: UserId): List<ParticipationView> = views(userId)
+
     // 프로필의 활동 섹션(시안 ㉗-a). 주인만 본다(명함에 담아 건넨 사람에게 보이기는 sharedProfileActivities가 이 규칙을 가져다 쓴다).
     // 두 섹션 모두 참가자(ParticipationState.participant)인 활동만이다. 참여 중: 대기 중이거나 참여 중, 다음 일정이 가까운 순.
     // 지난 활동: 활동 기간이 끝난 것, 끝난 날이 최근인 순. 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다

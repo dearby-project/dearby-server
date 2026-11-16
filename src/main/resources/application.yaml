@@ -37,6 +37,11 @@ dearby:
   origins:
     web: ${WEB_ORIGIN:}
     admin: ${ADMIN_ORIGIN:}
+  # 캘린더 내보내기(docs/api/calendar-feed.md). 구독 주소의 앞부분은 캘린더 앱이 이 서버를 부르는 바깥 주소(origin, 끝 / 없이)이고
+  # 따로 주지 않으면 JWT_ISSUER(서버 주소)를 쓴다. 항목의 활동 페이지 링크는 웹 주소로 만들고 비어 있으면 링크를 넣지 않는다
+  calendar:
+    feed-origin: ${CALENDAR_FEED_ORIGIN:${JWT_ISSUER}}
+    web-origin: ${WEB_ORIGIN:}
   # 애플 로그인(docs/api/auth.md "애플"). APPLE_CLIENT_IDS가 비어 있으면 애플 로그인 경로는 503
   apple:
     client-ids: ${APPLE_CLIENT_IDS:} # identity token aud로 받을 값(쉼표 구분): iOS 번들 ID, Services ID
