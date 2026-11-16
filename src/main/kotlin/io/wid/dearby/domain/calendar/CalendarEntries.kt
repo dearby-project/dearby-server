@@ -100,32 +100,8 @@ object CalendarEntries {
                     agenda = agenda(schedule.id),
                     exdates = schedule.holidayDates(),
                 )
-                listOf(main) + exceptionEvents(schedule, main)
+                listOf(main) + exceptionEvents(schedule, main, activity.name)
             }
-        }
-
-        // "이 일정만" 고치거나 취소한 회차: 같은 UID에 그 회차의 원래 시작(RECURRENCE-ID)으로 적은 예외 항목(계약 "캘린더로 내보내기"의 반복 표).
-        // 취소는 STATUS:CANCELLED다. 쉬는 날이 된 회차는 EXDATE로 빠지므로 예외 항목을 내지 않는다
-        private fun exceptionEvents(schedule: Schedule, main: IcsEvent): List<IcsEvent> {
-            if (schedule.repeat == null) return emptyList()
-            val start = schedule.from!!
-            val days = schedule.to?.let { java.time.temporal.ChronoUnit.DAYS.between(start.date, it.date) } ?: 0
-            return schedule.exceptions.changes.values.sortedBy { it.date }
-                .filter { schedule.startsOn(it.date) }
-                .map { change ->
-                    val to = schedule.to?.let { Moment(change.date.plusDays(days), change.toTime ?: it.time) }
-                    main.copy(
-                        summary = "${change.title ?: schedule.title} · ${activity.name}",
-                        start = Moment(change.date, change.fromTime ?: start.time),
-                        end = to,
-                        place = change.place ?: main.place,
-                        onlineUrl = change.onlineUrl ?: main.onlineUrl,
-                        repeat = null,
-                        exdates = emptyList(),
-                        recurrenceId = Moment(change.date, start.time),
-                        cancelled = change.cancelled,
-                    )
-                }
         }
 
         // 일정이 없는 이벤트의 전체 시간: 활동 기간. 시작을 모르면 놓을 수 없다. 한쪽에만 시각이 있으면 종일로 낸다
@@ -212,8 +188,37 @@ object CalendarEntries {
         private fun Moment.end(): LocalDateTime = date.atTime(time ?: LocalTime.MAX)
     }
 
+    // "이 일정만" 고치거나 취소한 회차: 같은 UID에 그 회차의 원래 시작(RECURRENCE-ID)으로 적은 예외 항목(계약 "캘린더로 내보내기"의 반복 표).
+    // 취소는 STATUS:CANCELLED다. 쉬는 날이 된 회차는 EXDATE로 빠지므로 예외 항목을 내지 않는다. main은 그 반복 묶음의 항목이다
+    internal fun exceptionEvents(
+        schedule: Schedule,
+        main: IcsEvent,
+        activityName: String,
+        links: Boolean = true,
+    ): List<IcsEvent> {
+        if (schedule.repeat == null) return emptyList()
+        val start = schedule.from!!
+        val days = schedule.to?.let { java.time.temporal.ChronoUnit.DAYS.between(start.date, it.date) } ?: 0
+        return schedule.exceptions.changes.values.sortedBy { it.date }
+            .filter { schedule.startsOn(it.date) }
+            .map { change ->
+                val to = schedule.to?.let { Moment(change.date.plusDays(days), change.toTime ?: it.time) }
+                main.copy(
+                    summary = "${change.title ?: schedule.title} · $activityName",
+                    start = Moment(change.date, change.fromTime ?: start.time),
+                    end = to,
+                    place = change.place ?: main.place,
+                    onlineUrl = if (links) change.onlineUrl ?: main.onlineUrl else null,
+                    repeat = null,
+                    exdates = emptyList(),
+                    recurrenceId = Moment(change.date, start.time),
+                    cancelled = change.cancelled,
+                )
+            }
+    }
+
     // 항목의 UID: 같은 일정은 늘 같은 값이라 캘린더 앱이 새 항목이 아니라 바뀐 항목으로 안다. 일정 id는 활동을 고쳐도 그대로다
-    private fun uid(kind: String, id: String) = "$kind-$id@$UID_DOMAIN"
+    internal fun uid(kind: String, id: String) = "$kind-$id@$UID_DOMAIN"
 
     private const val UID_DOMAIN = "dearby.wid.io.kr"
     private val AGENDA_TIME = DateTimeFormatter.ofPattern("HH:mm")
