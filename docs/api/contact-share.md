@@ -43,7 +43,10 @@
 
 ```json
 {"items": [{"handle": "user_4", "name": "넷", "imageUrl": null, "selfRecorded": false,
-            "givenCardId": "8a99…", "receivedCardId": null}], "totalCount": 1}
+            "givenCardId": "8a99…", "receivedCardId": null,
+            "bio": "iOS를 만들어요", "employmentStatus": "EMPLOYED",
+            "currentJobs": [{"organization": {…}, "job": {…}, "rank": null}], "desiredJobs": [], "jobSeeking": false,
+            "givenCardName": "업무용"}], "totalCount": 1}
 ```
 
 | 칸 | 뜻 |
@@ -52,7 +55,11 @@
 | `selfRecorded` | 바깥 신청 활동이라 참가가 본인 기록이다(D-24 기본안 "검증되지 않았음을 알림") |
 | `givenCardId` | 내가 그 사람에게 지금 건넨 기록 id(거뒀거나 없으면 null). 있으면 "건넨 명함 · 바꾸기 · 거두기"(`PATCH` · `DELETE /v1/given-cards/{id}`) |
 | `receivedCardId` | 그 사람에게서 받은 기록 id. 있으면 받은 명함(`GET /v1/received-cards/{id}`)으로 간다 |
+| `bio` · `employmentStatus` · `currentJobs` · `desiredJobs` · `jobSeeking` | 그 사람의 공개 프로필 요약(2026-11-17 더함). [프로필 API](profile.md) "공개용 프로필"의 같은 이름 칸과 같은 값 · 모양이다: 주인이 공개로 켰을 때만 실리고 아니면 null · 빈 배열 · `false`. 직무 · 직급 이름은 `Accept-Language`로 고른다. 명함으로 건넨 항목은 그 사람의 명함을 받았어도 싣지 않는다(위 "늘 보이는 것"과 같은 까닭) |
+| `givenCardName` | 내가 그 사람에게 지금 건넨 내 명함의 이름(2026-11-17 더함). 명함 이름은 본인만 보는 것이고 이 값도 건넨 사람인 나에게만 간다. `givenCardId`가 null이면 null |
 
+* 줄마다 프로필을 따로 부르지 않아도 된다: 직업 · 소개는 위 칸으로, 건넨 명함의 이름은 `givenCardName`으로 그린다(`GET /v1/profiles/{handle}` · `GET /v1/given-cards`를 줄마다 부르지 않는다). 소셜 링크 · 링크 · 연락처 같은 나머지 공개 항목은 싣지 않는다. 줄을 누르면 지금처럼 프로필(`GET /v1/profiles/{handle}`)을 연다.
+* `POST …/card-gifts`의 응답(그 상대의 목록 한 줄)도 같은 모양이다.
 * 목록에 나 보이기를 켰고 지금 확정된 참가자인 사람만, 켠 순이다. 나는 빠진다. 탈퇴한 사람은 빠진다. 쪽은 없다.
 * 나도 켜야 본다(409 `CONTACT_SHARE_OFF`). 호스트(운영자, 그 활동의 `participant.view`)는 켜지 않아도 본다(계약 "공개 대상은 같은 활동의 확정된 게스트와 호스트"). 그 밖의 사람은 409 `CONTACT_SHARE_OFF`다.
 

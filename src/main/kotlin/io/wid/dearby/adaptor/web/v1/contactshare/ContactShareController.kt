@@ -1,7 +1,14 @@
 package io.wid.dearby.adaptor.web.v1.contactshare
 
+import io.wid.dearby.adaptor.web.preferredLanguage
+import io.wid.dearby.adaptor.web.v1.profiles.CurrentJobResponse
+import io.wid.dearby.adaptor.web.v1.profiles.JobCategoryRefResponse
+import io.wid.dearby.adaptor.web.v1.profiles.currentJobResponses
+import io.wid.dearby.adaptor.web.v1.profiles.desiredJobResponses
 import io.wid.dearby.application.contactshare.ContactListEntry
 import io.wid.dearby.application.contactshare.ContactShareService
+import io.wid.dearby.domain.Language
+import io.wid.dearby.domain.profile.EmploymentStatus
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
@@ -9,12 +16,14 @@ import jakarta.annotation.security.RolesAllowed
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import org.springframework.http.HttpHeaders
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
@@ -38,16 +47,28 @@ class ContactShareController(private val contactShareService: ContactShareServic
     // 참가자 목록(나도 켰거나 호스트일 때)
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @GetMapping("/activities/{id}/contact-list")
-    fun list(@PathVariable("id") id: UUID, user: User): ContactListResponse {
-        val items = contactShareService.list(user, id)
+    fun list(
+        @PathVariable("id") id: UUID,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ): ContactListResponse {
+        val language = preferredLanguage(acceptLanguage)
+        val items = contactShareService.list(user, id).map { ContactListEntryResponse.from(it, language) }
         return ContactListResponse(items, items.size)
     }
 
     // 목록에서 명함 건네기. 200과 그 상대의 목록 한 줄
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PostMapping("/activities/{id}/card-gifts")
-    fun give(@PathVariable("id") id: UUID, @Valid @RequestBody request: CardGiftRequest, user: User): ContactListEntry =
-        contactShareService.give(user, id, request.handle, request.cardId)
+    fun give(
+        @PathVariable("id") id: UUID,
+        @Valid @RequestBody request: CardGiftRequest,
+        user: User,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
+    ) = ContactListEntryResponse.from(
+        contactShareService.give(user, id, request.handle, request.cardId),
+        preferredLanguage(acceptLanguage),
+    )
 
     // 그 활동에서 내 공유 상태
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
@@ -69,4 +90,41 @@ data class ContactShareRequest(val enabled: Boolean)
 
 data class CardGiftRequest(@field:NotBlank @field:Size(max = 30) val handle: String, val cardId: UUID? = null)
 
-data class ContactListResponse(val items: List<ContactListEntry>, val totalCount: Int)
+data class ContactListResponse(val items: List<ContactListEntryResponse>, val totalCount: Int)
+
+// 목록 한 줄. 앞의 여섯 칸은 처음 모양 그대로이고, 그 뒤에 공개 프로필의 요약(소개 bio, 직업 employmentStatus · currentJobs ·
+// desiredJobs · jobSeeking. GET /v1/profiles/{handle}의 공개용 프로필과 같은 값이고 공개로 켜지 않았으면 null · 빈 배열 · false)과
+// 내가 지금 건넨 명함의 이름(givenCardName, 건넨 것이 없거나 거뒀으면 null)을 더했다
+data class ContactListEntryResponse(
+    val handle: String,
+    val name: String,
+    val imageUrl: String?,
+    val selfRecorded: Boolean,
+    val givenCardId: UUID?,
+    val receivedCardId: UUID?,
+    val bio: String?,
+    val employmentStatus: EmploymentStatus?,
+    val currentJobs: List<CurrentJobResponse>,
+    val desiredJobs: List<JobCategoryRefResponse>,
+    val jobSeeking: Boolean,
+    val givenCardName: String?,
+) {
+    companion object {
+        fun from(entry: ContactListEntry, language: Language?) = with(entry) {
+            ContactListEntryResponse(
+                handle = handle,
+                name = name,
+                imageUrl = imageUrl,
+                selfRecorded = selfRecorded,
+                givenCardId = givenCardId,
+                receivedCardId = receivedCardId,
+                bio = profile.profile.bio,
+                employmentStatus = profile.profile.employmentStatus,
+                currentJobs = profile.jobs.currentJobResponses(language),
+                desiredJobs = profile.jobs.desiredJobResponses(language),
+                jobSeeking = profile.profile.jobSeeking,
+                givenCardName = givenCardName,
+            )
+        }
+    }
+}

@@ -225,6 +225,13 @@ class CardGrantService(
     @Transactional(readOnly = true)
     fun between(giverId: UserId, receiverId: UserId): CardGrant? = cardGrantRepository.findByPair(giverId, receiverId)
 
+    // giver가 receiver에게 지금 건넨 명함(기록 · 명함 id · 명함 이름). 거뒀으면 null. 참가자 목록 한 줄의 건넨 명함 이름에 쓴다
+    @Transactional(readOnly = true)
+    fun givenTo(giverId: UserId, receiverId: UserId): MyGivenCard? =
+        cardGrantRepository.findByPair(giverId, receiverId)?.let { mine ->
+            myGivenCard(mine) { cardRepository.find(it)?.name }
+        }
+
     // 게스트 세션이 받은 기록 하나를 게스트에게 보이는 모습으로(GuestCardService가 부른다). 회원의 받은 명함과 같은 규칙이고 보는
     // 사람이 로그인하지 않은 사람이다: 활동은 누구에게나 열리는 것만 든다. 메모와 내가 건넨 명함은 없다. 건넨 사람이 탈퇴했으면 null
     @Transactional(readOnly = true)
