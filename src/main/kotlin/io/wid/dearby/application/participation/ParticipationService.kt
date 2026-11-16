@@ -1,6 +1,7 @@
 package io.wid.dearby.application.participation
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.applicationform.ApplicationFormService
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.required.ParticipationRepository
 import io.wid.dearby.application.upload.UploadService
@@ -19,6 +20,7 @@ import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.stageNames
+import io.wid.dearby.domain.applicationform.AnswerDraft
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.participation.ApprovalStatus
@@ -51,6 +53,7 @@ class ParticipationService(
     private val activityService: ActivityService,
     private val authorityService: AuthorityService,
     private val uploadService: UploadService,
+    private val applicationFormService: ApplicationFormService,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -229,15 +232,33 @@ class ParticipationService(
         AuthenticationFailedException::class,
     )
     @Transactional
-    fun apply(user: User, activityId: ActivityId, trackIds: Collection<TrackId>): ParticipationView {
+    fun apply(
+        user: User,
+        activityId: ActivityId,
+        trackIds: Collection<TrackId>,
+        answerDrafts: List<AnswerDraft>? = null,
+    ): ParticipationView {
         val activity = activityService.lockForApplication(activityId, user)
         val current = participationRepository.findForUpdate(user.id, activityId)
         val reapplying = current?.application?.status.let { it == null || it == ApprovalStatus.REJECTED }
-        if (reapplying && activity.joining.mode != JoinMode.EXTERNAL &&
-            activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN
-        ) {
+        val appJoin = activity.joining.mode != JoinMode.EXTERNAL
+        val closed = appJoin && activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN
+        // 답을 바꾸는 것도 새 신청처럼 모집 중에만 받는다(마감 뒤에 답을 고치지 않게)
+        if (closed && (reapplying || answerDrafts != null)) {
             throw ConflictException("모집 중이 아닙니다", "Recruitment not open: $activityId", "RECRUITMENT_NOT_OPEN")
         }
+        if (answerDrafts != null && current?.application?.status == ApprovalStatus.APPROVED) {
+            throw ConflictException(
+                "확정된 신청의 답은 바꿀 수 없습니다",
+                "Answers of approved application: $activityId ${user.id}",
+                "APPLICATION_DECIDED",
+            )
+        }
+        // 지원서 질문(docs/api/participation.md "지원서 질문과 답변"): 보낸 답은 질문으로 검사해 통째로 바꾸고, 보내지 않으면 저장된 답을 둔다.
+        // 새 신청(처음이거나 거절된 뒤)은 필수 질문에 모두 답해야 한다
+        val form = applicationFormService.form(activityId)
+        val answers = answerDrafts?.takeIf { appJoin }?.let { form.answer(it) }
+        if (reapplying && appJoin) form.requireAnswered(answers ?: applicationFormService.answers(activityId, user.id))
         val at = now()
         val applied = Participation.apply(
             current,
@@ -248,8 +269,53 @@ class ParticipationService(
             participationRepository.countApproved(activityId, user.id),
         )
         participationRepository.save(applied, at)
+        answers?.let { applicationFormService.saveAnswers(activityId, user.id, it) }
         return view(user.id, activityId)
     }
+
+    /**
+     * 내 신청과 내가 낸 답(docs/api/participation.md "지원서 질문과 답변"). 답은 본인과 호스트만 본다.
+     * @throws NotFoundException 그 활동에 내 앱 참여 신청이 없을 때(APPLICATION_NOT_FOUND)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun myApplication(userId: UserId, activityId: ActivityId): ApplicationDetail {
+        val participation = participationRepository.find(userId, activityId)?.takeIf { it.application != null }
+            ?: throw applicationNotFound(activityId, userId)
+        return ApplicationDetail(
+            participation,
+            applicationFormService.form(activityId),
+            applicationFormService.answers(activityId, userId),
+        )
+    }
+
+    /**
+     * 신청자 한 사람(기본 프로필과 신청, 고른 구분, 지원서 답). 운영자이거나 그 활동에서 participant.view나 participant.decide가 있어야 한다.
+     * @throws NotFoundException 없는 활동, 그 사람의 신청이 없거나 그 사람이 탈퇴했을 때(APPLICATION_NOT_FOUND)
+     * @throws ForbiddenException 두 권한이 모두 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun applicant(user: User, activityId: ActivityId, applicantId: UserId): ApplicantDetail {
+        val scope = Scope.activity(activityId)
+        if (!authorityService.allows(user, Permission.PARTICIPANT_VIEW, scope)) {
+            authorityService.require(user, Permission.PARTICIPANT_DECIDE, scope)
+        }
+        val applicant = participationRepository.findApplicant(activityId, applicantId)
+        val participation = applicant?.let { participationRepository.find(applicantId, activityId) }
+        if (applicant == null || participation == null) throw applicationNotFound(activityId, applicantId)
+        return ApplicantDetail(
+            ApplicantView(applicant, uploadService.publicUrl(applicant.imageKey)),
+            ApplicationDetail(
+                participation,
+                applicationFormService.form(activityId),
+                applicationFormService.answers(activityId, applicantId),
+            ),
+        )
+    }
+
+    private fun applicationNotFound(activityId: ActivityId, userId: UserId) =
+        NotFoundException("신청을 찾을 수 없습니다", "Application not found: $activityId $userId", "APPLICATION_NOT_FOUND")
 
     /**
      * 신청자 목록(#117): 그 활동의 신청을 신청 순으로(탈퇴한 사람은 빼고). 기본 프로필(이름 · 핸들 · 사진)만 싣는다.

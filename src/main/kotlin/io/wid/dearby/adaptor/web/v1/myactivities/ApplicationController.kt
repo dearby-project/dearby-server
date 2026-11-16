@@ -1,8 +1,14 @@
 package io.wid.dearby.adaptor.web.v1.myactivities
 
+import io.wid.dearby.application.participation.ApplicantDetail
 import io.wid.dearby.application.participation.ApplicantView
+import io.wid.dearby.application.participation.ApplicationDetail
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.applicationform.AnswerDraft
+import io.wid.dearby.domain.applicationform.ApplicationForm
+import io.wid.dearby.domain.applicationform.Question
+import io.wid.dearby.domain.applicationform.QuestionKind
 import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -32,7 +38,14 @@ class ApplicationController(private val participationService: ParticipationServi
         @PathVariable activityId: UUID,
         @Valid @RequestBody(required = false) request: ApplicationRequest?,
         user: User,
-    ) = MyActivityResponse.from(participationService.apply(user, activityId, request?.trackIds.orEmpty()))
+    ) = MyActivityResponse.from(
+        participationService.apply(
+            user,
+            activityId,
+            request?.trackIds.orEmpty(),
+            request?.answers?.map { it.toDraft() },
+        ),
+    )
 
     // 신청자 전부(신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다)
     @GetMapping("/participants")
@@ -40,6 +53,11 @@ class ApplicationController(private val participationService: ParticipationServi
         val items = participationService.applicants(user, activityId).map(ApplicantResponse::from)
         return ApplicantListResponse(items, items.size)
     }
+
+    // 신청자 한 사람과 고른 구분 · 지원서 답(docs/api/participation.md "지원서 질문과 답변"). 운영자나 participant.view · participant.decide
+    @GetMapping("/participants/{userId}")
+    fun participant(@PathVariable activityId: UUID, @PathVariable userId: UUID, user: User) =
+        ApplicantDetailResponse.from(participationService.applicant(user, activityId, userId))
 
     // 승인(APPROVED) · 거절(REJECTED). 200과 그 신청자
     @PutMapping("/participants/{userId}/approval")
@@ -70,7 +88,20 @@ data class TrackAssignmentRequest(@field:Size(max = 5) val trackIds: List<UUID> 
 
 data class TrackAssignmentResponse(val userId: UUID, val trackIds: List<UUID>)
 
-data class ApplicationRequest(@field:Size(max = 5) val trackIds: List<UUID> = emptyList())
+// answers는 지원서 질문의 답(docs/api/participation.md "지원서 질문과 답변"). 빼면 저장된 답을 그대로 둔다
+data class ApplicationRequest(
+    @field:Size(max = 5) val trackIds: List<UUID> = emptyList(),
+    @field:Size(max = ApplicationForm.MAX_QUESTION_COUNT) @field:Valid val answers: List<AnswerRequest>? = null,
+)
+
+// 답 하나: 글 질문(짧은 글 · 긴 글 · 링크)은 text, 고르는 질문은 choices(선택지 글 그대로)
+data class AnswerRequest(
+    val questionId: UUID,
+    val text: String? = null,
+    @field:Size(max = Question.MAX_OPTION_COUNT) val choices: List<String> = emptyList(),
+) {
+    fun toDraft() = AnswerDraft(questionId, text, choices)
+}
 
 data class ApprovalRequest(val status: ApprovalStatus)
 
@@ -100,3 +131,53 @@ data class ApplicantResponse(
 }
 
 data class ApplicantListResponse(val items: List<ApplicantResponse>, val totalCount: Int)
+
+// 신청자 한 사람: 목록의 칸에 고른 구분과 지원서 답을 더한 것
+data class ApplicantDetailResponse(
+    val userId: UUID,
+    val handle: String?,
+    val name: String?,
+    val imageUrl: String?,
+    val approvalStatus: ApprovalStatus,
+    val appliedAt: OffsetDateTime,
+    val decidedAt: OffsetDateTime?,
+    val trackIds: List<UUID>,
+    val answers: List<AnswerResponse>,
+) {
+    companion object {
+        fun from(detail: ApplicantDetail): ApplicantDetailResponse {
+            val row = ApplicantResponse.from(detail.applicant)
+            return ApplicantDetailResponse(
+                row.userId,
+                row.handle,
+                row.name,
+                row.imageUrl,
+                row.approvalStatus,
+                row.appliedAt,
+                row.decidedAt,
+                detail.application.participation.trackIds,
+                AnswerResponse.of(detail.application),
+            )
+        }
+    }
+}
+
+// 답 하나와 그 질문(지금의 제목 · 종류). 답하지 않은 질문은 싣지 않는다
+data class AnswerResponse(
+    val questionId: UUID,
+    val kind: QuestionKind,
+    val title: String,
+    val text: String?,
+    val choices: List<String>,
+) {
+    companion object {
+        fun of(detail: ApplicationDetail): List<AnswerResponse> {
+            val questions = detail.form.questions.associateBy { it.id }
+            return detail.answers.mapNotNull { answer ->
+                questions[answer.questionId]?.let {
+                    AnswerResponse(answer.questionId, it.kind, it.title, answer.text, answer.choices)
+                }
+            }
+        }
+    }
+}

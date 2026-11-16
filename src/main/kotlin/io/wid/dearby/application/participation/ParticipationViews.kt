@@ -5,6 +5,8 @@ import io.wid.dearby.domain.activity.ResolvedActivity
 import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.applicationform.Answer
+import io.wid.dearby.domain.applicationform.ApplicationForm
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.SelectionProgress
@@ -30,6 +32,12 @@ enum class ParticipationSort {
 
 // 신청자 한 사람과 프로필 사진의 공개 주소(#117 참가자 목록)
 data class ApplicantView(val applicant: Applicant, val imageUrl: String?)
+
+// 신청 하나의 자세한 것: 참가 기록(신청 · 고른 구분), 그 활동의 지원서 질문, 낸 답(질문 순서)
+data class ApplicationDetail(val participation: Participation, val form: ApplicationForm, val answers: List<Answer>)
+
+// 호스트가 보는 신청자 한 사람: 목록의 한 줄과 그 신청의 자세한 것
+data class ApplicantDetail(val applicant: ApplicantView, val application: ApplicationDetail)
 
 // 활동의 타임라인(docs/api/participation.md "활동의 타임라인"): 고른 구분 조합으로 해석한 선발 단계와 활동 일정.
 // choiceGroups는 일정이 갈리는 구분(골라야 하는 구분), chosen은 이번 계산에 쓴 항목(묶음 순서), mine은 내 참가 기록이 고른 항목
