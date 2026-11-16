@@ -48,9 +48,10 @@ class JooqExchangeCodeRepository(private val dslContext: DSLContext) : ExchangeC
         .fetchOne()
         ?.let(::toExchangeCode)
 
-    override fun consume(exchangeCodeId: ExchangeCodeId, at: OffsetDateTime): Boolean =
+    override fun consume(exchangeCodeId: ExchangeCodeId, usedBy: UserId, at: OffsetDateTime): Boolean =
         dslContext.update(CARD_EXCHANGE_CODES)
             .set(CARD_EXCHANGE_CODES.USED_AT, at)
+            .set(CARD_EXCHANGE_CODES.USED_BY, usedBy)
             .where(
                 CARD_EXCHANGE_CODES.ID.eq(exchangeCodeId),
                 CARD_EXCHANGE_CODES.USED_AT.isNull,
@@ -70,6 +71,7 @@ class JooqExchangeCodeRepository(private val dslContext: DSLContext) : ExchangeC
         createdAt = record.createdAt!!,
         expiresAt = record.expiresAt!!,
         usedAt = record.usedAt,
+        usedBy = record.usedBy,
         revokedAt = record.revokedAt,
     )
 }

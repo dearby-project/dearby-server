@@ -20,6 +20,7 @@ data class ExchangeCode(
     val createdAt: OffsetDateTime,
     val expiresAt: OffsetDateTime,
     val usedAt: OffsetDateTime? = null,
+    val usedBy: UserId? = null, // 쓴 사람(V53). 만든 사람에게만 보인다. 그 사람의 프로필 행이 지워지면 null
     val revokedAt: OffsetDateTime? = null,
 ) {
     // 만든 사람에게 보이는 상태. 끈 코드는 없는 것(NONE)으로 보인다

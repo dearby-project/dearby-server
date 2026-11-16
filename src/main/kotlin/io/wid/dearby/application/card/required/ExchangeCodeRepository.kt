@@ -18,9 +18,9 @@ interface ExchangeCodeRepository {
 
     fun findByHash(codeHash: String): ExchangeCode?
 
-    // 쓸 수 있는 코드(쓰지 않았고 끄지 않았고 at에 지나지 않은)를 쓴 것으로 표시한다. 조건을 붙인 update 하나라 동시에 불러도
-    // 한 번만 true다
-    fun consume(exchangeCodeId: ExchangeCodeId, at: OffsetDateTime): Boolean
+    // 쓸 수 있는 코드(쓰지 않았고 끄지 않았고 at에 지나지 않은)를 usedBy가 쓴 것으로 표시한다. 조건을 붙인 update 하나라 동시에
+    // 불러도 한 번만 true다
+    fun consume(exchangeCodeId: ExchangeCodeId, usedBy: UserId, at: OffsetDateTime): Boolean
 
     // before 전에 끝난(expires_at) 코드를 지우고 그 수를 돌려준다
     fun deleteExpiredBefore(before: OffsetDateTime): Int

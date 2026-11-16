@@ -18,8 +18,9 @@ enum class GrantSource { QR, PARTICIPANT_LIST }
 // 건넨 기록(docs/api/card-exchange.md): 건넨 사람(giverId)이 받은 사람(receiverId)에게 건넨 명함. 한 사람에게는 하나뿐이고
 // 다시 건네면 같은 기록을 고친다. 받은 사람의 연락처함 한 줄이기도 해서 id는 명함 id와 따로다(받은 사람은 명함 id를 보지 못한다).
 // cardId가 null이면 거둔 것이다: 기록은 남고 받은 사람에게는 공개 프로필만 보인다.
-// activityId는 건넬 때 QR을 띄운 활동이고 건넨 사람 쪽 값이다(활동마다 마지막에 고른 명함을 찾는다).
-// metActivityId · memo는 받은 사람의 기록이다: metActivityId는 건넬 때 activityId와 같게 시작하고 받은 사람이 고칠 수 있다.
+// activityId · givenAt은 마지막으로 건넬 때 QR을 띄운 활동과 그 시각이고 건넨 사람 쪽 값이다(활동마다 마지막에 고른 명함을 찾는다).
+// metAt · metActivityId · memo는 받은 사람의 기록이다: 처음 건넬 때의 시각 · 활동으로 시작하고(처음 만난 곳) 뒤의 교환이 덮지 않는다
+// (2026-11-16 사용자 결정). metActivityId는 받은 사람이 고칠 수 있다.
 // 불변이고 바꾸기는 메서드가 새 기록을 돌려준다. 규칙은 init이 본다(#35)
 data class CardGrant(
     val id: CardGrantId,
@@ -31,6 +32,7 @@ data class CardGrant(
     val metActivityId: ActivityId?,
     val metAt: OffsetDateTime,
     val memo: String?,
+    val givenAt: OffsetDateTime,
 ) {
     init {
         check(giverId != receiverId) { "Card grant to self: $giverId" }
@@ -39,10 +41,10 @@ data class CardGrant(
 
     val revoked: Boolean get() = cardId == null
 
-    // 같은 사람에게 다시 건넨 기록: 명함과 건넨 길 · 활동 · 시각을 새 것으로 바꾼다(거뒀던 기록도 다시 건넨 것이 된다).
-    // 받은 사람의 메모는 남고, 만난 활동은 새로 건넨 활동으로 다시 시작한다
+    // 같은 사람에게 다시 건넨 기록: 명함과 건넨 길, 건넨 사람 쪽의 활동 · 시각을 새 것으로 바꾼다(거뒀던 기록도 다시 건넨 것이 된다).
+    // 받은 사람의 기록(처음 만난 시각 · 만난 활동 · 메모)은 그대로다: 받은 사람이 손으로 붙인 활동도, 거뒀던 기록의 것도 남는다
     fun givenAgain(cardId: CardId, source: GrantSource, activityId: ActivityId?, at: OffsetDateTime): CardGrant =
-        copy(cardId = cardId, source = source, activityId = activityId, metActivityId = activityId, metAt = at)
+        copy(cardId = cardId, source = source, activityId = activityId, givenAt = at)
 
     // 건넨 사람이 다른 명함으로 바꾼 기록(거뒀던 기록에 다시 건네는 것 포함). 받은 사람에게 알리지 않는다
     fun switchedTo(cardId: CardId): CardGrant = copy(cardId = cardId)
@@ -82,6 +84,7 @@ data class CardGrant(
             metActivityId = activityId,
             metAt = at,
             memo = null,
+            givenAt = at,
         )
     }
 }

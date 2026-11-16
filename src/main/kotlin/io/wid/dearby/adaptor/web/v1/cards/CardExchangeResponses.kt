@@ -28,10 +28,26 @@ data class ExchangeCodeResponse(val code: String, val expiresAt: OffsetDateTime)
     }
 }
 
-// 내 가장 최근 코드의 상태. NONE이면 expiresAt은 null
-data class ExchangeCodeStateResponse(val status: ExchangeCodeStatus, val expiresAt: OffsetDateTime?) {
+// 내 가장 최근 코드의 상태. NONE이면 expiresAt은 null. USED면 redeemedBy(찍은 사람의 핸들 · 닉네임 · 사진, 탈퇴했으면 null)와
+// 그 사람과의 건넨 기록 id 둘이 온다: receivedCardId(내가 받은 명함, GET /v1/received-cards/{id})와 givenCardId(내가 건넨 명함,
+// DELETE /v1/given-cards/{id}로 그 자리에서 거둘 수 있다). 그 밖의 상태에서는 셋 다 null이다. 상대의 명함 id · 이름은 없다
+data class ExchangeCodeStateResponse(
+    val status: ExchangeCodeStatus,
+    val expiresAt: OffsetDateTime?,
+    val redeemedBy: CardReceiverResponse?,
+    val receivedCardId: UUID?,
+    val givenCardId: UUID?,
+) {
     companion object {
-        fun from(state: ExchangeCodeState) = ExchangeCodeStateResponse(state.status, state.expiresAt)
+        fun from(state: ExchangeCodeState, uploadService: UploadService) = ExchangeCodeStateResponse(
+            status = state.status,
+            expiresAt = state.expiresAt,
+            redeemedBy = state.redeemedBy?.let {
+                CardReceiverResponse(it.handle, it.name, uploadService.publicUrl(it.imageKey))
+            },
+            receivedCardId = state.receivedCardId,
+            givenCardId = state.givenCardId,
+        )
     }
 }
 
@@ -131,10 +147,11 @@ data class ReceivedCardSummaryResponse(
 
 data class ReceivedCardListResponse(val items: List<ReceivedCardSummaryResponse>)
 
-// 건넨 기록에서 받은 사람을 알아보는 칸(늘 보이는 것: 핸들 · 닉네임 · 사진)
+// 건넨 기록 · 코드 상태에서 상대를 알아보는 칸(늘 보이는 것: 핸들 · 닉네임 · 사진)
 data class CardReceiverResponse(val handle: String, val name: String, val imageUrl: String?)
 
-// 내가 건넨 명함 하나. id는 건넨 기록의 id, cardId는 지금 건넨 내 명함(거뒀으면 null), activity는 건넬 때 QR을 띄운 활동이다.
+// 내가 건넨 명함 하나. id는 건넨 기록의 id, cardId는 지금 건넨 내 명함(거뒀으면 null), metAt은 처음 건넨(만난) 시각,
+// givenAt은 마지막으로 건넨(교환한) 시각, activity는 마지막으로 건넬 때 QR을 띄운 활동이다.
 // 받은 사람의 메모와 받은 사람이 고친 만난 활동은 싣지 않는다
 data class GivenCardResponse(
     val id: UUID,
@@ -143,6 +160,7 @@ data class GivenCardResponse(
     val metAt: OffsetDateTime,
     val source: GrantSource,
     val activity: ActivitySummaryResponse?,
+    val givenAt: OffsetDateTime,
 ) {
     companion object {
         fun from(view: GivenCardView, uploadService: UploadService) = GivenCardResponse(
@@ -156,6 +174,7 @@ data class GivenCardResponse(
             metAt = view.grant.metAt,
             source = view.grant.source,
             activity = view.activity?.let(ActivitySummaryResponse::from),
+            givenAt = view.grant.givenAt,
         )
     }
 }

@@ -35,10 +35,11 @@ class CardExchangeController(
     fun issue(@RequestBody(required = false) request: ExchangeCodeRequest?, user: User) =
         ExchangeCodeResponse.from(cardExchangeService.issue(user, request?.cardId, request?.activityId))
 
-    // 내 가장 최근 코드의 상태(ACTIVE · USED · EXPIRED · NONE). QR 화면이 USED · EXPIRED면 새 코드를 받는다
+    // 내 가장 최근 코드의 상태(ACTIVE · USED · EXPIRED · NONE). QR 화면이 USED · EXPIRED면 새 코드를 받는다.
+    // USED면 누가 찍었는지(redeemedBy)와 그 사람과의 받은 명함 · 건넨 명함 id를 함께 준다
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/card-exchange-codes/current")
-    fun current(user: User) = ExchangeCodeStateResponse.from(cardExchangeService.current(user.id))
+    fun current(user: User) = ExchangeCodeStateResponse.from(cardExchangeService.current(user.id), uploadService)
 
     // QR 화면을 닫을 때: 내 안 쓴 코드를 끈다
     @RolesAllowed(UserRole.Name.USER)

@@ -3,6 +3,7 @@ package io.wid.dearby.application.card
 import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.profile.PublicProfileView
 import io.wid.dearby.domain.card.CardGrant
+import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.ExchangeCodeStatus
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.project.Project
@@ -11,8 +12,16 @@ import java.time.OffsetDateTime
 // 방금 만든 교환 코드. code는 이 응답에만 나간다(서버에는 해시만 남는다)
 data class IssuedExchangeCode(val code: String, val expiresAt: OffsetDateTime)
 
-// 만든 사람이 보는 가장 최근 코드의 상태. NONE이면 expiresAt은 null
-data class ExchangeCodeState(val status: ExchangeCodeStatus, val expiresAt: OffsetDateTime?)
+// 만든 사람이 보는 가장 최근 코드의 상태. NONE이면 expiresAt은 null.
+// USED면 누가 찍었는지도 준다(만든 사람에게만): 찍은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다. 탈퇴했으면 null)과, 그 사람과의
+// 지금 건넨 기록 둘의 id(내가 그 사람에게서 받은 것, 내가 그 사람에게 건넨 것. 그 사이 뺐으면 null)
+data class ExchangeCodeState(
+    val status: ExchangeCodeStatus,
+    val expiresAt: OffsetDateTime?,
+    val redeemedBy: Profile? = null,
+    val receivedCardId: CardGrantId? = null,
+    val givenCardId: CardGrantId? = null,
+)
 
 // 받은 사람에게 보이는 활동 기록 하나: 그 활동과, 주최 측이 승인한 신청이 아니라 본인이 남긴 기록인지
 data class SharedActivity(val activity: ActivityView, val selfRecorded: Boolean)

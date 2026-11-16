@@ -50,7 +50,7 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
 
     override fun findAllGiven(giverId: UserId): List<CardGrant> = dslContext.selectFrom(CARD_GRANTS)
         .where(CARD_GRANTS.GIVER_ID.eq(giverId), live(CARD_GRANTS.RECEIVER_ID))
-        .orderBy(CARD_GRANTS.MET_AT.desc(), CARD_GRANTS.ID)
+        .orderBy(CARD_GRANTS.GIVEN_AT.desc(), CARD_GRANTS.ID)
         .fetch(::toCardGrant)
 
     override fun create(cardGrant: CardGrant, at: OffsetDateTime) {
@@ -91,7 +91,7 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
                 CARD_GRANTS.CARD_ID.isNotNull,
                 activityId?.let(CARD_GRANTS.ACTIVITY_ID::eq) ?: DSL.noCondition(),
             )
-            .orderBy(CARD_GRANTS.MET_AT.desc(), CARD_GRANTS.ID)
+            .orderBy(CARD_GRANTS.GIVEN_AT.desc(), CARD_GRANTS.ID)
             .limit(1)
             .fetchOne()
             ?.value1()
@@ -119,6 +119,7 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
         CARD_GRANTS.MET_ACTIVITY_ID to cardGrant.metActivityId,
         CARD_GRANTS.MET_AT to cardGrant.metAt,
         CARD_GRANTS.MEMO to cardGrant.memo,
+        CARD_GRANTS.GIVEN_AT to cardGrant.givenAt,
     )
 
     private fun toCardGrant(record: CardGrantsRecord) = CardGrant(
@@ -131,5 +132,6 @@ class JooqCardGrantRepository(private val dslContext: DSLContext) : CardGrantRep
         metActivityId = record.metActivityId,
         metAt = record.metAt!!,
         memo = record.memo,
+        givenAt = record.givenAt!!,
     )
 }

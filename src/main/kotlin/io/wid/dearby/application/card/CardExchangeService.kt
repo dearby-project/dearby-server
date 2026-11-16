@@ -1,8 +1,12 @@
 package io.wid.dearby.application.card
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.card.required.CardGrantRepository
 import io.wid.dearby.application.card.required.ExchangeCodeRepository
+import io.wid.dearby.application.notification.NotificationDraft
+import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.profile.ProfileService
+import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
@@ -14,10 +18,13 @@ import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.ExchangeCode
 import io.wid.dearby.domain.card.ExchangeCodeStatus
 import io.wid.dearby.domain.card.GrantSource
+import io.wid.dearby.domain.notification.NotificationType
+import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -37,10 +44,17 @@ import java.util.UUID
 // - 못 쓰는 코드는 까닭(모름 · 씀 · 지남 · 꺼짐 · 만든 사람 없음)을 가르지 않고 같은 400 CARD_EXCHANGE_CODE_INVALID다.
 // - 횟수 제한은 서버 메모리의 고정 창이다(RateWindows): 만들기, 교환하기, 틀린 코드 넣기를 사용자마다 따로 센다.
 // 교환은 한 트랜잭션에서 두 방향으로 건넨다(CardGrantService.give). 두 사람의 프로필 행을 사용자 id 순으로 잠가 명함 지우기 · 다른
-// 교환과 차례를 정하고 서로 맞물리지 않게 한다. 알림은 남기지 않는다(만든 사람은 코드 상태를 물어 안다)
+// 교환과 차례를 정하고 서로 맞물리지 않게 한다.
+// 코드를 만든 사람은 누가 찍었는지를 두 길로 안다(2026-11-16 사용자 결정): 코드 상태(current의 redeemedBy)와 알림(CARD_EXCHANGED).
+// 알림은 교환 트랜잭션을 끝낸 뒤 남긴다(NotificationService.notify는 트랜잭션 밖에서 부른다). 그래서 redeem에는 @Transactional을
+// 붙이지 않고 TransactionTemplate으로 교환만 감싼다. 찍은 사람에게는 알림을 남기지 않는다(스스로 했다)
 @Service
 class CardExchangeService(
     private val exchangeCodeRepository: ExchangeCodeRepository,
+    private val cardGrantRepository: CardGrantRepository,
+    private val notificationService: NotificationService,
+    private val uploadService: UploadService,
+    private val transactionTemplate: TransactionTemplate,
     private val cardService: CardService,
     private val cardGrantService: CardGrantService,
     private val profileService: ProfileService,
@@ -84,7 +98,8 @@ class CardExchangeService(
     }
 
     /**
-     * 내가 가장 최근에 만든 코드의 상태(QR 화면이 새로 고칠지 정한다). 누가 썼는지는 주지 않는다(받은 명함에서 본다).
+     * 내가 가장 최근에 만든 코드의 상태(QR 화면이 새로 고칠지 정한다). 쓴 코드면 누가 찍었는지와 그 사람과의 지금 건넨 기록 둘의
+     * id를 함께 준다(화면이 받은 명함을 열거나 그 자리에서 거둘 수 있다). 내 코드만 보므로 만든 사람에게만 나간다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      */
     @Throws(NotFoundException::class)
@@ -93,7 +108,14 @@ class CardExchangeService(
         profileService.profileOf(userId)
         val latest = exchangeCodeRepository.findLatest(userId)
         val status = latest?.status(now()) ?: ExchangeCodeStatus.NONE
-        return ExchangeCodeState(status, latest?.expiresAt.takeIf { status != ExchangeCodeStatus.NONE })
+        val usedBy = latest?.usedBy?.takeIf { status == ExchangeCodeStatus.USED }
+        return ExchangeCodeState(
+            status = status,
+            expiresAt = latest?.expiresAt.takeIf { status != ExchangeCodeStatus.NONE },
+            redeemedBy = usedBy?.let(profileService::findProfile),
+            receivedCardId = usedBy?.let { cardGrantRepository.findByPair(it, userId) }?.id,
+            givenCardId = usedBy?.let { cardGrantRepository.findByPair(userId, it) }?.id,
+        )
     }
 
     /**
@@ -122,11 +144,17 @@ class CardExchangeService(
         ForbiddenException::class,
         InvalidInputException::class,
     )
-    @Transactional
     fun redeem(user: User, code: String, cardId: CardId?): ReceivedCardView {
         failures.full(user.id)?.let { throw rateLimited(user.id, "failures", it) }
         redemptions.count(user.id)?.let { throw rateLimited(user.id, "redeem", it) }
-        profileService.profileOf(user.id)
+        val exchanged = transactionTemplate.execute { exchange(user, code, cardId) }!!
+        notificationService.notify(exchanged.issuerId, exchanged.notification)
+        return exchanged.received
+    }
+
+    // 교환의 트랜잭션 부분. 받은 명함과, 커밋 뒤 코드를 만든 사람에게 남길 알림을 돌려준다
+    private fun exchange(user: User, code: String, cardId: CardId?): Exchanged {
+        val redeemer = profileService.profileOf(user.id)
         val now = now()
         val exchangeCode = code.takeIf { it.length in 1..CODE_MAX }?.let { exchangeCodeRepository.findByHash(hash(it)) }
             ?.takeIf { it.usable(now) }
@@ -142,7 +170,7 @@ class CardExchangeService(
                 cardService.get(user.id, cardId)
             }
             ).card
-        if (!exchangeCodeRepository.consume(exchangeCode.id, now)) throw failed(user.id, "lost the race")
+        if (!exchangeCodeRepository.consume(exchangeCode.id, user.id, now)) throw failed(user.id, "lost the race")
         val received = cardGrantService.give(
             exchangeCode.userId,
             user.id,
@@ -151,9 +179,48 @@ class CardExchangeService(
             exchangeCode.activityId,
             now,
         )
-        cardGrantService.give(user.id, exchangeCode.userId, own.id, GrantSource.QR, exchangeCode.activityId, now)
-        return cardGrantService.receivedOne(user, received)
+        val given = cardGrantService.give(
+            user.id,
+            exchangeCode.userId,
+            own.id,
+            GrantSource.QR,
+            exchangeCode.activityId,
+            now,
+        )
+        return Exchanged(
+            received = cardGrantService.receivedOne(user, received),
+            issuerId = exchangeCode.userId,
+            notification = exchangedNotification(
+                redeemer,
+                exchangeCode,
+                issuerReceived = given,
+                issuerGiven = received,
+            ),
+        )
     }
+
+    // 코드를 만든 사람에게 남길 알림: 찍은 사람의 닉네임과 사진(늘 보이는 것)만 쓴다. 찍은 사람이 건넨 명함의 id · 이름은 싣지 않는다.
+    // data의 두 id는 만든 사람 쪽에서 본 건넨 기록이다: 받은 명함(누르면 연다)과 건넨 명함(그 자리에서 거둘 수 있다).
+    // activityId는 QR을 띄운 활동이다(이 종류를 모르는 옛 앱은 그 활동 상세를 연다)
+    private fun exchangedNotification(
+        redeemer: Profile,
+        exchangeCode: ExchangeCode,
+        issuerReceived: UUID,
+        issuerGiven: UUID,
+    ) = NotificationDraft(
+        type = NotificationType.CARD_EXCHANGED,
+        subject = redeemer.name,
+        message = "${redeemer.name}님과 명함을 교환했어요",
+        pushTitle = "${redeemer.name}님과 명함을 교환했어요",
+        pushBody = "받은 명함을 확인해 보세요",
+        activityId = exchangeCode.activityId,
+        iconUrl = uploadService.publicUrl(redeemer.imageKey),
+        data = mapOf(
+            "receivedCardId" to issuerReceived.toString(),
+            "givenCardId" to issuerGiven.toString(),
+            "handle" to redeemer.handle,
+        ),
+    )
 
     // 하루 한 번 파기: 끝난 지 하루 지난 코드(쓴 것 · 끈 것 · 지난 것 모두). 상태 보기는 가장 최근 코드만 보므로 하루면 넉넉하다
     @Transactional
@@ -194,6 +261,8 @@ class CardExchangeService(
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(StandardCharsets.UTF_8)))
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
+
+    private class Exchanged(val received: ReceivedCardView, val issuerId: UserId, val notification: NotificationDraft)
 
     private companion object {
         const val CODE_BYTES = 32 // 256비트. base64url로 43자

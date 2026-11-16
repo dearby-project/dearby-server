@@ -23,16 +23,16 @@ interface CardGrantRepository {
     // 다시 건네기 전에 그 행을 잠그고 읽는다
     fun findByPairForUpdate(giverId: UserId, receiverId: UserId): CardGrant?
 
-    // 내가 받은 기록: 최근에 만난 순. metActivityId를 주면 그 활동에서 만난 것만
+    // 내가 받은 기록: 최근에 처음 만난 순(다시 교환해도 자리가 바뀌지 않는다). metActivityId를 주면 그 활동에서 만난 것만
     fun findAllReceived(receiverId: UserId, metActivityId: ActivityId?): List<CardGrant>
 
-    // 내가 건넨 기록: 최근에 건넨 순(거둔 기록 포함)
+    // 내가 건넨 기록: 마지막으로 건넨(교환한) 때가 최근인 순(거둔 기록 포함)
     fun findAllGiven(giverId: UserId): List<CardGrant>
 
     // 새 기록을 넣는다. 만든 · 고친 시각은 at
     fun create(cardGrant: CardGrant, at: OffsetDateTime)
 
-    // 명함 · 건넨 길 · 활동 · 만난 시각 · 받은 사람의 기록(만난 활동, 메모)을 바꾼다
+    // 명함 · 건넨 길 · 활동 · 건넨 시각 · 받은 사람의 기록(만난 시각, 만난 활동, 메모)을 바꾼다
     fun update(cardGrant: CardGrant, at: OffsetDateTime)
 
     fun delete(cardGrantId: CardGrantId)
