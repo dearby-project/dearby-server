@@ -4,6 +4,7 @@ import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.profile.PublicProfileView
 import io.wid.dearby.domain.card.CardGrant
 import io.wid.dearby.domain.card.CardGrantId
+import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.ExchangeCodeStatus
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.project.Project
@@ -14,7 +15,8 @@ data class IssuedExchangeCode(val code: String, val expiresAt: OffsetDateTime)
 
 // 만든 사람이 보는 가장 최근 코드의 상태. NONE이면 expiresAt은 null.
 // USED면 누가 찍었는지도 준다(만든 사람에게만): 찍은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다. 탈퇴했으면 null)과, 그 사람과의
-// 지금 건넨 기록 둘의 id(내가 그 사람에게서 받은 것, 내가 그 사람에게 건넨 것. 그 사이 뺐으면 null)
+// 지금 건넨 기록 둘의 id(내가 그 사람에게 건넨 것: 그 사람이 뺐으면 null. 내가 그 사람에게서 받은 것: 그 사람이 "나도 명함 주기"를
+// 하기 전이면 null)
 data class ExchangeCodeState(
     val status: ExchangeCodeStatus,
     val expiresAt: OffsetDateTime?,
@@ -37,8 +39,17 @@ data class SharedProfileView(
 )
 
 // 받은 명함 하나: 건넨 기록(받은 사람의 메모 · 만난 활동 포함), 건넨 사람의 지금 프로필에서 만든 보이는 모습, 만난 활동(없거나
-// 받은 사람에게 열리지 않으면 null). 명함 id · 이름은 grant.cardId로만 있고 응답에 싣지 않는다
-data class ReceivedCardView(val grant: CardGrant, val profile: SharedProfileView, val metActivity: ActivityView?)
+// 받은 사람에게 열리지 않으면 null). 건넨 사람의 명함 id · 이름은 grant.cardId로만 있고 응답에 싣지 않는다.
+// given은 반대 방향이다: 받은 사람(보는 사람)이 그 건넨 사람에게 지금 건넨 자기 명함. 건네지 않았거나 거뒀으면 null
+data class ReceivedCardView(
+    val grant: CardGrant,
+    val profile: SharedProfileView,
+    val metActivity: ActivityView?,
+    val given: MyGivenCard? = null,
+)
+
+// 내가 상대에게 지금 건넨 명함: 건넨 기록(id로 바꾸고 거둔다)과 그 명함의 이름. 나에게만 나간다
+data class MyGivenCard(val grant: CardGrant, val cardId: CardId, val cardName: String)
 
 // 건넨 기록 하나(건넨 사람이 본다): 받은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다)과 건넬 때의 활동
 data class GivenCardView(val grant: CardGrant, val receiver: Profile, val activity: ActivityView?)

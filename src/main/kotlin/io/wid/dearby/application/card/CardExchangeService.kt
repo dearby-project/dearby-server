@@ -14,6 +14,8 @@ import io.wid.dearby.domain.TooManyRequestsException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.card.CardErrors
+import io.wid.dearby.domain.card.CardGrant
+import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.ExchangeCode
 import io.wid.dearby.domain.card.ExchangeCodeStatus
@@ -36,18 +38,22 @@ import java.util.HexFormat
 import java.util.UUID
 
 // QR 교환(docs/api/card-exchange.md, 2026-11-16 사용자 결정, dearby-contracts product/02-states-policies.md "QR 교환"):
-// QR을 띄우는 사람이 일회용 코드를 받고(issue), 찍은 사람이 그 코드로 교환한다(redeem). 로그인의 인가 코드와 같은 방식이다.
+// QR을 띄우는 사람이 일회용 코드를 받고(issue), 찍은 사람이 그 코드로 띄운 사람의 명함을 받는다(redeem). 로그인의 인가 코드와 같은
+// 방식이다. 찍은 사람의 명함은 저절로 건네지지 않는다(2026-11-16 사용자 결정 "내 명함은 내가 고를 때만 나갑니다"): 찍은 사람이
+// 받은 명함의 페이지에서 "나도 명함 주기"로 건넨다(giveBack). 받은 적이 있는 상대에게만 줄 수 있다.
 // - 코드는 SecureRandom 256비트를 base64url로 적은 값이고 만든 응답에 한 번만 나간다. 서버에는 SHA-256 해시만 남고 로그에도 남기지 않는다.
-// - 만든 사람 · 건넬 명함 · 띄운 활동이 코드에 묶여 있다. 찍은 사람이 보내는 것은 코드와 자기가 건넬 명함뿐이다.
+// - 만든 사람 · 건넬 명함 · 띄운 활동이 코드에 묶여 있다. 찍은 사람이 보내는 것은 코드뿐이다.
 // - 60초 안에 한 번만 쓴다. 쓰기는 조건을 붙인 update 하나(ExchangeCodeRepository.consume)라 동시에 찍어도 한 사람만 된다.
 // - 한 사람의 살아 있는 코드는 하나다: 새 코드를 만들면 앞의 안 쓴 코드가 꺼지고, QR 화면을 닫으면 끈다(revokeCurrent).
 // - 못 쓰는 코드는 까닭(모름 · 씀 · 지남 · 꺼짐 · 만든 사람 없음)을 가르지 않고 같은 400 CARD_EXCHANGE_CODE_INVALID다.
-// - 횟수 제한은 서버 메모리의 고정 창이다(RateWindows): 만들기, 교환하기, 틀린 코드 넣기를 사용자마다 따로 센다.
-// 교환은 한 트랜잭션에서 두 방향으로 건넨다(CardGrantService.give). 두 사람의 프로필 행을 사용자 id 순으로 잠가 명함 지우기 · 다른
-// 교환과 차례를 정하고 서로 맞물리지 않게 한다.
-// 코드를 만든 사람은 누가 찍었는지를 두 길로 안다(2026-11-16 사용자 결정): 코드 상태(current의 redeemedBy)와 알림(CARD_EXCHANGED).
-// 알림은 교환 트랜잭션을 끝낸 뒤 남긴다(NotificationService.notify는 트랜잭션 밖에서 부른다). 그래서 redeem에는 @Transactional을
-// 붙이지 않고 TransactionTemplate으로 교환만 감싼다. 찍은 사람에게는 알림을 남기지 않는다(스스로 했다)
+// - 횟수 제한은 서버 메모리의 고정 창이다(RateWindows): 만들기, 찍기, 틀린 코드 넣기, 나도 명함 주기를 사용자마다 따로 센다.
+// 찍기와 나도 명함 주기는 건넨 기록을 한 방향씩 만든다(CardGrantService.give). 두 사람의 프로필 행을 사용자 id 순으로 잠가 명함
+// 지우기 · 다른 건네기와 차례를 정하고 서로 맞물리지 않게 한다.
+// 코드를 만든 사람은 누가 받았는지를 두 길로 안다: 코드 상태(current의 redeemedBy)와 알림. 알림의 종류는 둘 다 CARD_EXCHANGED이고
+// data.kind로 가른다(종류를 더하면 notifications의 check 제약을 고치는 마이그레이션이 든다): RECEIVED는 "내 명함을 받았어요"(찍혔을 때),
+// GIVEN은 "명함을 줬어요"(상대가 나도 명함 주기를 했을 때).
+// 알림은 트랜잭션을 끝낸 뒤 남긴다(NotificationService.notify는 트랜잭션 밖에서 부른다). 그래서 redeem · giveBack에는 @Transactional을
+// 붙이지 않고 TransactionTemplate으로 감싼다. 스스로 한 쪽에는 알림을 남기지 않는다
 @Service
 class CardExchangeService(
     private val exchangeCodeRepository: ExchangeCodeRepository,
@@ -66,6 +72,7 @@ class CardExchangeService(
     private val issues = RateWindows(ISSUE_LIMIT, RATE_WINDOW)
     private val redemptions = RateWindows(REDEEM_LIMIT, RATE_WINDOW)
     private val failures = RateWindows(FAILURE_LIMIT, RATE_WINDOW)
+    private val givings = RateWindows(GIVE_BACK_LIMIT, RATE_WINDOW)
 
     /**
      * QR에 넣을 코드를 만든다. cardId가 없으면 먼저 골라 둘 명함(CardService.suggested)을 건넨다. activityId는 QR을 띄운 활동 화면이고
@@ -99,7 +106,8 @@ class CardExchangeService(
 
     /**
      * 내가 가장 최근에 만든 코드의 상태(QR 화면이 새로 고칠지 정한다). 쓴 코드면 누가 찍었는지와 그 사람과의 지금 건넨 기록 둘의
-     * id를 함께 준다(화면이 받은 명함을 열거나 그 자리에서 거둘 수 있다). 내 코드만 보므로 만든 사람에게만 나간다.
+     * id를 함께 준다(화면이 그 자리에서 거두거나, 상대가 나도 명함 주기를 했으면 받은 명함을 연다). 내 코드만 보므로 만든 사람에게만
+     * 나간다.
      * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      */
     @Throws(NotFoundException::class)
@@ -130,46 +138,51 @@ class CardExchangeService(
     }
 
     /**
-     * 코드를 써서 교환한다: 코드를 만든 사람은 코드에 묶인 명함을 나에게, 나는 내 명함(cardId, 없으면 먼저 골라 둘 명함)을 그 사람에게
-     * 건넨다. 건넨 길은 QR, 만난 시각은 지금, 활동은 코드에 묶인 활동이다. 이미 건넨 사이면 그 기록을 바꾼다(CardGrant.givenAgain).
-     * 코드보다 먼저 보는 것(프로필, 내 명함)이 틀리면 코드는 쓰지 않은 채 남는다. 돌려주는 것은 내가 방금 받은 명함이다.
-     * @throws TooManyRequestsException 너무 자주 교환했거나 틀린 코드를 여러 번 넣었을 때(CARD_EXCHANGE_RATE_LIMITED)
-     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 없는 명함일 때(CARD_NOT_FOUND)
-     * @throws ForbiddenException 다른 사용자의 명함일 때
+     * 코드를 써서 QR을 띄운 사람의 명함을 받는다: 코드를 만든 사람이 코드에 묶인 명함을 나에게 건넨다. 내 명함은 건네지지 않는다
+     * (giveBack으로 따로 건넨다). 건넨 길은 QR, 만난 시각은 지금, 활동은 코드에 묶인 활동이다. 이미 받은 사이면 그 기록을
+     * 바꾼다(CardGrant.givenAgain). 코드보다 먼저 보는 것(프로필)이 틀리면 코드는 쓰지 않은 채 남는다. 돌려주는 것은 방금 받은 명함이다.
+     * @throws TooManyRequestsException 너무 자주 찍었거나 틀린 코드를 여러 번 넣었을 때(CARD_EXCHANGE_RATE_LIMITED)
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
      * @throws InvalidInputException 쓸 수 없는 코드일 때(CARD_EXCHANGE_CODE_INVALID), 내가 만든 코드일 때(CARD_EXCHANGE_SELF)
      */
-    @Throws(
-        TooManyRequestsException::class,
-        NotFoundException::class,
-        ForbiddenException::class,
-        InvalidInputException::class,
-    )
-    fun redeem(user: User, code: String, cardId: CardId?): ReceivedCardView {
+    @Throws(TooManyRequestsException::class, NotFoundException::class, InvalidInputException::class)
+    fun redeem(user: User, code: String): ReceivedCardView {
         failures.full(user.id)?.let { throw rateLimited(user.id, "failures", it) }
         redemptions.count(user.id)?.let { throw rateLimited(user.id, "redeem", it) }
-        val exchanged = transactionTemplate.execute { exchange(user, code, cardId) }!!
-        notificationService.notify(exchanged.issuerId, exchanged.notification)
-        return exchanged.received
+        val handed = transactionTemplate.execute { receive(user, code) }!!
+        handed.notification?.let { notificationService.notify(handed.notifiedId, it) }
+        return handed.received
     }
 
-    // 교환의 트랜잭션 부분. 받은 명함과, 커밋 뒤 코드를 만든 사람에게 남길 알림을 돌려준다
-    private fun exchange(user: User, code: String, cardId: CardId?): Exchanged {
+    /**
+     * 나도 명함 주기: 내가 받은 명함(receivedCardId)을 건넨 사람에게 내 명함을 건넨다. 받은 적이 있는 상대에게만 줄 수 있다(받은 기록이
+     * 내 연락처함에 있어야 한다. 상대가 거둔 기록이어도 된다). 받은 직후가 아니어도 된다.
+     * - 건넨 적이 없거나 거뒀던 상대: cardId(없으면 먼저 골라 둘 명함: 받을 때의 활동에서 마지막으로 건넨 명함 → 마지막으로 건넨 명함 →
+     *   기본 명함)를 건네고 상대에게 알림을 남긴다. 새 기록의 만난 시각 · 활동은 내가 받은 기록의 것(QR 때의 것)과 같다.
+     * - 이미 건넨 상태: cardId가 있으면 그 명함으로 바꾸고(CardGrantService.switch와 같다) 없으면 그대로 둔다. 알림은 남기지 않는다.
+     * 돌려주는 것은 그 받은 명함이다(given이 채워진다).
+     * @throws TooManyRequestsException 너무 자주 건넸을 때(CARD_EXCHANGE_RATE_LIMITED)
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 내가 받은 기록이 아니거나 건넨 사람이 탈퇴했을 때
+     * (RECEIVED_CARD_NOT_FOUND), 없는 명함일 때(CARD_NOT_FOUND)
+     * @throws ForbiddenException 다른 사용자의 명함일 때
+     */
+    @Throws(TooManyRequestsException::class, NotFoundException::class, ForbiddenException::class)
+    fun giveBack(user: User, receivedCardId: CardGrantId, cardId: CardId?): ReceivedCardView {
+        givings.count(user.id)?.let { throw rateLimited(user.id, "give back", it) }
+        val handed = transactionTemplate.execute { handBack(user, receivedCardId, cardId) }!!
+        handed.notification?.let { notificationService.notify(handed.notifiedId, it) }
+        return handed.received
+    }
+
+    // 찍기의 트랜잭션 부분. 받은 명함과, 커밋 뒤 코드를 만든 사람에게 남길 알림을 돌려준다
+    private fun receive(user: User, code: String): Handed {
         val redeemer = profileService.profileOf(user.id)
         val now = now()
         val exchangeCode = code.takeIf { it.length in 1..CODE_MAX }?.let { exchangeCodeRepository.findByHash(hash(it)) }
             ?.takeIf { it.usable(now) }
             ?: throw failed(user.id, "unknown or unusable")
         if (exchangeCode.userId == user.id) throw CardErrors.exchangeWithSelf(user.id)
-        lockBoth(exchangeCode.userId, user.id)
-        val own = (
-            if (cardId ==
-                null
-            ) {
-                cardService.suggested(user.id, exchangeCode.activityId)
-            } else {
-                cardService.get(user.id, cardId)
-            }
-            ).card
+        lockBoth(exchangeCode.userId, user.id) { failed(user.id, "issuer gone") }
         if (!exchangeCodeRepository.consume(exchangeCode.id, user.id, now)) throw failed(user.id, "lost the race")
         val received = cardGrantService.give(
             exchangeCode.userId,
@@ -179,47 +192,95 @@ class CardExchangeService(
             exchangeCode.activityId,
             now,
         )
-        val given = cardGrantService.give(
-            user.id,
-            exchangeCode.userId,
-            own.id,
-            GrantSource.QR,
-            exchangeCode.activityId,
-            now,
-        )
-        return Exchanged(
+        return Handed(
             received = cardGrantService.receivedOne(user, received),
-            issuerId = exchangeCode.userId,
-            notification = exchangedNotification(
-                redeemer,
-                exchangeCode,
-                issuerReceived = given,
-                issuerGiven = received,
+            notifiedId = exchangeCode.userId,
+            notification = notification(
+                kind = KIND_RECEIVED,
+                from = redeemer,
+                text = "${redeemer.name}님이 내 명함을 받았어요",
+                pushBody = "모르는 사람이면 건넨 명함을 거둘 수 있어요",
+                activityId = exchangeCode.activityId,
+                receivedCardId = cardGrantRepository.findByPair(user.id, exchangeCode.userId)?.id,
+                givenCardId = received,
             ),
         )
     }
 
-    // 코드를 만든 사람에게 남길 알림: 찍은 사람의 닉네임과 사진(늘 보이는 것)만 쓴다. 찍은 사람이 건넨 명함의 id · 이름은 싣지 않는다.
-    // data의 두 id는 만든 사람 쪽에서 본 건넨 기록이다: 받은 명함(누르면 연다)과 건넨 명함(그 자리에서 거둘 수 있다).
+    // 나도 명함 주기의 트랜잭션 부분. 받은 명함과, 새로 건넸으면 커밋 뒤 상대에게 남길 알림(바꾸기만 했거나 그대로면 null)
+    private fun handBack(user: User, receivedCardId: CardGrantId, cardId: CardId?): Handed {
+        val giver = profileService.profileOf(user.id)
+        val counterpartId = receivedBy(user.id, receivedCardId).giverId
+        lockBoth(counterpartId, user.id) { CardErrors.receivedNotFound(receivedCardId) }
+        // 잠근 뒤 다시 읽는다: 그 사이 내가 뺐을 수 있다
+        val received = receivedBy(user.id, receivedCardId)
+        val current = cardGrantRepository.findByPair(user.id, counterpartId)
+        val now = now()
+        val handed = if (current == null || current.revoked) {
+            val own =
+                cardId?.let { cardService.get(user.id, it) } ?: cardService.suggested(user.id, received.activityId)
+            cardGrantService.give(
+                user.id,
+                counterpartId,
+                own.card.id,
+                GrantSource.QR,
+                received.activityId,
+                now,
+                metAt = received.metAt,
+            )
+        } else {
+            cardId?.let { cardGrantService.switch(user, current.id, it) }
+            null
+        }
+        return Handed(
+            received = cardGrantService.receivedOne(user, receivedCardId),
+            notifiedId = counterpartId,
+            notification = handed?.let {
+                notification(
+                    kind = KIND_GIVEN,
+                    from = giver,
+                    text = "${giver.name}님이 명함을 줬어요",
+                    pushBody = "받은 명함을 확인해 보세요",
+                    activityId = received.activityId,
+                    receivedCardId = it,
+                    givenCardId = received.id,
+                )
+            },
+        )
+    }
+
+    // 내가 받은 기록만 다룬다. 없는 것과 남의 것을 가르지 않는다(둘 다 404)
+    private fun receivedBy(userId: UserId, cardGrantId: CardGrantId): CardGrant =
+        cardGrantRepository.find(cardGrantId)?.takeIf { it.receiverId == userId }
+            ?: throw CardErrors.receivedNotFound(cardGrantId)
+
+    // 상대(to가 아닌 from)에게 남길 알림: 한 사람의 닉네임과 사진(늘 보이는 것)만 쓴다. 그 사람이 건넨 명함의 id · 이름은 싣지 않는다.
+    // 종류는 둘 다 CARD_EXCHANGED이고 data.kind로 가른다. data의 두 id는 알림을 받는 사람 쪽에서 본 건넨 기록이다: receivedCardId는
+    // 그 사람에게서 받은 명함(누르면 연다. 없으면 싣지 않는다), givenCardId는 그 사람에게 건넨 명함(그 자리에서 거둘 수 있다).
     // activityId는 QR을 띄운 활동이다(이 종류를 모르는 옛 앱은 그 활동 상세를 연다)
-    private fun exchangedNotification(
-        redeemer: Profile,
-        exchangeCode: ExchangeCode,
-        issuerReceived: UUID,
-        issuerGiven: UUID,
+    @Suppress("LongParameterList") // 알림의 칸이다
+    private fun notification(
+        kind: String,
+        from: Profile,
+        text: String,
+        pushBody: String,
+        activityId: ActivityId?,
+        receivedCardId: CardGrantId?,
+        givenCardId: CardGrantId,
     ) = NotificationDraft(
         type = NotificationType.CARD_EXCHANGED,
-        subject = redeemer.name,
-        message = "${redeemer.name}님과 명함을 교환했어요",
-        pushTitle = "${redeemer.name}님과 명함을 교환했어요",
-        pushBody = "받은 명함을 확인해 보세요",
-        activityId = exchangeCode.activityId,
-        iconUrl = uploadService.publicUrl(redeemer.imageKey),
-        data = mapOf(
-            "receivedCardId" to issuerReceived.toString(),
-            "givenCardId" to issuerGiven.toString(),
-            "handle" to redeemer.handle,
-        ),
+        subject = from.name,
+        message = text,
+        pushTitle = text,
+        pushBody = pushBody,
+        activityId = activityId,
+        iconUrl = uploadService.publicUrl(from.imageKey),
+        data = listOfNotNull(
+            "kind" to kind,
+            receivedCardId?.let { "receivedCardId" to it.toString() },
+            "givenCardId" to givenCardId.toString(),
+            "handle" to from.handle,
+        ).toMap(),
     )
 
     // 하루 한 번 파기: 끝난 지 하루 지난 코드(쓴 것 · 끈 것 · 지난 것 모두). 상태 보기는 가장 최근 코드만 보므로 하루면 넉넉하다
@@ -229,14 +290,15 @@ class CardExchangeService(
         log.info("Retention card exchange codes: destroyed {} codes", destroyed)
     }
 
-    // 두 사람의 프로필 행을 사용자 id 순으로 잠근다. 코드를 만든 사람의 프로필이 그 사이 없어졌으면(탈퇴) 못 쓰는 코드다
-    private fun lockBoth(issuerId: UserId, redeemerId: UserId) {
-        listOf(issuerId, redeemerId).sorted().forEach {
+    // 두 사람의 프로필 행을 사용자 id 순으로 잠근다. 상대의 프로필이 그 사이 없어졌으면(탈퇴) counterpartGone의 오류다
+    // (찍기에서는 못 쓰는 코드, 나도 명함 주기에서는 없는 받은 명함)
+    private fun lockBoth(counterpartId: UserId, userId: UserId, counterpartGone: () -> Exception) {
+        listOf(counterpartId, userId).sorted().forEach {
             try {
                 profileService.lockedProfileOf(it)
             } catch (e: NotFoundException) {
-                if (it == redeemerId) throw e
-                throw failed(redeemerId, "issuer gone")
+                if (it == userId) throw e
+                throw counterpartGone()
             }
         }
     }
@@ -262,7 +324,8 @@ class CardExchangeService(
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 
-    private class Exchanged(val received: ReceivedCardView, val issuerId: UserId, val notification: NotificationDraft)
+    // 건넨 결과: 응답으로 줄 받은 명함과, 커밋 뒤 notifiedId에게 남길 알림(없으면 null)
+    private class Handed(val received: ReceivedCardView, val notifiedId: UserId, val notification: NotificationDraft?)
 
     private companion object {
         const val CODE_BYTES = 32 // 256비트. base64url로 43자
@@ -273,6 +336,11 @@ class CardExchangeService(
         const val ISSUE_LIMIT = 60
         const val REDEEM_LIMIT = 60
         const val FAILURE_LIMIT = 10 // 틀린 코드를 이만큼 넣으면 그 창이 끝날 때까지 교환을 막는다
+        const val GIVE_BACK_LIMIT = 60 // 나도 명함 주기(거뒀다 다시 주기를 되풀이해 알림을 쏟아 내지 못하게 한다)
+
+        // 알림 data.kind: 누가 내 QR을 찍어 내 명함을 받았다 / 상대가 나도 명함 주기로 명함을 줬다
+        const val KIND_RECEIVED = "RECEIVED"
+        const val KIND_GIVEN = "GIVEN"
 
         val CODE_RETENTION: Duration = Duration.ofDays(1)
     }

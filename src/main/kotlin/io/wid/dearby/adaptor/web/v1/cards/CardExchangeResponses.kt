@@ -8,6 +8,7 @@ import io.wid.dearby.adaptor.web.v1.projects.ProjectResponse
 import io.wid.dearby.application.card.ExchangeCodeState
 import io.wid.dearby.application.card.GivenCardView
 import io.wid.dearby.application.card.IssuedExchangeCode
+import io.wid.dearby.application.card.MyGivenCard
 import io.wid.dearby.application.card.ReceivedCardView
 import io.wid.dearby.application.card.SharedActivity
 import io.wid.dearby.application.card.SharedProfileView
@@ -29,8 +30,9 @@ data class ExchangeCodeResponse(val code: String, val expiresAt: OffsetDateTime)
 }
 
 // 내 가장 최근 코드의 상태. NONE이면 expiresAt은 null. USED면 redeemedBy(찍은 사람의 핸들 · 닉네임 · 사진, 탈퇴했으면 null)와
-// 그 사람과의 건넨 기록 id 둘이 온다: receivedCardId(내가 받은 명함, GET /v1/received-cards/{id})와 givenCardId(내가 건넨 명함,
-// DELETE /v1/given-cards/{id}로 그 자리에서 거둘 수 있다). 그 밖의 상태에서는 셋 다 null이다. 상대의 명함 id · 이름은 없다
+// 그 사람과의 건넨 기록 id 둘이 온다: givenCardId(그 사람이 받아 간 내 명함, DELETE /v1/given-cards/{id}로 그 자리에서 거둘 수 있다)와
+// receivedCardId(그 사람이 "나도 명함 주기"로 건넨 명함, GET /v1/received-cards/{id}. 아직 주지 않았으면 null).
+// 그 밖의 상태에서는 셋 다 null이다. 상대의 명함 id · 이름은 없다
 data class ExchangeCodeStateResponse(
     val status: ExchangeCodeStatus,
     val expiresAt: OffsetDateTime?,
@@ -83,14 +85,25 @@ data class CardProfileResponse(
     }
 }
 
-// 받은 명함 하나(하나 보기 · 교환 · 고치기의 응답). id는 건넨 기록의 id다(명함 id가 아니다). activity는 만난 활동(없으면 null),
-// memo는 내 메모, profile은 건넨 사람의 지금 프로필에서 나에게 보이는 것이다
+// 내가 그 사람에게 지금 건넨 명함(받은 명함 응답의 givenCard). id는 건넨 기록의 id(PATCH · DELETE /v1/given-cards/{id}로 바꾸고
+// 거둔다), cardId · cardName은 내 명함의 id와 이름이다. 나에게만 나가고 상대의 응답에는 없다
+data class MyGivenCardResponse(val id: UUID, val cardId: UUID, val cardName: String, val givenAt: OffsetDateTime) {
+    companion object {
+        fun from(given: MyGivenCard) =
+            MyGivenCardResponse(given.grant.id, given.cardId, given.cardName, given.grant.givenAt)
+    }
+}
+
+// 받은 명함 하나(하나 보기 · 찍기 · 나도 명함 주기 · 고치기의 응답). id는 건넨 기록의 id다(명함 id가 아니다). activity는 만난
+// 활동(없으면 null), memo는 내 메모, profile은 건넨 사람의 지금 프로필에서 나에게 보이는 것이다.
+// givenCard는 내가 그 사람에게 지금 건넨 내 명함이다(건네지 않았거나 거뒀으면 null: 화면이 "나도 명함 주기"를 보여 준다)
 data class ReceivedCardResponse(
     val id: UUID,
     val metAt: OffsetDateTime,
     val source: GrantSource,
     val activity: ActivitySummaryResponse?,
     val memo: String?,
+    val givenCard: MyGivenCardResponse?,
     val profile: CardProfileResponse,
 ) {
     companion object {
@@ -100,6 +113,7 @@ data class ReceivedCardResponse(
             source = view.grant.source,
             activity = view.metActivity?.let(ActivitySummaryResponse::from),
             memo = view.grant.memo,
+            givenCard = view.given?.let(MyGivenCardResponse::from),
             profile = CardProfileResponse.from(view.profile, uploadService, language),
         )
     }
@@ -122,6 +136,7 @@ data class ReceivedCardSummaryResponse(
     val source: GrantSource,
     val activity: ActivitySummaryResponse?,
     val memo: String?,
+    val givenCard: MyGivenCardResponse?,
     val profile: ReceivedProfileSummaryResponse,
 ) {
     companion object {
@@ -132,6 +147,7 @@ data class ReceivedCardSummaryResponse(
                 source = view.grant.source,
                 activity = view.metActivity?.let(ActivitySummaryResponse::from),
                 memo = view.grant.memo,
+                givenCard = view.given?.let(MyGivenCardResponse::from),
                 profile = ReceivedProfileSummaryResponse(
                     handle = profile.profile.handle,
                     name = profile.profile.name,

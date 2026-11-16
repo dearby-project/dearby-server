@@ -92,7 +92,7 @@
 | `EVENT_REMINDER` | 행사 D-n(㉗-g, ㉘-f) | #111 | 없음 | 없음 | 없음(늘) | 없음 |
 | `CARD_EXCHANGE_REQUEST` | 받은 명함 교환 요청(㉘-f) | 명함 교환 이슈 | 수락(돌려줄 명함 고르기 시트, ㉘-f2) | 없음(시트가 필요) | 없음(늘) | 요청 id 등은 그 이슈가 정한다 |
 | `RECRUITMENT_OPENED` | "열리면 알림"을 건 활동의 모집이 시작됨([발견 API](discover.md) "열리면 알림") | 발견(V55) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | 없음 |
-| `CARD_EXCHANGED` | 내 QR을 찍어 명함 교환이 이뤄짐, QR을 띄운 사람에게([명함 건네기 API](card-exchange.md) "알림") | 명함 건네기(V53) | 없음(누르면 받은 명함) | 없음 | 없음(늘) | `receivedCardId`(내가 받은 명함의 id) · `givenCardId`(내가 건넨 명함의 id) · `handle`(찍은 사람의 핸들) |
+| `CARD_EXCHANGED` | 명함을 주고받음([명함 건네기 API](card-exchange.md) "알림"). `data.kind`로 둘을 가른다: `RECEIVED`는 누가 내 QR을 찍어 내 명함을 받음(QR을 띄운 사람에게), `GIVEN`은 상대가 "나도 명함 주기"로 명함을 줌(받는 사람에게) | 명함 건네기(V53) | 없음(누르면 받은 명함, 없으면 상대 프로필) | 없음 | 없음(늘) | `kind`(`RECEIVED` · `GIVEN`) · `givenCardId`(내가 그 사람에게 건넨 명함의 id) · `receivedCardId`(내가 그 사람에게서 받은 명함의 id. `GIVEN`에는 늘, `RECEIVED`에는 전에 받은 것이 있을 때만) · `handle`(상대의 핸들) |
 | `REVIEW_REQUEST` | 후기 요청(둘째 시안 ①-c) | #143 | 없음(누르면 후기 시트) | 없음 | 없음(정할 것 D33) | 그 이슈가 정한다 |
 | `NOTICE` | 개설자의 공지(②-i) | #146 | 없음(누르면 그 공지) | 없음 | 없음(D33) | 공지 id는 그 이슈가 정한다 |
 | `ASSIGNMENT_EVALUATED` | 과제 평가 | #150 | 없음 | 없음 | 없음(D33) | 그 이슈가 정한다 |
@@ -102,7 +102,7 @@
 | `TIMETABLE_MORNING` | 시간표 아침 알림(⑤절) | #154 | 없음 | 없음 | 없음(D33) | 그 이슈가 정한다 |
 | `ACTIVITY_SPACE_APPROVAL` | 활동 공간 승인 결과, 개설자에게(⑥-c) | #157 | 없음 | 없음 | 없음(늘) | 승인 · 거절은 그 이슈가 정한다 |
 
-* `CARD_EXCHANGED`는 누르면 활동 상세가 아니라 받은 명함(`GET /v1/received-cards/{data.receivedCardId}`)을 연다. `activityId`는 QR을 띄운 활동이고 없을 수 있다(활동 밖의 교환). `subject`는 찍은 사람의 닉네임, `iconUrl`은 그 사람의 사진이다. 계약의 QR 교환에는 요청과 수락이 없어 `CARD_EXCHANGE_REQUEST`를 쓰지 않고 따로 두었다. `CARD_EXCHANGE_REQUEST`는 지금 보내는 곳이 없다.
+* `CARD_EXCHANGED`는 누르면 활동 상세가 아니라 받은 명함(`GET /v1/received-cards/{data.receivedCardId}`)을 연다. `data.kind`가 `RECEIVED`이고 `receivedCardId`가 없으면(상대가 아직 명함을 주지 않았다) 상대의 프로필(`data.handle`)을 열거나 건넨 명함(`data.givenCardId`)을 거둘 수 있게 한다. `activityId`는 QR을 띄운 활동이고 없을 수 있다(활동 밖에서 건넴). `subject`는 상대(찍은 사람 · 명함을 준 사람)의 닉네임, `iconUrl`은 그 사람의 사진이다. 글은 `RECEIVED`가 "○○님이 내 명함을 받았어요", `GIVEN`이 "○○님이 명함을 줬어요"다. `data.kind`가 없는 알림은 찍으면 서로 교환되던 때(2026-11-16)에 남은 것이다("○○님과 명함을 교환했어요", `receivedCardId`가 늘 있다). 두 뜻을 종류 둘로 나누지 않은 것은 종류를 더하면 check 제약 마이그레이션이 들기 때문이다. 계약의 QR 교환에는 요청과 수락이 없어 `CARD_EXCHANGE_REQUEST`를 쓰지 않고 따로 두었다. `CARD_EXCHANGE_REQUEST`는 지금 보내는 곳이 없다.
 * 새 종류도 누르면 그 활동 상세를 열고, 종류에 따라 상세 위에 시트(후기 요청은 후기 시트)나 그 공지를 바로 띄운다(#110 댓글, 화면 이슈가 같은 규칙을 쓴다).
 * 이름: 선발 결과 묻기는 활동 컨텍스트의 `stageQuestion`(2026-11-11 결정)을 따라 `STAGE_QUESTION`, 활동 공간 승인은 정할 것 D17 추천안(값을 활동으로)을 따라 `ACTIVITY_SPACE_APPROVAL`이다.
 * 시스템 알림의 행동 버튼은 지금 `STAGE_QUESTION`만 있다(㉖-a2 · ㉖-e: 통과 · 탈락, 고정 이름이고 각각 `PASSED`·`FAILED` 종류 상태로 기록). 명함 교환 수락은 돌려줄 명함을 골라야 해서 시스템 알림에서 끝낼 수 없다.

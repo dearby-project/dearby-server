@@ -11,7 +11,8 @@ import java.util.UUID
 
 typealias CardGrantId = UUID
 
-// 건넨 길. 지금은 QR 교환뿐이다. 참가자 목록 공유(PARTICIPANT_LIST)는 다음 단계라 값만 둔다.
+// 건넨 길. 지금은 QR뿐이다: QR을 찍어 받은 것과, 그렇게 받은 사람이 "나도 명함 주기"로 돌려 건넨 것 모두 QR이다(만난 곳이 같다).
+// 참가자 목록 공유(PARTICIPANT_LIST)는 다음 단계라 값만 둔다.
 // 늘릴 때는 card_grants_source_check와 함께 바꾼다
 enum class GrantSource { QR, PARTICIPANT_LIST }
 
@@ -66,6 +67,9 @@ data class CardGrant(
     companion object {
         const val MEMO_MAX = 300 // card_grants.memo
 
+        // 처음 건넨 기록. metAt은 만난 시각이고 따로 주지 않으면 지금(at)이다. "나도 명함 주기"로 돌려 건넬 때는 먼저 받은 기록의
+        // 만난 시각을 준다: 두 사람이 서로의 연락처함에서 같은 날 같은 곳에서 만난 것으로 남는다
+        @Suppress("LongParameterList") // 건넨 기록의 칸이다
         fun given(
             id: CardGrantId,
             giverId: UserId,
@@ -74,6 +78,7 @@ data class CardGrant(
             source: GrantSource,
             activityId: ActivityId?,
             at: OffsetDateTime,
+            metAt: OffsetDateTime = at,
         ) = CardGrant(
             id = id,
             giverId = giverId,
@@ -82,7 +87,7 @@ data class CardGrant(
             source = source,
             activityId = activityId,
             metActivityId = activityId,
-            metAt = at,
+            metAt = metAt,
             memo = null,
             givenAt = at,
         )
