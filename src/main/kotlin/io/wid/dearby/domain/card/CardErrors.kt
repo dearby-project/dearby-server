@@ -7,6 +7,7 @@ import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
 
 // 명함 오류와 응답의 code(docs/api/card.md "오류"). Card · CardItem의 메서드가 규칙을 어긴 바꾸기를 여기 예외로 거절한다
+@Suppress("TooManyFunctions") // 함수 하나가 오류 응답 한 가지다
 object CardErrors {
     const val CARD_NOT_FOUND = "CARD_NOT_FOUND"
     const val CARD_LIMIT_REACHED = "CARD_LIMIT_REACHED"
@@ -14,6 +15,13 @@ object CardErrors {
     const val CARD_ITEM_INVALID = "CARD_ITEM_INVALID"
     const val CARD_ITEM_DUPLICATED = "CARD_ITEM_DUPLICATED"
     const val CARD_ITEM_NOT_IN_PROFILE = "CARD_ITEM_NOT_IN_PROFILE"
+    const val CARD_IN_USE = "CARD_IN_USE"
+    const val CARD_EXCHANGE_CODE_INVALID = "CARD_EXCHANGE_CODE_INVALID"
+    const val CARD_EXCHANGE_SELF = "CARD_EXCHANGE_SELF"
+    const val CARD_EXCHANGE_RATE_LIMITED = "CARD_EXCHANGE_RATE_LIMITED"
+    const val RECEIVED_CARD_NOT_FOUND = "RECEIVED_CARD_NOT_FOUND"
+    const val GIVEN_CARD_NOT_FOUND = "GIVEN_CARD_NOT_FOUND"
+    const val MET_ACTIVITY_NOT_PARTICIPATED = "MET_ACTIVITY_NOT_PARTICIPATED"
 
     fun notFound(cardId: CardId) = NotFoundException("명함을 찾을 수 없습니다", "Card not found: $cardId", CARD_NOT_FOUND)
 
@@ -40,6 +48,42 @@ object CardErrors {
         "기본 명함은 하나 있어야 합니다. 다른 명함을 기본으로 정해 주세요",
         "Default card cannot be unset: $cardId",
         DEFAULT_CARD_REQUIRED,
+    )
+
+    // 건넨 기록이 있는 명함을 받은 사람들을 어떻게 할지 정하지 않고 지우려 했다(409). moveTo나 revoke를 함께 보낸다
+    fun inUse(cardId: CardId, grants: Int) = ConflictException(
+        "이 명함을 받은 사람이 있습니다. 다른 명함으로 바꿔 주거나 거둔 뒤 지워 주세요",
+        "Card $cardId has $grants grants",
+        CARD_IN_USE,
+    )
+
+    // 명함을 지우며 건넨 기록을 옮길 곳이 지우는 명함 자신이거나 옮기기와 거두기를 함께 골랐다(400)
+    fun deleteDecisionInvalid(cardId: CardId) = InvalidInputException(
+        "moveTo에는 다른 명함을 넣고 revoke와 함께 보내지 않습니다",
+        "Invalid delete decision for card $cardId",
+    )
+
+    // 쓸 수 없는 교환 코드(400): 모르는 코드 · 이미 쓴 코드 · 지난 코드 · 꺼진 코드 · 만든 사람이 없어진 코드를 가르지 않는다
+    fun exchangeCodeInvalid(logMessage: String) =
+        InvalidInputException("쓸 수 없는 코드입니다. QR을 다시 찍어 주세요", logMessage, CARD_EXCHANGE_CODE_INVALID)
+
+    // 자기 코드를 자기가 찍었다(400). 코드는 쓰지 않은 채 남는다
+    fun exchangeWithSelf(userId: UserId) =
+        InvalidInputException("내 QR은 내가 찍을 수 없습니다", "Self exchange: $userId", CARD_EXCHANGE_SELF)
+
+    // 내가 받은 명함이 아니거나 없다(404). 다른 사람의 것인지 없는 것인지 가르지 않는다(id가 있다는 것도 알리지 않는다)
+    fun receivedNotFound(grantId: CardGrantId) =
+        NotFoundException("받은 명함을 찾을 수 없습니다", "Received card not found: $grantId", RECEIVED_CARD_NOT_FOUND)
+
+    // 내가 건넨 기록이 아니거나 없다(404)
+    fun givenNotFound(grantId: CardGrantId) =
+        NotFoundException("건넨 명함을 찾을 수 없습니다", "Given card not found: $grantId", GIVEN_CARD_NOT_FOUND)
+
+    // 받은 명함에 붙이려는 활동이 내가 참가한 활동이 아니다(400)
+    fun metActivityNotParticipated(userId: UserId) = InvalidInputException(
+        "내가 참가한 활동만 붙일 수 있습니다",
+        "Met activity is not participated by user $userId",
+        MET_ACTIVITY_NOT_PARTICIPATED,
     )
 
     // 모르는 종류(400)

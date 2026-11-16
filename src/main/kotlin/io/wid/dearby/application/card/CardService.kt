@@ -1,5 +1,6 @@
 package io.wid.dearby.application.card
 
+import io.wid.dearby.application.card.required.CardGrantRepository
 import io.wid.dearby.application.card.required.CardRepository
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
@@ -9,6 +10,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.Retention
 import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.card.Card
 import io.wid.dearby.domain.card.CardErrors
 import io.wid.dearby.domain.card.CardId
@@ -28,10 +30,13 @@ import java.util.UUID
 // 명함은 프로필이 있어야 한다: 프로필이 없거나 탈퇴한 계정이면 모든 함수가 404 PROFILE_NOT_FOUND다.
 // 쓰기는 모두 주인의 프로필 행을 잠그고 시작한다. 그래서 한 주인의 명함 쓰기가 차례로 처리되어 상한(5장)과 기본 명함 하나가
 // 지켜지고, 그 사이 프로필 고치기가 담으려는 항목을 지우지 못한다.
-// 기본 명함은 주인의 명함을 처음 읽거나(list) 쓸 때(create) 만든다. 다른 함수는 명함 id로 시작하므로 그때는 이미 기본 명함이 있다
+// 기본 명함은 주인의 명함을 처음 읽거나(list · suggested) 쓸 때(create) 만든다. 다른 함수는 명함 id로 시작하므로 그때는 이미 기본 명함이 있다.
+// 건넨 기록(card_grants, docs/api/card-exchange.md)은 여기서 두 가지만 본다: 먼저 골라 둘 명함(suggested)과, 건넨 기록이 있는 명함을
+// 지울 때 그 기록을 옮기거나 거두기(delete). 건네기 · 받은 명함 · 건넨 명함은 CardExchangeService · CardGrantService가 맡는다
 @Service
 class CardService(
     private val cardRepository: CardRepository,
+    private val cardGrantRepository: CardGrantRepository,
     private val profileService: ProfileService,
     private val projectService: ProjectService,
 ) {
@@ -65,6 +70,21 @@ class CardService(
     fun get(userId: UserId, cardId: CardId): CardView {
         val profile = profileService.profileOf(userId)
         return view(authorized(userId, cardId), available(profile))
+    }
+
+    /**
+     * 건넬 때 먼저 골라 둘 명함(계약 "활동마다 마지막에 고른 명함을 기억합니다"): 그 활동에서 마지막으로 건넨 명함, 없으면 어디서든
+     * 마지막으로 건넨 명함, 그것도 없으면 기본 명함. 거둔 기록과 지운 명함은 세지 않는다. activityId가 없거나 모르는 활동이면
+     * 어디서든 마지막으로 건넨 명함부터 본다. 명함이 하나도 없던 주인은 list처럼 이때 기본 명함이 생긴다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND)
+     */
+    @Throws(NotFoundException::class)
+    @Transactional
+    fun suggested(userId: UserId, activityId: ActivityId?): CardView {
+        val cards = list(userId)
+        val lastGiven = activityId?.let { cardGrantRepository.findLastGivenCardId(userId, it) }
+            ?: cardGrantRepository.findLastGivenCardId(userId, null)
+        return cards.firstOrNull { it.card.id == lastGiven } ?: cards.first { it.card.isDefault }
     }
 
     /**
@@ -118,16 +138,34 @@ class CardService(
     }
 
     /**
-     * 지운다. 명함은 항목을 가리키는 표시일 뿐이라 바로 지운다(되살리는 경로는 없다).
-     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 없는 명함일 때(CARD_NOT_FOUND)
-     * @throws ForbiddenException 다른 사용자의 명함일 때
-     * @throws ConflictException 기본 명함일 때(DEFAULT_CARD_REQUIRED)
+     * 지운다. 명함은 항목을 가리키는 표시일 뿐이라 바로 지운다(되살리는 경로는 없다). 아직 쓰지 않은 교환 코드도 함께 지워진다(FK).
+     * 이 명함을 건넨 기록이 있으면 받은 사람들에게 무엇을 보일지 함께 정해야 한다(계약 "건넨 뒤에 바꾸기"): moveTo(내 다른 명함)로
+     * 옮기거나 revoke로 거둔다. 건넨 기록이 없으면 둘 다 없어도 된다(보낸 moveTo는 그래도 내 다른 명함이어야 한다).
+     * 옮기기 · 거두기와 지우기는 한 트랜잭션이고 받은 사람에게 알리지 않는다.
+     * @throws NotFoundException 프로필이 없을 때(PROFILE_NOT_FOUND), 없는 명함일 때(CARD_NOT_FOUND, moveTo 포함)
+     * @throws ForbiddenException 다른 사용자의 명함일 때(moveTo 포함)
+     * @throws InvalidInputException moveTo가 지우는 명함 자신일 때, moveTo와 revoke를 함께 보냈을 때
+     * @throws ConflictException 기본 명함일 때(DEFAULT_CARD_REQUIRED), 건넨 기록이 있는데 moveTo도 revoke도 없을 때(CARD_IN_USE)
      */
-    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
+    @Throws(
+        NotFoundException::class,
+        ForbiddenException::class,
+        InvalidInputException::class,
+        ConflictException::class,
+    )
     @Transactional
-    fun delete(userId: UserId, cardId: CardId) {
+    fun delete(userId: UserId, cardId: CardId, moveTo: CardId?, revoke: Boolean) {
         profileService.lockedProfileOf(userId)
         authorized(userId, cardId).requireDeletable()
+        if (moveTo != null) {
+            if (moveTo == cardId || revoke) throw CardErrors.deleteDecisionInvalid(cardId)
+            authorized(userId, moveTo)
+        }
+        val grants = cardGrantRepository.countByCard(cardId)
+        if (grants > 0) {
+            if (moveTo == null && !revoke) throw CardErrors.inUse(cardId, grants)
+            cardGrantRepository.moveCard(cardId, moveTo, now())
+        }
         cardRepository.delete(cardId)
     }
 

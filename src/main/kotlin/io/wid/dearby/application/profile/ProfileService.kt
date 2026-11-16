@@ -80,6 +80,15 @@ class ProfileService(
     @Transactional(readOnly = true)
     fun profileOf(userId: UserId): Profile = profileRepository.find(userId) ?: throw notFound(userId)
 
+    // 그 사용자의 프로필. 없거나 탈퇴한 계정이면 null. 명함이 건넨 사람 · 받은 사람의 프로필을 읽을 때 쓴다
+    @Transactional(readOnly = true)
+    fun findProfile(userId: UserId): Profile? = profileRepository.find(userId)
+
+    // 현직업 · 희망 직무를 그릴 값(조직 사슬, 분류 이름). 명함이 받은 사람에게 보일 직업을 고른 뒤 부른다
+    @Transactional(readOnly = true)
+    fun jobsOf(currentJobs: List<CurrentJob>, desiredJobs: List<JobCategoryId>): ProfileJobsView =
+        jobsView(currentJobs, desiredJobs)
+
     /**
      * 내 프로필 행을 잠그고(select for update) 읽는다. 명함 쓰기가 같은 트랜잭션에서 부른다: 한 주인의 명함 쓰기가 차례로 처리되고,
      * 그 사이 프로필 고치기가 항목을 지우지 못한다.

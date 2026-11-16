@@ -23,7 +23,7 @@
 | POST /v1/profiles | USER | `{handle, name, realName?, employmentStatus?, currentJobs?, desiredJobIds?, jobSeeking?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 201 MyProfile |
 | PATCH /v1/profiles/me | USER | 바꿀 칸만 `{handle?, name?, realName?, employmentStatus?, currentJobs?, desiredJobIds?, jobSeeking?, jobPublic?, bio?, bioPublic?, socialLinks?, links?, contacts?, imageUploadId?}` | 200 MyProfile |
 | GET /v1/profiles/handle/{handle} | USER | 없음 | 200 `{available, reason}` |
-| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts, imageUrl, employmentStatus, currentJobs, desiredJobs, jobSeeking}` |
+| GET /v1/profiles/{handle} | 없음 | 없음 | 200 공개용 프로필 `{handle, name, job, bio, socialLinks, links, contacts, imageUrl, employmentStatus, currentJobs, desiredJobs, jobSeeking}`(이 주인의 명함을 받은 사람에게는 칸이 더 온다, 아래 "다른 사람 프로필") |
 | POST /v1/social-links/github | USER | `{code, codeVerifier, redirectUri}` | 200 `{type, username, public}` |
 | PATCH /v1/social-links/github | USER | `{public}` | 200 `{type, username, public}` |
 | DELETE /v1/social-links/github | USER | 없음 | 204 |
@@ -102,7 +102,7 @@ MyProfile:
 - `name`은 닉네임이다. 칸 이름은 바꾸지 않았다: 네 클라이언트가 이미 `name`으로 읽고 쓰고, 지금까지의 뜻(핸들 옆에 늘 보이는 이름)이 닉네임과 같다. 필수이고 누구에게나 보인다(공개용 프로필, 신청자 · 참가자 목록, 사용자가 연 프로그램의 연 사람).
 - `realName`은 실명이다. 선택이고 1~30자, 한 줄이다. 앞뒤 공백을 지우고 비면 null이다. 줄바꿈과 제어 문자는 400이다(닉네임과 같은 규칙).
 - 만들기(`POST /v1/profiles`)에서 빼거나 null이면 실명 없이 만든다. 고치기(`PATCH /v1/profiles/me`)는 `bio`와 같다: 빼면 그대로, null이나 빈 문자열이면 비우고, 값이면 바꾼다.
-- 실명은 본인만 본다. MyProfile(`GET /v1/profiles/me`, 만들기 · 고치기 응답, 연락처 인증 응답)에만 싣는다. 공개용 프로필(`GET /v1/profiles/{handle}`)과 신청자 · 참가자 응답에는 싣지 않고, 공개 여부 칸(`realNamePublic` 같은 것)도 없다. 다른 사람에게는 명함에 담았을 때만 건넨다([명함 API](card.md), 건네기는 다음 단계라 지금은 아무에게도 보이지 않는다).
+- 실명은 본인만 본다. MyProfile(`GET /v1/profiles/me`, 만들기 · 고치기 응답, 연락처 인증 응답)에만 싣는다. 공개용 프로필(`GET /v1/profiles/{handle}`)과 신청자 · 참가자 응답에는 싣지 않고, 공개 여부 칸(`realNamePublic` 같은 것)도 없다. 다른 사람에게는 명함에 담아 건넸을 때만 그 명함을 받은 사람에게 보인다([명함 API](card.md), [명함 건네기 API](card-exchange.md)).
 - 서버는 실명이 진짜인지 확인하지 않는다. 받은 글자를 그대로 둔다.
 - 기존 프로필의 실명은 모두 null이다. 지금 이름이 실명인지 서버가 알 수 없어 옮겨 채우지 않았다.
 - 비운 실명을 담고 있던 명함에서는 그 항목이 빠진다([명함 API](card.md) "프로필에서 없어진 항목").
@@ -737,6 +737,7 @@ GitHub 연결의 OAuth 앱과 따로 만든다(GitHub Settings > Developer setti
 - `socialLinks`·`links`·`contacts`는 공개로 켠 항목만 싣는다(늘 배열, 순서는 내 프로필과 같다). 항목에 `public`은 싣지 않는다. 연락처의 `externalId`(디스코드 사용자 id)는 디스코드를 공개로 켰을 때만 그 항목과 함께 실린다(위 "디스코드"). 연락처의 `verified`는 내 프로필과 같다(이메일·전화만 true·false, #163·#164).
 - 공개로 켠 이메일·전화번호는 비로그인에게도 보인다. 웹 페이지(`/users/{핸들}`)는 검색 색인에서 뺀다(noindex, fixabley/dearby-web#24, 2026-11-09 사용자 결정). 로그인 없이 이 API나 페이지를 직접 여는 수집은 막지 않는다.
 - 가입일과 실명(`realName`)은 싣지 않는다. 그 밖의 항목은 명함으로 건넨다([명함 API](card.md)).
+- 로그인한 사람이 이 프로필의 주인에게서 받은(거두지 않은) 명함이 있으면 같은 칸에 그 명함의 항목을 합치고 뒤에 `realName`·`participatingActivities`·`pastActivities`·`projects`를 더한 응답을 준다([명함 건네기 API](card-exchange.md) "명함을 받은 사람이 보는 프로필", V52). 그 밖의 사람(토큰 없는 요청, 명함을 받지 않은 사람, 거둔 뒤, 본인)의 응답은 위 모양 그대로이고 바뀌지 않았다. 응답이 토큰에 따라 달라 `Vary: Authorization`이 붙는다.
 - 대소문자를 가리지 않는다. 응답의 `handle`은 늘 그 사람의 지금 핸들(소문자)이다.
 - 404 `PROFILE_NOT_FOUND`: 그 핸들의 프로필이 없을 때다. 프로필을 만들지 않은 사용자는 핸들이 없으니 찾을 수 없다. 탈퇴한 사용자, 바꾸기 전의 옛 핸들도 404다.
 - 토큰 없이 부를 수 있다(2026-11-09 사용자 결정, fixabley/dearby-server#18). 비로그인이어도 서로 명함을 교환하지 않은 상태에서 보는 이 공개용 프로필이 나온다. 잘못됐거나 만료된 Bearer를 붙이면 401이다([로그인 API](auth.md) "인증과 인가"와 같다).

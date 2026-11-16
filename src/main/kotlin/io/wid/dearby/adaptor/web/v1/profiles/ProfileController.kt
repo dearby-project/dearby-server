@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.web.v1.profiles
 
 import io.wid.dearby.adaptor.web.preferredLanguage
+import io.wid.dearby.adaptor.web.v1.cards.CardProfileResponse
 import io.wid.dearby.adaptor.web.v1.jobcategories.JobCategorySummaryResponse
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.adaptor.web.v1.rankcategories.RankCategorySummaryResponse
+import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.profile.CurrentJobInput
 import io.wid.dearby.application.profile.CurrentJobView
 import io.wid.dearby.application.profile.ProfileJobInput
@@ -31,6 +33,7 @@ import jakarta.annotation.security.PermitAll
 import jakarta.annotation.security.RolesAllowed
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -53,22 +56,32 @@ import java.util.UUID
 // 무시) 응답에는 늘 null로 남긴다(웹·앱이 새 칸으로 옮긴 뒤 뺀다)
 @RestController
 @RequestMapping("/v1/profiles")
-class ProfileController(private val profileService: ProfileService, private val uploadService: UploadService) {
+class ProfileController(
+    private val profileService: ProfileService,
+    private val cardGrantService: CardGrantService,
+    private val uploadService: UploadService,
+) {
 
     // 다른 사람의 공개용 프로필(시안 ㉗-i 교환 전): 핸들·이름·사진과 주인이 공개로 켠 항목만(#33). 비로그인도 이것을 본다(#18).
-    // 명함을 교환한 사람에게 더 보여 줄 때 User?를 받는다
+    // 로그인한 사람이 그 주인에게서 받은(거두지 않은) 명함이 있으면 같은 칸에 그 명함의 항목을 합치고 명함으로만 건네는 칸을 더한
+    // CardProfileResponse를 준다(docs/api/card-exchange.md "명함을 받은 사람이 보는 프로필"). 그 밖의 사람(비로그인, 받지 않은 사람,
+    // 거둔 뒤, 본인)에게는 지금까지와 같은 PublicProfileResponse다. 같은 주소의 응답이 토큰에 따라 달라 Vary: Authorization을 붙인다
     @PermitAll
     @GetMapping("/{handle}")
     fun get(
         @PathVariable("handle") handle: String,
         @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
-    ): PublicProfileResponse {
-        val publicProfile = profileService.publicProfile(handle)
-        return PublicProfileResponse.from(
-            publicProfile,
-            uploadService.publicUrl(publicProfile.profile.imageKey),
-            preferredLanguage(acceptLanguage),
-        )
+        user: User?,
+    ): ResponseEntity<Any> {
+        val language = preferredLanguage(acceptLanguage)
+        val shared = user?.let { cardGrantService.sharedProfile(it, handle) }
+        val body: Any = if (shared != null) {
+            CardProfileResponse.from(shared, uploadService, language)
+        } else {
+            val publicProfile = profileService.publicProfile(handle)
+            PublicProfileResponse.from(publicProfile, uploadService.publicUrl(publicProfile.profile.imageKey), language)
+        }
+        return ResponseEntity.ok().varyBy(HttpHeaders.AUTHORIZATION).body(body)
     }
 
     @RolesAllowed(UserRole.Name.USER)

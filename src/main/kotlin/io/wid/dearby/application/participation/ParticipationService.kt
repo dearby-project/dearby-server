@@ -44,6 +44,7 @@ import java.time.temporal.ChronoUnit
 // 쓰기는 먼저 활동 행을 잠그고(ActivityService.lockForRecord) 읽은 활동으로 검증한다: 관리자의 고치기·지우기와 차례가 정해진다.
 // 조회는 참가 기록과 활동·프로그램을 차례로 읽으므로 한 시점의 DB를 보게 한다(REPEATABLE_READ)
 @Service
+@Suppress("TooManyFunctions") // 공개 함수 하나가 참가 기록의 쓰임새 하나다(담기 · 신청 · 단계 기록 · 조회 · 명함에 보일 활동 · 파기)
 class ParticipationService(
     private val participationRepository: ParticipationRepository,
     private val activityService: ActivityService,
@@ -95,7 +96,7 @@ class ParticipationService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun get(userId: UserId, activityId: ActivityId): ParticipationView = view(userId, activityId)
 
-    // 프로필의 활동 섹션(시안 ㉗-a). 주인만 본다(다른 사람에게 보이기는 명함 이슈가 이 규칙을 가져다 쓴다).
+    // 프로필의 활동 섹션(시안 ㉗-a). 주인만 본다(명함에 담아 건넨 사람에게 보이기는 sharedProfileActivities가 이 규칙을 가져다 쓴다).
     // 두 섹션 모두 참가자(ParticipationState.participant)인 활동만이다. 참여 중: 대기 중이거나 참여 중, 다음 일정이 가까운 순.
     // 지난 활동: 활동 기간이 끝난 것, 끝난 날이 최근인 순. 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다
     // (참여했다고 남긴 적이 없다)
@@ -106,6 +107,30 @@ class ParticipationService(
             .partition { it.state.status == ParticipationStatus.ENDED }
         return ProfileActivities(participating.sortedWith(BY_NEXT), past.sortedWith(BY_END_DESC))
     }
+
+    // 그 사용자의 프로필 활동 섹션 가운데 viewer에게 열리는 활동만(명함에 활동 기록을 담아 건넸을 때 받은 사람이 본다,
+    // docs/api/card-exchange.md). 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 빠진다(ActivityService.findOpenTo와 같은 판정).
+    // 누구에게 보일지(건넨 명함에 그 묶음이 담겼는지)는 부르는 쪽(card)이 정한다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun sharedProfileActivities(userId: UserId, viewer: User): ProfileActivities {
+        val activities = profileActivities(userId)
+        val open = activityService.findOpenTo(
+            (activities.participating + activities.past).map {
+                it.activity.activity.id
+            },
+            viewer,
+        )
+        return ProfileActivities(
+            activities.participating.filter { it.activity.activity.id in open },
+            activities.past.filter { it.activity.activity.id in open },
+        )
+    }
+
+    // 그 사용자가 그 활동의 참가자인지(ParticipationState.participant: 프로필 활동 섹션에 나오는 활동). 담지 않았으면 false.
+    // 받은 명함에 만난 활동을 붙일 때 쓴다(docs/api/card-exchange.md "받은 명함")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun isParticipant(userId: UserId, activityId: ActivityId): Boolean =
+        participationRepository.find(userId, activityId)?.let { views(listOf(it)).single().state.participant } ?: false
 
     /**
      * 활동을 담거나(지원함·찜·캘린더에만) 담은 방식·고른 구분을 통째로 바꾼다. 단계 기록은 그대로 둔다.

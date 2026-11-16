@@ -1,0 +1,87 @@
+package io.wid.dearby.domain.card
+
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.profile.requireText
+import io.wid.dearby.domain.profile.trimmedOrNull
+import java.time.OffsetDateTime
+import java.util.Optional
+import java.util.UUID
+
+typealias CardGrantId = UUID
+
+// 건넨 길. 지금은 QR 교환뿐이다. 참가자 목록 공유(PARTICIPANT_LIST)는 다음 단계라 값만 둔다.
+// 늘릴 때는 card_grants_source_check와 함께 바꾼다
+enum class GrantSource { QR, PARTICIPANT_LIST }
+
+// 건넨 기록(docs/api/card-exchange.md): 건넨 사람(giverId)이 받은 사람(receiverId)에게 건넨 명함. 한 사람에게는 하나뿐이고
+// 다시 건네면 같은 기록을 고친다. 받은 사람의 연락처함 한 줄이기도 해서 id는 명함 id와 따로다(받은 사람은 명함 id를 보지 못한다).
+// cardId가 null이면 거둔 것이다: 기록은 남고 받은 사람에게는 공개 프로필만 보인다.
+// activityId는 건넬 때 QR을 띄운 활동이고 건넨 사람 쪽 값이다(활동마다 마지막에 고른 명함을 찾는다).
+// metActivityId · memo는 받은 사람의 기록이다: metActivityId는 건넬 때 activityId와 같게 시작하고 받은 사람이 고칠 수 있다.
+// 불변이고 바꾸기는 메서드가 새 기록을 돌려준다. 규칙은 init이 본다(#35)
+data class CardGrant(
+    val id: CardGrantId,
+    val giverId: UserId,
+    val receiverId: UserId,
+    val cardId: CardId?,
+    val source: GrantSource,
+    val activityId: ActivityId?,
+    val metActivityId: ActivityId?,
+    val metAt: OffsetDateTime,
+    val memo: String?,
+) {
+    init {
+        check(giverId != receiverId) { "Card grant to self: $giverId" }
+        requireText(memo, "메모", MEMO_MAX, multiline = true)
+    }
+
+    val revoked: Boolean get() = cardId == null
+
+    // 같은 사람에게 다시 건넨 기록: 명함과 건넨 길 · 활동 · 시각을 새 것으로 바꾼다(거뒀던 기록도 다시 건넨 것이 된다).
+    // 받은 사람의 메모는 남고, 만난 활동은 새로 건넨 활동으로 다시 시작한다
+    fun givenAgain(cardId: CardId, source: GrantSource, activityId: ActivityId?, at: OffsetDateTime): CardGrant =
+        copy(cardId = cardId, source = source, activityId = activityId, metActivityId = activityId, metAt = at)
+
+    // 건넨 사람이 다른 명함으로 바꾼 기록(거뒀던 기록에 다시 건네는 것 포함). 받은 사람에게 알리지 않는다
+    fun switchedTo(cardId: CardId): CardGrant = copy(cardId = cardId)
+
+    // 건넨 사람이 거둔 기록
+    fun revoke(): CardGrant = copy(cardId = null)
+
+    /**
+     * 받은 사람이 메모 · 만난 활동을 고친 기록. null인 칸은 보내지 않은 것이라 그대로 둔다. 메모는 앞뒤 공백을 지우고 \r\n을 \n으로
+     * 바꾸며 빈 문자열이면 비운다. 만난 활동은 빈 Optional이면 비운다(그 활동이 받은 사람이 참가한 활동인지는 application이 본다).
+     * @throws InvalidInputException 메모가 MEMO_MAX자를 넘거나 쓸 수 없는 문자가 들었을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun annotate(memo: String?, metActivityId: Optional<ActivityId>?): CardGrant = copy(
+        memo = if (memo == null) this.memo else trimmedOrNull(memo.replace("\r\n", "\n")),
+        metActivityId = if (metActivityId == null) this.metActivityId else metActivityId.orElse(null),
+    )
+
+    companion object {
+        const val MEMO_MAX = 300 // card_grants.memo
+
+        fun given(
+            id: CardGrantId,
+            giverId: UserId,
+            receiverId: UserId,
+            cardId: CardId,
+            source: GrantSource,
+            activityId: ActivityId?,
+            at: OffsetDateTime,
+        ) = CardGrant(
+            id = id,
+            giverId = giverId,
+            receiverId = receiverId,
+            cardId = cardId,
+            source = source,
+            activityId = activityId,
+            metActivityId = activityId,
+            metAt = at,
+            memo = null,
+        )
+    }
+}

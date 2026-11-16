@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
@@ -38,6 +39,13 @@ class CardController(private val cardService: CardService) {
     fun create(@RequestBody request: CardRequest, user: User) =
         CardResponse.from(cardService.create(user.id, request.toInput()))
 
+    // 건넬 때 먼저 골라 둘 명함(docs/api/card-exchange.md "먼저 골라 둘 명함"): 그 활동에서 마지막으로 건넨 명함, 없으면 어디서든
+    // 마지막으로 건넨 명함, 없으면 기본 명함. 문자 그대로의 /suggested가 /{cardId}보다 먼저 맞는다
+    @RolesAllowed(UserRole.Name.USER)
+    @GetMapping("/suggested")
+    fun suggested(@RequestParam("activityId", required = false) activityId: UUID?, user: User) =
+        CardResponse.from(cardService.suggested(user.id, activityId))
+
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/{cardId}")
     fun get(@PathVariable("cardId") cardId: UUID, user: User) = CardResponse.from(cardService.get(user.id, cardId))
@@ -51,11 +59,17 @@ class CardController(private val cardService: CardService) {
         user: User,
     ) = CardResponse.from(cardService.patch(user.id, cardId, (request ?: CardPatchRequest()).toInput()))
 
-    // 기본 명함은 409 DEFAULT_CARD_REQUIRED
+    // 기본 명함은 409 DEFAULT_CARD_REQUIRED. 이 명함을 건넨 기록이 있으면 moveTo(내 다른 명함으로 옮김)나 revoke=true(거둠)를
+    // 함께 보내야 하고 없으면 409 CARD_IN_USE다
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/{cardId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun delete(@PathVariable("cardId") cardId: UUID, user: User) = cardService.delete(user.id, cardId)
+    fun delete(
+        @PathVariable("cardId") cardId: UUID,
+        @RequestParam("moveTo", required = false) moveTo: UUID?,
+        @RequestParam("revoke", required = false) revoke: Boolean?,
+        user: User,
+    ) = cardService.delete(user.id, cardId, moveTo, revoke == true)
 }
 
 data class CardListResponse(val items: List<CardResponse>)
