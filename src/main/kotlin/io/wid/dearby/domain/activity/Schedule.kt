@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit
 // place는 오프라인 장소(활동의 장소와 같은 모양), onlineUrl은 온라인 모임 링크(활동의 링크와 같은 https 규칙)다. 둘 다 있어도 된다(함께 진행).
 // repeat는 반복 규칙이다(없으면 한 번). 날짜가 정해진 활동 일정에만 두고 시작 날짜가 첫 회차다. 선발 과정의 일정은 하나가 단계
 // 하나라(첫 회차가 끝나면 단계가 지난다) 반복하지 않는다.
+// stage는 선발 단계를 따로 적은 활동(Activity.stages)에서 이 선발 일정이 어느 단계의 진행 일시인지 발표 예정일인지다.
 // id는 활동을 고쳐도 그대로다. 불변이고 규칙은 init이 보므로 copy로도 어길 수 없다(#35)
 data class Schedule(
     val id: ScheduleId,
@@ -25,8 +26,10 @@ data class Schedule(
     val place: Place?,
     val onlineUrl: String?,
     val repeat: Repeat?,
+    val stage: StageRef? = null, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계와 역할(진행 · 발표)
 ) {
     init {
+        requireValid(stage == null || phase == SchedulePhase.SELECTION, "schedules.stage")
         requireValid(isOneLine(title, TITLE_MAX_LENGTH), "schedules.title")
         requireValid(dateLabel == null || isOneLine(dateLabel, DATE_LABEL_MAX_LENGTH), "schedules.dateLabel")
         requireValid((from == null) != (dateLabel == null), "schedules.from, schedules.dateLabel")
@@ -125,6 +128,7 @@ data class Schedule(
             place: Place?,
             onlineUrl: String?,
             repeat: Repeat?,
+            stage: StageRef? = null,
         ) = Schedule(
             id = id,
             phase = phase,
@@ -143,6 +147,7 @@ data class Schedule(
                     it
                 }
             },
+            stage = stage,
         )
     }
 }

@@ -11,6 +11,7 @@ import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.participation.StageStatus
 import io.wid.dearby.domain.user.User
 import jakarta.annotation.security.PermitAll
@@ -52,8 +53,8 @@ data class ActivityTimelineResponse(
             ActivityTimelineResponse(
                 activityId = activity.activity.id,
                 trackChoice = TrackChoiceResponse(
-                    required = scheduleGroups.isNotEmpty(),
-                    groups = scheduleGroups.map(TrackChoiceGroupResponse::from),
+                    required = choiceGroups.isNotEmpty(),
+                    groups = choiceGroups.map(TrackChoiceGroupResponse::from),
                     trackIds = chosen.map { it.id },
                     myTrackIds = mine?.map { it.id },
                     mine = isMine,
@@ -70,7 +71,7 @@ data class ActivityTimelineResponse(
                 period = MomentRangeResponse.from(resolved.period).takeUnless { datesHidden },
                 schedules = resolved.schedules
                     .filter { it.phase == SchedulePhase.ACTIVITY && !datesHidden }
-                    .map(ScheduleResponse::from),
+                    .map { ScheduleResponse.from(it) },
             )
         }
     }
@@ -92,11 +93,18 @@ data class TrackChoiceGroupResponse(
     val label: TrackGroupLabel,
     val name: String,
     val icon: TrackGroupIcon?,
+    val mode: TrackMode, // 늘 APPLY(지원할 때 고름)다: 골라 담기 · 호스트가 배정하는 구분은 고르게 하지 않는다
     val tracks: List<TrackChoiceTrackResponse>,
 ) {
     companion object {
-        fun from(group: TrackGroup) =
-            TrackChoiceGroupResponse(group.id, group.label, group.name, group.icon, group.tracks.map(::track))
+        fun from(group: TrackGroup) = TrackChoiceGroupResponse(
+            group.id,
+            group.label,
+            group.name,
+            group.icon,
+            group.mode,
+            group.tracks.map(::track),
+        )
 
         private fun track(track: Track) = TrackChoiceTrackResponse(track.id, track.name)
     }

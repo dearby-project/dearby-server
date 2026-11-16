@@ -16,9 +16,9 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
-import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.stageNames
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.participation.ApprovalStatus
@@ -100,7 +100,7 @@ class ParticipationService(
     /**
      * 활동의 타임라인(docs/api/participation.md "활동의 타임라인"): 선발 과정 카드와 일정 카드의 재료를 고른 구분 조합으로 계산한다.
      * trackIds가 null이면 내 참가 기록이 고른 구분을 쓴다(기록이 없으면 아무것도 고르지 않은 것). 이 활동에 없는 id는 고르지 않은 것으로 본다.
-     * 일정이 갈리는 구분(Activity.scheduleGroups)을 다 고르지 않았으면 날짜를 주지 않는다. 내 진행 상태는 지원함으로 담았고 고른 조합이
+     * 일정이 갈리는 구분(Activity.choiceGroups)을 다 고르지 않았으면 날짜를 주지 않고 단계 이름만 준다. 내 진행 상태는 지원함으로 담았고 고른 조합이
      * (일정이 갈리는 구분에서) 내 구분과 같을 때만 붙는다.
      * @throws NotFoundException 없는 활동이거나 그 프로그램이 viewer에게 열리지 않을 때
      */
@@ -112,20 +112,21 @@ class ParticipationService(
         val state = viewer?.let { participationRepository.find(it.id, activityId) }
             ?.let { it to ParticipationState.of(activity, it, seoulNow()) }
         val mine = state?.second?.resolved?.tracks
-        val scheduleGroups = activity.scheduleGroups()
+        val choiceGroups = activity.choiceGroups()
         val requested = activity.resolve(trackIds ?: mine.orEmpty().map { it.id })
         // 내 구분으로 본 것인지는 일정이 갈리는 구분의 항목만 견준다(화면은 그 구분만 묻는다). 같으면 내 구분 전부로 계산한다
-        val deciding = scheduleGroups.flatMap { it.tracks }.toSet()
+        val deciding = choiceGroups.flatMap { it.tracks }.toSet()
         val isMine = mine != null && mine.filter { it in deciding } == requested.tracks.filter { it in deciding }
         val resolved = state?.second?.resolved?.takeIf { isMine } ?: requested
+        val datesHidden = choiceGroups.any { group -> group.tracks.none { it in resolved.tracks } }
         return ActivityTimeline(
             activity = view,
-            scheduleGroups = scheduleGroups,
+            choiceGroups = choiceGroups,
             chosen = resolved.tracks,
             mine = mine,
             isMine = isMine,
-            datesHidden = scheduleGroups.any { group -> group.tracks.none { it in resolved.tracks } },
-            stages = SelectionStage.of(resolved.schedules),
+            datesHidden = datesHidden,
+            stages = if (datesHidden) activity.stageNames(resolved) else resolved.stages,
             resolved = resolved,
             progress = state?.takeIf { isMine && it.first.saveType == SaveType.APPLIED }?.second?.selection,
         )
@@ -296,6 +297,36 @@ class ParticipationService(
             applicant.copy(application = checkNotNull(decided.application)),
             uploadService.publicUrl(applicant.imageKey),
         )
+    }
+
+    /**
+     * 호스트가 신청자의 구분 항목을 정한다(계약 "호스트가 배정", docs/api/participation.md "호스트가 구분 정하기"). 운영자이거나 그 활동에서
+     * participant.decide가 있어야 한다. 골라 담기가 아닌 구분의 항목을 묶음마다 하나까지 넣고, 넣지 않은 구분은 비운다.
+     * @return 정한 뒤 그 참가자의 항목(묶음 순서)
+     * @throws NotFoundException 없는 활동, 그 사람의 신청이 없을 때(APPLICATION_NOT_FOUND)
+     * @throws ForbiddenException participant.decide가 없을 때
+     * @throws InvalidInputException 그 활동의 항목이 아니거나 골라 담기 구분의 항목일 때, 한 묶음에서 둘 이상
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class)
+    @Transactional
+    fun assignTracks(
+        user: User,
+        activityId: ActivityId,
+        participantId: UserId,
+        trackIds: Collection<TrackId>,
+    ): List<TrackId> {
+        authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
+        val activity = activityService.lockForJoining(activityId)
+        val current =
+            participationRepository.findForUpdate(participantId, activityId)?.takeIf { it.application != null }
+                ?: throw NotFoundException(
+                    "신청을 찾을 수 없습니다",
+                    "Application not found: $activityId $participantId",
+                    "APPLICATION_NOT_FOUND",
+                )
+        val assigned = current.assign(activity, trackIds)
+        participationRepository.save(assigned, now())
+        return assigned.trackIds
     }
 
     // 앱 참여 활동(#117)에서 담기(PUT)는 신청을 대신하지 않는다: 신청 없이 지원함으로 담기는 409(신청 경로를 쓴다), 신청한 기록의 담은 방식

@@ -10,6 +10,7 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.ScheduleGroup
 import io.wid.dearby.domain.activity.TrackField
 import io.wid.dearby.domain.activity.cleaned
 import io.wid.dearby.domain.organization.Organization
@@ -419,7 +420,7 @@ class LegacyImportService(
                 preferredEligibility = mapped.preferredEligibility,
                 fee = mapped.fee,
                 benefits = emptyList(),
-                schedules = mapped.schedules,
+                scheduleGroups = ScheduleGroup.of(mapped.schedules, emptyList(), UUID::randomUUID),
                 trackGroups = emptyList(),
             )
 
@@ -550,7 +551,7 @@ class LegacyImportService(
                 preferredEligibility = merged.preferredEligibility,
                 fee = merged.fee,
                 benefits = emptyList(),
-                schedules = merged.schedules,
+                scheduleGroups = merged.scheduleGroups,
                 trackGroups = listOf(merged.trackGroup),
             )
             rowTemplate.executeWithoutResult {
@@ -566,7 +567,7 @@ class LegacyImportService(
             val detail = "${merged.trackGroup.name} ${tracks.size}개(${tracks.joinToString(" · ") { it.name }})" +
                 " · 항목이 덮어쓰는 칸 ${overridden.joinToString(" · ") { it.key }.ifEmpty { "없음" }}" +
                 " · 기본 일정 ${activity.schedules.size}개" +
-                " · 항목 일정 ${tracks.joinToString(" · ") { it.overrides.schedules.size.toString() }}개" +
+                " · 항목 일정 ${tracks.joinToString(" · ") { activity.schedulesOf(it.id).size.toString() }}개" +
                 " · 따로 있던 활동 ${separate.size}개 지움"
             mergeLine(decision, LegacyOutcome.CREATED, activity.id, detail, merged.notes)
         } catch (e: InvalidInputException) {
@@ -604,8 +605,9 @@ class LegacyImportService(
         // 그 활동이 옛 활동을 따로 옮긴 그대로인지(id만 다르다). 옮길 수 없는 옛 활동이면 아니다
         private fun isAsImported(id: ActivityId, legacy: LegacyActivity, programId: ProgramId): Boolean {
             // 일정은 따로 견준다(같은 id의 일정들을 든 활동은 만들 수 없다)
-            fun content(activity: Activity) = activity.copy(id = LegacyActivityMerge.NO_ID, schedules = emptyList()) to
-                activity.schedules.map(LegacyActivityMerge::content)
+            fun content(activity: Activity) =
+                activity.copy(id = LegacyActivityMerge.NO_ID, scheduleGroups = emptyList()) to
+                    activity.allSchedules().map(LegacyActivityMerge::content)
             val expected = try {
                 newActivity(legacy, programId, LegacyActivityMapping.map(legacy))
             } catch (_: InvalidInputException) {

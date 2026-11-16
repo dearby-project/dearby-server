@@ -4,10 +4,10 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.ScheduleGroup
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackOverrides
-import io.wid.dearby.domain.activity.TrackSchedule
 import java.util.UUID
 
 // 여러 옛 활동을 한 활동과 그 구분 항목으로 합친다(#240, docs/import-legacy.md "합치기"). DB를 보지 않는다.
@@ -25,7 +25,7 @@ internal object LegacyActivityMerge {
         val eligibility: List<String>,
         val preferredEligibility: List<String>,
         val fee: String?,
-        val schedules: List<Schedule>,
+        val scheduleGroups: List<ScheduleGroup>,
         val trackGroup: TrackGroup,
         val notes: List<String>,
     )
@@ -50,6 +50,9 @@ internal object LegacyActivityMerge {
         // 한 구성원에 같은 일정이 두 번 있으면 기본 일정의 개수를 정할 수 없다
         if (contents.any { it.size != it.toSet().size }) throw InvalidInputException("내용이 같은 일정이 두 번 있는 구성원이 있음")
         val common = contents.first().filter { schedule -> contents.all { schedule in it } }.toSet()
+        // 기본 일정은 항목 없는 일정그룹, 항목이 더하는 일정은 그 항목 하나를 붙인 일정그룹이다(대신하는 일정은 만들지 않는다)
+        val base = mapped.first().schedules.filter { content(it) in common }
+        val trackSchedules = mutableListOf<Pair<UUID, List<Schedule>>>()
         val tracks = mapped.indices.map { index ->
             val added = mapped[index].schedules.filter { content(it) !in common }
             // 더하는 일정은 기본 일정 뒤에 붙는다. 원래 기본 일정 사이나 앞에 있었으면 순서가 달라진다
@@ -60,17 +63,19 @@ internal object LegacyActivityMerge {
             if (added.size > TrackOverrides.MAX_SCHEDULE_COUNT) {
                 notes += "${names[index]}: 항목 일정이 ${added.size}개라 앞의 ${TrackOverrides.MAX_SCHEDULE_COUNT}개만 옮김"
             }
+            val trackId = UUID.randomUUID().also {
+                trackSchedules += it to added.take(TrackOverrides.MAX_SCHEDULE_COUNT)
+            }
             Track.create(
-                UUID.randomUUID(),
+                trackId,
                 names[index],
                 TrackOverrides.create(
-                    place = place.overrides[index],
-                    eligibility = eligibility.overrides[index],
-                    preferredEligibility = preferred.overrides[index],
-                    fee = fee.overrides[index],
-                    benefits = null,
-                    period = period.overrides[index],
-                    schedules = added.take(TrackOverrides.MAX_SCHEDULE_COUNT).map { TrackSchedule(it, null) },
+                    place.overrides[index],
+                    eligibility.overrides[index],
+                    preferred.overrides[index],
+                    fee.overrides[index],
+                    null,
+                    period.overrides[index],
                 ),
             )
         }
@@ -83,7 +88,7 @@ internal object LegacyActivityMerge {
             eligibility = eligibility.base,
             preferredEligibility = preferred.base,
             fee = fee.base,
-            schedules = mapped.first().schedules.filter { content(it) in common },
+            scheduleGroups = ScheduleGroup.of(base, trackSchedules, UUID::randomUUID),
             trackGroup = TrackGroup.create(
                 UUID.randomUUID(),
                 decision.trackGroup.label,

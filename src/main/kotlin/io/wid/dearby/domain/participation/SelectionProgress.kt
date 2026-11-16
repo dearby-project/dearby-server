@@ -8,13 +8,14 @@ import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.StatusKind
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.UUID
 
 // 선발 과정에서 내 자리(docs/api/participation.md "선발 과정 selection", 계약 "선발 단계"의 진행 막대와 날짜 목록).
-// 고른 구분으로 해석한 선발 일정을 단계로 묶고(SelectionStage.of) 단계마다 내 상태를 붙인다. 저장하지 않고 ParticipationState와
+// 고른 구분으로 해석한 선발 일정을 단계로 묶은 것(ResolvedActivity.stages)에 단계마다 내 상태를 붙인다. 저장하지 않고 ParticipationState와
 // 같은 기록 · 같은 시각으로 계산한다. 지원함이 아니면(찜 · 캘린더에만) 단계만 있고 상태는 모두 null이다
 data class SelectionProgress(
     val stages: List<StageProgress>,
-    val currentStageId: ScheduleId?, // 지금 단계(StageStatus.CURRENT인 단계의 id). 없으면 null
+    val currentStageId: UUID?, // 지금 단계(StageStatus.CURRENT인 단계의 id). 없으면 null
     val awaitingResult: Boolean, // 지금 단계의 진행 일정이 모두 지나 발표만 남았는지("결과를 기다리고 있어요")
     val next: StageDate?, // 지금 단계에서 다음에 올 날짜: 아직 지나지 않은 첫 진행 일정, 없으면 발표. 날짜를 모르면 null
 ) {
@@ -27,7 +28,7 @@ data class SelectionProgress(
             currentScheduleId: ScheduleId?,
             now: LocalDateTime,
         ): SelectionProgress {
-            val stages = SelectionStage.of(resolved.schedules)
+            val stages = resolved.stages
             if (participation.saveType != SaveType.APPLIED) {
                 return SelectionProgress(stages.map { StageProgress(it, null) }, null, false, null)
             }
@@ -58,7 +59,10 @@ data class SelectionProgress(
                 stages = progress,
                 currentStageId = stage?.id,
                 awaitingResult = stage?.announcement != null && pending == null,
-                next = stage?.let { (pending ?: it.announcement)?.let(::dateOf) },
+                next = stage?.let {
+                    pending?.let { step -> dateOf(step, StageDateKind.STEP) }
+                        ?: it.announcement?.let { announcement -> dateOf(announcement, StageDateKind.ANNOUNCEMENT) }
+                },
             )
         }
 
@@ -70,10 +74,8 @@ data class SelectionProgress(
             else -> StageStatus.UPCOMING
         }
 
-        private fun dateOf(schedule: Schedule): StageDate? = schedule.from?.let {
-            val announcement = schedule.statusOptions.any { option -> option.kind == StatusKind.PASSED }
-            StageDate(if (announcement) StageDateKind.ANNOUNCEMENT else StageDateKind.STEP, schedule.id, it)
-        }
+        private fun dateOf(schedule: Schedule, kind: StageDateKind): StageDate? =
+            schedule.from?.let { StageDate(kind, schedule.id, it) }
 
         // 지난 일정인지. 날짜를 모르는(글자 날짜) 진행 일정은 지난 것으로 본다(기다릴 날짜가 없다). 시각을 모르면 그날 끝까지
         private fun Schedule.isOver(now: LocalDateTime): Boolean =

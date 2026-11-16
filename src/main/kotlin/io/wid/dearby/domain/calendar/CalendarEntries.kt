@@ -4,6 +4,7 @@ import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
@@ -106,7 +107,15 @@ object CalendarEntries {
         // 지금 단계의 일정: 남은 선발 일정을 순서대로 보다가 결과를 묻는 일정(발표)을 만나면 거기까지.
         // 본인 기록(EXTERNAL)은 ParticipationState가 정한 지금 단계(currentStageId)부터 세고, 결과를 묻는 일정은 통과를 남길 때까지 남는다.
         // 앱 참여 신청(대기)은 단계 기록이 없어 날짜로만 본다: 지난 일정은 뺀다
+        // 선발 단계를 따로 적은 활동은 묶인 단계(ResolvedActivity.stages)에서 지금 단계를 찾는다
         fun currentStage(participation: Participation, now: LocalDateTime): List<Schedule> {
+            if (activity.stages.isNotEmpty()) {
+                val applied = participation.application != null
+                val stage = state.resolved.stages.firstOrNull { stage ->
+                    stage.schedules.any { if (applied) !it.isOver(now) else it.id == state.currentStageId }
+                }
+                return stage?.schedules.orEmpty().filter { (!applied && it.asksResult()) || !it.isOver(now) }
+            }
             val remaining = if (participation.application != null) {
                 stages.filter { !it.isOver(now) }
             } else {
@@ -122,7 +131,7 @@ object CalendarEntries {
         // 선발 일정의 장소는 활동의 장소를 물려받지 않는다(발표나 온라인 시험에 활동 장소가 붙지 않게)
         fun stageEvent(stage: Schedule): IcsEvent? {
             val start = stage.from ?: return null
-            val announcement = stage.asksResult()
+            val announcement = stage.stage?.let { it.role == StageRole.ANNOUNCEMENT } ?: stage.asksResult()
             return IcsEvent(
                 uid = uid("schedule", stage.id.toString()),
                 summary = "${stage.title} · ${activity.name}",

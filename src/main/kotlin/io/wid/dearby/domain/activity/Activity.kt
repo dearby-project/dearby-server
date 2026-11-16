@@ -7,8 +7,10 @@ import java.time.OffsetDateTime
 
 // 활동: 프로그램의 한 기수·회차(시안 ③·④ 활동 상세, docs/api/activity.md, #95). 프로그램은 id로만 가리키고(activity → program
 // 한 방향) 종류·태그·커버는 그 프로그램의 것을 쓴다. 모집 중·모집 예정 같은 상태는 값으로 두지 않는다(기간과 지금 시각으로 정한다).
-// 일정(schedules)은 보여 줄 순서대로 든다. 구분(trackGroups, 캠퍼스·트랙)의 항목은 이 값들을 기본값으로 삼아 덮어쓴다(#96).
-// 고른 항목으로 최종 값을 정하는 해석(docs/api/activity.md "해석 규칙")은 앱이 각자 하고, 서버도 같은 규칙을 resolve에 한 벌 둔다(#104).
+// 구분(trackGroups, 캠퍼스·트랙)의 항목은 장소 · 자격 · 참여비 · 혜택 · 활동 기간을 기본값으로 삼아 덮어쓴다(#96).
+// 일정은 일정그룹(scheduleGroups)에 든다: 항목을 붙이지 않은 그룹이 기본 일정이고 항목을 붙인 그룹은 그 항목의 사람에게 더해진다
+// (계약 "트랙마다 다른 선발 과정", 덮어쓰기 없음). 선발 단계(stages)는 공통 과정의 순서와 이름이고 선발 일정이 단계를 가리킨다.
+// 고른 항목으로 최종 값을 정하는 해석(docs/api/activity.md "해석 규칙")은 resolve 한 곳에 둔다(타임라인, 내 활동, 캘린더 피드).
 // 불변이고 바꾸기는 메서드가 새 활동으로 돌려준다(#35). 칸 규칙은 init이 보므로 copy로도 어길 수 없다.
 // 저장된 행을 읽을 때도 같은 init을 거친다: 규칙을 조일 때는 기존 행을 먼저 맞춘다(안 맞는 행은 조회가 400이 된다)
 data class Activity(
@@ -24,8 +26,9 @@ data class Activity(
     val preferredEligibility: List<String>, // 자격 카드의 우대 조건 줄들(#138)
     val fee: String?, // 참여비("무료", "30만 원")
     val benefits: List<String>, // 혜택 낱말들
-    val schedules: List<Schedule>, // 기본 일정
+    val scheduleGroups: List<ScheduleGroup>, // 일정그룹(순서가 합친 일정의 순서다)
     val trackGroups: List<TrackGroup>,
+    val stages: List<StageDefinition> = emptyList(), // 선발 단계(없으면 선발 일정의 순서와 통과 선택지로 묶는다)
     val joining: Joining = Joining.EXTERNAL, // 참여 방식 · 정원 · 최소 인원(#117)
     val closedAt: OffsetDateTime? = null, // 개설자가 모집을 닫은 시각(#117). 닫으면 모집 상태가 CLOSED다
 ) {
@@ -42,26 +45,29 @@ data class Activity(
             benefits.size <= MAX_BENEFIT_COUNT && benefits.all { isOneLine(it, BENEFIT_MAX_LENGTH) },
             "benefits",
         )
-        requireValid(schedules.size <= MAX_SCHEDULE_COUNT, "schedules")
+        requireValid(scheduleGroups.size <= MAX_SCHEDULE_GROUP_COUNT, "scheduleGroups")
+        requireValid(isDistinct(scheduleGroups.map { it.id }), "scheduleGroups")
         requireValid(trackGroups.size <= MAX_TRACK_GROUP_COUNT, "trackGroups")
         requireValid(isDistinct(trackGroups.map { it.name.lowercase() }), "trackGroups.name")
         val tracks = trackGroups.flatMap { it.tracks }
         requireValid(isDistinct(trackGroups.map { it.id } + tracks.map { it.id }), "trackGroups")
-        // 기본 일정과 항목 일정은 한 표에 있어 id가 서로 겹칠 수 없다. 선택지도 같다
+        // 일정은 한 표에 있어 그룹이 달라도 id가 겹칠 수 없다. 선택지도 같다
         val allSchedules = allSchedules()
         requireValid(isDistinct(allSchedules.map { it.id }), "schedules")
         requireValid(isDistinct(allSchedules.flatMap { schedule -> schedule.statusOptions.map { it.id } }), "schedules")
-        // 항목 일정이 대신하는 것은 이 활동의 기본 일정이다
-        val baseIds = schedules.map { it.id }.toSet()
-        requireValid(
-            tracks.all { track -> track.overrides.schedules.all { it.replaces == null || it.replaces in baseIds } },
-            "trackGroups.tracks.overrides.schedules.replaces",
-        )
+        requireValidTargets()
+        requireValidStages()
     }
 
-    // 기본 일정과 항목 일정 모두(기본 일정 순서, 그다음 묶음·항목 순서)
-    fun allSchedules(): List<Schedule> =
-        schedules + trackGroups.flatMap { it.tracks }.flatMap { track -> track.overrides.schedules.map { it.schedule } }
+    // 기본 일정: 항목을 붙이지 않은 그룹의 일정(그룹 순서대로)
+    val schedules: List<Schedule> get() = scheduleGroups.filter { it.target.everyone }.flatMap { it.schedules }
+
+    // 그 항목 하나만 붙인 그룹의 일정(옛 모양 응답의 overrides.schedules)
+    fun schedulesOf(track: TrackId): List<Schedule> =
+        scheduleGroups.filter { it.target.trackIds == listOf(track) }.flatMap { it.schedules }
+
+    // 모든 그룹의 일정(그룹 순서)
+    fun allSchedules(): List<Schedule> = scheduleGroups.flatMap { it.schedules }
 
     /**
      * 고친 활동(edited)이 사용자가 고른 일정·선택지를 지키는지 본다(2026-11-11 사용자 결정). recorded는 사용자 단계 기록이 고른
@@ -93,38 +99,41 @@ data class Activity(
 
     // 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(시안: 어드민 저장 때 충돌 경고). 저장은 막지 않는다.
     // 같은 묶음 안의 항목끼리는 함께 고를 수 없어 충돌이 아니고, 더하는 일정끼리도 충돌이 아니다(모두 더해진다).
-    // 순서: 칸(TrackField 순서), 그다음 대신하는 기본 일정(schedules 순서)
-    fun trackConflicts(): List<TrackConflict> =
-        TrackField.entries.mapNotNull { field -> conflict(field, null) { it.overrides.overrides(field) } } +
-            schedules.mapNotNull { base ->
-                conflict(null, base.id) { track -> track.overrides.schedules.any { it.replaces == base.id } }
-            }
-
-    private fun conflict(field: TrackField?, replaces: ScheduleId?, overrides: (Track) -> Boolean): TrackConflict? {
-        val groups = trackGroups.filter { group -> group.tracks.any(overrides) }
-        if (groups.size < 2) return null
-        return TrackConflict(field, replaces, groups.flatMap { group -> group.tracks.filter(overrides).map { it.id } })
+    // 순서: 칸(TrackField 순서). 일정은 더하기만 하므로 충돌이 없다
+    fun trackConflicts(): List<TrackConflict> = TrackField.entries.mapNotNull { field ->
+        val overriding = trackGroups.map { group -> group.tracks.filter { it.overrides.overrides(field) } }
+            .filter { it.isNotEmpty() }
+        if (overriding.size < 2) null else TrackConflict(field, overriding.flatten().map { it.id })
     }
 
-    // 일정이 갈리는 구분: 일정(대신하거나 더하는 항목 일정)이나 활동 기간을 덮어쓰는 항목이 하나라도 있는 묶음. 이 구분을 모두 골라야
-    // 선발 과정과 활동 일정의 날짜를 보여 준다(docs/api/participation.md "활동의 타임라인", 계약 "트랙을 골라야 일정이 보입니다").
-    // 일정을 적지 않은 구분은 묻지 않는다
-    fun scheduleGroups(): List<TrackGroup> = trackGroups.filter { group ->
-        group.tracks.any { it.overrides.schedules.isNotEmpty() || it.overrides.period != null }
+    // 일정이 갈리는 구분: 지원할 때 고르는 구분 가운데 일정그룹에 붙인 항목이나 활동 기간을 덮어쓰는 항목이 하나라도 있는 묶음.
+    // 이 구분을 모두 골라야 선발 과정과 활동 일정의 날짜를 보여 준다(docs/api/participation.md "활동의 타임라인", 계약 "트랙을 골라야
+    // 일정이 보입니다"). 일정을 적지 않은 구분은 묻지 않는다. 호스트가 배정하는 구분도 묻지 않는다: 지원자가 고를 수 없고, 배정받기 전에는
+    // 공통 일정만 보인다(계약 "아직 배정받지 않은 참가자는 공통 항목만"). selectionOnly면 선발 일정이 든 그룹에 붙인 구분만이다
+    fun choiceGroups(selectionOnly: Boolean = false): List<TrackGroup> {
+        val targeted = scheduleGroups
+            .filter { group -> !selectionOnly || group.schedules.any { it.phase == SchedulePhase.SELECTION } }
+            .flatMap { it.target.trackIds }
+            .toSet()
+        return trackGroups.filter { group ->
+            group.mode == TrackMode.APPLY &&
+                group.tracks.any { it.id in targeted || (!selectionOnly && it.overrides.period != null) }
+        }
     }
 
-    // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙", 앱과 같은 규칙을 서버에 한 벌 둔다: 내 활동, 캘린더 피드, 알림).
+    // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙": 타임라인, 내 활동, 캘린더 피드, 알림이 모두 이것을 쓴다).
     // trackIds 가운데 이 활동에 없는 id는 고르지 않은 것으로 보고, 한 묶음의 항목이 둘 이상이면 그 묶음의 항목 순서로 처음 것만 고른 것으로 본다.
-    // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 기본 일정의 순서대로, 그 일정을 대신하는
-    // 일정을 가진 마지막 항목의 것으로 바꾸고(진 항목의 대신하는 일정은 버린다), 고른 항목들의 더하는 일정을 묶음 순서대로 뒤에 붙인다
+    // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 더하기다: 고른 항목에 맞는 모든
+    // 일정그룹(항목을 붙이지 않은 그룹 포함)의 일정을 그룹 순서대로 잇는다. 선발 단계를 적은 활동은 선발 일정을 단계 순서(진행, 발표)로 세워 앞에 둔다
     fun resolve(trackIds: Collection<TrackId>): ResolvedActivity {
         val ids = trackIds.toSet()
         val chosen = trackGroups.mapNotNull { group -> group.tracks.firstOrNull { it.id in ids } }
         val overrides = chosen.map { it.overrides }
-        val replaced = schedules.flatMap { base ->
-            overrides.lastOrNull { it.replacing(base.id).isNotEmpty() }?.replacing(base.id) ?: listOf(base)
-        }
-        val added = overrides.flatMap { it.schedules.filter { schedule -> schedule.replaces == null } }
+        val chosenIds = chosen.map { it.id }.toSet()
+        val groupOf = groupOfTrack()
+        val schedules = inStageOrder(
+            scheduleGroups.filter { it.target.matches(chosenIds, groupOf) }.flatMap { it.schedules },
+        )
         return ResolvedActivity(
             tracks = chosen,
             place = overrides.mapNotNull { it.place }.lastOrNull() ?: place,
@@ -135,12 +144,13 @@ data class Activity(
             fee = overrides.mapNotNull { it.fee }.lastOrNull() ?: fee,
             benefits = overrides.mapNotNull { it.benefits }.lastOrNull() ?: benefits,
             period = overrides.mapNotNull { it.period }.lastOrNull() ?: period,
-            schedules = replaced + added.map { it.schedule },
+            schedules = schedules,
+            stages = stagesOf(schedules),
         )
     }
 
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.
-    // schedules에서 이 활동의 일정과 id가 같은 것은 그 일정을 고친 것이고, 나머지는 새 일정이며, 빠진 일정은 지워진다
+    // scheduleGroups에서 이 활동의 일정과 id가 같은 것은 그 일정을 고친 것이고, 나머지는 새 일정이며, 빠진 일정은 지워진다
     fun edit(
         programId: ProgramId,
         name: String,
@@ -153,8 +163,9 @@ data class Activity(
         preferredEligibility: List<String>,
         fee: String?,
         benefits: List<String>,
-        schedules: List<Schedule>,
+        scheduleGroups: List<ScheduleGroup>,
         trackGroups: List<TrackGroup>,
+        stages: List<StageDefinition>,
         joining: Joining,
     ): Activity = create(
         id,
@@ -169,8 +180,9 @@ data class Activity(
         preferredEligibility,
         fee,
         benefits,
-        schedules,
+        scheduleGroups,
         trackGroups,
+        stages,
         joining,
     ).copy(closedAt = closedAt)
 
@@ -193,7 +205,9 @@ data class Activity(
         const val FEE_MAX_LENGTH = 50 // activities.fee
         const val MAX_BENEFIT_COUNT = 10
         const val BENEFIT_MAX_LENGTH = 30 // activities.benefits의 한 낱말
-        const val MAX_SCHEDULE_COUNT = 50
+        const val MAX_SCHEDULE_COUNT = 50 // 한 일정그룹의 일정 수
+        const val MAX_SCHEDULE_GROUP_COUNT = 200
+        const val MAX_STAGE_COUNT = 5 // 계약 "선발 단계": 최대 5단계
         const val MAX_TRACK_GROUP_COUNT = 5
 
         private val URL = Regex(URL_PATTERN)
@@ -212,8 +226,9 @@ data class Activity(
             preferredEligibility: List<String>,
             fee: String?,
             benefits: List<String>,
-            schedules: List<Schedule>,
+            scheduleGroups: List<ScheduleGroup>,
             trackGroups: List<TrackGroup>,
+            stages: List<StageDefinition> = emptyList(),
             joining: Joining = Joining.EXTERNAL,
         ) = Activity(
             id = id,
@@ -228,8 +243,9 @@ data class Activity(
             preferredEligibility = preferredEligibility.map(::cleaned),
             fee = fee?.let(::cleaned)?.ifEmpty { null },
             benefits = benefits.map(::cleaned),
-            schedules = schedules,
+            scheduleGroups = scheduleGroups,
             trackGroups = trackGroups,
+            stages = stages,
             joining = joining,
         )
 

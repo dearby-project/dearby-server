@@ -168,14 +168,9 @@ data class ParticipationState(
             }
         }
 
-        // 고르지 않은 묶음 가운데 선발 일정을 더하는 항목이 있는 묶음이 있는지(고르기 전에는 선발 단계를 알 수 없다)
+        // 고르지 않은 묶음 가운데 선발 일정이 든 일정그룹에 붙인 항목이 있는 묶음이 있는지(고르기 전에는 선발 단계를 알 수 없다)
         private fun unchosenSelection(activity: Activity, resolved: ResolvedActivity): Boolean =
-            activity.trackGroups.any { group ->
-                group.tracks.none { it in resolved.tracks } &&
-                    group.tracks.any { track ->
-                        track.overrides.schedules.any { it.replaces == null && it.schedule.isSelection() }
-                    }
-            }
+            activity.choiceGroups(selectionOnly = true).any { group -> group.tracks.none { it in resolved.tracks } }
 
         // 결과를 묻는 단계인지: 통과로 남길 선택지가 있다(시안 ㉖ "그 단계에 PASSED 종류 상태가 없으면 묻지 않습니다")
         private fun Schedule.asksResult(): Boolean = statusOptions.any { it.kind == StatusKind.PASSED }

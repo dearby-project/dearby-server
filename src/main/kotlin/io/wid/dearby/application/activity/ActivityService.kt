@@ -18,13 +18,16 @@ import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.ScheduleGroup
 import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.activity.StageDefinition
+import io.wid.dearby.domain.activity.StageRef
 import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackOverrides
-import io.wid.dearby.domain.activity.TrackSchedule
+import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.program.ProgramId
@@ -259,14 +262,14 @@ class ActivityService(
     fun create(user: User, draft: ActivityDraft): ActivityView {
         authorityService.requireToCreateIn(user, Permission.ACTIVITY_CREATE, Scope.program(draft.programId))
         val activityDraft = located(draft)
-        val baseSchedules = schedules(activityDraft.schedules, emptyList())
+        val built = built(activityDraft, null)
         val activity = with(activityDraft) {
             Activity.create(
                 id = UUID.randomUUID(),
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period(programId, period, baseSchedules, MomentRange.UNKNOWN),
+                period = period(programId, period, built.baseSchedules, MomentRange.UNKNOWN),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -274,8 +277,9 @@ class ActivityService(
                 preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
-                schedules = baseSchedules,
-                trackGroups = trackGroups(trackGroups, emptyList(), baseSchedules),
+                scheduleGroups = built.scheduleGroups,
+                trackGroups = built.trackGroups,
+                stages = built.stages,
                 joining = joining,
             )
         }
@@ -310,13 +314,13 @@ class ActivityService(
                 "HAS_APPLICATIONS",
             )
         }
-        val baseSchedules = schedules(activityDraft.schedules, current.schedules)
+        val built = built(activityDraft, current)
         val activity = with(activityDraft) {
             current.edit(
                 programId = programId,
                 name = name,
                 recruitment = recruitment,
-                period = period(programId, period, baseSchedules, current.period),
+                period = period(programId, period, built.baseSchedules, current.period),
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
@@ -324,8 +328,9 @@ class ActivityService(
                 preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
-                schedules = baseSchedules,
-                trackGroups = trackGroups(trackGroups, current.trackGroups, baseSchedules),
+                scheduleGroups = built.scheduleGroups,
+                trackGroups = built.trackGroups,
+                stages = built.stages,
                 joining = joining,
             )
         }
@@ -383,14 +388,76 @@ class ActivityService(
         return Schedule.periodOf(schedules).takeIf { it != MomentRange.UNKNOWN } ?: saved
     }
 
-    // 본문의 일정을 도메인 일정으로 바꾼다. id가 있으면 지금 일정(current)에서 찾고(없으면 400) 없으면 새 id를 준다
-    private fun schedules(drafts: List<ScheduleDraft>, current: List<Schedule>): List<Schedule> {
-        val known = current.associateBy { it.id }
-        return drafts.mapIndexed { index, draft -> schedule(draft, known, "schedules[$index]") }
+    // 본문에서 만든 구분 · 선발 단계 · 일정그룹. baseSchedules는 기본 일정(항목 없는 그룹의 일정)이다
+    private class Built(
+        val trackGroups: List<TrackGroup>,
+        val stages: List<StageDefinition>,
+        val scheduleGroups: List<ScheduleGroup>,
+    ) {
+        val baseSchedules: List<Schedule> get() = scheduleGroups.filter { it.target.everyone }.flatMap { it.schedules }
     }
 
-    // 일정 하나. 상태 선택지도 같은 방식인데, 고치는 일정의 선택지 안에서만 찾는다(다른 일정의 선택지를 옮겨 올 수 없다)
-    private fun schedule(draft: ScheduleDraft, known: Map<ScheduleId, Schedule>, path: String): Schedule {
+    // 본문의 구분 · 선발 단계 · 일정을 도메인 값으로 바꾼다. id가 있으면 지금 활동(current)에서 찾고(없으면 400) 없으면 새 id를 준다
+    private fun built(draft: ActivityDraft, current: Activity?): Built {
+        val trackGroups = trackGroups(draft.trackGroups, current?.trackGroups.orEmpty())
+        val knownStages = current?.stages.orEmpty().map { it.id }.toSet()
+        val stages = draft.stages.mapIndexed { index, stage ->
+            if (stage.id != null && stage.id !in knownStages) throw unknownId("selectionStages[$index].id")
+            StageDefinition.create(stage.id ?: UUID.randomUUID(), stage.name)
+        }
+        return Built(trackGroups, stages, scheduleGroups(draft, current, trackGroups, stages))
+    }
+
+    // 본문의 일정을 일정그룹으로 옮긴다. schedules는 항목 없는 그룹(기본 일정), 항목의 overrides.schedules는 그 항목 하나를 붙인 그룹,
+    // scheduleGroups는 항목을 둘 이상 붙인 그룹이다. 일정의 id는 이 활동의 어느 그룹에 있던 것이든 된다(다른 그룹으로 옮겨도 id와 단계 기록이 남는다).
+    // 지금 있는 그룹과 그 순서를 지킨다(ScheduleGroupPlan): 옮긴 활동(V56)은 기본 일정이 여러 그룹에 나뉘어 있어 순서가 그룹에 달려 있다
+    private fun scheduleGroups(
+        draft: ActivityDraft,
+        current: Activity?,
+        trackGroups: List<TrackGroup>,
+        stages: List<StageDefinition>,
+    ): List<ScheduleGroup> {
+        val known = current?.allSchedules().orEmpty().associateBy { it.id }
+        val knownGroups = current?.scheduleGroups.orEmpty().map { it.id }.toSet()
+        val explicit = draft.scheduleGroups.mapIndexed { index, group ->
+            val path = "scheduleGroups[$index]"
+            if (group.id != null && group.id !in knownGroups) throw unknownId("$path.id")
+            if (group.trackIds.size < 2) throw unknownId("$path.trackIds")
+            ScheduleGroup(
+                id = group.id ?: UUID.randomUUID(),
+                target = TrackTarget(group.trackIds),
+                schedules = group.schedules.mapIndexed { scheduleIndex, schedule ->
+                    schedule(schedule, known, stages, "$path.schedules[$scheduleIndex]")
+                },
+            )
+        }
+        val plan = ScheduleGroupPlan(current?.scheduleGroups.orEmpty(), explicit, UUID::randomUUID)
+        plan.place(
+            emptyList(),
+            draft.schedules.mapIndexed { index, schedule -> schedule(schedule, known, stages, "schedules[$index]") },
+        )
+        draft.trackGroups.forEachIndexed { groupIndex, group ->
+            group.tracks.forEachIndexed { trackIndex, track ->
+                val path = "trackGroups[$groupIndex].tracks[$trackIndex].overrides.schedules"
+                val schedules = track.overrides.schedules.mapIndexed { index, item ->
+                    // 대신하는 일정은 이제 없다(일정은 더하기만 한다)
+                    if (item.replaces != null) throw unknownId("$path[$index].replaces")
+                    schedule(item.schedule, known, stages, "$path[$index]")
+                }
+                plan.place(listOf(trackGroups[groupIndex].tracks[trackIndex].id), schedules)
+            }
+        }
+        return plan.groups()
+    }
+
+    // 일정 하나. id는 이 활동의 일정에서 찾는다. 상태 선택지도 같은 방식인데, 고치는 일정의 선택지 안에서만 찾는다
+    // (다른 일정의 선택지를 옮겨 올 수 없다). 단계는 본문 선발 단계의 자리로 가리킨다
+    private fun schedule(
+        draft: ScheduleDraft,
+        known: Map<ScheduleId, Schedule>,
+        stages: List<StageDefinition>,
+        path: String,
+    ): Schedule {
         val existing = draft.id?.let { known[it] ?: throw unknownId("$path.id") }
         val knownOptions = existing?.statusOptions.orEmpty().map { it.id }.toSet()
         return Schedule.create(
@@ -409,62 +476,38 @@ class ActivityService(
             place = draft.place,
             onlineUrl = draft.onlineUrl,
             repeat = draft.repeat,
+            stage = draft.stage?.let {
+                StageRef(stages.getOrNull(it.index)?.id ?: throw unknownId("$path.stage.index"), it.role)
+            },
         )
     }
 
-    // 본문의 구분 묶음을 도메인 묶음으로 바꾼다. id는 일정과 같은 방식으로 찾되 원래 있던 부모 안에서만 찾는다:
-    // 묶음은 이 활동, 항목은 같은 묶음, 항목 일정은 같은 항목(다른 묶음·항목이나 기본 일정으로 옮길 수 없다).
-    // 항목 일정의 replaces(본문 기본 일정의 자리)는 그 자리의 기본 일정 id로 바꾼다(baseSchedules는 이미 id를 정한 기본 일정)
-    private fun trackGroups(
-        drafts: List<TrackGroupDraft>,
-        current: List<TrackGroup>,
-        baseSchedules: List<Schedule>,
-    ): List<TrackGroup> {
+    // 본문의 구분 묶음을 도메인 묶음으로 바꾼다. id는 원래 있던 부모 안에서만 찾는다: 묶음은 이 활동, 항목은 같은 묶음
+    // (항목을 다른 묶음으로 옮길 수 없다)
+    private fun trackGroups(drafts: List<TrackGroupDraft>, current: List<TrackGroup>): List<TrackGroup> {
         val known = current.associateBy { it.id }
         return drafts.mapIndexed { index, draft ->
             val path = "trackGroups[$index]"
             val existing = draft.id?.let { known[it] ?: throw unknownId("$path.id") }
-            val knownTracks = existing?.tracks.orEmpty().associateBy { it.id }
+            val knownTracks = existing?.tracks.orEmpty().map { it.id }.toSet()
             TrackGroup.create(
                 id = existing?.id ?: UUID.randomUUID(),
                 label = draft.label,
                 name = draft.name,
                 icon = draft.icon,
                 tracks = draft.tracks.mapIndexed { trackIndex, track ->
-                    track(track, knownTracks, baseSchedules, "$path.tracks[$trackIndex]")
+                    if (track.id != null && track.id !in knownTracks) throw unknownId("$path.tracks[$trackIndex].id")
+                    Track.create(
+                        id = track.id ?: UUID.randomUUID(),
+                        name = track.name,
+                        overrides = with(track.overrides) {
+                            TrackOverrides.create(place, eligibility, preferredEligibility, fee, benefits, period)
+                        },
+                    )
                 },
+                mode = draft.mode,
             )
         }
-    }
-
-    private fun track(
-        draft: TrackDraft,
-        known: Map<TrackId, Track>,
-        baseSchedules: List<Schedule>,
-        path: String,
-    ): Track {
-        val existing = draft.id?.let { known[it] ?: throw unknownId("$path.id") }
-        val knownSchedules = existing?.overrides?.schedules.orEmpty().map { it.schedule }.associateBy { it.id }
-        val overrides = draft.overrides
-        return Track.create(
-            id = existing?.id ?: UUID.randomUUID(),
-            name = draft.name,
-            overrides = TrackOverrides.create(
-                place = overrides.place,
-                eligibility = overrides.eligibility,
-                preferredEligibility = overrides.preferredEligibility,
-                fee = overrides.fee,
-                benefits = overrides.benefits,
-                period = overrides.period,
-                schedules = overrides.schedules.mapIndexed { index, scheduleDraft ->
-                    val schedulePath = "$path.overrides.schedules[$index]"
-                    val replaces = scheduleDraft.replaces?.let {
-                        baseSchedules.getOrNull(it)?.id ?: throw unknownId("$schedulePath.replaces")
-                    }
-                    TrackSchedule(schedule(scheduleDraft.schedule, knownSchedules, schedulePath), replaces)
-                },
-            ),
-        )
     }
 
     // 활동 장소와 구분 항목이 덮어쓴 장소를 지오코딩한다(#106). 일정의 장소는 지역에 넣지 않아 보지 않는다
