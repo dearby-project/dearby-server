@@ -10,8 +10,11 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDUL
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
 import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivitySummary
+import io.wid.dearby.application.activity.DiscoverPosition
+import io.wid.dearby.application.activity.DiscoverRow
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
 import io.wid.dearby.application.activity.required.ActivityRepository
@@ -44,14 +47,21 @@ import io.wid.dearby.domain.program.ProgramId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.Table
 import org.jooq.TableField
 import org.jooq.impl.DSL.case_
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
+import org.jooq.impl.DSL.name
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.partitionBy
+import org.jooq.impl.DSL.row
+import org.jooq.impl.DSL.rowNumber
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
+import org.jooq.impl.SQLDataType
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
 import java.time.DayOfWeek
@@ -145,6 +155,81 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         now: LocalDateTime,
         filter: ActivityBrowseFilter,
     ): Int = dslContext.fetchCount(ACTIVITIES, summaryCondition(status, programId, now, filter))
+
+    override fun findDiscoverRows(
+        status: RecruitmentStatus?,
+        tagId: UUID?,
+        now: LocalDateTime,
+        after: DiscoverPosition?,
+        limit: Int,
+    ): List<DiscoverRow> {
+        val representatives = representatives(tagId, now)
+        val positions = dslContext.select(REPRESENTATIVE_ID, BUCKET, SORT_AT)
+            .from(representatives)
+            .where(discoverCondition(status))
+            .and(
+                after?.let { row(BUCKET, SORT_AT, REPRESENTATIVE_ID).gt(it.bucket, it.sortAt, it.activityId) }
+                    ?: noCondition(),
+            )
+            .orderBy(BUCKET, SORT_AT, REPRESENTATIVE_ID)
+            .limit(limit)
+            .fetch { DiscoverPosition(it.value2()!!, it.value3()!!, it.value1()!!) }
+        val records = dslContext.selectFrom(ACTIVITIES).where(
+            ACTIVITIES.ID.`in`(
+                positions.map {
+                    it.activityId
+                },
+            ),
+        ).fetch()
+        val summaries = summaries(records).associateBy { it.id }
+        return positions.mapNotNull { position -> summaries[position.activityId]?.let { DiscoverRow(it, position) } }
+    }
+
+    override fun countDiscoverRows(status: RecruitmentStatus?, tagId: UUID?, now: LocalDateTime): Int =
+        dslContext.fetchCount(dslContext.selectOne().from(representatives(tagId, now)).where(discoverCondition(status)))
+
+    // 공개 프로그램마다 대표 회차 하나: 모집 중이거나 모집 예정인 활동을 프로그램 안에서 (묶음, 마감이나 시작, id) 순으로 줄 세운 첫째.
+    // 모집 중인 회차가 있는 프로그램은 묶음 0이므로 모집 예정 묶음에 다시 나오지 않는다
+    private fun representatives(tagId: UUID?, now: LocalDateTime): Table<*> {
+        val open = RecruitmentConditions.open(now)
+        val bucket = case_().`when`(open, inline(0)).otherwise(inline(1))
+        val sortAt = case_().`when`(open, RecruitmentConditions.end).otherwise(RecruitmentConditions.start)
+        val listedProgram = exists(
+            selectOne().from(PROGRAMS)
+                .where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+                .and(ProgramListing.listed())
+                .and(
+                    tagId?.let {
+                        exists(
+                            selectOne().from(PROGRAM_TAGS)
+                                .where(PROGRAM_TAGS.PROGRAM_ID.eq(PROGRAMS.ID))
+                                .and(PROGRAM_TAGS.TAG_ID.eq(it)),
+                        )
+                    } ?: noCondition(),
+                ),
+        )
+        val ranked = dslContext.select(
+            ACTIVITIES.ID.`as`(REPRESENTATIVE_ID),
+            bucket.`as`(BUCKET),
+            sortAt.`as`(SORT_AT),
+            rowNumber().over(partitionBy(ACTIVITIES.PROGRAM_ID).orderBy(bucket, sortAt, ACTIVITIES.ID)).`as`(RANK),
+        )
+            .from(ACTIVITIES)
+            .where(open.or(RecruitmentConditions.upcoming(now)))
+            .and(listedProgram)
+            .asTable("ranked")
+        return dslContext.select(
+            REPRESENTATIVE_ID,
+            BUCKET,
+            SORT_AT,
+        ).from(ranked).where(RANK.eq(1)).asTable("representatives")
+    }
+
+    private fun discoverCondition(status: RecruitmentStatus?): Condition = when (status) {
+        RecruitmentStatus.OPEN -> BUCKET.eq(0)
+        RecruitmentStatus.UPCOMING -> BUCKET.eq(1)
+        else -> noCondition()
+    }
 
     // status가 null이면 세 묶음 모두(CLOSED는 지난 3년 안만)
     // 운영자용 조건(#182): includeClosed면 CLOSED에 3년 한도를 두지 않고, query는 활동 이름, filter.programs는 programId 없이 부를 때 프로그램 조건
@@ -643,6 +728,12 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     )
 
     private companion object {
+        // 발견 목록의 파생 표(representatives)가 내는 칸
+        val REPRESENTATIVE_ID: Field<UUID> = field(name("representative_id"), SQLDataType.UUID)
+        val BUCKET: Field<Int> = field(name("bucket"), SQLDataType.INTEGER)
+        val SORT_AT: Field<LocalDateTime> = field(name("sort_at"), SQLDataType.LOCALDATETIME)
+        val RANK: Field<Int> = field(name("rank"), SQLDataType.INTEGER)
+
         const val PROGRAM_KEY = "activities_program_id_fkey"
         const val NAME_KEY = "activities_program_name_key"
         const val PARTICIPATION_KEY = "activity_participations_activity_id_fkey"

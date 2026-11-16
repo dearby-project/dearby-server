@@ -32,7 +32,7 @@ import java.util.UUID
 class ProgramController(private val programService: ProgramService) {
 
     // 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
-    // 운영자용 조건(#182) includeHidden · includeLinkOnly · host(ORGANIZATION | USER) · q는 하나라도 보내면 운영자만 쓴다
+    // 운영자용 조건(#182) includeHidden · includeLinkOnly · host(ORGANIZATION | USER)는 하나라도 보내면 운영자만 쓴다
     // (토큰이 없으면 401, ADMIN이 없으면 403. 값이 기본값과 같아도 마찬가지). 안 보내면 지금과 같은 공개 목록이다
     @PermitAll
     @GetMapping("/programs")
@@ -45,8 +45,15 @@ class ProgramController(private val programService: ProgramService) {
         @RequestParam("q", required = false) query: String?,
         user: User?,
     ): ProgramListResponse {
-        if (listOf(includeHidden, includeLinkOnly, host, query).all { it == null }) {
-            return ProgramListResponse.from(programService.list(page, size))
+        // 이름 검색(q)만 보내면 누구나 쓴다(docs/api/discover.md "검색"): 공개 목록을 프로그램 이름으로 거른다
+        if (listOf(includeHidden, includeLinkOnly, host).all { it == null }) {
+            val filter = programService.adminFilter(
+                includeHidden = false,
+                includeLinkOnly = false,
+                host = null,
+                query = query,
+            )
+            return ProgramListResponse.from(programService.list(page, size, filter))
         }
         if (user == null) throw AuthenticationFailedException("로그인이 필요합니다", "Admin program list without token")
         if (UserRole.ADMIN !in user.roles) {

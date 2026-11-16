@@ -86,7 +86,7 @@
 | GET /v1/regions | 없음 | 200 `{items: [지역], totalCount}` 16개 고정 순서 |
 | GET /v1/regions/{code} | 없음 | 200 지역 |
 | GET /v1/regions/{code}/programs?page=&size= | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
-| GET /v1/fields | 없음 | 200 `{items: [분야], totalCount}` |
+| GET /v1/fields | 없음 | 200 `{items: [분야], totalCount}`. `?recruiting=true`면 모집 중이거나 모집 예정인 활동이 있는 분야만([발견 API](discover.md) "분야") |
 | GET /v1/fields/{id} | 없음 | 200 분야 |
 | GET /v1/fields/{id}/programs?page=&size= | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
 

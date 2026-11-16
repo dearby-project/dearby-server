@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
+import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -31,7 +32,7 @@ import java.util.UUID
 @RequestMapping("/v1")
 class ActivityController(private val activityService: ActivityService) {
 
-    // 운영자용 조건(#182) includeHiddenPrograms · includeLinkOnlyPrograms · programHost · includeClosed · q는 하나라도 보내면 운영자만 쓴다
+    // 운영자용 조건(#182) includeHiddenPrograms · includeLinkOnlyPrograms · programHost · includeClosed는 하나라도 보내면 운영자만 쓴다
     // (토큰이 없으면 401, ADMIN이 없으면 403). 안 보내면 지금과 같은 공개 목록이다
     // 공개 목록(#97): 모집 상태(OPEN 마감순·UPCOMING 시작순·CLOSED 지난 3년 최근순, 빼면 셋을 이어서)와 프로그램으로 거른다.
     // page·size는 다른 목록과 같다. 모르는 상태·UUID가 아닌 programId는 400, 없는 프로그램 404
@@ -49,12 +50,11 @@ class ActivityController(private val activityService: ActivityService) {
         @RequestParam("q", required = false) query: String?,
         user: User?,
     ): ActivitySummaryListResponse {
-        if (listOf(includeHiddenPrograms, includeLinkOnlyPrograms, programHost, includeClosed, query).all {
-                it == null
-            }
-        ) {
+        // 이름 검색(q)만 보내면 누구나 쓴다(docs/api/discover.md "검색"): 공개 목록을 활동 이름으로 거른다
+        if (listOf(includeHiddenPrograms, includeLinkOnlyPrograms, programHost, includeClosed).all { it == null }) {
+            val filter = query?.let(activityService::searchFilter) ?: ActivityBrowseFilter.PUBLIC
             return ActivitySummaryListResponse.from(
-                activityService.browse(recruitmentStatus, programId, page, size, user),
+                activityService.browse(recruitmentStatus, programId, page, size, user, filter),
             )
         }
         if (user == null) throw AuthenticationFailedException("로그인이 필요합니다", "Admin activity list without token")

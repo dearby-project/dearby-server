@@ -18,9 +18,13 @@ import java.util.UUID
 class FieldController(private val programService: ProgramService) {
 
     // 모든 태그를 공개 프로그램이 많은 순(같으면 이름 순)으로. 필터 구성(#98)이 생기면 그 분야 섹션의 태그로 좁힌다
+    // recruiting=true면 발견의 분야 칩(docs/api/discover.md "분야"): 모집 중이거나 모집 예정인 활동이 있는 공개 프로그램이 붙은 태그만,
+    // programCount도 그런 프로그램의 수다
     @PermitAll
     @GetMapping
-    fun list() = FieldListResponse(programService.fields().map(FieldResponse::from))
+    fun list(@RequestParam("recruiting", defaultValue = "false") recruiting: Boolean) = FieldListResponse(
+        (if (recruiting) programService.recruitingFields() else programService.fields()).map(FieldResponse::from),
+    )
 
     @PermitAll
     @GetMapping("/{id}")

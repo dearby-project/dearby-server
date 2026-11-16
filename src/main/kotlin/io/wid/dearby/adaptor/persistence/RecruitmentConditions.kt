@@ -22,14 +22,14 @@ internal object RecruitmentConditions {
     private const val CLOSED_WINDOW_YEARS = 3L
 
     // 모집 시작 순간과 마감 분(시각을 모르면 00:00과 23:59). PostgreSQL에서 date + time은 timestamp다
-    private val start: Field<LocalDateTime> = field(
+    val start: Field<LocalDateTime> = field(
         "{0} + coalesce({1}, {2})",
         SQLDataType.LOCALDATETIME,
         ACTIVITIES.RECRUIT_FROM_DATE,
         ACTIVITIES.RECRUIT_FROM_TIME,
         inline(RecruitmentStatus.UNKNOWN_START),
     )
-    private val end: Field<LocalDateTime> = field(
+    val end: Field<LocalDateTime> = field(
         "{0} + coalesce({1}, {2})",
         SQLDataType.LOCALDATETIME,
         ACTIVITIES.RECRUIT_TO_DATE,

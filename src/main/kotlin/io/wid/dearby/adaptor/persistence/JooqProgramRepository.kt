@@ -4,6 +4,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
@@ -14,6 +15,7 @@ import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
 import io.wid.dearby.application.program.ProgramScope
+import io.wid.dearby.application.program.RecruitingOrganization
 import io.wid.dearby.application.program.required.ProgramRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
@@ -30,6 +32,7 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.Record
 import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.max
@@ -144,6 +147,59 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         .groupBy(PROGRAM_TAGS.TAG_ID)
         .fetch()
         .associate { it.value1()!! to it.value2() }
+
+    override fun countRecruitingByTag(now: LocalDateTime): Map<TagId, Int> =
+        dslContext.select(PROGRAM_TAGS.TAG_ID, count())
+            .from(PROGRAM_TAGS)
+            .join(PROGRAMS).on(PROGRAMS.ID.eq(PROGRAM_TAGS.PROGRAM_ID))
+            .where(ProgramListing.listed())
+            .and(exists(selectOne().from(ACTIVITIES).where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID)).and(recruiting(now))))
+            .groupBy(PROGRAM_TAGS.TAG_ID)
+            .fetch()
+            .associate { it.value1()!! to it.value2() }
+
+    override fun findRecruitingOrganizations(
+        tagId: TagId?,
+        now: LocalDateTime,
+        offset: Long,
+        limit: Int,
+    ): List<RecruitingOrganization> = dslContext
+        .select(ORGANIZATIONS.ID, count(), countDistinct(PROGRAMS.ID))
+        .from(ACTIVITIES)
+        .join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+        .join(ORGANIZATIONS).on(ORGANIZATIONS.ID.eq(PROGRAMS.ORGANIZATION_ID))
+        .where(recruitingListed(tagId, now))
+        .groupBy(ORGANIZATIONS.ID, ORGANIZATIONS.NAME)
+        .orderBy(count().desc(), ORGANIZATIONS.NAME, ORGANIZATIONS.ID)
+        .limit(limit)
+        .offset(offset)
+        .fetch { RecruitingOrganization(it.value1()!!, it.value2(), it.value3()) }
+
+    override fun countRecruitingOrganizations(tagId: TagId?, now: LocalDateTime): Int = dslContext
+        .select(countDistinct(PROGRAMS.ORGANIZATION_ID))
+        .from(ACTIVITIES)
+        .join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+        .where(recruitingListed(tagId, now))
+        .and(PROGRAMS.ORGANIZATION_ID.isNotNull)
+        .fetchSingle()
+        .value1()
+
+    // 모집 중이거나 모집 예정인 활동
+    private fun recruiting(now: LocalDateTime): Condition =
+        RecruitmentConditions.open(now).or(RecruitmentConditions.upcoming(now))
+
+    // 공개 프로그램의 모집 중이거나 모집 예정인 활동(tagId가 있으면 그 태그를 붙인 프로그램만)
+    private fun recruitingListed(tagId: TagId?, now: LocalDateTime): Condition = recruiting(now)
+        .and(ProgramListing.listed())
+        .and(
+            tagId?.let {
+                exists(
+                    selectOne().from(
+                        PROGRAM_TAGS,
+                    ).where(PROGRAM_TAGS.PROGRAM_ID.eq(PROGRAMS.ID)).and(PROGRAM_TAGS.TAG_ID.eq(it)),
+                )
+            } ?: noCondition(),
+        )
 
     // 모집 중·모집 예정·그 밖(지난 3년 안)의 수를 세는 칸과 그 칸으로 읽기
     private class CountFields(now: LocalDateTime) {
