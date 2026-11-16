@@ -5,10 +5,12 @@ import io.wid.dearby.domain.activity.ResolvedActivity
 import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.applicationform.Answer
 import io.wid.dearby.domain.applicationform.ApplicationForm
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
+import io.wid.dearby.domain.participation.SelectionPosition
 import io.wid.dearby.domain.participation.SelectionProgress
 
 // 응답에 보여 줄 내 활동: 참가 기록, 지금 시각으로 계산한 상태(고른 구분으로 해석한 값 포함), 그 활동(프로그램·모집 상태)
@@ -31,7 +33,13 @@ enum class ParticipationSort {
 }
 
 // 신청자 한 사람과 프로필 사진의 공개 주소(#117 참가자 목록)
-data class ApplicantView(val applicant: Applicant, val imageUrl: String?)
+// trackIds는 그 사람의 지금 구분 항목(묶음 순서), position은 선발 자리(선발 결과 발표)
+data class ApplicantView(
+    val applicant: Applicant,
+    val imageUrl: String?,
+    val trackIds: List<TrackId> = emptyList(),
+    val position: SelectionPosition? = null,
+)
 
 // 신청 하나의 자세한 것: 참가 기록(신청 · 고른 구분), 그 활동의 지원서 질문, 낸 답(질문 순서)
 data class ApplicationDetail(val participation: Participation, val form: ApplicationForm, val answers: List<Answer>)
@@ -54,3 +62,6 @@ data class ActivityTimeline(
     val resolved: ResolvedActivity,
     val progress: SelectionProgress?,
 )
+
+// 승인 · 거절 하나: 그 신청자, 바뀌었는지(같은 결정이면 그대로다), 바뀐 기록
+data class Decision(val applicant: ApplicantView, val changed: Boolean, val participation: Participation)

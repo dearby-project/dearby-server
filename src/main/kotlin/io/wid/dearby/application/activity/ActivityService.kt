@@ -336,6 +336,15 @@ class ActivityService(
         }
         // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
         current.requireKeepsRecorded(activity, recordedOptions.find(current.allSchedules().map { it.id }))
+        // 지원자에게 결과를 정한(표시 · 발표) 선발 단계는 지울 수 없다(계약 "지원자가 아직 도달하지 않은 단계만 추가 · 삭제")
+        val kept = activity.stages.map { it.id }.toSet()
+        recordedOptions.stagesWithResults(id).firstOrNull { it !in kept }?.let {
+            throw ConflictException(
+                "결과를 정한 지원자가 있는 선발 단계는 지울 수 없습니다: $it",
+                "Stage in use: $it",
+                "STAGE_IN_USE",
+            )
+        }
         activityRepository.update(activity, now())
         return view(activity)
     }

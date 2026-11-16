@@ -6,10 +6,12 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.participation.Participation
+import io.wid.dearby.domain.participation.ResultNotice
 import io.wid.dearby.domain.participation.StageRecord
 import java.time.OffsetDateTime
 
 // 참가 기록 저장소(참가 기록, 고른 구분, 단계 기록). 구현은 adaptor/persistence
+@Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다(구현과 같다)
 interface ParticipationRepository {
 
     // 그 사용자의 참가 기록 전부(캘린더에만 넣은 것 포함). 순서는 정하지 않는다
@@ -39,6 +41,14 @@ interface ParticipationRepository {
 
     // 그 활동의 그 사람 신청(탈퇴했거나 신청이 아니면 null)
     fun findApplicant(activityId: ActivityId, userId: UserId): Applicant?
+
+    // 그 활동의 앱 참여 신청 기록 전부(탈퇴한 사람은 빼고, 고른 구분 · 단계 결과 포함). forUpdate면 행을 잠근다(발표)
+    fun findApplications(activityId: ActivityId, forUpdate: Boolean): List<Participation>
+
+    // 그 활동의 결과를 알리는 방식(행이 없으면 IMMEDIATE)
+    fun findResultNotice(activityId: ActivityId): ResultNotice
+
+    fun saveResultNotice(activityId: ActivityId, resultNotice: ResultNotice)
 
     // 단계 기록 하나를 넣거나 바꾼다
     fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord)

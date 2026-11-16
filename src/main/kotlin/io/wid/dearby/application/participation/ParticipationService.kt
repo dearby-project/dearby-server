@@ -28,6 +28,7 @@ import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.position
 import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -305,7 +306,7 @@ class ParticipationService(
         val participation = applicant?.let { participationRepository.find(applicantId, activityId) }
         if (applicant == null || participation == null) throw applicationNotFound(activityId, applicantId)
         return ApplicantDetail(
-            ApplicantView(applicant, uploadService.publicUrl(applicant.imageKey)),
+            applicantView(applicant, activityOf(activityId), participation),
             ApplicationDetail(
                 participation,
                 applicationFormService.form(activityId),
@@ -327,8 +328,11 @@ class ParticipationService(
     @Transactional(readOnly = true)
     fun applicants(user: User, activityId: ActivityId): List<ApplicantView> {
         authorityService.require(user, Permission.PARTICIPANT_VIEW, Scope.activity(activityId))
+        val activity = activityOf(activityId)
+        val participations = participationRepository.findApplications(activityId, forUpdate = false)
+            .associateBy { it.userId }
         return participationRepository.findApplicants(activityId).map {
-            ApplicantView(it, uploadService.publicUrl(it.imageKey))
+            applicantView(it, activity, participations[it.userId])
         }
     }
 
@@ -341,7 +345,7 @@ class ParticipationService(
      */
     @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
     @Transactional
-    fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): ApplicantView {
+    fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): Decision {
         authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
         // 결정은 열림 판정을 하지 않는다(숨긴 프로그램에서도 운영하는 사람이 결정한다). 잠근 뒤 그 사람의 기록과 (탈퇴하지 않은) 신청자를
         // 읽는다: 그 사이 빼거나 찜으로 바꿨으면 신청이 없다
@@ -364,11 +368,25 @@ class ParticipationService(
             participationRepository.countApproved(activityId, applicantId),
         )
         if (decided != current) participationRepository.save(decided, at)
-        return ApplicantView(
-            applicant.copy(application = checkNotNull(decided.application)),
-            uploadService.publicUrl(applicant.imageKey),
+        return Decision(
+            applicantView(applicant.copy(application = checkNotNull(decided.application)), activity, decided),
+            changed = decided != current,
+            participation = decided,
         )
     }
+
+    // 신청자 한 줄: 프로필 사진의 공개 주소, 지금 구분 항목, 선발 자리
+    internal fun applicantView(applicant: Applicant, activity: Activity, participation: Participation?) = ApplicantView(
+        applicant,
+        uploadService.publicUrl(applicant.imageKey),
+        participation?.trackIds.orEmpty(),
+        participation?.position(activity),
+    )
+
+    // 활동(열림 판정 없이: 숨긴 프로그램에서도 운영하는 사람이 본다)
+    private fun activityOf(activityId: ActivityId): Activity =
+        activityService.find(listOf(activityId), seoulNow())[activityId]
+            ?.activity ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
 
     /**
      * 호스트가 신청자의 구분 항목을 정한다(계약 "호스트가 배정", docs/api/participation.md "호스트가 구분 정하기"). 운영자이거나 그 활동에서

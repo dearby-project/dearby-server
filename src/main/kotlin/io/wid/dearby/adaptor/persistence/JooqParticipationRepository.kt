@@ -1,8 +1,12 @@
 package io.wid.dearby.adaptor.persistence
 
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityParticipationsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityStageResultsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_STAGE_RECORDS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICIPATION_TRACKS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SELECTION_SETTINGS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_STAGE_RESULTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.activity.required.RecordedOptions
@@ -12,12 +16,17 @@ import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.activity.StageId
 import io.wid.dearby.domain.activity.StatusOptionId
+import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.participation.Application
 import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.Participation
+import io.wid.dearby.domain.participation.ResultNotice
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.StageOutcome
 import io.wid.dearby.domain.participation.StageRecord
+import io.wid.dearby.domain.participation.StageResult
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.impl.DSL
@@ -79,6 +88,60 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 .set(ACTIVITY_PARTICIPATION_TRACKS.TRACK_ID, it)
                 .execute()
         }
+        // 선발 단계의 결과(V60)도 읽은 기록의 값으로 통째로 다시 쓴다(거절된 뒤 다시 신청하면 비워진다)
+        dslContext.deleteFrom(ACTIVITY_STAGE_RESULTS)
+            .where(
+                ACTIVITY_STAGE_RESULTS.USER_ID.eq(participation.userId),
+                ACTIVITY_STAGE_RESULTS.ACTIVITY_ID.eq(participation.activityId),
+            )
+            .execute()
+        participation.application?.results.orEmpty().forEach {
+            dslContext.insertInto(ACTIVITY_STAGE_RESULTS)
+                .set(ACTIVITY_STAGE_RESULTS.USER_ID, participation.userId)
+                .set(ACTIVITY_STAGE_RESULTS.ACTIVITY_ID, participation.activityId)
+                .set(ACTIVITY_STAGE_RESULTS.STAGE_KEY, it.stageKey)
+                .set(ACTIVITY_STAGE_RESULTS.OUTCOME, it.outcome.name)
+                .set(ACTIVITY_STAGE_RESULTS.MARKED_BY, it.markedBy)
+                .set(ACTIVITY_STAGE_RESULTS.MARKED_AT, it.markedAt)
+                .set(ACTIVITY_STAGE_RESULTS.ANNOUNCED_AT, it.announcedAt)
+                .execute()
+        }
+    }
+
+    override fun findApplications(activityId: ActivityId, forUpdate: Boolean): List<Participation> {
+        val select = dslContext.select(ACTIVITY_PARTICIPATIONS.asterisk())
+            .from(ACTIVITY_PARTICIPATIONS)
+            .join(USERS).on(USERS.ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID))
+            .where(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
+            .and(ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS.isNotNull)
+            .and(USERS.DELETED_AT.isNull)
+            .orderBy(ACTIVITY_PARTICIPATIONS.APPLIED_AT, ACTIVITY_PARTICIPATIONS.USER_ID)
+        val rows = (if (forUpdate) select.forUpdate().of(ACTIVITY_PARTICIPATIONS).fetch() else select.fetch())
+            .into(ACTIVITY_PARTICIPATIONS)
+        if (rows.isEmpty()) return emptyList()
+        val trackIds = dslContext.selectFrom(ACTIVITY_PARTICIPATION_TRACKS)
+            .where(ACTIVITY_PARTICIPATION_TRACKS.ACTIVITY_ID.eq(activityId))
+            .fetchGroups({ it.userId!! }, { it.trackId!! })
+        val results = dslContext.selectFrom(ACTIVITY_STAGE_RESULTS)
+            .where(ACTIVITY_STAGE_RESULTS.ACTIVITY_ID.eq(activityId))
+            .fetchGroups({ it.userId!! }, { it.toResult() })
+        return rows.map { it.toParticipation(trackIds[it.userId].orEmpty(), emptyList(), results[it.userId].orEmpty()) }
+    }
+
+    override fun findResultNotice(activityId: ActivityId): ResultNotice = dslContext
+        .select(ACTIVITY_SELECTION_SETTINGS.RESULT_NOTICE)
+        .from(ACTIVITY_SELECTION_SETTINGS)
+        .where(ACTIVITY_SELECTION_SETTINGS.ACTIVITY_ID.eq(activityId))
+        .fetchOne()?.value1()?.let(ResultNotice::valueOf) ?: ResultNotice.IMMEDIATE
+
+    override fun saveResultNotice(activityId: ActivityId, resultNotice: ResultNotice) {
+        dslContext.insertInto(ACTIVITY_SELECTION_SETTINGS)
+            .set(ACTIVITY_SELECTION_SETTINGS.ACTIVITY_ID, activityId)
+            .set(ACTIVITY_SELECTION_SETTINGS.RESULT_NOTICE, resultNotice.name)
+            .onConflict(ACTIVITY_SELECTION_SETTINGS.ACTIVITY_ID)
+            .doUpdate()
+            .set(ACTIVITY_SELECTION_SETTINGS.RESULT_NOTICE, resultNotice.name)
+            .execute()
     }
 
     override fun delete(userId: UserId, activityId: ActivityId): Boolean =
@@ -156,25 +219,50 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 { it.activityId!! },
                 { StageRecord(it.scheduleId!!, it.statusOptionId!!, it.recordedAt!!) },
             )
+        val results = dslContext.selectFrom(ACTIVITY_STAGE_RESULTS)
+            .where(
+                ACTIVITY_STAGE_RESULTS.USER_ID.eq(userId),
+                activityId?.let(ACTIVITY_STAGE_RESULTS.ACTIVITY_ID::eq) ?: noCondition(),
+            )
+            .fetchGroups({ it.activityId!! }, { it.toResult() })
         return records.map {
-            Participation(
-                userId = it.userId!!,
-                activityId = it.activityId!!,
-                saveType = SaveType.valueOf(it.saveType!!),
-                trackIds = trackIds[it.activityId].orEmpty(),
-                records = stageRecords[it.activityId].orEmpty(),
-                savedAt = it.createdAt!!,
-                application = it.approvalStatus?.let { status ->
-                    Application(
-                        ApprovalStatus.valueOf(status),
-                        it.appliedAt!!.withOffsetSameInstant(ZoneOffset.UTC),
-                        it.decidedBy,
-                        it.decidedAt?.withOffsetSameInstant(ZoneOffset.UTC),
-                    )
-                },
+            it.toParticipation(
+                trackIds[it.activityId].orEmpty(),
+                stageRecords[it.activityId].orEmpty(),
+                results[it.activityId].orEmpty(),
             )
         }
     }
+
+    private fun ActivityParticipationsRecord.toParticipation(
+        trackIds: List<TrackId>,
+        stageRecords: List<StageRecord>,
+        results: List<StageResult>,
+    ) = Participation(
+        userId = userId!!,
+        activityId = activityId!!,
+        saveType = SaveType.valueOf(saveType!!),
+        trackIds = trackIds,
+        records = stageRecords,
+        savedAt = createdAt!!,
+        application = approvalStatus?.let { status ->
+            Application(
+                ApprovalStatus.valueOf(status),
+                appliedAt!!.withOffsetSameInstant(ZoneOffset.UTC),
+                decidedBy,
+                decidedAt?.withOffsetSameInstant(ZoneOffset.UTC),
+                results,
+            )
+        },
+    )
+
+    private fun ActivityStageResultsRecord.toResult() = StageResult(
+        stageKey!!,
+        StageOutcome.valueOf(outcome!!),
+        markedBy,
+        markedAt!!.withOffsetSameInstant(ZoneOffset.UTC),
+        announcedAt?.withOffsetSameInstant(ZoneOffset.UTC),
+    )
 
     // 승인된 신청 수(정원 셈, #117). 탈퇴한 사람과 except(결정 · 신청하는 그 사람)는 세지 않는다
     override fun countApproved(activityId: ActivityId, except: UserId): Int = dslContext.fetchCount(
@@ -233,6 +321,13 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
             activityId,
         ).and(ACTIVITY_PARTICIPATIONS.SAVE_TYPE.eq(SaveType.APPLIED.name)),
     )
+
+    // 단계를 적지 않은 활동의 결과 키는 활동 id라 적은 단계와 겹치지 않는다
+    override fun stagesWithResults(activityId: ActivityId): Set<StageId> = dslContext
+        .selectDistinct(ACTIVITY_STAGE_RESULTS.STAGE_KEY)
+        .from(ACTIVITY_STAGE_RESULTS)
+        .where(ACTIVITY_STAGE_RESULTS.ACTIVITY_ID.eq(activityId), ACTIVITY_STAGE_RESULTS.STAGE_KEY.ne(activityId))
+        .fetchSet { it.value1()!! }
 
     private fun applicationValues(participation: Participation): Map<Field<*>, Any?> = with(participation.application) {
         mapOf(

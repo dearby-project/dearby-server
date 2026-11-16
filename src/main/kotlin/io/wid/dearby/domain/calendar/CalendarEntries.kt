@@ -140,9 +140,13 @@ object CalendarEntries {
         fun currentStage(participation: Participation, now: LocalDateTime): List<Schedule> {
             if (activity.stages.isNotEmpty()) {
                 val applied = participation.application != null
-                val stage = state.resolved.stages.firstOrNull { stage ->
-                    stage.schedules.any { if (applied) !it.isOver(now) else it.id == state.currentStageId }
-                }
+                // 앱 참여 신청은 호스트가 발표한 결과로 정한 지금 단계(SelectionProgress)가 있으면 그 단계다(선발 결과 발표)
+                val decided = state.selection.currentStageId?.takeIf { applied }
+                val stage =
+                    state.resolved.stages.firstOrNull { it.id == decided }
+                        ?: state.resolved.stages.firstOrNull { stage ->
+                            stage.schedules.any { if (applied) !it.isOver(now) else it.id == state.currentStageId }
+                        }
                 return stage?.schedules.orEmpty().filter { (!applied && it.asksResult()) || !it.isOver(now) }
             }
             val remaining = if (participation.application != null) {
