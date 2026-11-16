@@ -4,7 +4,7 @@
 
 * 기기 토큰 등록·지우기(로그인 사용자, 기기마다 여러 개, 플랫폼 `WEB`·`ANDROID`·`IOS`), 시험 알림, FCM이 다시는 쓸 수 없다고 한 토큰 지우기(#53)
 * 알림 기록과 내 알림 목록·안 읽은 수·읽음(하나·모두), 알림 설정, 플랫폼(Android·iOS·웹)마다의 푸시 페이로드, 다른 도메인이 부르는 알림 남기기(#110, 알림 1단계)
-* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표")다.
+* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표"), 과제(`ASSIGNMENT_POSTED` · `ASSIGNMENT_DUE`, [챕터와 과제 API](assignment.md))다.
 
 화면 기준은 메인 시안의 ㉗-d · ㉗-d2(알림 설정), ㉗-g · ㉗-g2 · ㉗-gA(알림 목록), ㉘-f(받은 교환 요청 행), ㉖-a · ㉖-e(선발 결과 묻기의 잠금 화면 문구)와 둘째 시안의 ①-c(후기 요청 알림)다.
 
@@ -100,6 +100,8 @@
 | `OCCURRENCE_CANCELLED` | 회차 취소(②-g "이번 회차 닫기") | #144 | 없음 | 없음 | 없음(늘) | 그 이슈가 정한다 |
 | `OCCURRENCE_SKIPPED` | 이 회차 쉬기(②-f) | #145 | 없음 | 없음 | 없음(늘) | 그 이슈가 정한다 |
 | `TIMETABLE_MORNING` | 시간표 아침 알림(⑤절) | #154 | 없음 | 없음 | 없음(D33) | 그 이슈가 정한다 |
+| `ASSIGNMENT_POSTED` | 과제가 생기거나 마감이 바뀜, 대상인 확정된 참가자에게([챕터와 과제 API](assignment.md) "알림") | 과제(V62) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | `assignmentId`, `change`(`CREATED` · `DUE_CHANGED`) |
+| `ASSIGNMENT_DUE` | 과제 마감 24시간 전, 아직 내지 않은 대상 참가자에게 | 과제(V62) | 없음 | 없음 | 없음(늘) | `assignmentId` |
 | `SELECTION_RESULT` | 앱 참여 신청의 선발 결과: 단계 통과 · 확정 · 거절([참가 기록 API](participation.md) "선발 결과 발표") | 선발 결과 발표(V60) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | `result`(`ADVANCED` · `CONFIRMED` · `REJECTED`), `stageId`(적은 단계일 때), `nextStageId`(`ADVANCED`일 때) |
 | `ACTIVITY_SPACE_APPROVAL` | 활동 공간 승인 결과, 개설자에게(⑥-c) | #157 | 없음 | 없음 | 없음(늘) | 승인 · 거절은 그 이슈가 정한다 |
 

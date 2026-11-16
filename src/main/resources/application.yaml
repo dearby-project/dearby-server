@@ -86,6 +86,9 @@ dearby:
   # "열리면 알림" 보내기(docs/api/discover.md "열리면 알림"). 모집이 시작된 활동을 찾는 주기: 기본은 매분 0초(서울 시각, 초 분 시 일 월 요일)
   recruitment-alert:
     cron: ${RECRUITMENT_ALERT_CRON:0 * * * * *}
+  # 과제 마감 24시간 전 알림(docs/api/assignment.md "알림"). 마감 24시간 안에 든 과제를 찾는 주기: 기본은 매분 30초(서울 시각)
+  assignment-reminder:
+    cron: ${ASSIGNMENT_REMINDER_CRON:30 * * * * *}
   # 이메일·휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 두 인증만 503 EMAIL_·PHONE_VERIFICATION_DISABLED
   firebase:
     project-id: ${FIREBASE_PROJECT_ID:}
