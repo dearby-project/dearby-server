@@ -26,4 +26,7 @@ interface ContactShareRepository {
     fun markAsked(userId: UserId, activityId: ActivityId, at: OffsetDateTime): Boolean
 
     fun isAsked(userId: UserId, activityId: ActivityId): Boolean
+
+    // 두 사람이 함께 목록에 보이게 켠 활동들
+    fun findSharedTogether(a: UserId, b: UserId): List<ActivityId>
 }

@@ -26,4 +26,8 @@ enum class NotificationType(
     ASSIGNMENT_DUE, // 과제 마감 24시간 전, 아직 내지 않은 대상 참가자에게(V62)
     SELECTION_RESULT, // 앱 참여 신청의 선발 결과 발표: 단계 통과 · 확정 · 거절(docs/api/participation.md "선발 결과 발표", V60)
     CLUB_REQUEST_RESULT, // 동아리 등록 요청의 승인 · 거절, 요청한 회원에게(docs/api/affiliation.md "동아리 등록 요청", V70)
+    TEAM_INVITED, // 팀 초대를 받음(docs/api/team.md "알림", V73)
+    TEAM_JOIN_REQUESTED, // 내가 팀장인 팀에 합류 요청이 옴(V73)
+    TEAM_ASSIGNED, // 호스트가 나를 팀에 넣거나 옮김(V73)
+    TEAM_BELOW_MIN, // 팀원이 나가 팀이 최소 인원보다 적어짐, 호스트에게(V73)
 }
