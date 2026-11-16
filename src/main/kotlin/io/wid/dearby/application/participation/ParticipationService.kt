@@ -413,6 +413,10 @@ class ParticipationService(
         return joined
     }
 
+    // 그 활동의 신청자(탈퇴한 사람은 빼고, 신청 순). 인가는 부르는 쪽(팀 찾기)이 한다
+    @Transactional(readOnly = true)
+    fun applicantsOf(activityId: ActivityId): List<Applicant> = participationRepository.findApplicants(activityId)
+
     // 그 활동의 그 팀으로 낸 신청들(탈퇴한 사람은 빼고, 신청 순)
     @Transactional(readOnly = true)
     fun teamApplications(activityId: ActivityId, teamId: java.util.UUID): List<Participation> =

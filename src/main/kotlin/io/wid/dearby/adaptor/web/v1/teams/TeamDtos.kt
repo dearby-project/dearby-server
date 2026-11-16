@@ -7,6 +7,7 @@ import io.wid.dearby.application.team.MyInvitations
 import io.wid.dearby.application.team.TeamPerson
 import io.wid.dearby.application.team.TeamSettingsDraft
 import io.wid.dearby.application.team.TeamSettingsView
+import io.wid.dearby.application.team.TeamSizeWarning
 import io.wid.dearby.application.team.TeamView
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.team.InvitationKind
@@ -72,7 +73,8 @@ data class TeamRequest(
     @field:Size(max = Team.INTRO_MAX_LENGTH) val intro: String? = null,
 )
 
-data class LeaderRequest(val userId: UUID)
+// 팀장. 호스트는 null로 팀장을 비울 수 있다
+data class LeaderRequest(val userId: UUID? = null)
 
 // 초대: handle이나 userId 가운데 하나(둘 다 오면 userId)
 data class InvitationRequest(
@@ -116,6 +118,7 @@ data class TeamResponse(
     val editable: Boolean,
     val appliedAt: OffsetDateTime?,
     val createdAt: OffsetDateTime,
+    val sizeWarning: TeamSizeWarning?, // 팀원 수가 인원 범위 밖이면(호스트 배정의 경고, 막지 않는다)
 ) {
     companion object {
         fun from(view: TeamView) = with(view.team) {
@@ -136,6 +139,7 @@ data class TeamResponse(
                 editable = view.editable,
                 appliedAt = appliedAt,
                 createdAt = createdAt,
+                sizeWarning = view.sizeWarning,
             )
         }
     }
