@@ -21,6 +21,8 @@ import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.hidingOtherTracks
+import io.wid.dearby.domain.activity.showsTo
 import io.wid.dearby.domain.assignment.Assignment
 import io.wid.dearby.domain.assignment.AssignmentId
 import io.wid.dearby.domain.assignment.Chapter
@@ -66,7 +68,15 @@ class AssignmentService(
     @Throws(NotFoundException::class)
     fun chapters(activityId: ActivityId, viewer: User?): List<ChapterView> {
         val activity = activityService.get(activityId, viewer).activity
-        return chapterViews(activity, assignmentRepository.findChapters(activityId))
+        val chapters = assignmentRepository.findChapters(activityId)
+        // 다른 트랙의 일정 가리기(docs/api/activity.md "트랙 설정"): 확정된 참가자에게는 가린 구분에서 내 트랙의 일정 · 과제만 챕터에 싣는다
+        val hiding = participationService.hidingFor(viewer, activity) ?: return chapterViews(activity, chapters)
+        val shown = activity.hidingOtherTracks(hiding)
+        val scheduleIds = shown.allSchedules().map { it.id }.toSet()
+        return chapterViews(
+            shown,
+            chapters.map { chapter -> chapter.copy(scheduleIds = chapter.scheduleIds.filter { it in scheduleIds }) },
+        ) { activity.showsTo(it.target, hiding) }
     }
 
     /**
@@ -355,9 +365,14 @@ class AssignmentService(
     }
 
     // 챕터의 기간: 속한 일정(날짜가 있는 것)의 시작 · 끝과 속한 과제의 마감 가운데 가장 이른 것과 가장 늦은 것
-    private fun chapterViews(activity: Activity, chapters: List<Chapter>): List<ChapterView> {
+    // shows는 실을 과제(가리기, 기본은 모두)
+    private fun chapterViews(
+        activity: Activity,
+        chapters: List<Chapter>,
+        shows: (Assignment) -> Boolean = { true },
+    ): List<ChapterView> {
         val schedules = activity.allSchedules().associateBy { it.id }
-        val assignments = assignmentRepository.findAll(listOf(activity.id)).groupBy { it.chapterId }
+        val assignments = assignmentRepository.findAll(listOf(activity.id)).filter(shows).groupBy { it.chapterId }
         return chapters.map { chapter ->
             val moments = chapter.scheduleIds.mapNotNull { schedules[it] }.flatMap { listOfNotNull(it.from, it.to) } +
                 assignments[chapter.id].orEmpty().flatMap { listOfNotNull(it.opensAt, it.dueAt) }

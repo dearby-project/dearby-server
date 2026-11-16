@@ -30,6 +30,7 @@ import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackGroupSetting
 import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import jakarta.validation.Valid
@@ -307,3 +308,24 @@ data class TrackScheduleRequest(
         replaces,
     )
 }
+
+// 트랙 설정 본문(PUT /v1/activities/{id}/track-settings, docs/api/activity.md "트랙 설정"). 통째로 바꾸기다: 빠진 묶음은 가리기를 끄고
+// 빠진 항목은 정원을 비운다. 활동 응답의 trackGroups를 그대로 보내도 된다(다른 칸은 읽지 않는다)
+data class TrackSettingsRequest(
+    @field:Valid @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT) val trackGroups: List<TrackGroupSettingRequest>,
+) {
+    fun toSettings() = trackGroups.map { group ->
+        TrackGroupSetting(group.id, group.hideOtherTracks, group.tracks.associate { it.id to it.capacity })
+    }
+}
+
+data class TrackGroupSettingRequest(
+    val id: UUID,
+    val hideOtherTracks: Boolean = false,
+    @field:Valid @field:Size(max = TrackGroup.MAX_TRACK_COUNT) val tracks: List<TrackSettingRequest> = emptyList(),
+)
+
+data class TrackSettingRequest(
+    val id: UUID,
+    @field:Min(1) @field:Max(Joining.MAX_CAPACITY.toLong()) val capacity: Int? = null,
+)

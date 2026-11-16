@@ -25,10 +25,13 @@ import io.wid.dearby.domain.activity.StageRef
 import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.activity.TrackGroupSetting
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.activity.splitSchedule
+import io.wid.dearby.domain.activity.withTrackSettings
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.program.ProgramId
@@ -402,6 +405,24 @@ class ActivityService(
         return view(activity)
     }
 
+    /**
+     * 트랙 설정을 통째로 바꾼다(docs/api/activity.md "트랙 설정"): 묶음마다 가리기와 항목마다의 정원.
+     * 빠진 묶음은 가리기를 끄고 빠진 항목은 정원을 비운다. 운영자이거나 activity.edit이 있어야 한다. 이미 정원보다 많이 확정됐어도 막지 않는다
+     * (활동 정원과 같다: 그 뒤의 확정이 409다).
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     * @throws InvalidInputException 이 활동에 없는 묶음 · 항목, 골라 담기 묶음의 가리기, "지원할 때 고름"이 아닌 묶음의 정원, 범위 밖 정원
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class)
+    @Transactional
+    fun setTrackSettings(user: User, id: ActivityId, settings: List<TrackGroupSetting>): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val activity = current.withTrackSettings(settings)
+        if (activity != current) activityRepository.update(activity, now())
+        return view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: activity)
+    }
+
     // 그 프로그램이 viewer에게 열리면 그 프로그램, 아니면(없는 프로그램 포함) 404
     private fun requireOpens(programId: ProgramId, viewer: User?, now: LocalDateTime): ProgramView =
         programService.find(listOf(programId), now)[programId]?.takeIf { programService.opensTo(it, viewer) }
@@ -522,7 +543,9 @@ class ActivityService(
         return drafts.mapIndexed { index, draft ->
             val path = "trackGroups[$index]"
             val existing = draft.id?.let { known[it] ?: throw unknownId("$path.id") }
-            val knownTracks = existing?.tracks.orEmpty().map { it.id }.toSet()
+            val knownTracks = existing?.tracks.orEmpty().associateBy { it.id }
+            // 트랙 설정(가리기 · 트랙별 정원)은 본문에 없다: 있던 묶음 · 항목의 값을 그대로 둔다(docs/api/activity.md "트랙 설정").
+            // 방식을 바꿔 그 설정을 둘 수 없게 되면 뗀다(골라 담기의 가리기, "지원할 때 고름"이 아닌 구분의 정원)
             TrackGroup.create(
                 id = existing?.id ?: UUID.randomUUID(),
                 label = draft.label,
@@ -536,9 +559,13 @@ class ActivityService(
                         overrides = with(track.overrides) {
                             TrackOverrides.create(place, eligibility, preferredEligibility, fee, benefits, period)
                         },
+                        capacity = track.id?.let {
+                            knownTracks[it]?.capacity
+                        }?.takeIf { draft.mode == TrackMode.APPLY },
                     )
                 },
                 mode = draft.mode,
+                hideOtherTracks = existing?.hideOtherTracks == true && draft.mode != TrackMode.PICK,
             )
         }
     }

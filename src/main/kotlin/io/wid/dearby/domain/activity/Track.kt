@@ -16,11 +16,17 @@ data class TrackGroup(
     val icon: TrackGroupIcon?,
     val tracks: List<Track>,
     val mode: TrackMode = TrackMode.APPLY,
+    // 다른 트랙의 일정 가리기(계약 "일정과 시간표 항목의 대상"): 켜면 확정된 참가자에게 공통과 자기 트랙의 것만 보인다.
+    // 참가자가 트랙에 속하는 구분(APPLY · ASSIGN)에만 있다. 활동 본문(PUT)이 아니라 트랙 설정 주소로 바꾼다(TrackGroupSetting.kt)
+    val hideOtherTracks: Boolean = false,
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "trackGroups.name")
         requireValid(tracks.size in 1..MAX_TRACK_COUNT, "trackGroups.tracks")
         requireValid(isDistinct(tracks.map { it.name.lowercase() }), "trackGroups.tracks.name")
+        requireValid(!hideOtherTracks || mode != TrackMode.PICK, "trackGroups.hideOtherTracks")
+        // 트랙별 정원은 "지원할 때 고름" 구분에만 둔다(계약 "트랙마다 정원을 둘 수 있습니다")
+        requireValid(mode == TrackMode.APPLY || tracks.all { it.capacity == null }, "trackGroups.tracks.capacity")
     }
 
     companion object {
@@ -36,20 +42,24 @@ data class TrackGroup(
             icon: TrackGroupIcon?,
             tracks: List<Track>,
             mode: TrackMode = TrackMode.APPLY,
-        ) = TrackGroup(id, label, cleaned(name), icon, tracks, mode)
+            hideOtherTracks: Boolean = false,
+        ) = TrackGroup(id, label, cleaned(name), icon, tracks, mode, hideOtherTracks)
     }
 }
 
 // 구분 항목: 묶음 안의 고를 수 있는 값 하나("서울", "피지컬 AI"). 필요한 칸만 활동의 기본값을 덮어쓴다
-data class Track(val id: TrackId, val name: String, val overrides: TrackOverrides) {
+// capacity는 트랙별 정원(확정된 참가자 수, 계약 "트랙마다 정원")이고 없으면 제한 없음이다. 활동 정원(Joining.capacity)과 따로 본다
+data class Track(val id: TrackId, val name: String, val overrides: TrackOverrides, val capacity: Int? = null) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "trackGroups.tracks.name")
+        requireValid(capacity == null || capacity in 1..Joining.MAX_CAPACITY, "trackGroups.tracks.capacity")
     }
 
     companion object {
         const val NAME_MAX_LENGTH = 30 // activity_tracks.name
 
-        fun create(id: TrackId, name: String, overrides: TrackOverrides) = Track(id, cleaned(name), overrides)
+        fun create(id: TrackId, name: String, overrides: TrackOverrides, capacity: Int? = null) =
+            Track(id, cleaned(name), overrides, capacity)
     }
 }
 

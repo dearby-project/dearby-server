@@ -20,6 +20,9 @@ import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackTarget
+import io.wid.dearby.domain.activity.hidingOtherTracks
+import io.wid.dearby.domain.activity.showsTo
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.timetable.MyEntry
@@ -305,7 +308,13 @@ class TimetableService(
         ConflictException("참가가 확정된 활동이 아닙니다", "Not a participant: $activityId", "NOT_PARTICIPANT")
 
     // 접속 링크는 호스트(activity.edit)에게 모두, 확정된 참가자에게는 자기가 대상인 항목의 것만 보인다
-    private fun result(activity: ActivityView, timetable: Timetable, viewer: User?): TimetableResult {
+    // 다른 트랙의 일정 가리기(docs/api/activity.md "트랙 설정"): 확정된 참가자에게는 가린 구분에서 내 트랙의 항목과 일정만 싣는다
+    private fun result(shown: ActivityView, all: Timetable, viewer: User?): TimetableResult {
+        val hiding = participationService.hidingFor(viewer, shown.activity)
+        val activity = hiding?.let { shown.copy(activity = shown.activity.hidingOtherTracks(it)) } ?: shown
+        val timetable = hiding?.let { mine ->
+            all.copy(items = all.items.filter { shown.activity.showsTo(TrackTarget(it.trackIds), mine) })
+        } ?: all
         val online = timetable.items.filter { it.onlineUrl != null }
         val visible = when {
             viewer == null || online.isEmpty() -> emptyList()
