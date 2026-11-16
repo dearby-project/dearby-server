@@ -35,12 +35,58 @@ data class Participation(
     // 담은 방식과 고른 구분을 통째로 바꾼다(지원함 ↔ 찜 ↔ 캘린더에만, 구분 바꾸기). 단계 기록은 그대로 둔다:
     // 지원함이 아닌 동안과 해석 결과에서 빠진 일정의 기록은 숨겨질 뿐이다
     @Throws(InvalidInputException::class)
-    fun save(activity: Activity, saveType: SaveType, trackIds: Collection<TrackId>): Participation = copy(
-        saveType = saveType,
-        trackIds = chosen(activity, trackIds, this.trackIds),
-        // 수료는 확정된(지원함) 기록에 붙는 표시다: 지원함이 아니게 되면 지운다
-        completion = completion.takeIf { saveType == SaveType.APPLIED },
-    )
+    fun save(
+        activity: Activity,
+        saveType: SaveType,
+        trackIds: Collection<TrackId>,
+        approvedByTrack: Map<TrackId, Int> = emptyMap(),
+        tracksLocked: Boolean = false,
+    ): Participation {
+        val chosen = chosen(activity, trackIds, this.trackIds)
+        requireTrackChange(activity, chosen, approvedByTrack, tracksLocked)
+        return copy(
+            saveType = saveType,
+            trackIds = chosen,
+            // 수료는 확정된(지원함) 기록에 붙는 표시다: 지원함이 아니게 되면 지운다
+            completion = completion.takeIf { saveType == SaveType.APPLIED },
+        )
+    }
+
+    /**
+     * 앱 참여 신청의 "지원할 때 고름" 구분 항목을 바꿀 때의 규칙(계약 02 "지원할 때 고른 트랙은 모집 마감 전까지 지원자가 바꿀 수 있습니다. 그 뒤에는
+     * 호스트만 바꿉니다", "트랙마다 정원"). 신청이 아니거나(본인 기록) 바뀌지 않으면 보지 않는다. tracksLocked는 모집이 끝났는지(application이 정한다).
+     * @throws ConflictException 팀으로 낸 신청(TEAM_APPLICATION), 모집이 끝남(TRACK_CHANGE_CLOSED), 확정된 사람의 새 트랙 정원이 참(TRACK_FULL)
+     */
+    @Throws(ConflictException::class)
+    fun requireTrackChange(
+        activity: Activity,
+        after: Collection<TrackId>,
+        approvedByTrack: Map<TrackId, Int>,
+        tracksLocked: Boolean,
+    ) {
+        val current = application ?: return
+        if (current.status == ApprovalStatus.REJECTED) return
+        val applyTracks = activity.trackGroups.filter {
+            it.mode == TrackMode.APPLY
+        }.flatMap { g -> g.tracks.map { it.id } }.toSet()
+        val added = after.filter { it in applyTracks } - trackIds.toSet()
+        if (added.isEmpty() && trackIds.filter { it in applyTracks }.all { it in after }) return
+        if (teamId != null) {
+            throw ConflictException(
+                "팀으로 지원한 신청은 팀장이 팀 지원으로 바꿉니다",
+                "Team application changed alone: $activityId $userId",
+                "TEAM_APPLICATION",
+            )
+        }
+        if (tracksLocked) {
+            throw ConflictException(
+                "모집이 끝난 뒤에는 호스트만 트랙을 바꿉니다",
+                "Track change after recruitment: $activityId $userId",
+                "TRACK_CHANGE_CLOSED",
+            )
+        }
+        if (current.status == ApprovalStatus.APPROVED) requireTrackSeats(activity, added, approvedByTrack)
+    }
 
     /**
      * 선발 단계의 결과를 남기거나 바꾼다(그 일정의 상태 선택지 하나).
@@ -161,6 +207,7 @@ data class Participation(
             approved: Int,
             approvedByTrack: Map<TrackId, Int> = emptyMap(),
             teamId: UUID? = null,
+            tracksLocked: Boolean = false,
         ): Participation {
             val mode = activity.joining.mode
             if (mode == JoinMode.EXTERNAL) {
@@ -173,10 +220,8 @@ data class Participation(
             val base = (current ?: create(userId, activity, SaveType.APPLIED, trackIds, at))
                 .copy(saveType = SaveType.APPLIED, trackIds = chosen(activity, trackIds, current?.trackIds.orEmpty()))
             val previous = current?.application
-            // 확정된 참가자가 트랙을 바꾸면(모집 중) 새 트랙의 정원을 본다
-            if (previous?.status == ApprovalStatus.APPROVED) {
-                requireTrackSeats(activity, base.trackIds - current?.trackIds.orEmpty().toSet(), approvedByTrack)
-            }
+            // 대기 · 확정인 신청이 트랙을 바꾸면 모집이 끝났는지와 새 트랙의 정원을 본다
+            current?.requireTrackChange(activity, base.trackIds, approvedByTrack, tracksLocked)
             if (previous != null && previous.status != ApprovalStatus.REJECTED) return base
             if (previous != null && mode == JoinMode.INSTANT) {
                 throw ConflictException(

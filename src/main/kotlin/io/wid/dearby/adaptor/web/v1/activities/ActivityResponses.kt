@@ -68,7 +68,8 @@ data class ActivityResponse(
     val related: RelatedActivityResponse? = null,
 ) {
     companion object {
-        fun from(activityView: ActivityView) = with(activityView.activity) {
+        // fullTracks는 정원이 찬 트랙(활동 한 건 조회만 센다, null이면 세지 않은 응답이라 항목의 full이 null)
+        fun from(activityView: ActivityView, fullTracks: Set<UUID>? = null) = with(activityView.activity) {
             val stageIndexes = stages.mapIndexed { index, stage -> stage.id to index }.toMap()
             ActivityResponse(
                 id = id,
@@ -84,7 +85,7 @@ data class ActivityResponse(
                 fee = fee,
                 benefits = benefits,
                 schedules = schedules.map { ScheduleResponse.from(it, stageIndexes) },
-                trackGroups = trackGroups.map { TrackGroupResponse.from(it, this, stageIndexes) },
+                trackGroups = trackGroups.map { TrackGroupResponse.from(it, this, stageIndexes, fullTracks) },
                 scheduleGroups = scheduleGroups.filter { it.target.trackIds.size > 1 }.map { group ->
                     ScheduleGroupResponse(
                         group.id,
@@ -366,40 +367,50 @@ data class TrackGroupResponse(
     val hideOtherTracks: Boolean,
 ) {
     companion object {
-        fun from(group: TrackGroup, activity: Activity, stageIndexes: Map<UUID, Int>) = TrackGroupResponse(
-            id = group.id,
-            label = group.label,
-            name = group.name,
-            icon = group.icon,
-            mode = group.mode,
-            tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes) },
-            hideOtherTracks = group.hideOtherTracks,
-        )
+        fun from(group: TrackGroup, activity: Activity, stageIndexes: Map<UUID, Int>, fullTracks: Set<UUID>? = null) =
+            TrackGroupResponse(
+                id = group.id,
+                label = group.label,
+                name = group.name,
+                icon = group.icon,
+                mode = group.mode,
+                tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes, fullTracks) },
+                hideOtherTracks = group.hideOtherTracks,
+            )
     }
 }
 
 // 구분 항목 하나와 그 덮어쓰기. capacity는 트랙별 정원(트랙 설정, 없으면 null). 활동 본문(PUT)은 이 칸을 읽지 않는다
-data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOverridesResponse, val capacity: Int?) {
+// full은 정원이 찼는지(트랙 정원을 둔 항목만 true일 수 있다). 활동 한 건 조회에만 싣고 다른 응답은 null이다. 확정된 수는 싣지 않는다
+data class TrackResponse(
+    val id: UUID,
+    val name: String,
+    val overrides: TrackOverridesResponse,
+    val capacity: Int?,
+    val full: Boolean? = null,
+) {
     companion object {
         // overrides.schedules는 이 항목 하나만 붙인 일정그룹의 일정이다(replaces는 늘 null)
-        fun from(track: Track, activity: Activity, stageIndexes: Map<UUID, Int>) = with(track.overrides) {
-            TrackResponse(
-                id = track.id,
-                name = track.name,
-                overrides = TrackOverridesResponse(
-                    place = place,
-                    eligibility = eligibility,
-                    preferredEligibility = preferredEligibility,
-                    fee = fee,
-                    benefits = benefits,
-                    period = period?.let(MomentRangeResponse::from),
-                    schedules = activity.schedulesOf(track.id).map {
-                        TrackScheduleResponse(ScheduleResponse.from(it, stageIndexes), null, null)
-                    },
-                ),
-                capacity = track.capacity,
-            )
-        }
+        fun from(track: Track, activity: Activity, stageIndexes: Map<UUID, Int>, fullTracks: Set<UUID>? = null) =
+            with(track.overrides) {
+                TrackResponse(
+                    id = track.id,
+                    name = track.name,
+                    overrides = TrackOverridesResponse(
+                        place = place,
+                        eligibility = eligibility,
+                        preferredEligibility = preferredEligibility,
+                        fee = fee,
+                        benefits = benefits,
+                        period = period?.let(MomentRangeResponse::from),
+                        schedules = activity.schedulesOf(track.id).map {
+                            TrackScheduleResponse(ScheduleResponse.from(it, stageIndexes), null, null)
+                        },
+                    ),
+                    capacity = track.capacity,
+                    full = fullTracks?.let { track.capacity != null && track.id in it },
+                )
+            }
     }
 }
 

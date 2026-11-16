@@ -92,7 +92,8 @@ class ActivityController(
                 ?: view
         }
         val related = relatedActivityService.of(view, user)
-        return ActivityResponse.from(view).copy(related = related?.let(RelatedActivityResponse::from))
+        return ActivityResponse.from(view, participationService.fullTracks(view.activity))
+            .copy(related = related?.let(RelatedActivityResponse::from))
     }
 
     // 그 프로그램에 딸린 활동을 최근에 만든 순으로. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400, 없는 프로그램 404
