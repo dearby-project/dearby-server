@@ -52,6 +52,7 @@ import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackTarget
+import io.wid.dearby.domain.activity.withExceptions
 import io.wid.dearby.domain.program.ProgramId
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -385,8 +386,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         val scheduleGroups = activitySchedules.groups(activityIds)
         val tracks = trackRecords.groupBy({ it.groupId!! }, { it.toTrack() })
         val groups = groupRecords.groupBy({ it.activityId!! }, { it.toTrackGroup(tracks[it.id].orEmpty()) })
+        val exceptions = JooqScheduleExceptionRepository(dslContext).exceptionsOf(activityIds)
         return records.map {
             it.toActivity(scheduleGroups[it.id].orEmpty(), groups[it.id].orEmpty(), stages[it.id].orEmpty())
+                .withExceptions(exceptions.holidays[it.id].orEmpty(), exceptions.changes, exceptions.makeups)
         }
     }
 

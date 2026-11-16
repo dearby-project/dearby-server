@@ -83,11 +83,11 @@ object CalendarEntries {
         fun activityEvents(event: Boolean): List<IcsEvent> {
             val schedules = state.resolved.schedules.filter { it.phase == SchedulePhase.ACTIVITY }
             if (schedules.isEmpty() && event) return listOfNotNull(wholeEvent())
-            return schedules.mapNotNull { schedule ->
-                val start = schedule.from ?: return@mapNotNull null
+            return schedules.flatMap { schedule ->
+                val start = schedule.from ?: return@flatMap emptyList()
                 // 일정에 장소도 접속 링크도 없으면 활동의 장소를 물려받는다(계약 "장소와 온라인": 비우면 위의 것)
                 val place = schedule.place ?: state.resolved.place.takeIf { schedule.onlineUrl == null }
-                IcsEvent(
+                val main = IcsEvent(
                     uid = uid("schedule", schedule.id.toString()),
                     summary = "${schedule.title} · ${activity.name}",
                     start = start,
@@ -98,8 +98,34 @@ object CalendarEntries {
                     pageUrl = pageUrl,
                     repeat = schedule.repeat,
                     agenda = agenda(schedule.id),
+                    exdates = schedule.holidayDates(),
                 )
+                listOf(main) + exceptionEvents(schedule, main)
             }
+        }
+
+        // "이 일정만" 고치거나 취소한 회차: 같은 UID에 그 회차의 원래 시작(RECURRENCE-ID)으로 적은 예외 항목(계약 "캘린더로 내보내기"의 반복 표).
+        // 취소는 STATUS:CANCELLED다. 쉬는 날이 된 회차는 EXDATE로 빠지므로 예외 항목을 내지 않는다
+        private fun exceptionEvents(schedule: Schedule, main: IcsEvent): List<IcsEvent> {
+            if (schedule.repeat == null) return emptyList()
+            val start = schedule.from!!
+            val days = schedule.to?.let { java.time.temporal.ChronoUnit.DAYS.between(start.date, it.date) } ?: 0
+            return schedule.exceptions.changes.values.sortedBy { it.date }
+                .filter { schedule.startsOn(it.date) }
+                .map { change ->
+                    val to = schedule.to?.let { Moment(change.date.plusDays(days), change.toTime ?: it.time) }
+                    main.copy(
+                        summary = "${change.title ?: schedule.title} · ${activity.name}",
+                        start = Moment(change.date, change.fromTime ?: start.time),
+                        end = to,
+                        place = change.place ?: main.place,
+                        onlineUrl = change.onlineUrl ?: main.onlineUrl,
+                        repeat = null,
+                        exdates = emptyList(),
+                        recurrenceId = Moment(change.date, start.time),
+                        cancelled = change.cancelled,
+                    )
+                }
         }
 
         // 일정이 없는 이벤트의 전체 시간: 활동 기간. 시작을 모르면 놓을 수 없다. 한쪽에만 시각이 있으면 종일로 낸다

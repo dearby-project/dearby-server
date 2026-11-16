@@ -12,6 +12,8 @@ import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.activity.Occurrence
+import io.wid.dearby.domain.activity.OccurrenceChange
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Repeat
@@ -218,6 +220,8 @@ data class ScheduleResponse(
     val repeat: RepeatResponse?,
     val occurrences: List<OccurrenceResponse>?,
     val stage: StageRefResponse?, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계. 그 밖에는 null
+    val makeup: Boolean = false, // 보강 표시(docs/api/activity.md "쉬는 날과 회차 예외")
+    val exceptions: List<OccurrenceChangeResponse> = emptyList(), // 반복 일정의 "이 일정만" 고치거나 취소한 회차(날짜 순)
 ) {
     companion object {
         // 펼친 회차: 오늘(서울)까지 끝나지 않았고 오늘부터 OCCURRENCE_DAYS일 안에 시작하는 회차, OCCURRENCE_LIMIT개까지.
@@ -244,10 +248,12 @@ data class ScheduleResponse(
                     occurrences(today)
                         .takeWhile { it.from.date < today.plusDays(OCCURRENCE_DAYS) }
                         .take(OCCURRENCE_LIMIT)
-                        .map { OccurrenceResponse(MomentResponse.from(it.from), it.to?.let(MomentResponse::from)) }
+                        .map(OccurrenceResponse::from)
                         .toList()
                 },
                 stage = stage?.let { StageRefResponse(it.stageId, stageIndexes[it.stageId], it.role) },
+                makeup = exceptions.makeup,
+                exceptions = exceptions.changes.values.sortedBy { it.date }.map(OccurrenceChangeResponse::from),
             )
         }
     }
@@ -297,7 +303,52 @@ data class RepeatResponse(
 data class RepeatMonthlyResponse(val day: Int?, val nth: Int?, val weekday: DayOfWeek?)
 
 // 펼친 회차 하나. to는 일정에 끝이 있을 때만 있다
-data class OccurrenceResponse(val from: MomentResponse, val to: MomentResponse?)
+// 회차 하나. 고친 회차("이 일정만")는 changed가 true이고 바꾼 시각이 from · to에, 바꾼 제목 · 장소 · 접속 링크가 title · place · onlineUrl에
+// 있다(바꾸지 않은 칸은 null이라 일정의 값을 쓴다). 취소한 회차와 쉬는 날의 회차는 목록에 없다
+data class OccurrenceResponse(
+    val from: MomentResponse,
+    val to: MomentResponse?,
+    val changed: Boolean = false,
+    val title: String? = null,
+    val place: Place? = null,
+    val onlineUrl: String? = null,
+) {
+    companion object {
+        fun from(occurrence: Occurrence) = OccurrenceResponse(
+            MomentResponse.from(occurrence.from),
+            occurrence.to?.let(MomentResponse::from),
+            occurrence.change != null,
+            occurrence.change?.title,
+            occurrence.change?.place,
+            occurrence.change?.onlineUrl,
+        )
+    }
+}
+
+// 회차 예외 하나: 원래 시작 날짜, 취소했는지, 바꾼 값(바꾸지 않은 칸은 null). 시각은 "HH:mm"
+data class OccurrenceChangeResponse(
+    val date: LocalDate,
+    val cancelled: Boolean,
+    val title: String?,
+    val fromTime: String?,
+    val toTime: String?,
+    val place: Place?,
+    val onlineUrl: String?,
+) {
+    companion object {
+        private val TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+
+        fun from(change: OccurrenceChange) = OccurrenceChangeResponse(
+            change.date,
+            change.cancelled,
+            change.title,
+            change.fromTime?.format(TIME),
+            change.toTime?.format(TIME),
+            change.place,
+            change.onlineUrl,
+        )
+    }
+}
 
 // 상태 선택지 하나. id는 활동을 고쳐도 그대로다
 data class StatusOptionResponse(val id: UUID, val kind: StatusKind, val label: String)
