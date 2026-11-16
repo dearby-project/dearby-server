@@ -5,6 +5,7 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.card.CardGrant
 import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
+import io.wid.dearby.domain.card.GuestSessionId
 import java.time.OffsetDateTime
 
 // 건넨 기록 저장소(card_grants). 구현은 adaptor/persistence. 누가 다룰 수 있는지(받은 사람인지 건넨 사람인지)는 CardGrantService가 정한다.
@@ -26,13 +27,25 @@ interface CardGrantRepository {
     // 내가 받은 기록: 최근에 처음 만난 순(다시 교환해도 자리가 바뀌지 않는다). metActivityId를 주면 그 활동에서 만난 것만
     fun findAllReceived(receiverId: UserId, metActivityId: ActivityId?): List<CardGrant>
 
-    // 내가 건넨 기록: 마지막으로 건넨(교환한) 때가 최근인 순(거둔 기록 포함)
+    // 그 사람이 그 게스트 세션에게 건넨 기록. 없으면 null
+    fun findByGuest(giverId: UserId, guestSessionId: GuestSessionId): CardGrant?
+
+    // 다시 건네기 전에 그 행을 잠그고 읽는다
+    fun findByGuestForUpdate(giverId: UserId, guestSessionId: GuestSessionId): CardGrant?
+
+    // 그 게스트 세션이 받은 기록: 최근에 처음 만난 순(회원의 받은 목록과 같다)
+    fun findAllReceivedByGuest(guestSessionId: GuestSessionId): List<CardGrant>
+
+    // 이관하기 전에 그 게스트 세션이 받은 기록을 모두(건넨 사람이 탈퇴한 것도) 잠그고 읽는다
+    fun findAllByGuestForUpdate(guestSessionId: GuestSessionId): List<CardGrant>
+
+    // 내가 건넨 기록: 마지막으로 건넨(교환한) 때가 최근인 순(거둔 기록, 게스트에게 건넨 기록 포함)
     fun findAllGiven(giverId: UserId): List<CardGrant>
 
     // 새 기록을 넣는다. 만든 · 고친 시각은 at
     fun create(cardGrant: CardGrant, at: OffsetDateTime)
 
-    // 명함 · 건넨 길 · 활동 · 건넨 시각 · 받은 사람의 기록(만난 시각, 만난 활동, 메모)을 바꾼다
+    // 명함 · 건넨 길 · 활동 · 건넨 시각 · 받은 사람의 기록(만난 시각, 만난 활동, 메모) · 받은 쪽(이관)을 바꾼다
     fun update(cardGrant: CardGrant, at: OffsetDateTime)
 
     fun delete(cardGrantId: CardGrantId)
