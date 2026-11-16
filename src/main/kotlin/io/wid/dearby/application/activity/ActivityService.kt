@@ -410,7 +410,7 @@ class ActivityService(
 
     // 본문의 일정을 일정그룹으로 옮긴다. schedules는 항목 없는 그룹(기본 일정), 항목의 overrides.schedules는 그 항목 하나를 붙인 그룹,
     // scheduleGroups는 항목을 둘 이상 붙인 그룹이다. 일정의 id는 이 활동의 어느 그룹에 있던 것이든 된다(다른 그룹으로 옮겨도 id와 단계 기록이 남는다).
-    // 지금 있는 그룹과 그 순서를 지킨다(ScheduleGroupPlan): 옮긴 활동(V56)은 기본 일정이 여러 그룹에 나뉘어 있어 순서가 그룹에 달려 있다
+    // 지금 있는 그룹과 그 순서를 지킨다(ScheduleGroupPlan): 옮긴 활동(V57)은 기본 일정이 여러 그룹에 나뉘어 있어 순서가 그룹에 달려 있다
     private fun scheduleGroups(
         draft: ActivityDraft,
         current: Activity?,

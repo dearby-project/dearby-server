@@ -79,7 +79,7 @@ import java.util.UUID
 
 // 활동과 그 일정·상태 선택지(activities·activity_schedules·activity_schedule_status_options), 구분 묶음과 항목
 // (activity_track_groups·activity_tracks, #96), 선발 단계(activity_selection_stages). 일정은 일정그룹(activity_schedule_groups)에
-// 딸리고 그룹에 붙인 항목은 activity_schedule_group_tracks에 있다(V56).
+// 딸리고 그룹에 붙인 항목은 activity_schedule_group_tracks에 있다(V57).
 // 외래 키(프로그램)와 같은 프로그램 안 같은 이름(유일 색인) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 고치기는 일정·선택지·묶음·항목 행을 지우고 다시 넣지 않는다: id가 같은 행은 그대로 두고 값만 고쳐(upsert) 그 행을 가리키는
 // 다른 표의 행(뒤 이슈의 내 활동 단계 기록·고른 구분)이 남게 한다. 여러 테이블에 쓰는 일은 ActivityService의 트랜잭션 안에서 돈다.
