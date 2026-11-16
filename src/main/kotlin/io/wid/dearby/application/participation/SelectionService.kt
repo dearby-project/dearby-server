@@ -107,7 +107,15 @@ class SelectionService(
             val key = stageKey(activity, stageId)
             val at = now()
             val immediate = participationRepository.findResultNotice(activityId) == ResultNotice.IMMEDIATE
-            val marked = marks.map { mark ->
+            // 팀으로 지원한 지원자는 팀 단위다(계약 "선발 단계와 결과 발표도 팀 단위입니다"): 한 팀원에게 한 표시는 대기 중인 팀원 모두에게
+            val applications = participationRepository.findApplications(activityId, forUpdate = false)
+            val expanded = marks.flatMap { mark ->
+                val teamId = applications.firstOrNull { it.userId == mark.userId }?.teamId
+                    ?: return@flatMap listOf(mark)
+                applications.filter { it.teamId == teamId && it.application?.status == ApprovalStatus.PENDING }
+                    .map { Mark(it.userId, mark.outcome) }.ifEmpty { listOf(mark) }
+            }.distinctBy { it.userId }
+            val marked = expanded.map { mark ->
                 val current = participationRepository.findForUpdate(mark.userId, activityId)
                     ?.takeIf { it.application != null } ?: throw applicationNotFound(activityId, mark.userId)
                 current.mark(activity, key, mark.outcome, user.id, at)
@@ -234,6 +242,39 @@ class SelectionService(
             .count { it.application?.status == ApprovalStatus.APPROVED && it.userId !in confirming }
 
     /**
+     * 팀 단위 승인 · 거절(docs/api/team.md "팀의 선발"): 그 팀으로 낸 신청을 한꺼번에 바꾼다. 정원은 사람 수로 센다. 바뀐 팀원마다 알린다.
+     * @throws ConflictException 정원이 찼을 때(FULL, TRACK_FULL, 아무것도 바뀌지 않는다)
+     */
+    fun decideTeam(
+        user: User,
+        activityId: ActivityId,
+        memberIds: List<UserId>,
+        status: ApprovalStatus,
+    ): List<ApplicantView> {
+        val decisions = inTransaction {
+            memberIds.map { participationService.decide(user, activityId, it, status, asTeam = true) }
+        }
+        val changed = decisions.filter { it.changed }
+        if (changed.isNotEmpty()) {
+            val activity = activityOf(activityId)
+            val outcome = if (status ==
+                ApprovalStatus.APPROVED
+            ) {
+                AnnouncementOutcome.CONFIRMED
+            } else {
+                AnnouncementOutcome.REJECTED
+            }
+            changed.forEach {
+                notificationService.notify(
+                    it.participation.userId,
+                    draft(activity, it.participation, outcome, null, null),
+                )
+            }
+        }
+        return decisions.map { it.applicant }
+    }
+
+    /**
      * 승인 · 거절(바로 결정, 지금까지의 PUT …/approval). 바뀌었으면 지원자에게 알린다(계약 "바로 알림").
      */
     fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): ApplicantView {
@@ -275,6 +316,10 @@ class SelectionService(
             "정원이 찬 트랙입니다: ${over.trackId}",
             "Track full: ${activity.id} ${over.trackId} ${over.approvedAfter}/${over.capacity}",
             "TRACK_FULL",
+            mapOf(
+                "trackId" to over.trackId,
+                "trackName" to activity.trackGroups.flatMap { it.tracks }.firstOrNull { it.id == over.trackId }?.name,
+            ),
         )
     }
 

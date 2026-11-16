@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web.v1.myactivities
 
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationSort
+import io.wid.dearby.application.team.TeamService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.participation.ParticipationStatus
@@ -31,7 +32,10 @@ import java.util.UUID
 // 내 활동이 프로필을 참조하지 않아 이 컨트롤러가 받는다
 @RestController
 @RequestMapping("/v1")
-class MyActivityController(private val participationService: ParticipationService) {
+class MyActivityController(
+    private val participationService: ParticipationService,
+    private val teamService: TeamService,
+) {
 
     // 내 활동 목록(지원함·찜). status(여럿은 쉼표)로 거르고 from·to(yyyy-MM-dd, 둘 다 포함)로 참여 이력의 날짜를 거른다.
     // sort는 DATE(기본, 참여 이력)나 STATUS(홈의 내 활동 묶음). page·size는 다른 목록과 같다. 빈 값(status=, 쉼표만)은 없는 것으로 본다
@@ -72,8 +76,10 @@ class MyActivityController(private val participationService: ParticipationServic
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/my-activities/{activityId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun remove(@PathVariable("activityId") activityId: UUID, user: User) =
-        participationService.remove(user.id, activityId)
+    fun remove(@PathVariable("activityId") activityId: UUID, user: User) {
+        // 팀으로 지원한 팀원의 취소는 팀에서 나가는 것이다(docs/api/team.md "지원한 뒤의 변경"): 팀장은 넘긴 뒤에야 나간다
+        teamService.cancelMine(user, activityId) ?: participationService.remove(user.id, activityId)
+    }
 
     // 본인 기록의 수료(수집한 활동, docs/api/participation.md "수료"). 200과 내 활동
     @RolesAllowed(UserRole.Name.USER)

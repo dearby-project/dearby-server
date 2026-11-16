@@ -306,6 +306,119 @@ class ParticipationService(
     }
 
     /**
+     * 팀으로 지원한다(docs/api/team.md "팀으로 지원하기", 계약 "지원하면 팀원마다 신청이 하나씩 생기고, 모두 같은 팀에 묶입니다"). 팀장이 고른 구분이
+     * 팀원 모두에게(D-45), 지원서 답은 팀장 것 하나(D-39)다. 모집 중일 때만, 팀원 가운데 대기 · 확정인 신청이 있으면 받지 않는다. 바로 참여는
+     * 팀원 모두를 정원(사람 수, D-38) 안에서 승인한다. 이미 지원한 팀이면(모두 같은 팀의 신청) 구분과 답만 바꾼다. 부르는 쪽(team)이 트랜잭션을 연다.
+     * @throws ConflictException NOT_APP_JOIN, RECRUITMENT_NOT_OPEN, MEMBER_ALREADY_APPLIED, FULL, TRACK_FULL, APPLICATION_DECIDED
+     * @throws InvalidInputException 그 활동의 항목이 아닌 trackIds, 답 규칙
+     */
+    @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
+    @Transactional
+    fun applyAsTeam(
+        leader: User,
+        activityId: ActivityId,
+        teamId: java.util.UUID,
+        memberIds: List<UserId>,
+        trackIds: Collection<TrackId>,
+        answerDrafts: List<AnswerDraft>?,
+    ): List<Participation> {
+        val activity = activityService.lockForApplication(activityId, leader)
+        val currents = memberIds.associateWith { participationRepository.findForUpdate(it, activityId) }
+        val reapplying = requireTeamApplicable(activity, currents, teamId, answerDrafts != null)
+        val form = applicationFormService.form(activityId)
+        val answers = answerDrafts?.let { form.answer(it) }
+        if (reapplying) form.requireAnswered(answers ?: applicationFormService.answers(activityId, leader.id))
+        val at = now()
+        // 정원 셈: 이 팀원들을 뺀 확정된 수에서 시작해 확정되는 팀원을 한 사람씩 더한다(사람 수, D-38)
+        val others = participationRepository.findApplications(activityId, forUpdate = false)
+            .filter { it.application?.status == ApprovalStatus.APPROVED && it.userId !in memberIds }
+        var approved = others.size
+        val byTrack = others.flatMap { it.trackIds }.groupingBy { it }.eachCount().toMutableMap()
+        val saved = memberIds.map { memberId ->
+            val applied = Participation.apply(
+                currents[memberId],
+                memberId,
+                activity,
+                trackIds,
+                at,
+                approved,
+                byTrack,
+                teamId,
+            )
+            if (applied.application?.status == ApprovalStatus.APPROVED) {
+                approved++
+                applied.trackIds.forEach { byTrack[it] = (byTrack[it] ?: 0) + 1 }
+            }
+            participationRepository.save(applied, at)
+            applied
+        }
+        answers?.let { applicationFormService.saveAnswers(activityId, leader.id, it) }
+        return saved
+    }
+
+    // 팀 지원을 받을 수 있는지 보고 새 지원인지(아니면 이미 이 팀으로 낸 신청을 고치는 것)를 돌려준다
+    private fun requireTeamApplicable(
+        activity: Activity,
+        currents: Map<UserId, Participation?>,
+        teamId: java.util.UUID,
+        changesAnswers: Boolean,
+    ): Boolean {
+        if (activity.joining.mode == JoinMode.EXTERNAL) {
+            throw ConflictException("앱에서 참여하는 활동이 아닙니다", "Not app join: ${activity.id}", "NOT_APP_JOIN")
+        }
+        if (activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN) {
+            throw ConflictException("모집 중이 아닙니다", "Recruitment not open: ${activity.id}", "RECRUITMENT_NOT_OPEN")
+        }
+        val live = currents.values.filterNotNull().filter {
+            it.application?.status == ApprovalStatus.PENDING || it.application?.status == ApprovalStatus.APPROVED
+        }
+        if (live.isNotEmpty() && (live.size != currents.size || live.any { it.teamId != teamId })) {
+            throw ConflictException(
+                "이미 이 활동에 지원한 팀원이 있습니다",
+                "Member already applied: ${activity.id}",
+                "MEMBER_ALREADY_APPLIED",
+            )
+        }
+        if (changesAnswers && live.any { it.application?.status == ApprovalStatus.APPROVED }) {
+            throw ConflictException(
+                "확정된 신청의 답은 바꿀 수 없습니다",
+                "Answers of approved team: ${activity.id} $teamId",
+                "APPLICATION_DECIDED",
+            )
+        }
+        return live.isEmpty()
+    }
+
+    /**
+     * 지원한 팀에 새로 든 팀원의 신청을 만든다(같은 팀 팀원 template의 신청을 따른다). 부르는 쪽(team)이 트랜잭션을 연다.
+     * @throws ConflictException 모집 중이 아님(RECRUITMENT_NOT_OPEN), 정원(FULL, TRACK_FULL)
+     */
+    @Throws(ConflictException::class)
+    @Transactional
+    fun joinTeamApplication(userId: UserId, activityId: ActivityId, template: Participation): Participation {
+        val activity = activityService.lockForJoining(activityId)
+        if (activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN) {
+            throw ConflictException("모집 중이 아닙니다", "Recruitment not open: $activityId", "RECRUITMENT_NOT_OPEN")
+        }
+        val joined = Participation.joinTeam(
+            participationRepository.findForUpdate(userId, activityId),
+            userId,
+            activity,
+            template,
+            now(),
+            participationRepository.countApproved(activityId, userId),
+            approvedByTrack(activity, userId),
+        )
+        participationRepository.save(joined, now())
+        return joined
+    }
+
+    // 그 활동의 그 팀으로 낸 신청들(탈퇴한 사람은 빼고, 신청 순)
+    @Transactional(readOnly = true)
+    fun teamApplications(activityId: ActivityId, teamId: java.util.UUID): List<Participation> =
+        participationRepository.findApplications(activityId, forUpdate = false).filter { it.teamId == teamId }
+
+    /**
      * 내 신청과 내가 낸 답(docs/api/participation.md "지원서 질문과 답변"). 답은 본인과 호스트만 본다.
      * @throws NotFoundException 그 활동에 내 앱 참여 신청이 없을 때(APPLICATION_NOT_FOUND)
      */
@@ -376,7 +489,13 @@ class ParticipationService(
      */
     @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class)
     @Transactional
-    fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): Decision {
+    fun decide(
+        user: User,
+        activityId: ActivityId,
+        applicantId: UserId,
+        status: ApprovalStatus,
+        asTeam: Boolean = false,
+    ): Decision {
         authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
         // 결정은 열림 판정을 하지 않는다(숨긴 프로그램에서도 운영하는 사람이 결정한다). 잠근 뒤 그 사람의 기록과 (탈퇴하지 않은) 신청자를
         // 읽는다: 그 사이 빼거나 찜으로 바꿨으면 신청이 없다
@@ -388,6 +507,15 @@ class ParticipationService(
                 "신청을 찾을 수 없습니다",
                 "Application not found: $activityId $applicantId",
                 "APPLICATION_NOT_FOUND",
+            )
+        }
+        // 팀으로 지원한 대기 중인 신청은 팀 단위로 결정한다(계약 "호스트는 팀 단위로 승인하고 거절합니다"). 확정된 팀원 한 명을 따로 취소(거절)하거나
+        // 거절된 팀원 한 명을 되살리는 것은 된다(계약 "호스트는 팀원 한 명만 따로 취소할 수 있습니다")
+        if (!asTeam && current.teamId != null && current.application?.status == ApprovalStatus.PENDING) {
+            throw ConflictException(
+                "팀으로 지원한 신청은 팀 단위로 결정합니다",
+                "Decide team member alone: $activityId $applicantId",
+                "DECIDE_AS_TEAM",
             )
         }
         val at = now()
@@ -431,6 +559,7 @@ class ParticipationService(
         participation?.trackIds.orEmpty(),
         participation?.position(activity),
         participation?.completion,
+        participation?.teamId,
     )
 
     // 활동(열림 판정 없이: 숨긴 프로그램에서도 운영하는 사람이 본다)
@@ -466,6 +595,23 @@ class ParticipationService(
         val assigned = current.assign(activity, trackIds, approvedByTrack(activity, participantId))
         participationRepository.save(assigned, now())
         return assigned.trackIds
+    }
+
+    /**
+     * 트랙마다 지금 확정된 수와 정원(호스트의 신청자 목록 요약, docs/api/activity.md "트랙 설정"): 골라 담기가 아닌 구분의 항목마다(묶음 · 항목 순서).
+     * 인가는 부르는 쪽(신청자 목록)이 한다
+     */
+    @Transactional(readOnly = true)
+    fun trackCounts(activityId: ActivityId): List<TrackCount> {
+        val activity = activityOf(activityId)
+        val approved = participationRepository.findApplications(activityId, forUpdate = false)
+            .filter { it.application?.status == ApprovalStatus.APPROVED }
+            .flatMap { it.trackIds }
+            .groupingBy { it }
+            .eachCount()
+        return activity.trackGroups.filter { it.mode != io.wid.dearby.domain.activity.TrackMode.PICK }
+            .flatMap { it.tracks }
+            .map { TrackCount(it.id, it.name, it.capacity, approved[it.id] ?: 0) }
     }
 
     // 트랙마다 지금 확정된 수(except와 탈퇴한 사람은 빼고, docs/api/activity.md "트랙 설정"의 정원). 정원을 둔 트랙이 없으면 읽지 않는다.

@@ -11,6 +11,7 @@ import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackMode
 import java.time.OffsetDateTime
+import java.util.UUID
 
 // 참가 기록(docs/api/participation.md, #104): 사용자와 활동의 관계 하나. 담은 방식, 그 활동에서 고른 구분 항목, 선발 단계마다 스스로 남긴 결과.
 // 모두 사용자가 남기는 기록이고 주최 측 확인이 아니다. 화면 상태(선발 중·참여 중·끝남)와 참가자인지는 값으로 두지 않고
@@ -27,6 +28,8 @@ data class Participation(
     val savedAt: OffsetDateTime, // 처음 담은 시각
     val application: Application? = null, // 앱 참여 활동에 한 신청(#117). null이면 본인 기록이다
     val completion: Completion? = null, // 수료 표시(Completion.kt). 지원함일 때만
+    // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 신청에만 붙는다. 활동 안에서 팀을 옮겨도 지원한 팀 그대로다
+    val teamId: UUID? = null,
 ) {
 
     // 담은 방식과 고른 구분을 통째로 바꾼다(지원함 ↔ 찜 ↔ 캘린더에만, 구분 바꾸기). 단계 기록은 그대로 둔다:
@@ -157,6 +160,7 @@ data class Participation(
             at: OffsetDateTime,
             approved: Int,
             approvedByTrack: Map<TrackId, Int> = emptyMap(),
+            teamId: UUID? = null,
         ): Participation {
             val mode = activity.joining.mode
             if (mode == JoinMode.EXTERNAL) {
@@ -188,7 +192,7 @@ data class Participation(
             } else {
                 Application(ApprovalStatus.PENDING, at, null, null)
             }
-            return base.copy(application = application)
+            return base.copy(application = application, teamId = teamId)
         }
 
         private fun requireSeat(activity: Activity, approved: Int) {
@@ -213,6 +217,37 @@ data class Participation(
                 "정원이 찬 트랙입니다: ${full.id}",
                 "Track full: ${activity.id} ${full.id}",
                 "TRACK_FULL",
+                mapOf("trackId" to full.id, "trackName" to full.name),
+            )
+        }
+
+        /**
+         * 지원한 팀에 새로 든 팀원의 신청(계약 "팀원 추가: 모집 마감 전 가능"): 같은 팀 팀원의 신청(template)을 그대로 따른다(상태 · 단계 결과 · 구분).
+         * 확정된 팀이면 정원(활동 · 트랙)을 본다. 모집 상태는 application이 본다.
+         * @throws ConflictException 정원이 찼을 때(FULL, TRACK_FULL)
+         */
+        @Throws(ConflictException::class)
+        fun joinTeam(
+            current: Participation?,
+            userId: UserId,
+            activity: Activity,
+            template: Participation,
+            at: OffsetDateTime,
+            approved: Int,
+            approvedByTrack: Map<TrackId, Int>,
+        ): Participation {
+            val application = checkNotNull(template.application) { "팀의 신청이 아님" }
+            if (application.status == ApprovalStatus.APPROVED) {
+                requireSeat(activity, approved)
+                requireTrackSeats(activity, template.trackIds, approvedByTrack)
+            }
+            val base = current ?: Participation(userId, activity.id, SaveType.APPLIED, emptyList(), emptyList(), at)
+            return base.copy(
+                saveType = SaveType.APPLIED,
+                trackIds = template.trackIds,
+                application = application.copy(appliedAt = at),
+                completion = null,
+                teamId = template.teamId,
             )
         }
 

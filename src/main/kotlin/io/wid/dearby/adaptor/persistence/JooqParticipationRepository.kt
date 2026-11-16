@@ -263,6 +263,7 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 completedBy,
             )
         },
+        teamId = teamId,
     )
 
     private fun ActivityStageResultsRecord.toResult() = StageResult(
@@ -348,6 +349,7 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
             ACTIVITY_PARTICIPATIONS.COMPLETED_AT to participation.completion?.completedAt,
             ACTIVITY_PARTICIPATIONS.COMPLETION_SOURCE to participation.completion?.source?.name,
             ACTIVITY_PARTICIPATIONS.COMPLETED_BY to participation.completion?.completedBy,
+            ACTIVITY_PARTICIPATIONS.TEAM_ID to participation.teamId?.takeIf { this != null },
         )
     }
 

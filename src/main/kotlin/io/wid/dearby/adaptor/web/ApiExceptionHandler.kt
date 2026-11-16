@@ -65,7 +65,9 @@ class ApiExceptionHandler {
     fun notFound(e: NotFoundException) = problem(HttpStatus.NOT_FOUND, e.detail, e, e.code)
 
     @ExceptionHandler(ConflictException::class)
-    fun conflict(e: ConflictException) = problem(HttpStatus.CONFLICT, e.detail, e, e.code)
+    fun conflict(e: ConflictException) = problem(HttpStatus.CONFLICT, e.detail, e, e.code).apply {
+        e.properties.forEach { (name, value) -> setProperty(name, value) }
+    }
 
     @ExceptionHandler(UnprocessableException::class)
     fun unprocessable(e: UnprocessableException) = problem(HttpStatus.UNPROCESSABLE_CONTENT, e.detail, e, e.code)

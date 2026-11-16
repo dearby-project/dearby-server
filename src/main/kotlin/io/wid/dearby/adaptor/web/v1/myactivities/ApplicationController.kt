@@ -5,6 +5,8 @@ import io.wid.dearby.application.participation.ApplicantView
 import io.wid.dearby.application.participation.ApplicationDetail
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.SelectionService
+import io.wid.dearby.application.participation.TrackCount
+import io.wid.dearby.application.team.TeamService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.applicationform.AnswerDraft
 import io.wid.dearby.domain.applicationform.ApplicationForm
@@ -37,6 +39,7 @@ import java.util.UUID
 class ApplicationController(
     private val participationService: ParticipationService,
     private val selectionService: SelectionService,
+    private val teamService: TeamService,
 ) {
 
     // 200과 내 활동. 이미 대기 · 승인이면 고른 구분만 바꾼다
@@ -45,20 +48,24 @@ class ApplicationController(
         @PathVariable activityId: UUID,
         @Valid @RequestBody(required = false) request: ApplicationRequest?,
         user: User,
-    ) = MyActivityResponse.from(
-        participationService.apply(
-            user,
-            activityId,
-            request?.trackIds.orEmpty(),
-            request?.answers?.map { it.toDraft() },
-        ),
-    )
+    ): MyActivityResponse {
+        // 개인 지원은 팀을 받지 않는 활동이거나 팀에 들지 않은 사람만(docs/api/team.md "팀으로 지원하기")
+        teamService.requireIndividualApplication(user, activityId)
+        return MyActivityResponse.from(
+            participationService.apply(
+                user,
+                activityId,
+                request?.trackIds.orEmpty(),
+                request?.answers?.map { it.toDraft() },
+            ),
+        )
+    }
 
     // 신청자 전부(신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다)
     @GetMapping("/participants")
     fun participants(@PathVariable activityId: UUID, user: User): ApplicantListResponse {
         val items = participationService.applicants(user, activityId).map(ApplicantResponse::from)
-        return ApplicantListResponse(items, items.size)
+        return ApplicantListResponse(items, items.size, participationService.trackCounts(activityId))
     }
 
     // 신청자 한 사람과 고른 구분 · 지원서 답(docs/api/participation.md "지원서 질문과 답변"). 운영자나 participant.view · participant.decide
@@ -148,6 +155,7 @@ data class ApplicantResponse(
     val trackIds: List<UUID>,
     val selection: ApplicantSelectionResponse?,
     val completedAt: OffsetDateTime?, // 호스트가 수료로 표시한 시각(docs/api/participation.md "수료"). 없으면 null
+    val teamId: UUID?, // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 지원자 목록은 이것으로 팀을 한 줄로 묶는다
 ) {
     companion object {
         fun from(view: ApplicantView) = with(view.applicant) {
@@ -162,6 +170,7 @@ data class ApplicantResponse(
                 view.trackIds,
                 view.position?.let(ApplicantSelectionResponse::from),
                 view.completion?.completedAt,
+                view.teamId,
             )
         }
     }
@@ -189,7 +198,12 @@ data class ApplicantSelectionResponse(
     }
 }
 
-data class ApplicantListResponse(val items: List<ApplicantResponse>, val totalCount: Int)
+// trackCounts는 골라 담기가 아닌 구분의 항목마다 지금 확정된 수 · 정원(신청자 목록에만, 다른 응답은 빈 목록)
+data class ApplicantListResponse(
+    val items: List<ApplicantResponse>,
+    val totalCount: Int,
+    val trackCounts: List<TrackCount> = emptyList(),
+)
 
 // 신청자 한 사람: 목록의 칸에 고른 구분과 지원서 답을 더한 것
 data class ApplicantDetailResponse(
