@@ -2,6 +2,8 @@ package io.wid.dearby.application.activity.required
 
 import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivitySummary
+import io.wid.dearby.application.activity.DiscoverPosition
+import io.wid.dearby.application.activity.DiscoverRow
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
@@ -11,6 +13,7 @@ import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.program.ProgramId
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.util.UUID
 
 // 활동 저장소(활동과 그 일정·상태 선택지, 구분 묶음·항목·항목 일정). 구현은 adaptor/persistence
 @Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
@@ -55,6 +58,19 @@ interface ActivityRepository {
         now: LocalDateTime,
         filter: ActivityBrowseFilter = ActivityBrowseFilter.PUBLIC,
     ): Int
+
+    // 발견 목록(docs/api/discover.md): 공개 프로그램마다 대표 회차 하나(모집 중인 회차 가운데 마감이 가장 가까운 것, 없으면 모집 예정인
+    // 회차 가운데 시작이 가장 가까운 것). 모집 중인 줄을 마감이 가까운 순으로, 이어서 모집 예정인 줄을 시작이 가까운 순으로 낸다.
+    // status는 OPEN이나 UPCOMING(null이면 둘 다), tagId가 있으면 그 태그를 붙인 프로그램만, after가 있으면 그 자리 뒤부터 limit개
+    fun findDiscoverRows(
+        status: RecruitmentStatus?,
+        tagId: UUID?,
+        now: LocalDateTime,
+        after: DiscoverPosition?,
+        limit: Int,
+    ): List<DiscoverRow>
+
+    fun countDiscoverRows(status: RecruitmentStatus?, tagId: UUID?, now: LocalDateTime): Int
 
     /**
      * 활동과 일정·상태 선택지를 저장한다. 시각은 application이 정해 넘긴다.

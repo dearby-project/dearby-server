@@ -14,6 +14,8 @@ import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.program.ProgramId
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.util.Base64
+import java.util.UUID
 
 // 응답에 보여 줄 활동: 활동과 그 프로그램(조직 사슬·개수가 붙은 요약), 지금 시각의 모집 상태(#97)
 data class ActivityView(val activity: Activity, val program: ProgramView, val recruitmentStatus: RecruitmentStatus)
@@ -59,3 +61,36 @@ data class ActivitySummaryView(
 
 // 공개 목록의 한 쪽과 조건에 맞는 전체 수
 data class ActivitySummaryPage(val activities: List<ActivitySummaryView>, val totalCount: Int)
+
+// 발견 목록(docs/api/discover.md "발견 목록")의 한 줄이 놓이는 자리: 묶음(0 모집 중, 1 모집 예정), 그 묶음의 순서를 정하는 순간
+// (모집 중은 마감, 모집 예정은 시작), 대표 회차의 id. 다음 쪽은 이 자리 뒤부터 읽는다(커서)
+data class DiscoverPosition(val bucket: Int, val sortAt: LocalDateTime, val activityId: ActivityId) {
+
+    // 주소에 넣는 글(base64url). 클라이언트는 뜻을 읽지 않고 그대로 돌려보낸다
+    fun encode(): String = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString("$bucket|$sortAt|$activityId".toByteArray())
+
+    companion object {
+        private const val PARTS = 3
+        private const val MAX_LENGTH = 200
+
+        // 읽을 수 없는 글이면 null
+        @Suppress("TooGenericExceptionCaught", "SwallowedException") // 모양이 틀린 커서는 모두 같은 400이다
+        fun decode(cursor: String): DiscoverPosition? = try {
+            val parts = String(Base64.getUrlDecoder().decode(cursor.takeIf { it.length <= MAX_LENGTH })).split("|")
+            DiscoverPosition(
+                parts[0].toInt().also { require(it in 0..1 && parts.size == PARTS) },
+                LocalDateTime.parse(parts[1]),
+                UUID.fromString(parts[2]),
+            )
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
+}
+
+// 발견 목록의 한 줄: 프로그램 하나의 대표 회차와 그 자리
+data class DiscoverRow(val activity: ActivitySummary, val position: DiscoverPosition)
+
+// 발견 목록의 한 쪽: 줄마다 대표 회차, 다음 쪽의 커서(더 없으면 null), 조건에 맞는 줄(프로그램)의 전체 수
+data class DiscoverPage(val activities: List<ActivitySummaryView>, val nextCursor: String?, val totalCount: Int)

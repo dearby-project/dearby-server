@@ -1,7 +1,7 @@
 package io.wid.dearby.domain.notification
 
 // 알림 종류(docs/api/notification.md "종류"). DB(notifications.type)·JSON·푸시 data의 type에 이름 그대로 쓴다.
-// 배지와 행 안 버튼은 화면이 이 이름으로 고른다. 종류를 더하면 check 제약(V47, V53이 다시 만든 notifications_type_check)도 함께 바꾼다
+// 배지와 행 안 버튼은 화면이 이 이름으로 고른다. 종류를 더하면 check 제약(V47, V53 · V55가 다시 만든 notifications_type_check)도 함께 바꾼다
 enum class NotificationType(
     // 시스템 알림에 행동 버튼이 있다(iOS는 길게 눌러 보이는 카테고리 액션, Android는 앱이 그리는 버튼).
     // iOS는 버튼이 숨어 있어 본문 앞에 "꾹 눌러 "를 붙인다(시안 ㉖-a · ㉖-e)
@@ -12,6 +12,7 @@ enum class NotificationType(
     RECRUITMENT_DEADLINE, // 모집 마감 임박(#111)
     EVENT_REMINDER, // 행사 D-n(#111)
     CARD_EXCHANGE_REQUEST, // 받은 명함 교환 요청(㉘-f)
+    RECRUITMENT_OPENED, // "열리면 알림"을 건 활동의 모집이 시작됨(docs/api/discover.md "열리면 알림")
     CARD_EXCHANGED, // 내 QR을 찍어 명함 교환이 이뤄짐, 코드를 만든 사람에게(docs/api/card-exchange.md "알림")
     REVIEW_REQUEST, // 후기 요청(#143)
     NOTICE, // 개설자의 공지(#146)

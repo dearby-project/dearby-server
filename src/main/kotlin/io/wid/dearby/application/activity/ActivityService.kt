@@ -167,6 +167,51 @@ class ActivityService(
     }
 
     /**
+     * 발견 목록(docs/api/discover.md "발견 목록")의 한 쪽: 공개 프로그램마다 대표 회차 한 줄. 모집 중인 줄(마감이 가까운 순)에 이어
+     * 모집 예정인 줄(시작이 가까운 순)이다. status는 OPEN이나 UPCOMING으로 한 묶음만 고른다. tagId는 분야(태그)다.
+     * cursor는 앞 쪽이 준 nextCursor이고 없으면 처음부터다.
+     * @throws InvalidInputException size가 1~100 밖일 때, status가 CLOSED일 때, 읽을 수 없는 cursor
+     */
+    @Throws(InvalidInputException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun discover(status: RecruitmentStatus?, tagId: UUID?, size: Int, cursor: String?): DiscoverPage {
+        if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
+        if (status == RecruitmentStatus.CLOSED) throw InvalidInputException("요청 값이 올바르지 않습니다: recruitmentStatus")
+        val after = cursor?.let {
+            DiscoverPosition.decode(it) ?: throw InvalidInputException("요청 값이 올바르지 않습니다: cursor")
+        }
+        val now = seoulNow()
+        // 하나 더 읽어 다음 쪽이 있는지 안다
+        val rows = activityRepository.findDiscoverRows(status, tagId, now, after, size + 1)
+        val shown = rows.take(size)
+        val programs = programService.find(shown.map { it.activity.programId }, now)
+        return DiscoverPage(
+            shown.map {
+                ActivitySummaryView(
+                    it.activity,
+                    programs.getValue(it.activity.programId),
+                    it.activity.recruitmentStatus(now),
+                )
+            },
+            shown.lastOrNull()?.position?.encode()?.takeIf { rows.size > size },
+            activityRepository.countDiscoverRows(status, tagId, now),
+        )
+    }
+
+    /**
+     * 공개 이름 검색(docs/api/discover.md "검색")의 조건: 공개 목록에 활동 이름만 더한다. q는 운영자용 조건과 같게 정리한다.
+     * @throws InvalidInputException q가 100자를 넘을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun searchFilter(query: String): ActivityBrowseFilter = adminFilter(
+        includeHiddenPrograms = false,
+        includeLinkOnlyPrograms = false,
+        programHost = null,
+        includeClosed = false,
+        query = query,
+    )
+
+    /**
      * 운영자용 활동 목록 조건(#182)을 정리한다. q는 NFC로 맞추고 앞뒤 공백을 지우며 비면 검색하지 않는다. 프로그램 쪽 조건은 프로그램 목록과 같다.
      * @throws InvalidInputException q가 100자를 넘을 때
      */

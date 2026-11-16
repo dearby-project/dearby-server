@@ -186,6 +186,39 @@ class ProgramService(
     }
 
     /**
+     * 발견의 분야 칩(docs/api/discover.md "분야"): 모집 중이거나 모집 예정인 활동이 있는 공개 프로그램이 붙은 태그만, 그런 프로그램이
+     * 많은 순(같으면 이름 순)으로. programCount는 그런 프로그램의 수(그 분야로 거른 발견 목록의 줄 수)다
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun recruitingFields(): List<FieldSummary> {
+        val counts = programRepository.countRecruitingByTag(seoulNow())
+        return tagService.all().mapNotNull { tag -> counts[tag.id]?.let { FieldSummary(tag, it) } }
+            .sortedByDescending { it.programCount }
+    }
+
+    /**
+     * 발견의 조직(docs/api/discover.md "조직"): 공개 프로그램의 모집 중이거나 모집 예정인 활동이 있는 조직을 그 활동이 많은 순으로 한 쪽과
+     * 그런 조직의 전체 수. tagId가 있으면 그 분야의 프로그램만 센다. 프로그램을 바로 여는 조직만이다(상위 조직에 합치지 않는다)
+     * @throws InvalidInputException page가 음수이거나 size가 1~100 밖일 때
+     */
+    @Throws(InvalidInputException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun recruitingOrganizations(tagId: TagId?, page: Int, size: Int): RecruitingOrganizationPage {
+        val offset = offsetOf(page, size)
+        val now = seoulNow()
+        val rows = programRepository.findRecruitingOrganizations(tagId, now, offset, size)
+        val details = organizationService.findDetails(rows.map { it.organizationId })
+        return RecruitingOrganizationPage(
+            rows.mapNotNull { row ->
+                details[row.organizationId]?.let {
+                    RecruitingOrganizationView(it.organization, row.activityCount, row.programCount)
+                }
+            },
+            programRepository.countRecruitingOrganizations(tagId, now),
+        )
+    }
+
+    /**
      * 분야(태그) 하나와 그 태그를 붙인 공개 프로그램 수.
      * @throws NotFoundException 없는 태그일 때
      */
