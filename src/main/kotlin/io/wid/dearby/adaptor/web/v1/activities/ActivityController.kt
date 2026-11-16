@@ -2,11 +2,13 @@ package io.wid.dearby.adaptor.web.v1.activities
 
 import io.wid.dearby.application.activity.ActivityBrowseFilter
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.relatedactivity.RelatedActivityService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.activity.RecruitmentStatus
+import io.wid.dearby.domain.activity.hidingOtherTracks
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
@@ -34,6 +36,7 @@ import java.util.UUID
 class ActivityController(
     private val activityService: ActivityService,
     private val relatedActivityService: RelatedActivityService,
+    private val participationService: ParticipationService,
 ) {
 
     // 운영자용 조건(#182) includeHiddenPrograms · includeLinkOnlyPrograms · programHost · includeClosed는 하나라도 보내면 운영자만 쓴다
@@ -81,7 +84,13 @@ class ActivityController(
     @PermitAll
     @GetMapping("/activities/{id}")
     fun get(@PathVariable("id") id: UUID, user: User?): ActivityResponse {
-        val view = activityService.get(id, user)
+        // 다른 트랙의 일정 가리기(docs/api/activity.md "트랙 설정"): 확정된 참가자에게는 가린 구분에서 내 트랙의 일정만 싣는다
+        val view = activityService.get(id, user).let { view ->
+            participationService.hidingFor(user, view.activity)?.let {
+                view.copy(activity = view.activity.hidingOtherTracks(it))
+            }
+                ?: view
+        }
         val related = relatedActivityService.of(view, user)
         return ActivityResponse.from(view).copy(related = related?.let(RelatedActivityResponse::from))
     }
@@ -121,6 +130,12 @@ class ActivityController(
     @DeleteMapping("/activities/{id}/closed")
     fun reopen(@PathVariable("id") id: UUID, user: User) =
         ActivityResponse.from(activityService.setClosed(user, id, closed = false))
+
+    // 트랙 설정(가리기 · 트랙별 정원, docs/api/activity.md "트랙 설정"). 통째로 바꾸기. 200과 활동. 운영자이거나 activity.edit
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PutMapping("/activities/{id}/track-settings")
+    fun setTrackSettings(@PathVariable("id") id: UUID, @Valid @RequestBody request: TrackSettingsRequest, user: User) =
+        ActivityResponse.from(activityService.setTrackSettings(user, id, request.toSettings()))
 
     // 없는 활동 404. 운영자나 개설자만(#136)
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)

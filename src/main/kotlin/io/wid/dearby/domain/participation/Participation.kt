@@ -84,7 +84,8 @@ data class Participation(
     /**
      * 개설자(participant.decide)의 승인 · 거절(#117). 승인은 정원(approved: 지금 승인된 수, 이 기록 빼고)을 넘을 수 없다.
      * 승인 ↔ 거절은 오갈 수 있고 대기로 되돌리지는 않는다.
-     * @throws ConflictException 정원이 찼을 때(FULL)
+     * approvedByTrack은 트랙마다 지금 확정된 수(이 기록 빼고)다.
+     * @throws ConflictException 정원이 찼을 때(FULL), 그 사람 트랙의 정원이 찼을 때(TRACK_FULL)
      */
     @Throws(ConflictException::class)
     fun decide(
@@ -93,11 +94,15 @@ data class Participation(
         by: UserId,
         at: OffsetDateTime,
         approved: Int,
+        approvedByTrack: Map<TrackId, Int> = emptyMap(),
     ): Participation {
         val current = checkNotNull(application) { "신청이 아닌 기록" }
         require(status != ApprovalStatus.PENDING) { "대기로는 되돌리지 않는다" }
         if (status == current.status) return this
-        if (status == ApprovalStatus.APPROVED) requireSeat(activity, approved)
+        if (status == ApprovalStatus.APPROVED) {
+            requireSeat(activity, approved)
+            requireTrackSeats(activity, trackIds, approvedByTrack)
+        }
         // 거절(내보내기)되면 수료 표시도 지운다(확정된 신청에 붙는 표시다)
         return copy(
             application = current.copy(status = status, decidedBy = by, decidedAt = at),
@@ -108,10 +113,16 @@ data class Participation(
     /**
      * 호스트(participant.decide)가 이 참가자의 구분 항목을 정한다(계약 "호스트가 배정", "그 뒤에는 호스트만 바꿉니다").
      * 골라 담기가 아닌 구분의 항목을 묶음마다 하나까지 넣고, 넣지 않은 구분은 비운다.
+     * 확정된 참가자를 정원이 찬 트랙으로 옮기지 않는다(approvedByTrack: 트랙마다 지금 확정된 수, 이 기록 빼고).
      * @throws InvalidInputException 그 활동의 항목이 아니거나 골라 담기 구분의 항목일 때, 한 묶음에서 둘 이상
+     * @throws ConflictException 확정된 참가자를 정원이 찬 트랙으로 옮길 때(TRACK_FULL)
      */
-    @Throws(InvalidInputException::class)
-    fun assign(activity: Activity, trackIds: Collection<TrackId>): Participation {
+    @Throws(InvalidInputException::class, ConflictException::class)
+    fun assign(
+        activity: Activity,
+        trackIds: Collection<TrackId>,
+        approvedByTrack: Map<TrackId, Int> = emptyMap(),
+    ): Participation {
         val ids = trackIds.toSet()
         val assigned = activity.trackGroups.map { group ->
             group.tracks.filter { it.id in ids && group.mode != TrackMode.PICK }
@@ -119,7 +130,11 @@ data class Participation(
         if (assigned.any { it.size > 1 } || assigned.sumOf { it.size } != ids.size) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
         }
-        return copy(trackIds = assigned.flatten().map { it.id })
+        val after = assigned.flatten().map { it.id }
+        if (application?.status == ApprovalStatus.APPROVED) {
+            requireTrackSeats(activity, after - this.trackIds.toSet(), approvedByTrack)
+        }
+        return copy(trackIds = after)
     }
 
     companion object {
@@ -127,8 +142,10 @@ data class Participation(
          * 앱 참여 신청(#117, POST /v1/activities/{id}/applications). current는 지금 기록(없으면 null), approved는 지금 승인된 수(이 사람 빼고).
          * 바로 참여(INSTANT)는 정원 안이면 바로 승인, 개설자 승인(APPROVAL)은 대기다. 이미 대기 · 승인이면 고른 구분만 바꾼다.
          * 거절된 뒤 다시 신청하면 개설자 승인은 다시 대기가 되고, 바로 참여는 받지 않는다(거절을 우회하지 않게).
-         * 담은 방식은 지원함이 된다(찜이었으면 올린다). 모집 상태는 application이 본다.
-         * @throws ConflictException 앱 참여 활동이 아닐 때(NOT_APP_JOIN), 정원이 찼을 때(FULL), 바로 참여에서 거절된 뒤(APPLICATION_REJECTED)
+         * 담은 방식은 지원함이 된다(찜이었으면 올린다). 모집 상태는 application이 본다. 트랙별 정원(approvedByTrack: 트랙마다 지금 확정된 수,
+         * 이 사람 빼고)은 확정될 때(바로 참여)와 확정된 사람이 트랙을 바꿀 때 본다.
+         * @throws ConflictException 앱 참여 활동이 아닐 때(NOT_APP_JOIN), 정원이 찼을 때(FULL), 고른 트랙의 정원이 찼을 때(TRACK_FULL),
+         *   바로 참여에서 거절된 뒤(APPLICATION_REJECTED)
          * @throws InvalidInputException 그 활동의 항목이 아닌 trackIds
          */
         @Throws(ConflictException::class, InvalidInputException::class)
@@ -139,6 +156,7 @@ data class Participation(
             trackIds: Collection<TrackId>,
             at: OffsetDateTime,
             approved: Int,
+            approvedByTrack: Map<TrackId, Int> = emptyMap(),
         ): Participation {
             val mode = activity.joining.mode
             if (mode == JoinMode.EXTERNAL) {
@@ -151,6 +169,10 @@ data class Participation(
             val base = (current ?: create(userId, activity, SaveType.APPLIED, trackIds, at))
                 .copy(saveType = SaveType.APPLIED, trackIds = chosen(activity, trackIds, current?.trackIds.orEmpty()))
             val previous = current?.application
+            // 확정된 참가자가 트랙을 바꾸면(모집 중) 새 트랙의 정원을 본다
+            if (previous?.status == ApprovalStatus.APPROVED) {
+                requireTrackSeats(activity, base.trackIds - current?.trackIds.orEmpty().toSet(), approvedByTrack)
+            }
             if (previous != null && previous.status != ApprovalStatus.REJECTED) return base
             if (previous != null && mode == JoinMode.INSTANT) {
                 throw ConflictException(
@@ -161,6 +183,7 @@ data class Participation(
             }
             val application = if (mode == JoinMode.INSTANT) {
                 requireSeat(activity, approved)
+                requireTrackSeats(activity, base.trackIds, approvedByTrack)
                 Application(ApprovalStatus.APPROVED, at, null, at)
             } else {
                 Application(ApprovalStatus.PENDING, at, null, null)
@@ -173,6 +196,24 @@ data class Participation(
             if (approved >= capacity) {
                 throw ConflictException("정원이 찼습니다", "Full: ${activity.id} $approved/$capacity", "FULL")
             }
+        }
+
+        /**
+         * 트랙별 정원(계약 "지원할 때 고름인 구분은 트랙마다 정원을 둘 수 있습니다"): 확정되는 그 트랙들(trackIds) 가운데 정원이 있는 트랙에
+         * 이미 정원만큼 확정됐으면(approvedByTrack, 확정되는 사람 빼고) 받지 않는다. 활동 정원과 같은 방식이다(확정된 수로 센다).
+         * @throws ConflictException 정원이 찬 트랙이 있을 때(TRACK_FULL, detail에 그 트랙 id)
+         */
+        @Throws(ConflictException::class)
+        fun requireTrackSeats(activity: Activity, trackIds: Collection<TrackId>, approvedByTrack: Map<TrackId, Int>) {
+            val full = activity.trackGroups.filter { it.mode == TrackMode.APPLY }.flatMap { it.tracks }
+                .firstOrNull { track ->
+                    track.id in trackIds && track.capacity?.let { (approvedByTrack[track.id] ?: 0) >= it } == true
+                } ?: return
+            throw ConflictException(
+                "정원이 찬 트랙입니다: ${full.id}",
+                "Track full: ${activity.id} ${full.id}",
+                "TRACK_FULL",
+            )
         }
 
         // 처음 담는 참가 기록. 시각은 application이 정한다

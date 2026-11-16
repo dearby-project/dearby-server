@@ -174,6 +174,7 @@ class SelectionService(
         }.map { it.participation.userId }
         val capacity = activity.joining.capacity
         val approved = approvedOthers(activity.id, confirming)
+        val tracks = trackSeats(activity, announced)
         return AnnouncementPreview(
             advanced = announced.count { it.outcome == AnnouncementOutcome.ADVANCED },
             confirmed = confirming.size,
@@ -181,7 +182,31 @@ class SelectionService(
             overCapacity = capacity != null && confirming.isNotEmpty() && approved + confirming.size > capacity,
             capacity = capacity,
             approvedAfter = approved + confirming.size,
+            overTrackCapacity = tracks.any { it.over },
+            tracks = tracks,
         )
+    }
+
+    // 정원을 둔 트랙마다(묶음 · 항목 순서) 발표 뒤 확정된 수(docs/api/activity.md "트랙 설정"). over는 이번에 그 트랙으로 확정되는 사람이 있고
+    // 발표 뒤 수가 정원을 넘는 것이다(발표하면 409 TRACK_FULL)
+    private fun trackSeats(activity: Activity, announced: List<Announced>): List<TrackSeats> {
+        val limited = activity.trackGroups.filter { it.mode == TrackMode.APPLY }.flatMap { it.tracks }
+            .filter { it.capacity != null }
+        if (limited.isEmpty()) return emptyList()
+        val confirming = announced.filter { it.outcome == AnnouncementOutcome.CONFIRMED }.map { it.participation }
+        val confirmingIds = confirming.map { it.userId }.toSet()
+        val others = participationRepository.findApplications(activity.id, forUpdate = false)
+            .filter { it.application?.status == ApprovalStatus.APPROVED && it.userId !in confirmingIds }
+        return limited.map { track ->
+            val adding = confirming.count { track.id in it.trackIds }
+            val after = others.count { track.id in it.trackIds } + adding
+            TrackSeats(
+                track.id,
+                checkNotNull(track.capacity),
+                after,
+                adding > 0 && after > checkNotNull(track.capacity),
+            )
+        }
     }
 
     // 발표할 것: 그 단계(stageId)에 표시를 해 둔 대상(trackIds) 지원자마다 발표한 결과. 저장하지 않는다
@@ -227,6 +252,7 @@ class SelectionService(
 
     // 확정되는 수가 정원을 넘지 않는지(계약 "마지막 단계에서 합격으로 표시한 수가 정원을 넘으면 발표할 수 없습니다")
     private fun requireSeats(activity: Activity, announced: List<Announced>) {
+        requireTrackSeats(activity, announced)
         val capacity = activity.joining.capacity ?: return
         val confirming = announced.filter {
             it.outcome == AnnouncementOutcome.CONFIRMED
@@ -240,6 +266,16 @@ class SelectionService(
                 "FULL",
             )
         }
+    }
+
+    // 트랙별 정원(docs/api/activity.md "트랙 설정"): 확정되는 사람의 트랙이 정원을 넘으면 아무것도 발표하지 않는다
+    private fun requireTrackSeats(activity: Activity, announced: List<Announced>) {
+        val over = trackSeats(activity, announced).firstOrNull { it.over } ?: return
+        throw ConflictException(
+            "정원이 찬 트랙입니다: ${over.trackId}",
+            "Track full: ${activity.id} ${over.trackId} ${over.approvedAfter}/${over.capacity}",
+            "TRACK_FULL",
+        )
     }
 
     private fun applicantViews(activity: Activity, participations: List<Participation>): List<ApplicantView> {
@@ -364,4 +400,9 @@ data class AnnouncementPreview(
     val overCapacity: Boolean,
     val capacity: Int?,
     val approvedAfter: Int,
+    val overTrackCapacity: Boolean, // 정원을 둔 트랙 가운데 넘는 것이 있다(발표하면 409 TRACK_FULL)
+    val tracks: List<TrackSeats>, // 정원을 둔 트랙마다
 )
+
+// 발표 미리 보기의 트랙 하나: 트랙, 정원, 발표 뒤 확정된 수, 넘는지
+data class TrackSeats(val trackId: TrackId, val capacity: Int, val approvedAfter: Int, val over: Boolean)

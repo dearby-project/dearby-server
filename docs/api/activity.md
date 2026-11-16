@@ -432,7 +432,7 @@
 * 요청에서 빼면 `APPLY`다. 지금까지의 구분은 모두 지원자가 고르는 것이었고 기존 행도 `APPLY`다(V57). 계약의 기본값은 골라 담기지만 이 칸을 모르는 클라이언트의 본문이 지금과 같은 뜻으로 읽히게 `APPLY`를 기본으로 두었다. 화면은 새 구분을 만들 때 `mode`를 꼭 보낸다.
 * 모르는 값(소문자 포함)은 읽을 수 없는 본문 400이다.
 * 방식을 바꾸는 고치기는 막지 않는다. 이미 고른 사람이 있는 구분을 `PICK`으로 바꾸면 그 선택은 남지만 다음에 담을 때 400이 된다(화면이 빼고 보낸다).
-* 구분마다의 정원, "다른 트랙의 일정 가리기", 모집 마감 뒤 옮기기 막기는 아직 없다.
+* 트랙별 정원과 "다른 트랙의 일정 가리기"는 아래 "트랙 설정"이다(V71). 모집 마감 뒤 옮기기 막기는 아직 없다.
 
 ### 항목 일정
 
@@ -513,6 +513,43 @@
 * 결과를 스스로 남기는 활동(바깥 지원)에서 통과 · 탈락을 남길 수 있는 일정은 지금처럼 상태 선택지가 있는 일정이다. 단계의 발표(`ANNOUNCEMENT`) 일정에 `PASSED` 선택지를 단다.
 * **단계를 적지 않은 활동**(지금까지의 활동)은 선발 일정의 순서와 통과 선택지로 단계를 묶는다([참가 기록 API](participation.md) "선발 단계 묶기"). 응답 모양은 같다.
 * 앱 참여 활동에서 호스트가 결과를 정한 지원자가 있는 단계는 지울 수 없다(409 `STAGE_IN_USE`, [참가 기록 API](participation.md) "선발 결과 발표"). 단계의 안내 글은 아직 없다.
+
+### 트랙 설정
+
+2026-11-17(dearby-contracts 02 "참가자의 트랙을 정하는 방식"의 "트랙마다 정원", "일정과 시간표 항목의 대상"의 "다른 트랙의 일정 가리기", DECISIONS "정원은 트랙마다 둘 수 있고", D-54). 구분마다 가리기, "지원할 때 고름"(`APPLY`) 구분의 항목마다 정원을 둔다.
+
+`PUT /v1/activities/{id}/track-settings` → 200 활동
+
+```json
+{"trackGroups": [
+  {"id": "9290…", "hideOtherTracks": true, "tracks": [{"id": "4076…", "capacity": 30}, {"id": "ba6f…", "capacity": null}]},
+  {"id": "77aa…", "hideOtherTracks": true}
+]}
+```
+
+* **활동 본문(`PUT /v1/activities/{id}`)에 넣지 않았다**: 통째로 바꾸는 본문이라 이 칸을 모르는 관리 화면의 고치기가 지우게 된다(결과를 알리는 방식과 같은 까닭). 활동 고치기는 본문의 이 칸을 읽지 않고 **id가 같은 묶음 · 항목의 설정을 그대로 둔다**(응답을 그대로 되돌려 보내도, 이 칸을 뺀 옛 본문을 보내도 남는다. 확인함). 새로 만든 묶음 · 항목은 설정이 없다. 고치기로 방식을 바꿔 둘 수 없게 되면 뗀다(골라 담기로 바꾸면 가리기, `APPLY`가 아니게 바꾸면 정원).
+* 통째로 바꾸기다: 빠진 묶음은 가리기를 끄고 빠진 항목은 정원을 비운다. 활동 응답의 `trackGroups`를 고쳐 그대로 보내도 된다(`id` · `hideOtherTracks` · `tracks[].id` · `tracks[].capacity` 밖의 칸은 읽지 않는다).
+* 응답(활동 한 건 · 만들기 · 고치기 · 관리 목록)의 묶음에 `hideOtherTracks`(늘 있음, 기본 false), 항목에 `capacity`(없으면 null)를 더했다. 공개 목록의 요약에는 싣지 않는다.
+* 운영자이거나 `activity.edit`(없으면 403, 토큰이 없으면 401). 없는 활동 404.
+* 400: 이 활동에 없는 묶음(`trackGroups.id`), 그 묶음에 없는 항목(`trackGroups.tracks.id`), 같은 묶음을 두 번, 골라 담기(`PICK`) 묶음의 가리기(`trackGroups.hideOtherTracks`), `APPLY`가 아닌 묶음의 정원(`trackGroups.tracks.capacity`), 1~10000 밖의 정원(`trackGroups[0].tracks[0].capacity`).
+
+**트랙별 정원**(`capacity`): 활동 정원(`capacity`)과 같은 방식이다. 확정(`APPROVED`)된 수로 세고 대기는 차지하지 않는다. 탈퇴한 사람은 세지 않는다. 두 정원은 따로 본다(둘 다 맞아야 한다). 그 트랙으로 사람을 확정하는 모든 길에서 막는다: 바로 참여(`INSTANT`) 신청, 확정된 사람이 신청으로 트랙을 바꿈, 승인(`…/approval` `APPROVED`), 호스트가 확정된 사람의 구분을 바꿈(`…/tracks`), 선발 발표(바로 알림의 표시 포함). 정원이 찼으면 409 `TRACK_FULL`(`detail` 끝에 그 트랙 id)이고 아무것도 바뀌지 않는다. 승인 방식(`APPROVAL`)의 신청(대기)은 막지 않는다(활동 정원과 같다). 정원을 확정된 수보다 작게 고치는 것은 막지 않는다. 발표 미리 보기는 트랙마다의 수를 준다([참가 기록 API](participation.md) "선발 결과 발표").
+
+**다른 트랙의 일정 가리기**(`hideOtherTracks`): 켠 구분에서 **확정된 참가자**([참가 기록 API](participation.md) "참가자")에게는 공통과 자기 트랙의 것만 보인다. 대상 트랙이 그 구분의 항목을 붙였으면 그 가운데 내 항목이 있어야 보인다(가리지 않는 구분의 항목은 따지지 않는다). 그 구분에 아직 배정받지 않은 참가자에게는 공통인 것만 보인다.
+
+| 곳 | 가린 뒤 |
+| --- | --- |
+| 활동 한 건(`GET /v1/activities/{id}`) | `schedules` · `trackGroups[].tracks[].overrides.schedules` · `scheduleGroups`에서 가린 일정그룹이 빠진다. 구분과 항목(이름 · 정원)은 그대로다 |
+| 활동의 시간표(`GET …/timetable`, "전체") | 가린 대상의 항목이 빠진다 |
+| 타임라인(`GET …/timeline`) | 가린 구분에서는 `trackIds`로 다른 항목을 골라도 내 항목으로 계산한다 |
+| 챕터(`GET …/chapters`) | 챕터의 `scheduleIds` · `assignmentIds` · 기간에서 가린 일정 · 과제가 빠진다 |
+| 과제 목록, 내 일정 · 내 시간표 · 오늘, 구독 주소 · 파일 ics | 이미 내 구분으로 해석한 것만 준다(가리기와 관계없이 그대로) |
+
+* 가리지 않는 사람: 호스트(운영자, 그 활동의 `activity.edit` · `participant.view`), 방문자와 지원자(D-54 "가리지 않음. 확정된 참가자에게만 가림"). 그래서 관리 화면의 받은 활동을 고쳐 보내는 고치기는 늘 모든 일정을 본다.
+* 관리 목록(`GET /v1/programs/{id}/activities`)은 가리지 않는다(관리 화면용).
+* 골라 담기 구분에는 가리기가 없다(400).
+
+저장(V71): `activity_tracks.capacity`(null 허용, check 1~10000), `activity_track_groups.hide_other_tracks`(not null, 기본 false, check: 골라 담기가 아님). 기존 행은 바꾸지 않는다. "정원은 `APPLY` 묶음의 항목에만"은 도메인이 본다. 이전 서버를 다시 띄워도 뜨고(칸을 모른다) 이전 서버로 활동을 고쳐도 두 칸은 남는다.
 
 ### 구분의 id
 
@@ -673,6 +710,7 @@
 | DELETE /v1/activities/{id} | ADMIN 또는 개설자 | 없음 | 204 |
 | PUT /v1/activities/{id}/closed | ADMIN 또는 `activity.edit`(#117) | 없음 | 200 활동 |
 | DELETE /v1/activities/{id}/closed | ADMIN 또는 `activity.edit` | 없음 | 200 활동 |
+| PUT /v1/activities/{id}/track-settings | ADMIN 또는 `activity.edit` | 트랙 설정 | 200 활동. 위 "트랙 설정" |
 
 ### 활동(조회·만들기·고치기 응답, 목록의 항목)
 
@@ -864,6 +902,7 @@
 | 409 | `STATUS_OPTION_IN_USE` | 고치기에서 고른 사람이 있는 선택지를 빼거나 종류를 바꿈. `detail`에 선택지 id |
 | 409 | `HAS_APPLICATIONS` | 지원함 기록이 있는 활동의 참여 방식 바꾸기(#117) |
 | 409 | `STAGE_IN_USE` | 결과를 정한 지원자가 있는 선발 단계를 지움(V60) |
+| 409 | `TRACK_FULL` | 정원이 찬 트랙으로 확정(위 "트랙 설정", [참가 기록 API](participation.md)) |
 
 ## 저장
 

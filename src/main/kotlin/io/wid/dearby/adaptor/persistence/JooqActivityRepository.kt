@@ -403,6 +403,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 ACTIVITY_TRACK_GROUPS.NAME to group.name,
                 ACTIVITY_TRACK_GROUPS.ICON to group.icon?.name,
                 ACTIVITY_TRACK_GROUPS.MODE to group.mode.name,
+                ACTIVITY_TRACK_GROUPS.HIDE_OTHER_TRACKS to group.hideOtherTracks,
             )
             val savedGroup = dslContext.insertInto(ACTIVITY_TRACK_GROUPS)
                 .set(ACTIVITY_TRACK_GROUPS.ID, group.id)
@@ -486,6 +487,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ACTIVITY_TRACKS.PERIOD_FROM_TIME to period?.from?.time,
             ACTIVITY_TRACKS.PERIOD_TO_DATE to period?.to?.date,
             ACTIVITY_TRACKS.PERIOD_TO_TIME to period?.to?.time,
+            ACTIVITY_TRACKS.CAPACITY to track.capacity,
         )
     }
 
@@ -555,6 +557,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         icon = icon?.let(TrackGroupIcon::valueOf),
         tracks = tracks,
         mode = TrackMode.valueOf(mode!!),
+        hideOtherTracks = hideOtherTracks!!,
     )
 
     private fun ActivitiesRecord.recruitment() = MomentRange(
@@ -589,6 +592,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 periodToDate?.let { Moment(it, periodToTime) },
             ).takeIf { it != MomentRange.UNKNOWN },
         ),
+        capacity = capacity,
     )
 
     private companion object {

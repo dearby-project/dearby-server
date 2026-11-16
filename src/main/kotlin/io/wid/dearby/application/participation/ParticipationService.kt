@@ -19,6 +19,8 @@ import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.hidingGroups
+import io.wid.dearby.domain.activity.hidingOtherTracks
 import io.wid.dearby.domain.activity.stageNames
 import io.wid.dearby.domain.applicationform.AnswerDraft
 import io.wid.dearby.domain.authority.Permission
@@ -115,12 +117,17 @@ class ParticipationService(
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun timeline(activityId: ActivityId, trackIds: Collection<TrackId>?, viewer: User?): ActivityTimeline {
         val view = activityService.get(activityId, viewer)
-        val activity = view.activity
+        // 다른 트랙의 일정 가리기: 확정된 참가자는 가린 구분에서 다른 트랙을 골라 볼 수 없다(내 트랙으로 계산한다)
+        val hiding = hidingFor(viewer, view.activity)
+        val activity = hiding?.let { view.activity.hidingOtherTracks(it) } ?: view.activity
         val state = viewer?.let { participationRepository.find(it.id, activityId) }
             ?.let { it to ParticipationState.of(activity, it, seoulNow()) }
         val mine = state?.second?.resolved?.tracks
         val choiceGroups = activity.choiceGroups()
-        val requested = activity.resolve(trackIds ?: mine.orEmpty().map { it.id })
+        val hidden = activity.hidingGroups().flatMap { group -> group.tracks.map { it.id } }.toSet()
+        val asked = (trackIds ?: mine.orEmpty().map { it.id })
+            .let { ids -> if (hiding == null) ids else ids.filter { it !in hidden } + hiding.filter { it in hidden } }
+        val requested = activity.resolve(asked)
         // 내 구분으로 본 것인지는 일정이 갈리는 구분의 항목만 견준다(화면은 그 구분만 묻는다). 같으면 내 구분 전부로 계산한다
         val deciding = choiceGroups.flatMap { it.tracks }.toSet()
         val isMine = mine != null && mine.filter { it in deciding } == requested.tracks.filter { it in deciding }
@@ -137,6 +144,26 @@ class ParticipationService(
             resolved = resolved,
             progress = state?.takeIf { isMine && it.first.saveType == SaveType.APPLIED }?.second?.selection,
         )
+    }
+
+    /**
+     * 다른 트랙의 일정 가리기(docs/api/activity.md "트랙 설정", 계약 "켜면 확정된 참가자에게는 공통인 것과 자기 트랙의 것만 보입니다"):
+     * viewer가 그 활동의 확정된 참가자(ParticipationState.participant)이고 호스트(운영자, activity.edit · participant.view)가 아니며
+     * 가리기를 켠 구분이 있으면 그 사람이 속한 항목(묶음 순서). 아니면 null(가리지 않는다). 방문자와 지원자에게는 가리지 않는다(D-54)
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun hidingFor(viewer: User?, activity: Activity): List<TrackId>? {
+        if (viewer == null || activity.hidingGroups().isEmpty()) return null
+        val participation = participationRepository.find(viewer.id, activity.id) ?: return null
+        val state = ParticipationState.of(activity, participation, seoulNow()).takeIf { it.participant } ?: return null
+        val scope = Scope.activity(activity.id)
+        if (listOf(Permission.ACTIVITY_EDIT, Permission.PARTICIPANT_VIEW).any {
+                authorityService.allows(viewer, it, scope)
+            }
+        ) {
+            return null
+        }
+        return state.resolved.tracks.map { it.id }
     }
 
     // 그 활동에 대한 그 사용자의 기록과 지금 시각으로 계산한 상태. 담지 않았으면 null(시간표가 내 구분과 확정 여부를 읽는다)
@@ -271,6 +298,7 @@ class ParticipationService(
             trackIds,
             at,
             participationRepository.countApproved(activityId, user.id),
+            approvedByTrack(activity, user.id),
         )
         participationRepository.save(applied, at)
         answers?.let { applicationFormService.saveAnswers(activityId, user.id, it) }
@@ -369,6 +397,7 @@ class ParticipationService(
             user.id,
             at,
             participationRepository.countApproved(activityId, applicantId),
+            approvedByTrack(activity, applicantId),
         )
         if (decided != current) participationRepository.save(decided, at)
         return Decision(
@@ -434,9 +463,20 @@ class ParticipationService(
                     "Application not found: $activityId $participantId",
                     "APPLICATION_NOT_FOUND",
                 )
-        val assigned = current.assign(activity, trackIds)
+        val assigned = current.assign(activity, trackIds, approvedByTrack(activity, participantId))
         participationRepository.save(assigned, now())
         return assigned.trackIds
+    }
+
+    // 트랙마다 지금 확정된 수(except와 탈퇴한 사람은 빼고, docs/api/activity.md "트랙 설정"의 정원). 정원을 둔 트랙이 없으면 읽지 않는다.
+    // 부르는 쪽이 활동 행을 신청 · 결정의 잠금으로 잡은 뒤라 그 사이 확정이 끼지 않는다
+    internal fun approvedByTrack(activity: Activity, except: UserId?): Map<TrackId, Int> {
+        if (activity.trackGroups.none { group -> group.tracks.any { it.capacity != null } }) return emptyMap()
+        return participationRepository.findApplications(activity.id, forUpdate = false)
+            .filter { it.application?.status == ApprovalStatus.APPROVED && it.userId != except }
+            .flatMap { it.trackIds }
+            .groupingBy { it }
+            .eachCount()
     }
 
     // 앱 참여 활동(#117)에서 담기(PUT)는 신청을 대신하지 않는다: 신청 없이 지원함으로 담기는 409(신청 경로를 쓴다), 신청한 기록의 담은 방식

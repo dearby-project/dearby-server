@@ -362,6 +362,8 @@ data class TrackGroupResponse(
     val icon: TrackGroupIcon?,
     val mode: TrackMode,
     val tracks: List<TrackResponse>,
+    // 다른 트랙의 일정 가리기(트랙 설정, docs/api/activity.md "트랙 설정"). 활동 본문(PUT)은 이 칸을 읽지 않는다
+    val hideOtherTracks: Boolean,
 ) {
     companion object {
         fun from(group: TrackGroup, activity: Activity, stageIndexes: Map<UUID, Int>) = TrackGroupResponse(
@@ -371,12 +373,13 @@ data class TrackGroupResponse(
             icon = group.icon,
             mode = group.mode,
             tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes) },
+            hideOtherTracks = group.hideOtherTracks,
         )
     }
 }
 
-// 구분 항목 하나와 그 덮어쓰기
-data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOverridesResponse) {
+// 구분 항목 하나와 그 덮어쓰기. capacity는 트랙별 정원(트랙 설정, 없으면 null). 활동 본문(PUT)은 이 칸을 읽지 않는다
+data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOverridesResponse, val capacity: Int?) {
     companion object {
         // overrides.schedules는 이 항목 하나만 붙인 일정그룹의 일정이다(replaces는 늘 null)
         fun from(track: Track, activity: Activity, stageIndexes: Map<UUID, Int>) = with(track.overrides) {
@@ -394,6 +397,7 @@ data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOve
                         TrackScheduleResponse(ScheduleResponse.from(it, stageIndexes), null, null)
                     },
                 ),
+                capacity = track.capacity,
             )
         }
     }
