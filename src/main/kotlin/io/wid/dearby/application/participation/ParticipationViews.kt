@@ -1,8 +1,13 @@
 package io.wid.dearby.application.participation
 
 import io.wid.dearby.application.activity.ActivityView
+import io.wid.dearby.domain.activity.ResolvedActivity
+import io.wid.dearby.domain.activity.SelectionStage
+import io.wid.dearby.domain.activity.Track
+import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
+import io.wid.dearby.domain.participation.SelectionProgress
 
 // 응답에 보여 줄 내 활동: 참가 기록, 지금 시각으로 계산한 상태(고른 구분으로 해석한 값 포함), 그 활동(프로그램·모집 상태)
 data class ParticipationView(
@@ -25,3 +30,19 @@ enum class ParticipationSort {
 
 // 신청자 한 사람과 프로필 사진의 공개 주소(#117 참가자 목록)
 data class ApplicantView(val applicant: Applicant, val imageUrl: String?)
+
+// 활동의 타임라인(docs/api/participation.md "활동의 타임라인"): 고른 구분 조합으로 해석한 선발 단계와 활동 일정.
+// scheduleGroups는 일정이 갈리는 구분(골라야 하는 구분), chosen은 이번 계산에 쓴 항목(묶음 순서), mine은 내 참가 기록이 고른 항목
+// (기록이 없으면 null), isMine은 이번 계산이 내 구분으로 한 것인지(일정이 갈리는 구분의 항목이 같다)다. datesHidden이면 골라야 하는 구분을 다 고르지 않아 날짜를 주지 않는다(단계 이름만).
+// progress는 내 진행 상태이고 지원함으로 담았고 chosen이 내 구분과 같을 때만 있다(다른 구분을 둘러볼 때는 null)
+data class ActivityTimeline(
+    val activity: ActivityView,
+    val scheduleGroups: List<TrackGroup>,
+    val chosen: List<Track>,
+    val mine: List<Track>?,
+    val isMine: Boolean,
+    val datesHidden: Boolean,
+    val stages: List<SelectionStage>,
+    val resolved: ResolvedActivity,
+    val progress: SelectionProgress?,
+)

@@ -5,6 +5,7 @@ import io.wid.dearby.adaptor.web.v1.activities.ActivitySummaryResponse
 import io.wid.dearby.adaptor.web.v1.activities.MomentRangeResponse
 import io.wid.dearby.adaptor.web.v1.activities.MomentResponse
 import io.wid.dearby.adaptor.web.v1.activities.ScheduleResponse
+import io.wid.dearby.adaptor.web.v1.activities.SelectionStageResponse
 import io.wid.dearby.application.participation.ParticipationPage
 import io.wid.dearby.application.participation.ParticipationView
 import io.wid.dearby.application.participation.ProfileActivities
@@ -19,7 +20,11 @@ import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.RecordedStatus
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.SelectionProgress
 import io.wid.dearby.domain.participation.SelectionStatus
+import io.wid.dearby.domain.participation.StageDate
+import io.wid.dearby.domain.participation.StageDateKind
+import io.wid.dearby.domain.participation.StageStatus
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -41,6 +46,7 @@ data class MyActivityResponse(
     val resolved: ResolvedResponse,
     val activity: ActivitySummaryResponse,
     val approvalStatus: ApprovalStatus?, // 앱 참여 신청의 상태(#117). 신청이 아닌 본인 기록이면 null
+    val selection: SelectionProgressResponse, // 선발 단계와 단계마다 내 상태(진행 막대 · 날짜 목록)
 ) {
     companion object {
         fun from(view: ParticipationView) = with(view.state) {
@@ -58,6 +64,7 @@ data class MyActivityResponse(
                 resolved = ResolvedResponse.from(this),
                 activity = ActivitySummaryResponse.from(view.activity),
                 approvalStatus = view.participation.application?.status,
+                selection = SelectionProgressResponse.from(selection),
             )
         }
     }
@@ -134,5 +141,34 @@ data class ProfileActivitiesResponse(val participating: List<MyActivityResponse>
             activities.participating.map(MyActivityResponse::from),
             activities.past.map(MyActivityResponse::from),
         )
+    }
+}
+
+// 선발 과정에서 내 자리(docs/api/participation.md "선발 과정 selection"). stages는 고른 구분으로 해석한 선발 일정을 단계로 묶은 것이고
+// 단계마다 status가 붙는다(지원함이 아니면 null). currentStageId는 지금 단계의 id, awaitingResult는 지금 단계가 발표만 남았는지,
+// next는 지금 단계에서 다음에 올 날짜(진행 일정이나 발표)다. 선발 일정이 없는 활동은 stages가 빈 목록이다
+data class SelectionProgressResponse(
+    val stages: List<StageProgressResponse>,
+    val currentStageId: UUID?,
+    val awaitingResult: Boolean,
+    val next: StageDateResponse?,
+) {
+    companion object {
+        fun from(selection: SelectionProgress) = SelectionProgressResponse(
+            selection.stages.map { StageProgressResponse(SelectionStageResponse.from(it.stage), it.status) },
+            selection.currentStageId,
+            selection.awaitingResult,
+            selection.next?.let(StageDateResponse::from),
+        )
+    }
+}
+
+// 단계 하나(활동 응답의 selectionStages 항목과 같은 칸)에 내 상태를 더한다
+data class StageProgressResponse(@get:JsonUnwrapped val stage: SelectionStageResponse, val status: StageStatus?)
+
+// kind: STEP(진행 일정) · ANNOUNCEMENT(발표). scheduleId는 그 일정, at은 그 일정의 시작이다
+data class StageDateResponse(val kind: StageDateKind, val scheduleId: UUID, val at: MomentResponse) {
+    companion object {
+        fun from(date: StageDate) = StageDateResponse(date.kind, date.scheduleId, MomentResponse.from(date.at))
     }
 }

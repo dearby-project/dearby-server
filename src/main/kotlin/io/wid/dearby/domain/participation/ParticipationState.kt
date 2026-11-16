@@ -28,6 +28,7 @@ data class ParticipationState(
     val currentStageId: ScheduleId?, // 남은 선발 단계 가운데 첫 단계(status가 SELECTING일 때만, 남은 단계가 없으면 null)
     val next: NextEvent?, // 지나지 않은 것 가운데 가장 이른 일정. ENDED면 null
     val date: LocalDate, // 참여 이력에서 이 활동이 놓이는 날짜
+    val selection: SelectionProgress, // 선발 단계로 묶은 선발 일정과 단계마다 내 상태(진행 막대 · 날짜 목록)
 ) {
     // 참가자인지: 지원함으로 담았고 선발 단계가 없거나 모두 통과로 남겼다(화면 상태로는 대기 중·참여 중·기간이 끝난 끝남).
     // 앱 참여 활동(#117)은 개설자가 승인한 사람이다(승인은 주최 측 확인이다).
@@ -48,15 +49,16 @@ data class ParticipationState(
             }
             val (upcoming, past) = events(activity, resolved, now.toLocalDate()).partition { now <= it.end }
             val next = upcoming.takeIf { status != ParticipationStatus.ENDED }?.minByOrNull { it.start }
+            val currentStageId = selection.remaining.firstOrNull()?.id?.takeIf {
+                status == ParticipationStatus.SELECTING
+            }
             return ParticipationState(
                 resolved = resolved,
                 records = selection.records,
                 status = status,
                 selectionStatus = selection.status,
                 endReason = endReason,
-                currentStageId = selection.remaining.firstOrNull()?.id?.takeIf {
-                    status == ParticipationStatus.SELECTING
-                },
+                currentStageId = currentStageId,
                 next = next?.let { NextEvent(it.type, it.scheduleId, it.at) },
                 date = selection.failedDate.takeIf { endReason == EndReason.FAILED }
                     ?: periodDate(status, endReason, resolved.period)
@@ -64,6 +66,15 @@ data class ParticipationState(
                     // 다음 일정이 없으면 가장 최근에 지난 일정의 날짜, 날짜가 하나도 없는 활동은 담은 날
                     ?: past.maxByOrNull { it.end }?.at?.date
                     ?: participation.savedAt.seoulDate(),
+                // 끝난 활동(탈락 · 기간이 끝남)에는 지금 단계가 없다(currentStageId가 null이다)
+                selection = SelectionProgress.of(
+                    resolved,
+                    participation,
+                    selection.status,
+                    selection.records,
+                    currentStageId,
+                    now,
+                ),
             )
         }
 

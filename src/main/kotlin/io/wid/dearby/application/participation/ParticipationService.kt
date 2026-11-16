@@ -16,6 +16,7 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.authority.Permission
@@ -95,6 +96,40 @@ class ParticipationService(
     @Throws(NotFoundException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun get(userId: UserId, activityId: ActivityId): ParticipationView = view(userId, activityId)
+
+    /**
+     * 활동의 타임라인(docs/api/participation.md "활동의 타임라인"): 선발 과정 카드와 일정 카드의 재료를 고른 구분 조합으로 계산한다.
+     * trackIds가 null이면 내 참가 기록이 고른 구분을 쓴다(기록이 없으면 아무것도 고르지 않은 것). 이 활동에 없는 id는 고르지 않은 것으로 본다.
+     * 일정이 갈리는 구분(Activity.scheduleGroups)을 다 고르지 않았으면 날짜를 주지 않는다. 내 진행 상태는 지원함으로 담았고 고른 조합이
+     * (일정이 갈리는 구분에서) 내 구분과 같을 때만 붙는다.
+     * @throws NotFoundException 없는 활동이거나 그 프로그램이 viewer에게 열리지 않을 때
+     */
+    @Throws(NotFoundException::class)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun timeline(activityId: ActivityId, trackIds: Collection<TrackId>?, viewer: User?): ActivityTimeline {
+        val view = activityService.get(activityId, viewer)
+        val activity = view.activity
+        val state = viewer?.let { participationRepository.find(it.id, activityId) }
+            ?.let { it to ParticipationState.of(activity, it, seoulNow()) }
+        val mine = state?.second?.resolved?.tracks
+        val scheduleGroups = activity.scheduleGroups()
+        val requested = activity.resolve(trackIds ?: mine.orEmpty().map { it.id })
+        // 내 구분으로 본 것인지는 일정이 갈리는 구분의 항목만 견준다(화면은 그 구분만 묻는다). 같으면 내 구분 전부로 계산한다
+        val deciding = scheduleGroups.flatMap { it.tracks }.toSet()
+        val isMine = mine != null && mine.filter { it in deciding } == requested.tracks.filter { it in deciding }
+        val resolved = state?.second?.resolved?.takeIf { isMine } ?: requested
+        return ActivityTimeline(
+            activity = view,
+            scheduleGroups = scheduleGroups,
+            chosen = resolved.tracks,
+            mine = mine,
+            isMine = isMine,
+            datesHidden = scheduleGroups.any { group -> group.tracks.none { it in resolved.tracks } },
+            stages = SelectionStage.of(resolved.schedules),
+            resolved = resolved,
+            progress = state?.takeIf { isMine && it.first.saveType == SaveType.APPLIED }?.second?.selection,
+        )
+    }
 
     // 그 사용자의 참가 기록 전부(지원함 · 찜 · 캘린더에만)와 지금 시각으로 계산한 상태. 캘린더 구독 주소(docs/api/calendar-feed.md)가 쓴다.
     // 순서는 정하지 않는다

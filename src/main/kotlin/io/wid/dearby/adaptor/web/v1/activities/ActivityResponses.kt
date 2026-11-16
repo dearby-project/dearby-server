@@ -17,6 +17,7 @@ import io.wid.dearby.domain.activity.Repeat
 import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackConflict
@@ -365,5 +366,50 @@ data class ActivityListResponse(val items: List<ActivityResponse>, val totalCoun
     companion object {
         fun from(activityPage: ActivityPage) =
             ActivityListResponse(activityPage.activities.map(ActivityResponse::from), activityPage.totalCount)
+    }
+}
+
+// 선발 단계 하나(docs/api/participation.md "선발 단계 묶기"): 진행 막대의 한 칸이고 날짜 목록의 한 줄이다.
+// id는 그 단계의 마지막 일정의 id, name은 첫 진행 일정의 제목(진행이 없으면 발표의 제목)이다.
+// steps는 진행 일정들(시험 날 · 면접 기간, 없으면 빈 목록), announcement는 발표(없으면 null)다
+data class SelectionStageResponse(
+    val id: UUID,
+    val name: String,
+    val steps: List<StageScheduleResponse>,
+    val announcement: StageScheduleResponse?,
+) {
+    companion object {
+        fun from(stage: SelectionStage, datesHidden: Boolean = false) = SelectionStageResponse(
+            stage.id,
+            stage.name,
+            stage.steps.map { StageScheduleResponse.from(it, datesHidden) },
+            stage.announcement?.let { StageScheduleResponse.from(it, datesHidden) },
+        )
+    }
+}
+
+// 단계에 든 일정의 날짜 줄: 일정 id(schedules에서 같은 id로 장소 · 링크 · 선택지를 찾는다)와 제목, 날짜(없으면 글자 날짜)
+data class StageScheduleResponse(
+    val scheduleId: UUID,
+    val title: String,
+    val from: MomentResponse?,
+    val to: MomentResponse?,
+    val dateLabel: String?,
+) {
+    companion object {
+        // datesHidden이면 날짜를 싣지 않는다(구분을 골라야 일정이 보이는 활동에서 고르기 전)
+        fun from(schedule: Schedule, datesHidden: Boolean = false) = with(schedule) {
+            if (datesHidden) {
+                StageScheduleResponse(id, title, null, null, null)
+            } else {
+                StageScheduleResponse(
+                    id,
+                    title,
+                    from?.let(MomentResponse::from),
+                    to?.let(MomentResponse::from),
+                    dateLabel,
+                )
+            }
+        }
     }
 }
