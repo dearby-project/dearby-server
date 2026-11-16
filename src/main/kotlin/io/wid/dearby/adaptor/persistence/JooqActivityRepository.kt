@@ -41,6 +41,7 @@ import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupId
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackSchedule
 import io.wid.dearby.domain.program.ProgramId
@@ -314,6 +315,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 .execute()
             saveSchedules(activity)
             saveTrackGroups(activity)
+            TrackTargets.save(dslContext, activity)
         }
     }
 
@@ -344,6 +346,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 .execute()
             saveSchedules(activity)
             saveTrackGroups(activity)
+            TrackTargets.save(dslContext, activity)
             dslContext.deleteFrom(ACTIVITY_SCHEDULES)
                 .where(
                     ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(listOf(activity.id))),
@@ -411,11 +414,25 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             .fetchGroups({ it.scheduleId!! }, { StatusOption(it.id!!, StatusKind.valueOf(it.kind!!), it.label!!) })
         val (baseRecords, trackScheduleRecords) = scheduleRecords.partition { it.activityId != null }
         val schedules = baseRecords.groupBy({ it.activityId!! }, { it.toSchedule(options[it.id].orEmpty()) })
+        val alsoTracks = TrackTargets.alsoTracks(dslContext, trackRecords.map { it.id!! })
+        val skips = TrackTargets.skips(dslContext, trackRecords.map { it.id!! })
+        // 짝지은 항목과 건너뛰는 일정은 묶음 · 일정의 순서로 맞춘다(저장한 순서가 없다)
+        val trackOrder = trackRecords.mapIndexed { index, record -> record.id!! to index }.toMap()
+        val scheduleOrder = scheduleRecords.mapIndexed { index, record -> record.id!! to index }.toMap()
         val trackSchedules: Map<TrackId, List<TrackSchedule>> = trackScheduleRecords.groupBy(
             { it.trackId!! },
-            { TrackSchedule(it.toSchedule(options[it.id].orEmpty()), it.replacesScheduleId) },
+            {
+                TrackSchedule(
+                    it.toSchedule(options[it.id].orEmpty()),
+                    it.replacesScheduleId,
+                    alsoTracks[it.id].orEmpty().sortedBy(trackOrder::get),
+                )
+            },
         )
-        val tracks = trackRecords.groupBy({ it.groupId!! }, { it.toTrack(trackSchedules[it.id].orEmpty()) })
+        val tracks = trackRecords.groupBy(
+            { it.groupId!! },
+            { it.toTrack(trackSchedules[it.id].orEmpty(), skips[it.id].orEmpty().sortedBy(scheduleOrder::get)) },
+        )
         val groups = groupRecords.groupBy({ it.activityId!! }, { it.toTrackGroup(tracks[it.id].orEmpty()) })
         return records.map { it.toActivity(schedules[it.id].orEmpty(), groups[it.id].orEmpty()) }
     }
@@ -438,6 +455,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 ACTIVITY_TRACK_GROUPS.LABEL to group.label.name,
                 ACTIVITY_TRACK_GROUPS.NAME to group.name,
                 ACTIVITY_TRACK_GROUPS.ICON to group.icon?.name,
+                ACTIVITY_TRACK_GROUPS.MODE to group.mode.name,
             )
             val savedGroup = dslContext.insertInto(ACTIVITY_TRACK_GROUPS)
                 .set(ACTIVITY_TRACK_GROUPS.ID, group.id)
@@ -690,6 +708,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         name = name!!,
         icon = icon?.let(TrackGroupIcon::valueOf),
         tracks = tracks,
+        mode = TrackMode.valueOf(mode!!),
     )
 
     private fun ActivitiesRecord.recruitment() = MomentRange(
@@ -710,7 +729,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun ActivityTracksRecord.place() =
         Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
 
-    private fun ActivityTracksRecord.toTrack(schedules: List<TrackSchedule>) = Track(
+    private fun ActivityTracksRecord.toTrack(schedules: List<TrackSchedule>, skips: List<ScheduleId>) = Track(
         id = id!!,
         name = name!!,
         overrides = TrackOverrides(
@@ -724,6 +743,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 periodToDate?.let { Moment(it, periodToTime) },
             ).takeIf { it != MomentRange.UNKNOWN },
             schedules = schedules,
+            skips = skips,
         ),
     )
 

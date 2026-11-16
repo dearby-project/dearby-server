@@ -11,6 +11,7 @@ import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.participation.StageStatus
 import io.wid.dearby.domain.user.User
 import jakarta.annotation.security.PermitAll
@@ -92,11 +93,18 @@ data class TrackChoiceGroupResponse(
     val label: TrackGroupLabel,
     val name: String,
     val icon: TrackGroupIcon?,
+    val mode: TrackMode, // APPLY(지원할 때 고름) · ASSIGN(호스트가 배정)
     val tracks: List<TrackChoiceTrackResponse>,
 ) {
     companion object {
-        fun from(group: TrackGroup) =
-            TrackChoiceGroupResponse(group.id, group.label, group.name, group.icon, group.tracks.map(::track))
+        fun from(group: TrackGroup) = TrackChoiceGroupResponse(
+            group.id,
+            group.label,
+            group.name,
+            group.icon,
+            group.mode,
+            group.tracks.map(::track),
+        )
 
         private fun track(track: Track) = TrackChoiceTrackResponse(track.id, track.name)
     }

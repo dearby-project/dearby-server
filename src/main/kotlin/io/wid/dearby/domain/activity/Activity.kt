@@ -57,6 +57,24 @@ data class Activity(
             tracks.all { track -> track.overrides.schedules.all { it.replaces == null || it.replaces in baseIds } },
             "trackGroups.tracks.overrides.schedules.replaces",
         )
+        requireValid(
+            tracks.all { track ->
+                track.overrides.skips.all { it in baseIds }
+            },
+            "trackGroups.tracks.overrides.skips",
+        )
+        // 짝지은 일정의 항목은 이 활동의 다른 묶음(골라 담기가 아닌)의 항목이고 묶음마다 하나까지다
+        val groupOf = trackGroups.flatMap { group -> group.tracks.map { it.id to group } }.toMap()
+        requireValid(
+            tracks.all { track ->
+                track.overrides.schedules.all { trackSchedule ->
+                    val groups = trackSchedule.alsoTrackIds.map { groupOf[it] }
+                    groups.all { it != null && it.mode != TrackMode.PICK && it != groupOf[track.id] } &&
+                        isDistinct(groups.filterNotNull().map { it.id })
+                }
+            },
+            "trackGroups.tracks.overrides.schedules.alsoTrackIds",
+        )
     }
 
     // 기본 일정과 항목 일정 모두(기본 일정 순서, 그다음 묶음·항목 순서)
@@ -109,22 +127,34 @@ data class Activity(
     // 일정이 갈리는 구분: 일정(대신하거나 더하는 항목 일정)이나 활동 기간을 덮어쓰는 항목이 하나라도 있는 묶음. 이 구분을 모두 골라야
     // 선발 과정과 활동 일정의 날짜를 보여 준다(docs/api/participation.md "활동의 타임라인", 계약 "트랙을 골라야 일정이 보입니다").
     // 일정을 적지 않은 구분은 묻지 않는다
-    fun scheduleGroups(): List<TrackGroup> = trackGroups.filter { group ->
-        group.tracks.any { it.overrides.schedules.isNotEmpty() || it.overrides.period != null }
+    // 짝지은 일정에 든 항목의 묶음도 일정을 가른다("서울 · AI"의 일정이 있으면 과정도 골라야 한다)
+    fun scheduleGroups(): List<TrackGroup> {
+        val paired = trackGroups.flatMap { it.tracks }
+            .flatMap { track -> track.overrides.schedules.flatMap { it.alsoTrackIds } }
+            .toSet()
+        return trackGroups.filter { group ->
+            group.tracks.any {
+                it.overrides.schedules.isNotEmpty() || it.overrides.skips.isNotEmpty() ||
+                    it.overrides.period != null || it.id in paired
+            }
+        }
     }
 
     // 고른 구분 항목으로 해석한 값(docs/api/activity.md "해석 규칙", 앱과 같은 규칙을 서버에 한 벌 둔다: 내 활동, 캘린더 피드, 알림).
     // trackIds 가운데 이 활동에 없는 id는 고르지 않은 것으로 보고, 한 묶음의 항목이 둘 이상이면 그 묶음의 항목 순서로 처음 것만 고른 것으로 본다.
     // 칸마다 그 칸을 덮어쓴 마지막(뒤 묶음) 항목의 값을 통째로 쓰고 없으면 기본값을 쓴다. 일정은 기본 일정의 순서대로, 그 일정을 대신하는
-    // 일정을 가진 마지막 항목의 것으로 바꾸고(진 항목의 대신하는 일정은 버린다), 고른 항목들의 더하는 일정을 묶음 순서대로 뒤에 붙인다
+    // 일정 가운데 가장 좁게 짝지은 것(같으면 뒤 묶음의 항목)으로 바꾸고(진 일정은 버린다. 건너뛰는 일정은 없앤다), 고른 조합에 맞는
+    // 더하는 일정을 묶음 순서대로 뒤에 붙인다. 짝지은 일정은 그 항목들을 모두 골랐을 때만 맞는다
     fun resolve(trackIds: Collection<TrackId>): ResolvedActivity {
         val ids = trackIds.toSet()
         val chosen = trackGroups.mapNotNull { group -> group.tracks.firstOrNull { it.id in ids } }
         val overrides = chosen.map { it.overrides }
-        val replaced = schedules.flatMap { base ->
-            overrides.lastOrNull { it.replacing(base.id).isNotEmpty() }?.replacing(base.id) ?: listOf(base)
+        // 고른 조합에 맞는 항목 일정만 본다: 짝지은 일정은 그 항목들을 모두 골랐을 때만 맞는다
+        val applicable = chosen.map { track ->
+            track to track.overrides.schedules.filter { ids.containsAll(it.alsoTrackIds) }
         }
-        val added = overrides.flatMap { it.schedules.filter { schedule -> schedule.replaces == null } }
+        val replaced = schedules.flatMap { base -> replacement(base, applicable) ?: listOf(base) }
+        val added = applicable.flatMap { (_, trackSchedules) -> trackSchedules.filter { it.replaces == null } }
         return ResolvedActivity(
             tracks = chosen,
             place = overrides.mapNotNull { it.place }.lastOrNull() ?: place,
@@ -138,6 +168,20 @@ data class Activity(
             schedules = replaced + added.map { it.schedule },
         )
     }
+
+    // 기본 일정 base 자리에 들어갈 일정들. 그 자리를 바꾸는 항목이 없으면 null(기본 일정 그대로)이다.
+    // 가장 좁게 짝지은 일정을 쓰고(짝 > 항목 하나), 좁기가 같으면 뒤 묶음의 항목이 이긴다. 대신하는 일정이 없고 건너뛰기만 있는 항목은
+    // 항목 하나짜리 빈 대신하기다(그 단계가 없어진다)
+    private fun replacement(base: Schedule, applicable: List<Pair<Track, List<TrackSchedule>>>): List<Schedule>? =
+        applicable.mapNotNull { (track, trackSchedules) ->
+            val replacing = trackSchedules.filter { it.replaces == base.id }
+            val narrowest = replacing.maxOfOrNull { it.narrowness }
+            when {
+                narrowest != null -> narrowest to replacing.filter { it.narrowness == narrowest }.map { it.schedule }
+                base.id in track.overrides.skips -> 1 to emptyList()
+                else -> null
+            }
+        }.withIndex().maxWithOrNull(compareBy({ it.value.first }, { it.index }))?.value?.second
 
     // 값을 모두 바꾼 활동(전체 바꾸기). 만들 때와 같은 규칙으로 정리한다. 다른 프로그램으로 옮기는 것도 된다.
     // schedules에서 이 활동의 일정과 id가 같은 것은 그 일정을 고친 것이고, 나머지는 새 일정이며, 빠진 일정은 지워진다

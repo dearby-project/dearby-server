@@ -13,6 +13,7 @@ import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupId
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.program.ProgramId
 
 // 관리자가 활동을 만들거나 고칠 때 보내는 값(POST·PUT /v1/activities). 형식(길이·주소·좌표 범위)은 요청 DTO가 먼저 확인하고
@@ -58,6 +59,7 @@ data class TrackGroupDraft(
     val name: String,
     val icon: TrackGroupIcon?,
     val tracks: List<TrackDraft>,
+    val mode: TrackMode = TrackMode.APPLY,
 )
 
 // 구분 항목 하나. id는 같은 묶음에 원래 있던 항목만 가리킬 수 있다(항목을 다른 묶음으로 옮기지 않는다)
@@ -72,8 +74,14 @@ data class TrackOverridesDraft(
     val benefits: List<String>?,
     val period: MomentRange?,
     val schedules: List<TrackScheduleDraft>,
+    val skips: List<Int> = emptyList(), // 건너뛰는 기본 일정의 자리(replaces와 같은 방식)
 )
 
 // 항목 일정 하나. replaces는 이 본문의 기본 일정(schedules)의 자리(0부터)다: 만들기 한 번에 새 기본 일정도 가리킬 수 있게
 // id가 아니라 자리로 받는다. null이면 기본 일정에 더하는 일정이다
-data class TrackScheduleDraft(val schedule: ScheduleDraft, val replaces: Int?)
+// alsoTrackIds는 짝지은 항목의 id다(이미 있는 다른 묶음의 항목만 가리킬 수 있다)
+data class TrackScheduleDraft(
+    val schedule: ScheduleDraft,
+    val replaces: Int?,
+    val alsoTrackIds: List<TrackId> = emptyList(),
+)

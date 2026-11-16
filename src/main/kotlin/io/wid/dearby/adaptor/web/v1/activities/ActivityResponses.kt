@@ -24,6 +24,7 @@ import io.wid.dearby.domain.activity.TrackConflict
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackSchedule
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -283,6 +284,7 @@ data class TrackGroupResponse(
     val name: String,
     val icon: TrackGroupIcon?,
     val tracks: List<TrackResponse>,
+    val mode: TrackMode, // 참가자의 항목을 정하는 방식(PICK · APPLY · ASSIGN)
 ) {
     companion object {
         fun from(group: TrackGroup, positions: Map<UUID, Int>) = TrackGroupResponse(
@@ -291,6 +293,7 @@ data class TrackGroupResponse(
             name = group.name,
             icon = group.icon,
             tracks = group.tracks.map { TrackResponse.from(it, positions) },
+            mode = group.mode,
         )
     }
 }
@@ -310,6 +313,8 @@ data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOve
                     benefits = benefits,
                     period = period?.let(MomentRangeResponse::from),
                     schedules = schedules.map { TrackScheduleResponse.from(it, positions) },
+                    skips = skips.map { positions.getValue(it) },
+                    skipScheduleIds = skips,
                 ),
             )
         }
@@ -325,6 +330,8 @@ data class TrackOverridesResponse(
     val benefits: List<String>?,
     val period: MomentRangeResponse?,
     val schedules: List<TrackScheduleResponse>,
+    val skips: List<Int>, // 건너뛰는 기본 일정의 자리(schedules의 0부터)
+    val skipScheduleIds: List<UUID>, // 같은 일정의 id
 )
 
 // 항목 일정 하나. 칸은 기본 일정과 같고, 대신하는 기본 일정을 그 자리(replaces, schedules의 0부터)와
@@ -333,12 +340,14 @@ data class TrackScheduleResponse(
     @get:JsonUnwrapped val schedule: ScheduleResponse,
     val replaces: Int?,
     val replacesScheduleId: UUID?,
+    val alsoTrackIds: List<UUID>, // 짝지은 항목(함께 골라야 이 일정이 쓰인다). 없으면 빈 목록
 ) {
     companion object {
         fun from(trackSchedule: TrackSchedule, positions: Map<UUID, Int>) = TrackScheduleResponse(
             schedule = ScheduleResponse.from(trackSchedule.schedule),
             replaces = trackSchedule.replaces?.let { positions.getValue(it) },
             replacesScheduleId = trackSchedule.replaces,
+            alsoTrackIds = trackSchedule.alsoTrackIds,
         )
     }
 }

@@ -14,11 +14,17 @@ data class TrackGroup(
     val name: String, // "캠퍼스"
     val icon: TrackGroupIcon?,
     val tracks: List<Track>,
+    val mode: TrackMode = TrackMode.APPLY, // 참가자의 항목을 정하는 방식
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "trackGroups.name")
         requireValid(tracks.size in 1..MAX_TRACK_COUNT, "trackGroups.tracks")
         requireValid(isDistinct(tracks.map { it.name.lowercase() }), "trackGroups.tracks.name")
+        // 골라 담기 구분의 항목은 참가자가 속하지 않아 그 항목의 일정이 없다(시간표 항목의 대상으로만 쓴다)
+        requireValid(
+            mode != TrackMode.PICK || tracks.all { it.overrides.schedules.isEmpty() && it.overrides.skips.isEmpty() },
+            "trackGroups.tracks.overrides.schedules",
+        )
     }
 
     companion object {
@@ -33,7 +39,8 @@ data class TrackGroup(
             name: String,
             icon: TrackGroupIcon?,
             tracks: List<Track>,
-        ) = TrackGroup(id, label, cleaned(name), icon, tracks)
+            mode: TrackMode = TrackMode.APPLY,
+        ) = TrackGroup(id, label, cleaned(name), icon, tracks, mode)
     }
 }
 
@@ -61,6 +68,7 @@ data class TrackOverrides(
     val benefits: List<String>?,
     val period: MomentRange?,
     val schedules: List<TrackSchedule>,
+    val skips: List<ScheduleId> = emptyList(), // 이 항목을 고르면 없어지는 기본 일정(건너뛰는 단계)
 ) {
     init {
         requireValid(
@@ -90,6 +98,7 @@ data class TrackOverrides(
             schedules.size <= MAX_SCHEDULE_COUNT,
             "trackGroups.tracks.overrides.schedules",
         )
+        requireValid(isDistinct(skips), "trackGroups.tracks.overrides.skips")
     }
 
     // 그 기본 일정을 대신하는 일정들(항목 안의 순서). 없으면 빈 목록
@@ -118,6 +127,7 @@ data class TrackOverrides(
             benefits: List<String>?,
             period: MomentRange?,
             schedules: List<TrackSchedule>,
+            skips: List<ScheduleId> = emptyList(),
         ) = TrackOverrides(
             place = place,
             eligibility = eligibility?.map(::cleaned)?.ifEmpty { null },
@@ -126,13 +136,30 @@ data class TrackOverrides(
             benefits = benefits?.map(::cleaned)?.ifEmpty { null },
             period = period?.takeIf { it != MomentRange.UNKNOWN },
             schedules = schedules,
+            skips = skips,
         )
     }
 }
 
 // 항목의 일정 하나. replaces는 그 항목을 고르면 이 일정이 대신하는 기본 일정의 id다(null이면 기본 일정에 더한다).
 // 한 항목의 여러 일정이 같은 기본 일정을 대신할 수 있다(그 자리에 차례로 들어간다)
-data class TrackSchedule(val schedule: Schedule, val replaces: ScheduleId?)
+// alsoTrackIds는 짝지은 일정이다: 이 항목과 함께 그 항목들(다른 묶음의 항목, 묶음마다 하나까지)도 골라야 이 일정이 쓰인다
+// ("서울 캠퍼스 · AI 과정"의 면접). 비면 이 항목 하나의 일정이다
+data class TrackSchedule(
+    val schedule: Schedule,
+    val replaces: ScheduleId?,
+    val alsoTrackIds: List<TrackId> = emptyList(),
+) {
+    // 몇 개의 항목을 짝지었는지(많을수록 좁다). 같은 기본 일정에 맞는 일정이 여럿이면 가장 좁은 것을 쓴다
+    val narrowness: Int get() = 1 + alsoTrackIds.size
+}
+
+// 참가자의 항목을 정하는 방식(계약 "참가자의 트랙을 정하는 방식"). DB(activity_track_groups.mode)·JSON에 이름 그대로 쓴다
+enum class TrackMode {
+    PICK, // 골라 담기: 참가자는 어느 항목에도 속하지 않는다. 시간대마다 시간표 항목을 골라 담는다(컨퍼런스의 트랙)
+    APPLY, // 지원할 때 고름: 지원자가 항목 하나를 고른다(캠퍼스)
+    ASSIGN, // 호스트가 배정: 호스트가 참가자를 항목에 넣는다(반)
+}
 
 // 고른 항목으로 해석한 활동의 값(Activity.resolve). tracks는 고른 것으로 본 항목(묶음 순서, 묶음마다 하나까지)이다.
 // 일정의 id는 낸 일정의 것이다: 대신한 자리에는 항목 일정의 id가 실리고 대신당한 기본 일정의 id는 빠진다

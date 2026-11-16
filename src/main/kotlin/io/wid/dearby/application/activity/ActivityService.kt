@@ -433,6 +433,7 @@ class ActivityService(
                 tracks = draft.tracks.mapIndexed { trackIndex, track ->
                     track(track, knownTracks, baseSchedules, "$path.tracks[$trackIndex]")
                 },
+                mode = draft.mode,
             )
         }
     }
@@ -461,7 +462,14 @@ class ActivityService(
                     val replaces = scheduleDraft.replaces?.let {
                         baseSchedules.getOrNull(it)?.id ?: throw unknownId("$schedulePath.replaces")
                     }
-                    TrackSchedule(schedule(scheduleDraft.schedule, knownSchedules, schedulePath), replaces)
+                    TrackSchedule(
+                        schedule(scheduleDraft.schedule, knownSchedules, schedulePath),
+                        replaces,
+                        scheduleDraft.alsoTrackIds.distinct(),
+                    )
+                },
+                skips = overrides.skips.distinct().map {
+                    baseSchedules.getOrNull(it)?.id ?: throw unknownId("$path.overrides.skips")
                 },
             ),
         )

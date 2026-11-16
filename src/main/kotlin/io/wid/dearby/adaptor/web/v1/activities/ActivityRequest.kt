@@ -25,6 +25,7 @@ import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
@@ -196,8 +197,9 @@ data class TrackGroupRequest(
     @field:NotBlank @field:Size(max = TrackGroup.NAME_MAX_LENGTH) val name: String,
     val icon: TrackGroupIcon? = null,
     @field:Valid @field:Size(min = 1, max = TrackGroup.MAX_TRACK_COUNT) val tracks: List<TrackRequest>,
+    val mode: TrackMode = TrackMode.APPLY, // 참가자의 항목을 정하는 방식. 빼면 지원할 때 고름
 ) {
-    fun toDraft() = TrackGroupDraft(id, label, name, icon, tracks.map { it.toDraft() })
+    fun toDraft() = TrackGroupDraft(id, label, name, icon, tracks.map { it.toDraft() }, mode)
 }
 
 // 구분 항목 하나. overrides를 빼면 아무 칸도 덮어쓰지 않는다
@@ -221,6 +223,11 @@ data class TrackOverridesRequest(
     @field:Valid
     @field:Size(max = TrackOverrides.MAX_SCHEDULE_COUNT)
     val schedules: List<TrackScheduleRequest> = emptyList(),
+    // 건너뛰는 기본 일정: 이 본문 schedules의 자리(0부터). 이 항목을 고르면 그 기본 일정이 없어진다
+    @field:Size(max = Activity.MAX_SCHEDULE_COUNT) val skips: List<
+        @Min(0)
+        Int,
+        > = emptyList(),
 ) {
     fun toDraft() = TrackOverridesDraft(
         place = place?.toPlace(),
@@ -230,6 +237,7 @@ data class TrackOverridesRequest(
         benefits = benefits,
         period = period?.toRange(),
         schedules = schedules.map { it.toDraft() },
+        skips = skips,
     )
 }
 
@@ -247,6 +255,8 @@ data class TrackScheduleRequest(
     @field:Size(max = Schedule.MAX_STATUS_OPTION_COUNT)
     val statusOptions: List<StatusOptionRequest> = emptyList(),
     @field:Min(0) val replaces: Int? = null,
+    // 짝지은 항목: 이 항목과 함께 골라야 이 일정이 쓰이는 다른 묶음의 항목 id(묶음마다 하나까지, 이미 있는 항목만)
+    @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT) val alsoTrackIds: List<UUID> = emptyList(),
     @field:Valid val place: PlaceRequest? = null,
     @field:Size(max = Activity.URL_MAX_LENGTH)
     @field:Pattern(regexp = Activity.URL_PATTERN)
@@ -256,5 +266,6 @@ data class TrackScheduleRequest(
     fun toDraft() = TrackScheduleDraft(
         ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, place, onlineUrl, repeat).toDraft(),
         replaces,
+        alsoTrackIds,
     )
 }
