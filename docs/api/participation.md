@@ -10,7 +10,7 @@
 
 화면 기준은 메인 시안의 ① 홈의 내 활동 묶음, ③ · ④ 활동 상세의 행동 줄(내 활동에 추가 · 캘린더 연동)과 구분 선택, ⑧-0 내 활동 참여 이력, ⑩ 지도, ㉖ 선발 결과 묻기(㉖-b · ㉖-b2 · ㉖-b3 질문, ㉖-d · ㉖-d2 답한 뒤), ㉗-a 내 프로필의 활동 섹션, ㉗-i2 다른 사람 프로필이다.
 
-아직 없는 것: 선발 결과 묻기 알림과 질문 대상 조회, 참가자 목록과 목록에 나 보이기, 명함의 활동 노출, 앱 안에서 참여를 받는 활동의 제출 명함과 폼 답변(신청 · 승인 · 거절은 아래 "앱 참여 신청", #117), 단계 인증(증빙), 시간표와 LIVE. 아래 "뒤 이슈가 알아야 할 것"에 붙는 자리를 적었다.
+아직 없는 것: 선발 결과 묻기 알림과 질문 대상 조회, 참가자 목록과 목록에 나 보이기, 명함의 활동 노출, 앱 안에서 참여를 받는 활동의 제출 명함(신청 · 승인 · 거절은 아래 "앱 참여 신청", #117, 지원서 질문과 답은 "지원서 질문과 답변"), 단계 인증(증빙), 시간표와 LIVE. 아래 "뒤 이슈가 알아야 할 것"에 붙는 자리를 적었다.
 
 ## 저장하는 것
 
@@ -349,6 +349,61 @@
 * 기본 프로필(이름 · 핸들 · 사진)만 싣는다(개설자에게 전달되는 범위, #136의 `participant.view`). 프로필이 없으면 셋이 null, 이름이 비면 핸들이다. 탈퇴한 사람은 빠진다.
 * `userId`는 결정 주소와 역할 부여(`POST …/role-assignments`)에 쓴다.
 
+## 지원서 질문과 답변
+
+2026-11-17(dearby-contracts product/01-domain.md "지원서 질문과 답변", 02 "신청의 상태" "필수 지원서 질문에 답하지 않으면 신청할 수 없습니다", DECISIONS D-60 "실명은 지원서 질문으로 받음"). 앱에서 신청받는 활동(`joinMode` `INSTANT` · `APPROVAL`)에 호스트가 질문 목록을 두고, 신청할 때 답을 받는다. 답은 지원자 본인과 호스트만 본다. 질문은 `domain/applicationform`, 답의 검사는 `ApplicationForm.answer`가 한다(participation → applicationform 한 방향).
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 질문 보기 | `GET /v1/activities/{id}/questions` | 토큰 없이(활동을 볼 수 있으면). 지원서를 그린다 |
+| 질문 바꾸기 | `PUT /v1/activities/{id}/questions` `{"questions": [...]}` | 운영자 또는 `activity.edit` |
+| 답과 함께 신청 | `POST /v1/activities/{id}/applications` `{"trackIds": [...], "answers": [...]}` | 로그인 |
+| 내 신청과 답 | `GET /v1/my-applications/{activityId}` | 로그인(본인) |
+| 신청자 한 사람과 답 | `GET /v1/activities/{id}/participants/{userId}` | 운영자 또는 `participant.view` · `participant.decide` 가운데 하나 |
+
+```json
+{"questions": [
+  {"id": "4c34…", "kind": "SHORT_TEXT", "title": "실명", "description": null, "required": true, "options": []},
+  {"id": "30e7…", "kind": "SINGLE_CHOICE", "title": "과정", "description": null, "required": true, "options": ["AI", "웹"]}
+], "locked": false}
+```
+
+| 칸 | 규칙 |
+| --- | --- |
+| `kind` | `SHORT_TEXT`(한 줄 200자) · `LONG_TEXT`(여러 줄 5000자, 줄바꿈 · 탭만) · `SINGLE_CHOICE` · `MULTIPLE_CHOICE` · `LINK`(https, 500자) |
+| `title` | 필수, 한 줄 200자 |
+| `description` | 선택, 1000자(여러 줄). 빈 글은 null |
+| `required` | 빼면 false |
+| `options` | 고르는 질문에만 2~20개, 한 줄 100자, 겹치지 않게(대소문자 무시). 글 질문에 넣으면 400 |
+| `id` | 응답의 id를 보내면 그 질문을 고친 것, 빼면 새 질문. 이 활동에 없는 id는 400 `questions[n].id` |
+| `locked` | 응답만. 신청(대기 · 승인 · 거절 어느 것이든)이 하나라도 있다 |
+
+* 질문은 30개까지, 보낸 순서가 지원서의 순서다. 고치기는 통째로 바꾸기다(빠진 질문은 지운다).
+* `EXTERNAL` 활동에 질문을 두면 409 `NOT_APP_JOIN`이다.
+* **신청이 하나라도 있으면(`locked: true`) 지금 질문은 내용 그대로 남아야 한다**: 지우거나 종류 · 제목 · 설명 · 필수 · 선택지를 바꾸면 409 `QUESTIONS_LOCKED`(`detail`에 그 질문 id). 순서 바꾸기와 새 질문 더하기는 된다(계약 "신청을 받기 시작한 뒤에는 질문을 추가할 수만 있고"). 그래서 이미 낸 답이 가리키는 질문과 선택지는 바뀌지 않는다. 잠금의 시작을 "모집 시작"이 아니라 "첫 신청"으로 둔 것은 정한 것이다(신청이 없으면 고쳐도 잃는 답이 없다).
+* 모집 중에 더한 필수 질문은 그 뒤의 새 신청에만 필수다. 이미 낸 신청은 그대로 두고, 그 사람의 답에는 그 질문이 없다.
+
+답(`answers`의 항목): `{"questionId": "…", "text": "김하나"}`(글 질문) · `{"questionId": "…", "choices": ["앱", "백엔드"]}`(고르는 질문, 선택지 글 그대로).
+
+* 글은 NFC로 맞추고 앞뒤 공백을 지운다. 빈 글 · 빈 `choices`는 답하지 않은 것이다. 고른 것은 선택지 순서로 저장한다.
+* 이 활동의 질문이 아닌 id(400 `answers[n].questionId`), 같은 질문에 두 번, 형식에 맞지 않는 답(400 `answers.{질문 id}`: 하나 고르기에 둘, 없는 선택지, 글 질문에 `choices`, http 링크 등).
+* 필수 질문에 답이 없으면 400 `ANSWER_REQUIRED`(`detail`에 그 질문 id).
+* 새 신청(처음, 또는 `APPROVAL`에서 거절된 뒤 다시)은 필수 질문에 모두 답해야 한다. `answers`를 빼면 저장된 답으로 본다(거절된 뒤 다시 신청할 때 답을 그대로 쓸 수 있다). **질문이 없는 활동은 지금처럼 `answers` 없이 신청된다.** 필수 질문이 있는 활동에 `answers`를 모르는 옛 클라이언트가 신청하면 400 `ANSWER_REQUIRED`다.
+* 이미 대기인 신청에 `answers`를 보내면 답을 통째로 바꾼다. 모집 중일 때만이다(409 `RECRUITMENT_NOT_OPEN`). 승인된 신청의 답은 바꿀 수 없다(409 `APPLICATION_DECIDED`). `answers`를 빼면 답은 그대로다(구분만 바꾸기).
+* 신청을 취소하면(`DELETE /v1/my-activities/{activityId}`) 답도 함께 지워진다.
+
+내 신청(`GET /v1/my-applications/{activityId}`, 신청이 없으면 404 `APPLICATION_NOT_FOUND`):
+
+```json
+{"activityId": "88c7…", "approvalStatus": "PENDING", "appliedAt": "2026-11-16T15:42:36.896Z", "decidedAt": null, "trackIds": [],
+ "answers": [{"questionId": "4c34…", "kind": "SHORT_TEXT", "title": "실명", "text": "김하나", "choices": []},
+             {"questionId": "3d99…", "kind": "MULTIPLE_CHOICE", "title": "관심", "text": null, "choices": ["백엔드", "앱"]}]}
+```
+
+신청자 한 사람(`GET /v1/activities/{id}/participants/{userId}`)은 목록의 한 줄(`userId` · `handle` · `name` · `imageUrl` · `approvalStatus` · `appliedAt` · `decidedAt`)에 `trackIds`와 `answers`를 더한 것이다. 신청이 없거나 탈퇴했으면 404 `APPLICATION_NOT_FOUND`. 답은 질문 순서이고 답하지 않은 질문은 싣지 않는다. 답의 `title` · `kind`는 그 질문의 지금 값이다(잠긴 뒤에는 바뀌지 않는다).
+
+저장(V59): `activity_questions`(활동을 지우면 함께), `activity_application_answers`(`(user_id, activity_id)` → 참가 기록 cascade, 질문 외래 키는 no action). 기존 표는 바꾸지 않는다.
+
 ## 공통
 
 * 기본 경로 · JSON 이름 · 오류 본문은 [로그인 API](auth.md) "공통"과 같다. 열거 값은 대문자 이름 그대로 쓴다.
@@ -368,6 +423,9 @@
 | PUT /v1/stage-records/{scheduleId} | `{statusOptionId}` | 200 내 활동(그 일정의 활동) |
 | DELETE /v1/stage-records/{scheduleId} | 없음 | 200 내 활동 |
 | GET /v1/profiles/me/activities | 없음 | 200 `{participating: [내 활동], past: [내 활동]}` |
+| GET · PUT /v1/activities/{activityId}/questions | PUT은 `{questions}` | 200 `{questions, locked}`(위 "지원서 질문과 답변") |
+| GET /v1/my-applications/{activityId} | 없음 | 200 내 신청과 답 |
+| GET /v1/activities/{activityId}/participants/{userId} | 없음 | 200 신청자 한 사람과 답 |
 
 ### 내 활동(응답 하나)
 
@@ -496,7 +554,10 @@
 | 409 | `APPLICATION_EXISTS` | 신청한 기록의 담은 방식 바꾸기 |
 | 409 | `ACTIVITY_CHANGED` | 앱 참여 활동 담기 도중 참여 방식이 바뀜(다시 보낸다) |
 | 409 | `APP_JOIN_ACTIVITY` | 앱 참여 활동에 단계 기록 |
-| 404 | `APPLICATION_NOT_FOUND` | 승인 · 거절할 신청이 없거나 그 사람이 탈퇴함 |
+| 404 | `APPLICATION_NOT_FOUND` | 승인 · 거절할 신청이 없거나 그 사람이 탈퇴함, 내 신청 · 신청자 한 사람 보기에서 신청이 없음 |
+| 400 | `ANSWER_REQUIRED` | 필수 지원서 질문에 답하지 않고 신청 |
+| 409 | `QUESTIONS_LOCKED` | 신청이 있는 활동에서 지금 질문을 지우거나 고침 |
+| 409 | `APPLICATION_DECIDED` | 승인된 신청의 답 바꾸기 |
 | 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 | 409 | `SCHEDULE_IN_USE` | 활동 고치기에서 고른 사람이 있는 일정을 뺌(관리자, [활동 API](activity.md)) |
