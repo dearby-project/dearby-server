@@ -32,7 +32,7 @@ import org.jooq.Field
 import org.jooq.impl.DSL.select
 import java.time.DayOfWeek
 
-// 활동의 일정 쪽 표(V56): 선발 단계(activity_selection_stages), 일정그룹과 붙인 항목(activity_schedule_groups ·
+// 활동의 일정 쪽 표(V57): 선발 단계(activity_selection_stages), 일정그룹과 붙인 항목(activity_schedule_groups ·
 // activity_schedule_group_tracks), 일정과 상태 선택지(activity_schedules · activity_schedule_status_options).
 // JooqActivityRepository가 활동 행 · 구분과 함께 읽고 쓴다(그 저장소가 너무 커지지 않게 나눠 둔 것이고 따로 쓰지 않는다).
 // 딸린 표는 활동 id만 바인드하고 그 아래(그룹 → 일정 → 선택지)는 하위 질의로 찾는다
