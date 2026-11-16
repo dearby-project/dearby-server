@@ -9,6 +9,7 @@ import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackMode
 import java.time.OffsetDateTime
 
 // 참가 기록(docs/api/participation.md, #104): 사용자와 활동의 관계 하나. 담은 방식, 그 활동에서 고른 구분 항목, 선발 단계마다 스스로 남긴 결과.
@@ -31,7 +32,7 @@ data class Participation(
     // 지원함이 아닌 동안과 해석 결과에서 빠진 일정의 기록은 숨겨질 뿐이다
     @Throws(InvalidInputException::class)
     fun save(activity: Activity, saveType: SaveType, trackIds: Collection<TrackId>): Participation =
-        copy(saveType = saveType, trackIds = chosen(activity, trackIds))
+        copy(saveType = saveType, trackIds = chosen(activity, trackIds, this.trackIds))
 
     /**
      * 선발 단계의 결과를 남기거나 바꾼다(그 일정의 상태 선택지 하나).
@@ -95,6 +96,23 @@ data class Participation(
         return copy(application = current.copy(status = status, decidedBy = by, decidedAt = at))
     }
 
+    /**
+     * 호스트(participant.decide)가 이 참가자의 구분 항목을 정한다(계약 "호스트가 배정", "그 뒤에는 호스트만 바꿉니다").
+     * 골라 담기가 아닌 구분의 항목을 묶음마다 하나까지 넣고, 넣지 않은 구분은 비운다.
+     * @throws InvalidInputException 그 활동의 항목이 아니거나 골라 담기 구분의 항목일 때, 한 묶음에서 둘 이상
+     */
+    @Throws(InvalidInputException::class)
+    fun assign(activity: Activity, trackIds: Collection<TrackId>): Participation {
+        val ids = trackIds.toSet()
+        val assigned = activity.trackGroups.map { group ->
+            group.tracks.filter { it.id in ids && group.mode != TrackMode.PICK }
+        }
+        if (assigned.any { it.size > 1 } || assigned.sumOf { it.size } != ids.size) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
+        }
+        return copy(trackIds = assigned.flatten().map { it.id })
+    }
+
     companion object {
         /**
          * 앱 참여 신청(#117, POST /v1/activities/{id}/applications). current는 지금 기록(없으면 null), approved는 지금 승인된 수(이 사람 빼고).
@@ -122,7 +140,7 @@ data class Participation(
                 )
             }
             val base = (current ?: create(userId, activity, SaveType.APPLIED, trackIds, at))
-                .copy(saveType = SaveType.APPLIED, trackIds = chosen(activity, trackIds))
+                .copy(saveType = SaveType.APPLIED, trackIds = chosen(activity, trackIds, current?.trackIds.orEmpty()))
             val previous = current?.application
             if (previous != null && previous.status != ApprovalStatus.REJECTED) return base
             if (previous != null && mode == JoinMode.INSTANT) {
@@ -158,14 +176,33 @@ data class Participation(
             at: OffsetDateTime,
         ) = Participation(userId, activity.id, saveType, chosen(activity, trackIds), emptyList(), at)
 
-        // 고른 항목을 묶음 순서로. 이 활동의 항목이 아니거나 한 묶음에서 둘 이상 고르면 받지 않는다(같은 id를 두 번 보낸 것은 하나로 본다)
-        private fun chosen(activity: Activity, trackIds: Collection<TrackId>): List<TrackId> {
+        // 고른 항목을 묶음 순서로. 이 활동의 항목이 아니거나 한 묶음에서 둘 이상 고르면 받지 않는다(같은 id를 두 번 보낸 것은 하나로 본다).
+        // 지원자가 고를 수 있는 것은 지원할 때 고르는 구분(APPLY)의 항목뿐이다: 골라 담기 구분(PICK)에는 아무도 속하지 않고,
+        // 호스트가 배정하는 구분(ASSIGN)의 항목은 호스트가 넣는다(assigned: 지금 배정된 항목은 그대로 남긴다)
+        private fun chosen(
+            activity: Activity,
+            trackIds: Collection<TrackId>,
+            assigned: Collection<TrackId> = emptyList(),
+        ): List<TrackId> {
             val ids = trackIds.toSet()
-            val chosen = activity.trackGroups.map { group -> group.tracks.filter { it.id in ids } }
-            if (chosen.any { it.size > 1 } || chosen.sumOf { it.size } != ids.size) {
+            val applied = activity.trackGroups.map { group ->
+                group.tracks.filter { it.id in ids && (group.mode == TrackMode.APPLY || it.id in assigned) }
+            }
+            if (applied.any { it.size > 1 } || applied.sumOf { it.size } != ids.size) {
                 throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
             }
-            return chosen.flatten().map { it.id }
+            return merged(activity, applied.flatten().map { it.id }, assigned)
+        }
+
+        // 고른 항목에 호스트가 배정한 항목(ASSIGN 구분)을 더해 묶음 순서로
+        private fun merged(
+            activity: Activity,
+            chosen: Collection<TrackId>,
+            assigned: Collection<TrackId>,
+        ): List<TrackId> = activity.trackGroups.mapNotNull { group ->
+            group.tracks.firstOrNull {
+                if (group.mode == TrackMode.ASSIGN) it.id in assigned else it.id in chosen
+            }?.id
         }
     }
 }

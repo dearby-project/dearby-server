@@ -52,9 +52,24 @@ class ApplicationController(private val participationService: ParticipationServi
         if (request.status == ApprovalStatus.PENDING) throw InvalidInputException("요청 값이 올바르지 않습니다: status")
         return ApplicantResponse.from(participationService.decide(user, activityId, userId, request.status))
     }
+
+    // 호스트가 참가자의 구분 항목을 정한다(호스트가 배정하는 구분, 지원할 때 고른 항목 바꾸기). 운영자나 participant.decide.
+    // 200과 정한 뒤의 항목. 신청이 없으면 404 APPLICATION_NOT_FOUND, 골라 담기 구분의 항목이면 400
+    @PutMapping("/participants/{userId}/tracks")
+    fun assignTracks(
+        @PathVariable activityId: UUID,
+        @PathVariable userId: UUID,
+        @Valid @RequestBody request: TrackAssignmentRequest,
+        user: User,
+    ) = TrackAssignmentResponse(userId, participationService.assignTracks(user, activityId, userId, request.trackIds))
 }
 
 // trackIds는 묶음마다 하나까지 고른 구분 항목(내 활동 담기와 같다). 본문을 빼도 된다
+// 호스트가 정하는 그 참가자의 구분 항목(묶음마다 하나까지). 넣지 않은 구분은 비운다
+data class TrackAssignmentRequest(@field:Size(max = 5) val trackIds: List<UUID> = emptyList())
+
+data class TrackAssignmentResponse(val userId: UUID, val trackIds: List<UUID>)
+
 data class ApplicationRequest(@field:Size(max = 5) val trackIds: List<UUID> = emptyList())
 
 data class ApprovalRequest(val status: ApprovalStatus)

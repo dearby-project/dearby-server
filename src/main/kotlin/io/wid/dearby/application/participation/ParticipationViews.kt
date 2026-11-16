@@ -32,12 +32,12 @@ enum class ParticipationSort {
 data class ApplicantView(val applicant: Applicant, val imageUrl: String?)
 
 // 활동의 타임라인(docs/api/participation.md "활동의 타임라인"): 고른 구분 조합으로 해석한 선발 단계와 활동 일정.
-// scheduleGroups는 일정이 갈리는 구분(골라야 하는 구분), chosen은 이번 계산에 쓴 항목(묶음 순서), mine은 내 참가 기록이 고른 항목
+// choiceGroups는 일정이 갈리는 구분(골라야 하는 구분), chosen은 이번 계산에 쓴 항목(묶음 순서), mine은 내 참가 기록이 고른 항목
 // (기록이 없으면 null), isMine은 이번 계산이 내 구분으로 한 것인지(일정이 갈리는 구분의 항목이 같다)다. datesHidden이면 골라야 하는 구분을 다 고르지 않아 날짜를 주지 않는다(단계 이름만).
 // progress는 내 진행 상태이고 지원함으로 담았고 chosen이 내 구분과 같을 때만 있다(다른 구분을 둘러볼 때는 null)
 data class ActivityTimeline(
     val activity: ActivityView,
-    val scheduleGroups: List<TrackGroup>,
+    val choiceGroups: List<TrackGroup>,
     val chosen: List<Track>,
     val mine: List<Track>?,
     val isMine: Boolean,

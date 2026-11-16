@@ -8,6 +8,7 @@ import io.wid.dearby.application.activity.ActivitySummaryView
 import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
+import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
@@ -18,13 +19,14 @@ import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.SelectionStage
+import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackConflict
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
-import io.wid.dearby.domain.activity.TrackSchedule
+import io.wid.dearby.domain.activity.TrackMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -49,8 +51,10 @@ data class ActivityResponse(
     val preferredEligibility: List<String>, // 우대 조건(#138). 없으면 빈 목록
     val fee: String?,
     val benefits: List<String>,
-    val schedules: List<ScheduleResponse>,
+    val schedules: List<ScheduleResponse>, // 기본 일정: 항목을 붙이지 않은 일정그룹의 일정
     val trackGroups: List<TrackGroupResponse>,
+    val scheduleGroups: List<ScheduleGroupResponse>, // 항목을 둘 이상 붙인 일정그룹(하나를 붙인 그룹은 그 항목의 overrides.schedules)
+    val selectionStages: List<SelectionStageDefinitionResponse>, // 선발 단계의 순서와 이름(적지 않았으면 빈 목록)
     val trackConflicts: List<TrackConflictResponse>,
     val recruitmentStatus: RecruitmentStatus,
     val program: ProgramResponse,
@@ -61,7 +65,7 @@ data class ActivityResponse(
 ) {
     companion object {
         fun from(activityView: ActivityView) = with(activityView.activity) {
-            val positions = schedules.mapIndexed { index, schedule -> schedule.id to index }.toMap()
+            val stageIndexes = stages.mapIndexed { index, stage -> stage.id to index }.toMap()
             ActivityResponse(
                 id = id,
                 programId = programId,
@@ -75,9 +79,17 @@ data class ActivityResponse(
                 preferredEligibility = preferredEligibility,
                 fee = fee,
                 benefits = benefits,
-                schedules = schedules.map(ScheduleResponse::from),
-                trackGroups = trackGroups.map { TrackGroupResponse.from(it, positions) },
-                trackConflicts = trackConflicts().map { TrackConflictResponse.from(it, positions) },
+                schedules = schedules.map { ScheduleResponse.from(it, stageIndexes) },
+                trackGroups = trackGroups.map { TrackGroupResponse.from(it, this, stageIndexes) },
+                scheduleGroups = scheduleGroups.filter { it.target.trackIds.size > 1 }.map { group ->
+                    ScheduleGroupResponse(
+                        group.id,
+                        group.target.trackIds,
+                        group.schedules.map { ScheduleResponse.from(it, stageIndexes) },
+                    )
+                },
+                selectionStages = stages.map { SelectionStageDefinitionResponse(it.id, it.name) },
+                trackConflicts = trackConflicts().map(TrackConflictResponse::from),
                 recruitmentStatus = activityView.recruitmentStatus,
                 program = ProgramResponse.from(activityView.program),
                 joinMode = joining.mode,
@@ -203,6 +215,7 @@ data class ScheduleResponse(
     val onlineUrl: String?,
     val repeat: RepeatResponse?,
     val occurrences: List<OccurrenceResponse>?,
+    val stage: StageRefResponse?, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계. 그 밖에는 null
 ) {
     companion object {
         // 펼친 회차: 오늘(서울)까지 끝나지 않았고 오늘부터 OCCURRENCE_DAYS일 안에 시작하는 회차, OCCURRENCE_LIMIT개까지.
@@ -211,7 +224,8 @@ data class ScheduleResponse(
         private const val OCCURRENCE_LIMIT = 100
         private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
-        fun from(schedule: Schedule) = with(schedule) {
+        // stageIndexes는 활동의 선발 단계 id → 자리(selectionStages의 0부터)
+        fun from(schedule: Schedule, stageIndexes: Map<UUID, Int> = emptyMap()) = with(schedule) {
             ScheduleResponse(
                 id = id,
                 phase = phase,
@@ -231,10 +245,20 @@ data class ScheduleResponse(
                         .map { OccurrenceResponse(MomentResponse.from(it.from), it.to?.let(MomentResponse::from)) }
                         .toList()
                 },
+                stage = stage?.let { StageRefResponse(it.stageId, stageIndexes[it.stageId], it.role) },
             )
         }
     }
 }
+
+// 일정이 가리키는 선발 단계: 단계의 id와 자리(활동 응답 selectionStages의 0부터, 요청은 이 자리로 가리킨다), 역할
+data class StageRefResponse(val id: UUID, val index: Int?, val role: StageRole)
+
+// 항목을 둘 이상 붙인 일정그룹 하나. 서로 다른 구분의 항목은 "그리고", 같은 구분의 항목은 "또는"으로 읽는다
+data class ScheduleGroupResponse(val id: UUID, val trackIds: List<UUID>, val schedules: List<ScheduleResponse>)
+
+// 선발 단계 하나(순서는 목록 순서)
+data class SelectionStageDefinitionResponse(val id: UUID, val name: String)
 
 // 반복 규칙. 요청과 같은 모양이고 비운 칸은 null·빈 목록이다(시작 날짜를 따른다)
 data class RepeatResponse(
@@ -276,21 +300,24 @@ data class OccurrenceResponse(val from: MomentResponse, val to: MomentResponse?)
 // 상태 선택지 하나. id는 활동을 고쳐도 그대로다
 data class StatusOptionResponse(val id: UUID, val kind: StatusKind, val label: String)
 
-// 구분 묶음 하나. 순서가 해석의 순서다(같은 칸을 덮어쓰면 뒤 묶음이 이긴다). icon은 없으면 null이다
+// 구분 묶음 하나. 순서가 해석의 순서다(같은 칸을 덮어쓰면 뒤 묶음이 이긴다). icon은 없으면 null이다.
+// mode는 참가자의 항목을 정하는 방식이다(PICK 골라 담기 · APPLY 지원할 때 고름 · ASSIGN 호스트가 배정)
 data class TrackGroupResponse(
     val id: UUID,
     val label: TrackGroupLabel,
     val name: String,
     val icon: TrackGroupIcon?,
+    val mode: TrackMode,
     val tracks: List<TrackResponse>,
 ) {
     companion object {
-        fun from(group: TrackGroup, positions: Map<UUID, Int>) = TrackGroupResponse(
+        fun from(group: TrackGroup, activity: Activity, stageIndexes: Map<UUID, Int>) = TrackGroupResponse(
             id = group.id,
             label = group.label,
             name = group.name,
             icon = group.icon,
-            tracks = group.tracks.map { TrackResponse.from(it, positions) },
+            mode = group.mode,
+            tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes) },
         )
     }
 }
@@ -298,7 +325,8 @@ data class TrackGroupResponse(
 // 구분 항목 하나와 그 덮어쓰기
 data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOverridesResponse) {
     companion object {
-        fun from(track: Track, positions: Map<UUID, Int>) = with(track.overrides) {
+        // overrides.schedules는 이 항목 하나만 붙인 일정그룹의 일정이다(replaces는 늘 null)
+        fun from(track: Track, activity: Activity, stageIndexes: Map<UUID, Int>) = with(track.overrides) {
             TrackResponse(
                 id = track.id,
                 name = track.name,
@@ -309,7 +337,9 @@ data class TrackResponse(val id: UUID, val name: String, val overrides: TrackOve
                     fee = fee,
                     benefits = benefits,
                     period = period?.let(MomentRangeResponse::from),
-                    schedules = schedules.map { TrackScheduleResponse.from(it, positions) },
+                    schedules = activity.schedulesOf(track.id).map {
+                        TrackScheduleResponse(ScheduleResponse.from(it, stageIndexes), null, null)
+                    },
                 ),
             )
         }
@@ -327,24 +357,16 @@ data class TrackOverridesResponse(
     val schedules: List<TrackScheduleResponse>,
 )
 
-// 항목 일정 하나. 칸은 기본 일정과 같고, 대신하는 기본 일정을 그 자리(replaces, schedules의 0부터)와
-// id(replacesScheduleId)로 함께 싣는다. 더하는 일정이면 둘 다 null이다
+// 항목 일정 하나. 칸은 기본 일정과 같다. 일정은 더하기만 하므로 replaces · replacesScheduleId는 늘 null이다
+// (칸은 옛 클라이언트가 읽으므로 남긴다)
 data class TrackScheduleResponse(
     @get:JsonUnwrapped val schedule: ScheduleResponse,
     val replaces: Int?,
     val replacesScheduleId: UUID?,
-) {
-    companion object {
-        fun from(trackSchedule: TrackSchedule, positions: Map<UUID, Int>) = TrackScheduleResponse(
-            schedule = ScheduleResponse.from(trackSchedule.schedule),
-            replaces = trackSchedule.replaces?.let { positions.getValue(it) },
-            replacesScheduleId = trackSchedule.replaces,
-        )
-    }
-}
+)
 
-// 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(관리 화면의 경고, 저장은 막지 않는다). field는 덮어쓰기의 칸 이름이고
-// 일정이면 "schedules"와 그 기본 일정의 자리·id다. trackIds는 그 칸을 덮어쓰는 항목들(묶음 순서)이다
+// 같은 칸을 서로 다른 묶음의 항목이 덮어쓰는 곳(관리 화면의 경고, 저장은 막지 않는다). field는 덮어쓰기의 칸 이름이다.
+// 일정은 더하기만 하므로 "schedules" 충돌은 이제 없고 replaces · replacesScheduleId는 늘 null이다. trackIds는 그 칸을 덮어쓰는 항목들(묶음 순서)이다
 data class TrackConflictResponse(
     val field: String,
     val replaces: Int?,
@@ -352,12 +374,7 @@ data class TrackConflictResponse(
     val trackIds: List<UUID>,
 ) {
     companion object {
-        fun from(conflict: TrackConflict, positions: Map<UUID, Int>) = TrackConflictResponse(
-            field = conflict.field?.key ?: "schedules",
-            replaces = conflict.replaces?.let { positions.getValue(it) },
-            replacesScheduleId = conflict.replaces,
-            trackIds = conflict.trackIds,
-        )
+        fun from(conflict: TrackConflict) = TrackConflictResponse(conflict.field.key, null, null, conflict.trackIds)
     }
 }
 
@@ -370,7 +387,8 @@ data class ActivityListResponse(val items: List<ActivityResponse>, val totalCoun
 }
 
 // 선발 단계 하나(docs/api/participation.md "선발 단계 묶기"): 진행 막대의 한 칸이고 날짜 목록의 한 줄이다.
-// id는 그 단계의 마지막 일정의 id, name은 첫 진행 일정의 제목(진행이 없으면 발표의 제목)이다.
+// 선발 단계를 적은 활동이면 id · name은 그 단계의 것이고, 아니면 id는 그 단계의 마지막 일정의 id, name은 첫 진행 일정의 제목
+// (진행이 없으면 발표의 제목)이다.
 // steps는 진행 일정들(시험 날 · 면접 기간, 없으면 빈 목록), announcement는 발표(없으면 null)다
 data class SelectionStageResponse(
     val id: UUID,

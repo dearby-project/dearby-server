@@ -4,6 +4,9 @@ import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.OptBoolean
 import io.wid.dearby.application.activity.ActivityDraft
 import io.wid.dearby.application.activity.ScheduleDraft
+import io.wid.dearby.application.activity.ScheduleGroupDraft
+import io.wid.dearby.application.activity.StageDraft
+import io.wid.dearby.application.activity.StageRefDraft
 import io.wid.dearby.application.activity.StatusOptionDraft
 import io.wid.dearby.application.activity.TrackDraft
 import io.wid.dearby.application.activity.TrackGroupDraft
@@ -19,12 +22,15 @@ import io.wid.dearby.domain.activity.Repeat
 import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.StageDefinition
+import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
@@ -65,6 +71,15 @@ data class ActivityRequest(
     @field:Valid
     @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT)
     val trackGroups: List<TrackGroupRequest> = emptyList(),
+    // 항목을 둘 이상 붙인 일정그룹(docs/api/activity.md "일정그룹"). 기본 일정은 schedules, 항목 하나의 일정은 그 항목의
+    // overrides.schedules로 보낸다
+    @field:Valid
+    @field:Size(max = Activity.MAX_SCHEDULE_GROUP_COUNT)
+    val scheduleGroups: List<ScheduleGroupRequest> = emptyList(),
+    // 선발 단계의 순서와 이름. 넣으면 선발 일정마다 stage로 단계를 가리킨다
+    @field:Valid
+    @field:Size(max = Activity.MAX_STAGE_COUNT)
+    val selectionStages: List<SelectionStageRequest> = emptyList(),
     // 참여 방식(#117). 빼면 EXTERNAL(바깥 신청 링크). 정원 · 최소 인원은 앱 참여(INSTANT · APPROVAL)에만, 정원은 1~10000, 최소 인원은 정원 이하
     val joinMode: JoinMode = JoinMode.EXTERNAL,
     val capacity: Int? = null,
@@ -84,6 +99,8 @@ data class ActivityRequest(
         benefits = benefits,
         schedules = schedules.map { it.toDraft() },
         trackGroups = trackGroups.map { it.toDraft() },
+        scheduleGroups = scheduleGroups.map { it.toDraft() },
+        stages = selectionStages.map { StageDraft(it.id, it.name) },
         joining = Joining(joinMode, capacity, minParticipants),
     )
 }
@@ -117,6 +134,32 @@ data class PlaceRequest(
     fun toPlace() = Place.create(name, address, short, lat, lng)
 }
 
+// 항목을 둘 이상 붙인 일정그룹 하나. id는 고칠 때 그 그룹을 가리키고 새 그룹에는 넣지 않는다. trackIds는 붙일 항목(이미 저장된
+// 항목의 id, 둘 이상)이다. 서로 다른 구분의 항목은 "그리고", 같은 구분의 항목은 "또는"으로 읽는다
+data class ScheduleGroupRequest(
+    val id: UUID? = null,
+    @field:Size(max = ScheduleGroupRequest.MAX_TRACK_COUNT) val trackIds: List<UUID> = emptyList(),
+    @field:Valid @field:Size(max = Activity.MAX_SCHEDULE_COUNT) val schedules: List<ScheduleRequest> = emptyList(),
+) {
+    fun toDraft() = ScheduleGroupDraft(id, trackIds, schedules.map { it.toDraft() })
+
+    companion object {
+        const val MAX_TRACK_COUNT = 100 // 묶음 5개 × 항목 20개
+    }
+}
+
+// 선발 단계 하나. id는 고칠 때 그 단계를 가리키고 새 단계에는 넣지 않는다
+data class SelectionStageRequest(
+    val id: UUID? = null,
+    @field:NotBlank @field:Size(max = StageDefinition.NAME_MAX_LENGTH) val name: String,
+)
+
+// 선발 일정이 가리키는 단계: 이 본문 selectionStages의 자리(index, 0부터)와 역할(STEP 진행 일시 · ANNOUNCEMENT 발표 예정일).
+// 응답의 id는 읽지 않는다
+data class StageRefRequest(@field:Min(0) val index: Int, val role: StageRole) {
+    fun toDraft() = StageRefDraft(index, role)
+}
+
 // 일정 하나. id는 고칠 때 그 일정을 가리키고(그 행과 id가 남는다) 새 일정에는 넣지 않는다.
 // from과 dateLabel 가운데 하나만 넣는다. statusOptions는 선발 과정(SELECTION)의 일정에만 넣는다
 data class ScheduleRequest(
@@ -134,6 +177,7 @@ data class ScheduleRequest(
     @field:Pattern(regexp = Activity.URL_PATTERN)
     val onlineUrl: String? = null,
     @field:Valid val repeat: RepeatRequest? = null,
+    @field:Valid val stage: StageRefRequest? = null,
 ) {
     fun toDraft() = ScheduleDraft(
         id = id,
@@ -146,6 +190,7 @@ data class ScheduleRequest(
         place = place?.toPlace(),
         onlineUrl = onlineUrl,
         repeat = repeat?.toRepeat(),
+        stage = stage?.toDraft(),
     )
 }
 
@@ -196,8 +241,10 @@ data class TrackGroupRequest(
     @field:NotBlank @field:Size(max = TrackGroup.NAME_MAX_LENGTH) val name: String,
     val icon: TrackGroupIcon? = null,
     @field:Valid @field:Size(min = 1, max = TrackGroup.MAX_TRACK_COUNT) val tracks: List<TrackRequest>,
+    // 참가자의 항목을 정하는 방식. 빼면 APPLY(지원할 때 고름, 지금까지의 구분)
+    val mode: TrackMode = TrackMode.APPLY,
 ) {
-    fun toDraft() = TrackGroupDraft(id, label, name, icon, tracks.map { it.toDraft() })
+    fun toDraft() = TrackGroupDraft(id, label, name, icon, tracks.map { it.toDraft() }, mode)
 }
 
 // 구분 항목 하나. overrides를 빼면 아무 칸도 덮어쓰지 않는다
@@ -210,7 +257,7 @@ data class TrackRequest(
 }
 
 // 항목의 덮어쓰기. 빼거나 null인 칸은 덮어쓰지 않는다. 빈 값(참여비 "", 빈 목록, 칸이 모두 빈 장소, 양쪽 모두 모르는 기간)도
-// 덮어쓰지 않는 것으로 저장한다. schedules는 기본 일정에 더하거나(replaces 없음) 기본 일정을 대신하는 일정이다
+// 덮어쓰지 않는 것으로 저장한다. schedules는 그 항목 하나를 붙인 일정그룹의 일정이다(기본 일정에 더해진다)
 data class TrackOverridesRequest(
     @field:Valid val place: PlaceRequest? = null,
     @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT) val eligibility: List<String>? = null,
@@ -233,8 +280,8 @@ data class TrackOverridesRequest(
     )
 }
 
-// 항목 일정 하나. 칸은 기본 일정(ScheduleRequest)과 같고 replaces가 더해진다: 이 본문 schedules의 자리(0부터)이고
-// 그 항목을 고르면 이 일정이 그 기본 일정을 대신한다. 빼면 기본 일정에 더하는 일정이다.
+// 항목 일정 하나. 칸은 기본 일정(ScheduleRequest)과 같다. replaces(대신하는 기본 일정의 자리)는 이제 받지 않는다:
+// 빼거나 null이어야 하고 값이 있으면 400이다(일정은 더하기만 한다).
 // ScheduleRequest를 @JsonUnwrapped로 품지 않고 칸을 되풀이한 것은 Jackson이 생성자로 읽는 본문에서 그것을 받지 않아서다
 data class TrackScheduleRequest(
     val id: UUID? = null,
@@ -252,9 +299,11 @@ data class TrackScheduleRequest(
     @field:Pattern(regexp = Activity.URL_PATTERN)
     val onlineUrl: String? = null,
     @field:Valid val repeat: RepeatRequest? = null,
+    @field:Valid val stage: StageRefRequest? = null,
 ) {
     fun toDraft() = TrackScheduleDraft(
-        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, place, onlineUrl, repeat).toDraft(),
+        ScheduleRequest(id, phase, title, from, to, dateLabel, statusOptions, place, onlineUrl, repeat, stage)
+            .toDraft(),
         replaces,
     )
 }

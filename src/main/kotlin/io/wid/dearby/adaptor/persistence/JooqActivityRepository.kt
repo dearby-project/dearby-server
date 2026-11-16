@@ -6,7 +6,10 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityTrackGroups
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityTracksRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_GROUPS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_GROUP_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_STATUS_OPTIONS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SELECTION_STAGES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
@@ -31,8 +34,13 @@ import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.Repeat
 import io.wid.dearby.domain.activity.RepeatFrequency
 import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.ScheduleGroup
+import io.wid.dearby.domain.activity.ScheduleGroupId
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.StageDefinition
+import io.wid.dearby.domain.activity.StageRef
+import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
@@ -41,16 +49,15 @@ import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupId
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackId
+import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
-import io.wid.dearby.domain.activity.TrackSchedule
+import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.program.ProgramId
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.Table
-import org.jooq.TableField
 import org.jooq.impl.DSL.case_
-import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
@@ -71,15 +78,18 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 // 활동과 그 일정·상태 선택지(activities·activity_schedules·activity_schedule_status_options), 구분 묶음과 항목
-// (activity_track_groups·activity_tracks, #96). 항목 일정은 기본 일정과 같은 표에 두고 activity_id 대신 track_id로 딸린다.
+// (activity_track_groups·activity_tracks, #96), 선발 단계(activity_selection_stages). 일정은 일정그룹(activity_schedule_groups)에
+// 딸리고 그룹에 붙인 항목은 activity_schedule_group_tracks에 있다(V57).
 // 외래 키(프로그램)와 같은 프로그램 안 같은 이름(유일 색인) 위반은 제약 이름으로 가려 도메인 오류로 바꾼다.
 // 고치기는 일정·선택지·묶음·항목 행을 지우고 다시 넣지 않는다: id가 같은 행은 그대로 두고 값만 고쳐(upsert) 그 행을 가리키는
 // 다른 표의 행(뒤 이슈의 내 활동 단계 기록·고른 구분)이 남게 한다. 여러 테이블에 쓰는 일은 ActivityService의 트랜잭션 안에서 돈다.
-// 딸린 행이 가리키는 곳은 이 활동 안(일정 → 활동이나 항목, 항목 → 묶음 → 활동, 대신하는 기본 일정)뿐이라 활동 행 잠금 하나로
+// 딸린 행이 가리키는 곳은 이 활동 안(일정 → 그룹 → 활동, 그룹 → 항목 → 묶음 → 활동, 일정 → 단계)뿐이라 활동 행 잠금 하나로
 // 차례가 정해진다. 조회는 여러 번에 나눠 읽으므로 부르는 쪽이 한 시점의 DB를 보게 한다(ActivityService)
 @Repository
 @Suppress("TooManyFunctions") // 함수 하나가 쿼리 하나다
 class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepository {
+
+    private val activitySchedules = ActivitySchedules(dslContext)
 
     override fun findByIds(ids: Collection<ActivityId>): List<Activity> =
         activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.`in`(ids)).fetch())
@@ -94,12 +104,11 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     override fun findForKeyShare(id: ActivityId): Activity? =
         activities(dslContext.selectFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).forKeyShare().fetch()).singleOrNull()
 
-    // 기본 일정은 activity_id로, 항목 일정은 항목 → 묶음으로 활동을 찾는다
+    // 일정 → 일정그룹 → 활동
     override fun findIdBySchedule(scheduleId: ScheduleId): ActivityId? = dslContext
-        .select(coalesce(ACTIVITY_SCHEDULES.ACTIVITY_ID, ACTIVITY_TRACK_GROUPS.ACTIVITY_ID))
+        .select(ACTIVITY_SCHEDULE_GROUPS.ACTIVITY_ID)
         .from(ACTIVITY_SCHEDULES)
-        .leftJoin(ACTIVITY_TRACKS).on(ACTIVITY_TRACKS.ID.eq(ACTIVITY_SCHEDULES.TRACK_ID))
-        .leftJoin(ACTIVITY_TRACK_GROUPS).on(ACTIVITY_TRACK_GROUPS.ID.eq(ACTIVITY_TRACKS.GROUP_ID))
+        .join(ACTIVITY_SCHEDULE_GROUPS).on(ACTIVITY_SCHEDULE_GROUPS.ID.eq(ACTIVITY_SCHEDULES.GROUP_ID))
         .where(ACTIVITY_SCHEDULES.ID.eq(scheduleId))
         .fetchOne()
         ?.value1()
@@ -312,14 +321,13 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 .set(ACTIVITIES.CREATED_AT, at)
                 .set(ACTIVITIES.UPDATED_AT, at)
                 .execute()
-            saveSchedules(activity)
             saveTrackGroups(activity)
+            activitySchedules.save(activity)
         }
     }
 
-    // 차례: 값 고치기 → 빠진 선택지 지우기 → 기본 일정 → 묶음·항목·항목 일정 → 빠진 항목 일정·항목·묶음 지우기 → 빠진 기본 일정 지우기.
-    // 기본 일정을 맨 나중에 지우는 것은 항목 일정의 replaces_schedule_id가 먼저 새 대상으로 옮겨 가게 하려는 것이다
-    // (그 외래 키는 커밋 때 검사하므로 차례가 틀려도 막히지는 않지만, 커밋 때 남은 위반은 500이 된다)
+    // 차례: 값 고치기 → 빠진 선택지 지우기 → 묶음·항목 → 단계 → 일정그룹·붙인 항목·일정 → 빠진 일정·그룹·단계·항목·묶음 지우기.
+    // 항목과 단계를 일정보다 먼저 넣고 나중에 지우는 것은 그룹과 일정이 그것들을 가리키기 때문이다
     override fun update(activity: Activity, at: OffsetDateTime) {
         translated(activity) {
             dslContext.update(ACTIVITIES)
@@ -328,28 +336,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 .where(ACTIVITIES.ID.eq(activity.id))
                 .execute()
             val tracks = activity.trackGroups.flatMap { it.tracks }
-            val trackSchedules = tracks.flatMap { track -> track.overrides.schedules.map { it.schedule } }
-            // 이 활동의 일정(기본·항목)에 달린 선택지 가운데 넘긴 활동에 없는 것. 지운 일정의 선택지는 외래 키가 함께 지운다
-            dslContext.deleteFrom(ACTIVITY_SCHEDULE_STATUS_OPTIONS)
-                .where(
-                    ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.`in`(
-                        select(ACTIVITY_SCHEDULES.ID).from(ACTIVITY_SCHEDULES).where(schedulesOf(listOf(activity.id))),
-                    ),
-                    ACTIVITY_SCHEDULE_STATUS_OPTIONS.ID.notIn(
-                        (activity.schedules + trackSchedules).flatMap { schedule ->
-                            schedule.statusOptions.map { it.id }
-                        },
-                    ),
-                )
-                .execute()
-            saveSchedules(activity)
+            activitySchedules.deleteMissingOptions(activity)
             saveTrackGroups(activity)
-            dslContext.deleteFrom(ACTIVITY_SCHEDULES)
-                .where(
-                    ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(listOf(activity.id))),
-                    ACTIVITY_SCHEDULES.ID.notIn(trackSchedules.map { it.id }),
-                )
-                .execute()
+            activitySchedules.save(activity)
+            activitySchedules.deleteMissing(activity)
             dslContext.deleteFrom(ACTIVITY_TRACKS)
                 .where(
                     ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(listOf(activity.id))),
@@ -360,12 +350,6 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 .where(
                     ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(activity.id),
                     ACTIVITY_TRACK_GROUPS.ID.notIn(activity.trackGroups.map { it.id }),
-                )
-                .execute()
-            dslContext.deleteFrom(ACTIVITY_SCHEDULES)
-                .where(
-                    ACTIVITY_SCHEDULES.ACTIVITY_ID.eq(activity.id),
-                    ACTIVITY_SCHEDULES.ID.notIn(activity.schedules.map { it.id }),
                 )
                 .execute()
         }
@@ -383,8 +367,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         )
     }
 
-    // 활동 행들의 묶음·항목·일정·선택지를 표마다 한 번씩 읽어 보낸 순서(position)대로 얹는다. 활동 행의 순서는 그대로 둔다.
-    // 딸린 표는 활동 id만 바인드하고 그 아래(묶음 → 항목 → 일정 → 선택지)는 하위 질의로 찾는다: 앞 표에서 읽은 id 목록을 다음 표의
+    // 활동 행들의 묶음·항목·단계·일정그룹·일정·선택지를 표마다 한 번씩 읽어 보낸 순서(position)대로 얹는다. 활동 행의 순서는 그대로 둔다.
+    // 딸린 표는 활동 id만 바인드하고 그 아래(묶음 → 항목, 그룹 → 일정 → 선택지)는 하위 질의로 찾는다: 앞 표에서 읽은 id 목록을 다음 표의
     // in (…)에 넣으면 쪽 크기 100에 구분이 꽉 찬 활동이 모일 때 바인드 변수가 드라이버 한도(32767)를 넘는다
     private fun activities(records: List<ActivitiesRecord>): List<Activity> {
         if (records.isEmpty()) return emptyList()
@@ -397,40 +381,17 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             .where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityIds)))
             .orderBy(ACTIVITY_TRACKS.POSITION)
             .fetch()
-        val scheduleRecords = dslContext.selectFrom(ACTIVITY_SCHEDULES)
-            .where(schedulesOf(activityIds))
-            .orderBy(ACTIVITY_SCHEDULES.POSITION)
-            .fetch()
-        val options: Map<ScheduleId, List<StatusOption>> = dslContext.selectFrom(ACTIVITY_SCHEDULE_STATUS_OPTIONS)
-            .where(
-                ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.`in`(
-                    select(ACTIVITY_SCHEDULES.ID).from(ACTIVITY_SCHEDULES).where(schedulesOf(activityIds)),
-                ),
-            )
-            .orderBy(ACTIVITY_SCHEDULE_STATUS_OPTIONS.POSITION)
-            .fetchGroups({ it.scheduleId!! }, { StatusOption(it.id!!, StatusKind.valueOf(it.kind!!), it.label!!) })
-        val (baseRecords, trackScheduleRecords) = scheduleRecords.partition { it.activityId != null }
-        val schedules = baseRecords.groupBy({ it.activityId!! }, { it.toSchedule(options[it.id].orEmpty()) })
-        val trackSchedules: Map<TrackId, List<TrackSchedule>> = trackScheduleRecords.groupBy(
-            { it.trackId!! },
-            { TrackSchedule(it.toSchedule(options[it.id].orEmpty()), it.replacesScheduleId) },
-        )
-        val tracks = trackRecords.groupBy({ it.groupId!! }, { it.toTrack(trackSchedules[it.id].orEmpty()) })
+        val stages = activitySchedules.stages(activityIds)
+        val scheduleGroups = activitySchedules.groups(activityIds)
+        val tracks = trackRecords.groupBy({ it.groupId!! }, { it.toTrack() })
         val groups = groupRecords.groupBy({ it.activityId!! }, { it.toTrackGroup(tracks[it.id].orEmpty()) })
-        return records.map { it.toActivity(schedules[it.id].orEmpty(), groups[it.id].orEmpty()) }
-    }
-
-    // 기본 일정과 선택지를 보낸 순서(position, 0부터)대로 넣거나, 같은 id의 행이 있으면 값만 고친다. 만들기는 모두 새 행이다.
-    // 고칠 행은 이 활동의 것만이다(ActivityService가 본문의 id를 이 활동의 일정·선택지에서 찾았다). where가 그것을 다시 지킨다:
-    // 다른 활동의 행이나 항목 일정과 id가 겹치면 고치지 않고(0행) 멈춘다
-    private fun saveSchedules(activity: Activity) {
-        activity.schedules.forEachIndexed { position, schedule ->
-            saveSchedule(schedule, position, ACTIVITY_SCHEDULES.ACTIVITY_ID, activity.id, null)
+        return records.map {
+            it.toActivity(scheduleGroups[it.id].orEmpty(), groups[it.id].orEmpty(), stages[it.id].orEmpty())
         }
     }
 
-    // 묶음·항목·항목 일정을 보낸 순서대로 넣거나 값만 고친다. 고칠 행은 원래 그 부모(묶음은 이 활동, 항목은 그 묶음,
-    // 항목 일정은 그 항목)의 것만이다(ActivityService가 찾았고 where가 다시 지킨다)
+    // 묶음·항목을 보낸 순서대로 넣거나 값만 고친다. 고칠 행은 원래 그 부모(묶음은 이 활동, 항목은 그 묶음)의 것만이다
+    // (ActivityService가 찾았고 where가 다시 지킨다)
     private fun saveTrackGroups(activity: Activity) {
         activity.trackGroups.forEachIndexed { position, group ->
             val groupValues: Map<Field<*>, Any?> = mapOf(
@@ -438,6 +399,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 ACTIVITY_TRACK_GROUPS.LABEL to group.label.name,
                 ACTIVITY_TRACK_GROUPS.NAME to group.name,
                 ACTIVITY_TRACK_GROUPS.ICON to group.icon?.name,
+                ACTIVITY_TRACK_GROUPS.MODE to group.mode.name,
             )
             val savedGroup = dslContext.insertInto(ACTIVITY_TRACK_GROUPS)
                 .set(ACTIVITY_TRACK_GROUPS.ID, group.id)
@@ -465,65 +427,12 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             .where(ACTIVITY_TRACKS.GROUP_ID.eq(group.id))
             .execute()
         check(saved == 1) { "Track ${track.id} belongs to another group" }
-        track.overrides.schedules.forEachIndexed { schedulePosition, trackSchedule ->
-            saveSchedule(
-                trackSchedule.schedule,
-                schedulePosition,
-                ACTIVITY_SCHEDULES.TRACK_ID,
-                track.id,
-                trackSchedule.replaces,
-            )
-        }
     }
 
-    // 일정 하나와 그 선택지. owner는 기본 일정이면 activity_id, 항목 일정이면 track_id다
-    private fun saveSchedule(
-        schedule: Schedule,
-        position: Int,
-        owner: TableField<ActivitySchedulesRecord, UUID?>,
-        ownerId: UUID,
-        replaces: ScheduleId?,
-    ) {
-        val values = values(schedule, position) + (ACTIVITY_SCHEDULES.REPLACES_SCHEDULE_ID to replaces)
-        val saved = dslContext.insertInto(ACTIVITY_SCHEDULES)
-            .set(ACTIVITY_SCHEDULES.ID, schedule.id)
-            .set(owner, ownerId)
-            .set(values)
-            .onConflict(ACTIVITY_SCHEDULES.ID)
-            .doUpdate()
-            .set(values)
-            .where(owner.eq(ownerId))
-            .execute()
-        check(saved == 1) { "Schedule ${schedule.id} belongs to another activity or track" }
-        schedule.statusOptions.forEachIndexed { optionPosition, option ->
-            val optionValues: Map<Field<*>, Any?> = mapOf(
-                ACTIVITY_SCHEDULE_STATUS_OPTIONS.POSITION to optionPosition,
-                ACTIVITY_SCHEDULE_STATUS_OPTIONS.KIND to option.kind.name,
-                ACTIVITY_SCHEDULE_STATUS_OPTIONS.LABEL to option.label,
-            )
-            val savedOption = dslContext.insertInto(ACTIVITY_SCHEDULE_STATUS_OPTIONS)
-                .set(ACTIVITY_SCHEDULE_STATUS_OPTIONS.ID, option.id)
-                .set(ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID, schedule.id)
-                .set(optionValues)
-                .onConflict(ACTIVITY_SCHEDULE_STATUS_OPTIONS.ID)
-                .doUpdate()
-                .set(optionValues)
-                .where(ACTIVITY_SCHEDULE_STATUS_OPTIONS.SCHEDULE_ID.eq(schedule.id))
-                .execute()
-            check(savedOption == 1) { "Status option ${option.id} belongs to another schedule" }
-        }
-    }
-
-    // 이 활동들의 묶음·항목·일정(기본과 항목)을 고르는 조건
+    // 이 활동들의 묶음·일정그룹·일정을 고르는 조건
     private fun groupsOf(activityIds: Collection<ActivityId>) = select(ACTIVITY_TRACK_GROUPS.ID)
         .from(ACTIVITY_TRACK_GROUPS)
         .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.`in`(activityIds))
-
-    private fun tracksOf(activityIds: Collection<ActivityId>) =
-        select(ACTIVITY_TRACKS.ID).from(ACTIVITY_TRACKS).where(ACTIVITY_TRACKS.GROUP_ID.`in`(groupsOf(activityIds)))
-
-    private fun schedulesOf(activityIds: Collection<ActivityId>): Condition =
-        ACTIVITY_SCHEDULES.ACTIVITY_ID.`in`(activityIds).or(ACTIVITY_SCHEDULES.TRACK_ID.`in`(tracksOf(activityIds)))
 
     // 만들기·고치기가 함께 쓰는 값(id·시각 밖의 모든 칸). 날짜·시각은 두 칸에 나눠 넣고 장소가 없으면 여섯 칸을 모두 비운다
     private fun values(activity: Activity): Map<Field<*>, Any?> = mapOf(
@@ -553,33 +462,6 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.CAPACITY to activity.joining.capacity,
         ACTIVITIES.MIN_PARTICIPANTS to activity.joining.minParticipants,
         ACTIVITIES.CLOSED_AT to activity.closedAt,
-    )
-
-    private fun values(schedule: Schedule, position: Int): Map<Field<*>, Any?> = mapOf(
-        ACTIVITY_SCHEDULES.POSITION to position,
-        ACTIVITY_SCHEDULES.PHASE to schedule.phase.name,
-        ACTIVITY_SCHEDULES.TITLE to schedule.title,
-        ACTIVITY_SCHEDULES.FROM_DATE to schedule.from?.date,
-        ACTIVITY_SCHEDULES.FROM_TIME to schedule.from?.time,
-        ACTIVITY_SCHEDULES.TO_DATE to schedule.to?.date,
-        ACTIVITY_SCHEDULES.TO_TIME to schedule.to?.time,
-        ACTIVITY_SCHEDULES.DATE_LABEL to schedule.dateLabel,
-        ACTIVITY_SCHEDULES.PLACE_NAME to schedule.place?.name,
-        ACTIVITY_SCHEDULES.PLACE_ADDRESS to schedule.place?.address,
-        ACTIVITY_SCHEDULES.PLACE_SHORT to schedule.place?.short,
-        ACTIVITY_SCHEDULES.PLACE_LAT to schedule.place?.lat,
-        ACTIVITY_SCHEDULES.PLACE_LNG to schedule.place?.lng,
-        ACTIVITY_SCHEDULES.ONLINE_URL to schedule.onlineUrl,
-        ACTIVITY_SCHEDULES.REPEAT_FREQUENCY to schedule.repeat?.frequency?.name,
-        ACTIVITY_SCHEDULES.REPEAT_INTERVAL to schedule.repeat?.interval,
-        ACTIVITY_SCHEDULES.REPEAT_WEEKDAYS to schedule.repeat?.weekdays.orEmpty().map { it.name }.toTypedArray(),
-        ACTIVITY_SCHEDULES.REPEAT_MONTH_DAY to schedule.repeat?.monthDay,
-        ACTIVITY_SCHEDULES.REPEAT_NTH to schedule.repeat?.nth,
-        ACTIVITY_SCHEDULES.REPEAT_NTH_WEEKDAY to schedule.repeat?.nthWeekday?.name,
-        ACTIVITY_SCHEDULES.REPEAT_MONTH to schedule.repeat?.month,
-        ACTIVITY_SCHEDULES.REPEAT_UNTIL to schedule.repeat?.until,
-        ACTIVITY_SCHEDULES.REPEAT_COUNT to schedule.repeat?.count,
-        ACTIVITY_SCHEDULES.SKIP_DATES to schedule.repeat?.skipDates.orEmpty().toTypedArray(),
     )
 
     // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 여섯 칸, 활동 기간은 네 칸이 모두 null)
@@ -637,7 +519,11 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         }
     }
 
-    private fun ActivitiesRecord.toActivity(schedules: List<Schedule>, trackGroups: List<TrackGroup>) = Activity(
+    private fun ActivitiesRecord.toActivity(
+        scheduleGroups: List<ScheduleGroup>,
+        trackGroups: List<TrackGroup>,
+        stages: List<StageDefinition>,
+    ) = Activity(
         id = id!!,
         programId = programId!!,
         name = name!!,
@@ -651,37 +537,12 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         preferredEligibility = preferredEligibility?.map { it!! }.orEmpty(),
         fee = fee,
         benefits = benefits!!.map { it!! },
-        schedules = schedules,
+        scheduleGroups = scheduleGroups,
         trackGroups = trackGroups,
+        stages = stages,
         joining = Joining(JoinMode.valueOf(joinMode!!), capacity, minParticipants),
         // 응답이 서버 · DB 시간대에 따라 달라지지 않게 UTC로 맞춘다(만들 때 넣는 값과 같은 모양)
         closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
-    )
-
-    private fun ActivitySchedulesRecord.toSchedule(statusOptions: List<StatusOption>) = Schedule(
-        id = id!!,
-        phase = SchedulePhase.valueOf(phase!!),
-        title = title!!,
-        from = fromDate?.let { Moment(it, fromTime) },
-        to = toDate?.let { Moment(it, toTime) },
-        dateLabel = dateLabel,
-        statusOptions = statusOptions,
-        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
-        onlineUrl = onlineUrl,
-        repeat = repeatFrequency?.let {
-            Repeat(
-                frequency = RepeatFrequency.valueOf(it),
-                interval = repeatInterval!!,
-                weekdays = repeatWeekdays!!.map { day -> DayOfWeek.valueOf(day!!) },
-                monthDay = repeatMonthDay,
-                nth = repeatNth,
-                nthWeekday = repeatNthWeekday?.let(DayOfWeek::valueOf),
-                month = repeatMonth,
-                until = repeatUntil,
-                count = repeatCount,
-                skipDates = skipDates!!.filterNotNull(),
-            )
-        },
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(
@@ -690,6 +551,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         name = name!!,
         icon = icon?.let(TrackGroupIcon::valueOf),
         tracks = tracks,
+        mode = TrackMode.valueOf(mode!!),
     )
 
     private fun ActivitiesRecord.recruitment() = MomentRange(
@@ -710,7 +572,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun ActivityTracksRecord.place() =
         Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
 
-    private fun ActivityTracksRecord.toTrack(schedules: List<TrackSchedule>) = Track(
+    private fun ActivityTracksRecord.toTrack() = Track(
         id = id!!,
         name = name!!,
         overrides = TrackOverrides(
@@ -723,7 +585,6 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 periodFromDate?.let { Moment(it, periodFromTime) },
                 periodToDate?.let { Moment(it, periodToTime) },
             ).takeIf { it != MomentRange.UNKNOWN },
-            schedules = schedules,
         ),
     )
 
