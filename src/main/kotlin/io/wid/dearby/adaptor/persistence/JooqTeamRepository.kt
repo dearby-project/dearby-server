@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TEAM_SE
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TEAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TEAM_INVITATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TEAM_MEMBERS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.TEAM_OPT_OUTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.team.required.TeamRepository
 import io.wid.dearby.domain.ConflictException
@@ -192,6 +193,32 @@ class JooqTeamRepository(private val dslContext: DSLContext) : TeamRepository {
         TEAM_INVITATIONS.SENDER_ID.eq(userId).and(TEAM_INVITATIONS.STATUS.eq(InvitationStatus.PENDING.name)),
     )
 
+    override fun optOut(userId: UserId, activityId: ActivityId, at: OffsetDateTime): Boolean = try {
+        dslContext.insertInto(TEAM_OPT_OUTS)
+            .set(TEAM_OPT_OUTS.USER_ID, userId)
+            .set(TEAM_OPT_OUTS.ACTIVITY_ID, activityId)
+            .set(TEAM_OPT_OUTS.CREATED_AT, at)
+            .onConflictDoNothing()
+            .execute()
+        true
+    } catch (e: DataIntegrityViolationException) {
+        if (constraintOf(e) != OPT_OUT_KEY) throw e
+        false
+    }
+
+    override fun optIn(userId: UserId, activityId: ActivityId) {
+        dslContext.deleteFrom(TEAM_OPT_OUTS)
+            .where(TEAM_OPT_OUTS.USER_ID.eq(userId), TEAM_OPT_OUTS.ACTIVITY_ID.eq(activityId))
+            .execute()
+    }
+
+    override fun findOptedOut(activityId: ActivityId): Set<UserId> = dslContext.select(TEAM_OPT_OUTS.USER_ID)
+        .from(TEAM_OPT_OUTS)
+        .where(TEAM_OPT_OUTS.ACTIVITY_ID.eq(activityId))
+        .fetchSet(TEAM_OPT_OUTS.USER_ID)
+        .filterNotNull()
+        .toSet()
+
     private fun pending(condition: Condition): List<TeamInvitation> = dslContext.selectFrom(TEAM_INVITATIONS)
         .where(condition, TEAM_INVITATIONS.STATUS.eq(InvitationStatus.PENDING.name))
         .orderBy(TEAM_INVITATIONS.CREATED_AT, TEAM_INVITATIONS.ID)
@@ -242,5 +269,6 @@ class JooqTeamRepository(private val dslContext: DSLContext) : TeamRepository {
 
     private companion object {
         const val MEMBER_KEY = "team_members_activity_id_user_id_key"
+        const val OPT_OUT_KEY = "team_opt_outs_user_id_activity_id_fkey"
     }
 }

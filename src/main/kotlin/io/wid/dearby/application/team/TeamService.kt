@@ -124,20 +124,17 @@ class TeamService(
         val team = inTransaction {
             val activity = activityService.lockForRecord(activityId)
             val settings = settingsOf(activityId)
-            if (!settings.acceptsTeams) throw teamsNotAccepted(activityId)
-            if (activity.teamDeadlinePassed(seoulNow())) throw teamLocked(activityId)
             requireNoTeam(activityId, user.id)
-            requireNotApplied(activityId, user.id)
-            val team = Team.create(
-                UUID.randomUUID(),
-                activityId,
-                name,
-                intro,
-                user.id,
-                TeamOrigin.PRE_APPLY,
-                listOf(user.id),
-                now(),
-            )
+            // 활동 안 팀 꾸리기 기간의 확정된 참가자는 활동 안 팀을, 그 밖에는 지원 전 팀을 만든다
+            val origin = if (settings.formationOpen(activity, seoulNow()) && confirmed(activityId, user.id)) {
+                TeamOrigin.IN_ACTIVITY
+            } else {
+                if (!settings.acceptsTeams) throw teamsNotAccepted(activityId)
+                if (activity.teamDeadlinePassed(seoulNow())) throw teamLocked(activityId)
+                requireNotApplied(activityId, user.id)
+                TeamOrigin.PRE_APPLY
+            }
+            val team = Team.create(UUID.randomUUID(), activityId, name, intro, user.id, origin, listOf(user.id), now())
             teamRepository.create(team, now())
             team
         }
@@ -176,8 +173,10 @@ class TeamService(
     fun rename(user: User, teamId: TeamId, name: String, intro: String?): TeamView {
         val team = inTransaction {
             val (activity, team) = lockedTeam(user, teamId)
-            requireLeader(team, user.id)
-            requireEditable(activity, team)
+            if (!isHost(user, team.activityId)) {
+                requireLeader(team, user.id)
+                requireEditable(activity, team)
+            }
             team.renamed(name, intro).also { teamRepository.update(it, now()) }
         }
         return view(team, user)
@@ -190,11 +189,15 @@ class TeamService(
      * @throws ConflictException 고칠 수 없는 때(TEAM_LOCKED)
      */
     @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class, InvalidInputException::class)
-    fun transfer(user: User, teamId: TeamId, leaderId: UserId): TeamView {
+    fun transfer(user: User, teamId: TeamId, leaderId: UserId?): TeamView {
         val team = inTransaction {
             val (activity, team) = lockedTeam(user, teamId)
-            requireLeader(team, user.id)
-            requireEditable(activity, team)
+            // 호스트는 기간과 관계없이 팀장을 정하거나 비운다(계약 "호스트는 팀장을 지정할 수 있습니다")
+            if (!isHost(user, team.activityId)) {
+                requireLeader(team, user.id)
+                requireEditable(activity, team)
+                if (leaderId == null) throw InvalidInputException("요청 값이 올바르지 않습니다: userId")
+            }
             team.ledBy(leaderId).also { teamRepository.update(it, now()) }
         }
         return view(team, user)
@@ -209,8 +212,8 @@ class TeamService(
     fun dissolve(user: User, teamId: TeamId) {
         inTransaction {
             val (_, team) = lockedTeam(user, teamId)
-            requireLeader(team, user.id)
-            if (team.status != TeamStatus.FORMING) throw teamApplied(teamId)
+            if (!isHost(user, team.activityId)) requireLeader(team, user.id)
+            if (team.status == TeamStatus.APPLIED) throw teamApplied(teamId)
             teamRepository.delete(teamId)
         }
     }
@@ -228,10 +231,7 @@ class TeamService(
             val (activity, team) = lockedTeam(user, teamId)
             if (!team.has(memberId)) throw memberNotFound(teamId, memberId)
             val self = memberId == user.id
-            if (!self) {
-                requireLeader(team, user.id)
-                requireEditable(activity, team)
-            }
+            val host = requireCanRemove(user, activity, team, self)
             val leaderLeaving = self && team.isLeader(user.id)
             if (leaderLeaving && team.members.size > 1 && successor == null) {
                 throw ConflictException(
@@ -244,7 +244,7 @@ class TeamService(
             val after = handedOver.without(memberId)
             if (after.members.isEmpty()) teamRepository.delete(teamId) else teamRepository.update(after, now())
             // 지원한 팀에서 나가면 그 사람의 신청만 취소되고 팀은 남는다(계약 "본인의 신청만 취소되고 팀은 유지")
-            if (team.status == TeamStatus.APPLIED && leavesApplication(activity, team)) {
+            if (team.status == TeamStatus.APPLIED && !host && leavesApplication(activity, team)) {
                 participationService.remove(memberId, team.activityId)
             }
             after.takeIf {
@@ -252,6 +252,19 @@ class TeamService(
                     !settingsOf(activity.id).fits(it.members.size)
             }
         }?.let(::notifyBelowMin)
+    }
+
+    // 나가기 · 내보내기를 할 수 있는지 보고 호스트의 내보내기인지 돌려준다. 호스트가 나눈 팀은 활동 안 팀 꾸리기를 켜야 스스로 나온다
+    // (계약 "꺼져 있으면 참가자는 팀을 스스로 옮기거나 나올 수 없습니다")
+    private fun requireCanRemove(user: User, activity: Activity, team: Team, self: Boolean): Boolean {
+        if (self) {
+            if (team.origin == TeamOrigin.HOST && !settingsOf(activity.id).inActivity) throw teamLocked(activity.id)
+            return false
+        }
+        if (isHost(user, team.activityId)) return true
+        requireLeader(team, user.id)
+        requireEditable(activity, team)
+        return false
     }
 
     /**
@@ -269,9 +282,13 @@ class TeamService(
             requireLeader(team, user.id)
             requireEditable(activity, team)
             if (blockService.blocks(user.id, inviteeId)) throw blockService.blockedByMe(user.id, inviteeId)
-            requireConnected(team, user.id, inviteeId)
+            if (settingsOf(activity.id).formationOpen(activity, seoulNow())) {
+                requireInvitable(activity.id, inviteeId, user.id)
+            } else {
+                requireConnected(team, user.id, inviteeId)
+                requireNotApplied(team.activityId, inviteeId)
+            }
             requireNoTeam(team.activityId, inviteeId)
-            requireNotApplied(team.activityId, inviteeId)
             requireRoom(team)
             if (teamRepository.findPending(teamId, inviteeId) != null) {
                 throw ConflictException("이미 초대했습니다", "Already invited: $teamId $inviteeId", "ALREADY_INVITED")
@@ -321,11 +338,20 @@ class TeamService(
             if (accept) {
                 requireEditable(activity, team)
                 requireNoTeam(team.activityId, current.userId)
-                requireNotApplied(team.activityId, current.userId)
+                val window = settingsOf(activity.id).formationOpen(activity, seoulNow())
+                // 활동 안 팀 꾸리기 기간에는 확정된 참가자가 신청은 그대로 둔 채 팀에 든다(계약 "이미 확정된 신청에 팀이 붙을 뿐입니다")
+                if (window) {
+                    requireConfirmed(
+                        team.activityId,
+                        current.userId,
+                    )
+                } else {
+                    requireNotApplied(team.activityId, current.userId)
+                }
                 requireRoom(team)
                 teamRepository.update(team.joined(current.userId, now()), now())
                 // 지원한 팀에 든 팀원은 같은 팀의 신청을 따른다(계약 "팀원 추가: 모집 마감 전 가능")
-                if (team.status == TeamStatus.APPLIED) {
+                if (team.status == TeamStatus.APPLIED && !window) {
                     val template = participationService.teamApplications(team.activityId, team.id).firstOrNull()
                         ?: throw teamLocked(team.activityId)
                     participationService.joinTeamApplication(current.userId, team.activityId, template)
@@ -426,8 +452,11 @@ class TeamService(
      */
     @Throws(NotFoundException::class, ForbiddenException::class)
     fun teams(user: User, activityId: ActivityId): List<TeamView> {
-        activityService.get(activityId, user)
-        if (!isHost(user, activityId)) {
+        val activity = activityService.get(activityId, user).activity
+        // 활동 안 팀 꾸리기 기간에는 확정된 참가자도 팀을 보고 합류를 요청한다(계약 "팀이 없는 참가자는 팀에 합류 요청")
+        val participantInWindow =
+            settingsOf(activityId).formationOpen(activity, seoulNow()) && confirmed(activityId, user.id)
+        if (!isHost(user, activityId) && !participantInWindow) {
             throw ForbiddenException("호스트만 볼 수 있습니다", "Team list by ${user.id}: $activityId")
         }
         return teamRepository.findByActivity(activityId).map { view(it, user) }
@@ -520,7 +549,7 @@ class TeamService(
         (team.origin == TeamOrigin.PRE_APPLY && !activity.teamDeadlinePassed(seoulNow())) ||
             settingsOf(activity.id).formationOpen(activity, seoulNow())
 
-    private fun requireEditable(activity: Activity, team: Team) {
+    internal fun requireEditable(activity: Activity, team: Team) {
         if (!editable(activity, team)) throw teamLocked(activity.id)
     }
 
@@ -529,24 +558,43 @@ class TeamService(
         participationService.find(userId, activityId)?.participation?.application?.status
             .let { it == ApprovalStatus.PENDING || it == ApprovalStatus.APPROVED }
 
+    // 그 활동의 확정된 참가자(앱 참여 신청이 승인됨)인지
+    internal fun confirmed(activityId: ActivityId, userId: UserId): Boolean =
+        participationService.find(userId, activityId)?.participation?.application?.status == ApprovalStatus.APPROVED
+
+    internal fun requireConfirmed(activityId: ActivityId, userId: UserId) {
+        if (!confirmed(activityId, userId)) {
+            throw ConflictException("확정된 참가자가 아닙니다", "Not confirmed: $activityId $userId", "NOT_PARTICIPANT")
+        }
+    }
+
+    // 활동 안 팀 꾸리기의 초대 조건(계약 "같은 활동의 확정된 참가자면 누구나 초대할 수 있습니다"): 확정된 참가자이고 "초대 받지 않기"를 켜지 않았고
+    // 나를 차단하지 않았다. 뒤 둘은 같은 409 CANNOT_INVITE다(차단 사실을 드러내지 않는다)
+    internal fun requireInvitable(activityId: ActivityId, userId: UserId, senderId: UserId) {
+        requireConfirmed(activityId, userId)
+        if (userId in teamRepository.findOptedOut(activityId) || blockService.blocks(userId, senderId)) {
+            throw ConflictException("초대를 받지 않는 참가자입니다", "Cannot invite: $activityId $userId", "CANNOT_INVITE")
+        }
+    }
+
     private fun requireNotApplied(activityId: ActivityId, userId: UserId) {
         if (applied(activityId, userId)) {
             throw ConflictException("이미 지원한 회원입니다", "Already applied: $activityId $userId", "ALREADY_APPLIED")
         }
     }
 
-    private fun requireNoTeam(activityId: ActivityId, userId: UserId) {
+    internal fun requireNoTeam(activityId: ActivityId, userId: UserId) {
         if (teamRepository.findByMember(activityId, userId) != null) throw alreadyInTeam(activityId, userId)
     }
 
-    private fun requireRoom(team: Team) {
+    internal fun requireRoom(team: Team) {
         val max = settingsOf(team.activityId).maxMembers
         if (max != null && team.members.size >= max) {
             throw ConflictException("팀이 최대 인원입니다", "Team full: ${team.id}", "TEAM_FULL")
         }
     }
 
-    private fun requireSendable(userId: UserId) {
+    internal fun requireSendable(userId: UserId) {
         if (teamRepository.countPendingSentBy(userId) >= TeamInvitation.MAX_PENDING_PER_SENDER) {
             throw ConflictException(
                 "답을 기다리는 초대는 ${TeamInvitation.MAX_PENDING_PER_SENDER}건까지입니다",
@@ -627,6 +675,12 @@ class TeamService(
             minMembers = settings.minMembers,
             maxMembers = settings.maxMembers,
             editable = activity != null && editable(activity, team),
+            sizeWarning = when {
+                settings.minMembers == null -> null
+                team.members.size < settings.minMembers -> TeamSizeWarning.BELOW_MIN
+                team.members.size > settings.maxMembers!! -> TeamSizeWarning.ABOVE_MAX
+                else -> null
+            },
         )
     }
 
@@ -637,7 +691,7 @@ class TeamService(
         return InvitationView(invitation, team, person(invitation.userId), person(invitation.senderId))
     }
 
-    private fun notifyInvited(team: Team, invitation: TeamInvitation, senderId: UserId) {
+    internal fun notifyInvited(team: Team, invitation: TeamInvitation, senderId: UserId) {
         val sender = profileService.findProfile(senderId) ?: return
         val text = "${sender.name}님이 ${team.name} 팀에 초대했어요"
         notificationService.notify(
@@ -720,7 +774,11 @@ data class TeamView(
     val minMembers: Int?,
     val maxMembers: Int?,
     val editable: Boolean,
+    val sizeWarning: TeamSizeWarning? = null,
 )
+
+// 팀원 수가 인원 범위 밖(계약 "팀 인원의 최소와 최대를 벗어나게 배정하면 알려 주되 막지는 않습니다")
+enum class TeamSizeWarning { BELOW_MIN, ABOVE_MAX }
 
 // 초대 · 요청 하나와 그 팀, 팀원이 될 사람, 보낸 사람
 data class InvitationView(

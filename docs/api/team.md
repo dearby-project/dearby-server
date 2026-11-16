@@ -1,6 +1,6 @@
 # 팀 API
 
-2026-11-17(dearby-contracts product/01-domain.md "### 팀", 02-states-policies.md "## 팀", DECISIONS 2026-11-16 팀 결정들, D-38 · D-39 · D-45). 연락처를 나눈 회원끼리 활동 하나에 대해 지원 전에 팀을 꾸리고 팀으로 지원하며(팀 지원은 다음 PR), 활동 안에서 팀을 꾸리고 호스트가 팀을 나눈다(그다음 PR).
+2026-11-17(dearby-contracts product/01-domain.md "### 팀", 02-states-policies.md "## 팀", DECISIONS 2026-11-16 팀 결정들, D-38 · D-39 · D-45). 연락처를 나눈 회원끼리 활동 하나에 대해 지원 전에 팀을 꾸리고 팀으로 지원하며, 활동 안에서 팀을 꾸리고 호스트가 팀을 나눈다.
 
 `domain/team`(규칙), `application/team`(`TeamService`), adaptor의 저장소 · 컨트롤러. team은 activity · participation · profile · card(서로 건넨 명함) · contactshare(같은 활동의 참가자 목록) · block · authority · notification을 한 방향으로 부르고 그쪽은 team을 모른다.
 
@@ -24,7 +24,12 @@
 | POST /v1/teams/{teamId}/application | 팀장 | `{trackIds?, answers?}`(개인 신청과 같은 본문) | 200 팀 |
 | DELETE /v1/teams/{teamId}/application | 팀장(활동 시작 전) | 없음 | 200 팀 |
 | PUT /v1/teams/{teamId}/approval | 운영자 또는 `participant.decide` | `{status: APPROVED · REJECTED}` | 200 `{items: [신청자], totalCount}` |
-| GET /v1/activities/{id}/teams | 호스트(운영자, `participant.view` · `participant.decide`) | 없음 | 200 `{items: [팀], totalCount}` |
+| GET /v1/activities/{id}/teams | 호스트(운영자, `participant.view` · `participant.decide`), 활동 안 팀 꾸리기 기간의 확정된 참가자 | 없음 | 200 `{items: [팀], totalCount}` |
+| POST /v1/teams/{teamId}/join-requests | 기간 안의 팀이 없는 확정된 참가자 | `{message?}` | 201 초대(`kind: JOIN_REQUEST`) |
+| GET · PUT · DELETE /v1/team-opt-outs/{activityId} | 로그인 | 없음 | 200 `{activityId, optedOut}` |
+| GET /v1/activities/{id}/team-candidates | 기간 안의 확정된 참가자, 호스트 | 없음 | 200 `{items: [사람], totalCount}` |
+| POST /v1/activities/{id}/host-teams | 운영자 또는 `participant.decide` | `{name, intro?, leaderId?, memberIds}` | 201 팀 |
+| PUT /v1/teams/{teamId}/members/{userId} | 운영자 또는 `participant.decide` | 없음 | 200 팀 |
 
 * 주소: 팀 하나는 `/v1/teams/{teamId}`, 그 활동에서 내가 든 팀은 활동 id로 가리키는 내 자원 `/v1/my-teams/{activityId}`(README "주소", `/v1/activities/{id}/teams/me`는 깊이 4라 피했다).
 * 팀원 · 팀장은 사용자 id(`userId`)로 가리킨다(신청자 목록 · 역할 부여와 같다). 초대는 연락처함 · 참가자 목록이 아는 `handle`로도 보낸다(둘 다 오면 `userId`).
@@ -43,7 +48,7 @@
 | --- | --- |
 | `applyMode` | 지원 방식: `INDIVIDUAL`(개인, 기본) · `TEAM`(팀으로만) · `EITHER`(개인 또는 팀) |
 | `minMembers` · `maxMembers` | 팀 인원의 최소 · 최대(1~50, 최소 ≤ 최대). 팀을 받거나(`TEAM` · `EITHER`) 활동 안 팀 꾸리기를 켜면 꼭 둔다. 하나만 두면 400 |
-| `inActivity` | 활동 안 팀 꾸리기(다음 PR에서 쓴다) |
+| `inActivity` | 활동 안 팀 꾸리기(아래 "활동 안에서 팀 꾸리기"). 지원 방식이 무엇이든 켤 수 있다 |
 | `formation` | 활동 안 팀 꾸리기 기간. 비운 쪽은 활동 기간의 그 끝이다(계약 "기간의 기본값은 활동 시작부터 종료까지") |
 | `formationPeriod` · `formationOpen` | 응답만. 비운 쪽을 채운 기간과 지금 그 기간인지 |
 
@@ -69,6 +74,7 @@
 | `members` | 수락한 팀원(들어온 순, 탈퇴한 사람은 빠진다). 초대받은 사람은 `invitations`에 있다(계약의 "초대됨") |
 | `invitations` | 그 팀의 기다리는 초대 · 합류 요청. 팀원과 호스트에게만 실리고 초대받은 사람이 볼 때는 빈 목록 |
 | `editable` | 지금 팀원이 팀을 고칠 수 있는지(아래 "고칠 수 있는 때") |
+| `sizeWarning` | 팀원 수가 인원 범위 밖이면 `BELOW_MIN` · `ABOVE_MAX`, 아니면 null(호스트 배정의 경고, 계약 "알려 주되 막지는 않습니다") |
 
 * 이름은 앞뒤 공백을 지운 한 줄 30자, 소개는 300자(빈 글은 null).
 * 지원 전 팀의 팀원끼리는 서로 연락처를 이미 나눈 사이라 연락처는 팀 화면이 아니라 받은 명함 · 프로필에서 본다(팀 응답에는 연락처를 싣지 않는다).
@@ -83,7 +89,7 @@
 
 ### 고칠 수 있는 때
 
-계약 "지원한 뒤의 변경": 팀을 고치는 것(이름 · 소개, 팀장 넘기기, 초대 · 수락, 내보내기)은 **모집 마감 전**까지다. 모집 마감이 따로 없는 활동은 활동 시작 일시가 마감이고(계약), 개설자가 모집을 닫았으면(`closedAt`) 마감이 지난 것이다. 시각 없는 마감은 그날 23:59까지다(모집 상태와 같다). 호스트가 모집 마감을 늦추면 함께 늦춰진다(같은 값을 본다). 활동 안 팀 꾸리기 기간에도 고칠 수 있다(다음 PR). 그 밖에는 409 `TEAM_LOCKED`.
+계약 "지원한 뒤의 변경": 팀을 고치는 것(이름 · 소개, 팀장 넘기기, 초대 · 수락, 내보내기)은 **모집 마감 전**까지다. 모집 마감이 따로 없는 활동은 활동 시작 일시가 마감이고(계약), 개설자가 모집을 닫았으면(`closedAt`) 마감이 지난 것이다. 시각 없는 마감은 그날 23:59까지다(모집 상태와 같다). 호스트가 모집 마감을 늦추면 함께 늦춰진다(같은 값을 본다). 활동 안 팀 꾸리기 기간에도 고칠 수 있다(아래 "활동 안에서 팀 꾸리기"). 그 밖에는 409 `TEAM_LOCKED`.
 
 * 스스로 나가기는 언제나 된다.
 * 팀장 넘기기는 고칠 수 있는 때만이다. 마감 뒤에는 팀장이 나가면서 넘긴다(`DELETE …/members/{내 id}?successor={팀원 id}`, 계약 "팀장이 나가려 할 때만").
@@ -114,7 +120,7 @@
 
 * 초대는 받은 사람이, 합류 요청은 그 팀의 팀장이 답한다. 그 밖의 사람은 404 `INVITATION_NOT_FOUND`. 이미 답했거나 거둔 것은 409 `INVITATION_CLOSED`.
 * 수락하면 팀원이 된다. 그때 다시 본다: 고칠 수 있는 때, 다른 팀에 들지 않음, 지원하지 않음, 최대 인원이 아님(위의 409와 같다). 걸리면 초대는 그대로 기다린다.
-* 거절하면 팀원이 아니다(계약 "거절하거나 답하지 않으면 팀원이 아닙니다"). 답하지 않은 초대는 지원하는 순간 사라진다(다음 PR).
+* 거절하면 팀원이 아니다(계약 "거절하거나 답하지 않으면 팀원이 아닙니다"). 답하지 않은 초대는 지원하는 순간 사라진다(아래 "팀으로 지원하기").
 
 `DELETE /v1/team-invitations/{id}`: 보낸 사람이 거둔다(`CANCELLED`). 다른 사람이면 404, 이미 답했으면 409 `INVITATION_CLOSED`.
 
@@ -155,7 +161,34 @@
 * 팀장이 넘길 사람 없이 내 활동에서 빼면 409 `LEADER_MUST_TRANSFER`다.
 * 팀원이 나가 최소 인원보다 적어져도 취소하지 않고 호스트에게 `TEAM_BELOW_MIN`을 알린다(그 활동 범위와 위쪽에서 `participant.decide`가 든 역할을 받은 사람들. 운영자 계정은 받지 않는다).
 * 팀장이 나가면 팀장이 낸 지원서 답도 그 신청과 함께 지워진다(답은 신청에 붙는다). 새 팀장이 마감 전에 다시 낸다.
-* 활동 안 팀 꾸리기 기간에는 팀원이 참가를 유지한 채 나가고 옮긴다(다음 PR).
+* 활동 안 팀 꾸리기 기간에는 팀원이 참가를 유지한 채 나가고 옮긴다(아래).
+
+## 활동 안에서 팀 꾸리기
+
+계약 02 "활동 안에서 팀 꾸리기". 팀 설정의 `inActivity`를 켜고 그 기간(`formation`, 비운 쪽은 활동 기간) 안일 때다(`formationOpen`). 시각 없는 시작은 그날 00:00, 끝은 그날 23:59까지다.
+
+* **확정된 참가자**(앱 참여 신청이 승인된 사람)만 팀을 만들고 든다. 기간 안의 확정된 참가자가 `POST /v1/activities/{id}/teams`를 부르면 활동 안 팀(`origin: IN_ACTIVITY`)이 생긴다(그 밖에는 지원 전 팀 규칙). 확정되지 않은 사람은 409 `NOT_PARTICIPANT`(지원 전 팀도 받지 않으면 `TEAMS_NOT_ACCEPTED`).
+* **초대**: 같은 활동의 확정된 참가자면 누구나다. 연락처를 나눈 사이가 아니어도 된다. 확정되지 않은 사람 409 `NOT_PARTICIPANT`, "초대 받지 않기"를 켰거나 나를 차단한 사람 409 `CANNOT_INVITE`(차단 사실을 드러내지 않는다), 내가 차단한 사람 409 `USER_BLOCKED`. 메시지 · 답 300자, 기다리는 초대 · 요청 10건(지원 전과 같다).
+* **합류 요청**: `POST /v1/teams/{teamId}/join-requests` `{"message": "…"}`. 팀이 없는 확정된 참가자가 보내고 그 팀의 팀장이 `PUT /v1/team-invitations/{id}`로 답한다. 팀장이 없는 팀(호스트가 나눈 팀)은 409 `NO_TEAM_LEADER`, 이미 요청함 409 `ALREADY_REQUESTED`, 팀장을 내가 차단함 409 `USER_BLOCKED`, 팀장이 나를 차단함 409 `CANNOT_REQUEST`, 기간 밖 409 `TEAM_LOCKED`, 최대 인원 409 `TEAM_FULL`. 팀장에게 `TEAM_JOIN_REQUESTED`.
+* 수락하면 팀원이 되고 **신청은 그대로다**(계약 "이미 확정된 신청에 팀이 붙을 뿐입니다"). 신청의 `teamId`는 팀으로 지원한 팀일 때만 있고 활동 안에서 든 팀은 `GET /v1/my-teams/{activityId}`로 본다.
+* 기간 동안에는 모든 팀(지원해 들어온 팀 포함)이 팀원 추가 · 내보내기 · 팀장 넘기기 · 이름 고치기를 하고(`editable` true), 팀원은 나와서 다른 팀에 든다. 팀을 나와도 참가는 유지된다(지원해 들어온 팀원도). 기간이 끝나면 팀은 고정되고 스스로 나가기만 된다.
+* **팀 찾기 목록**: `GET /v1/activities/{id}/team-candidates` → `{items: [{userId, handle, name, imageUrl, bio, teamId, teamName, optedOut}], totalCount}`. 확정된 참가자(신청 순)의 늘 보이는 것과 한 줄 소개(`bio`, 프로필에서 공개로 켰을 때만), 든 팀. 연락처는 없다. 참가자는 기간 안에만 보고(아니면 403) 나 · "초대 받지 않기"를 켠 사람 · 차단한 사이(어느 쪽이든)와 나를 신고한 사람은 빠진다. 호스트는 언제나 모두를 보고 `optedOut`이 실린다(참가자에게는 null). 아직 팀이 없는 참가자는 `teamId`가 null인 사람이다.
+* **팀 목록**: `GET /v1/activities/{id}/teams`를 기간 안의 확정된 참가자도 본다(합류 요청할 팀 찾기). 기다리는 초대는 그 팀의 팀원 · 호스트에게만 실린다.
+* **초대 받지 않기**: `PUT /v1/team-opt-outs/{activityId}`(켜기), `DELETE`(끄기), `GET`(지금 값). 켜려면 그 활동의 참가 기록이 있어야 한다(404 `MY_ACTIVITY_NOT_FOUND`). 켜면 팀 찾기 목록에서 빠지고 초대를 받지 않는다(합류 요청은 스스로 보낼 수 있다). 참가 기록을 지우면 함께 지워진다.
+* 초대 메시지 신고(계약 "초대 메시지는 신고할 수 있습니다")는 신고 도메인에 아직 없다(아래 "빈 곳").
+
+## 호스트가 팀을 나누기
+
+계약 02 "호스트가 팀을 나누기". 운영자 또는 그 활동의 `participant.decide`. 연락처 조건과 참가자의 수락이 없고 기간의 제한도 받지 않는다(활동 안 팀 꾸리기를 켜지 않아도 된다).
+
+* 만들기: `POST /v1/activities/{id}/host-teams` `{"name": "1조", "leaderId": null, "memberIds": ["…"]}` → 201 팀(`origin: HOST`). 팀원은 확정된 참가자여야 하고(409 `NOT_PARTICIPANT`) 다른 팀에 있었으면 옮겨진다(빈 팀은 지워지고, 팀장이 빠지면 그 팀은 팀장이 없다). 팀장은 팀원 가운데 하나이거나 없다(400).
+* 넣기 · 옮기기: `PUT /v1/teams/{teamId}/members/{userId}` → 200 팀. 이미 그 팀원이면 그대로.
+* 빼기: `DELETE /v1/teams/{teamId}/members/{userId}`(호스트가 부르면 언제나 되고 신청은 그대로다).
+* 팀장 정하기 · 비우기: `PUT /v1/teams/{teamId}/leader` `{"userId": …}` · `{}`. 이름 고치기 `PUT /v1/teams/{teamId}`, 해체 `DELETE /v1/teams/{teamId}`(지원한 팀은 409 `TEAM_APPLIED`)도 호스트가 언제나 한다. 참가자끼리 꾸린 팀도 고친다.
+* 배정되거나 옮겨진 사람에게 `TEAM_ASSIGNED`를 알린다. 인원 범위를 벗어나도 막지 않고 팀 응답의 `sizeWarning`으로 알린다.
+* 팀장이 없는 팀은 팀원 추가 · 내보내기를 호스트만 한다(팀장의 일이라 403 `NOT_TEAM_LEADER`).
+* 활동 안 팀 꾸리기가 꺼져 있으면 참가자는 호스트가 나눈 팀에서 스스로 나올 수 없다(409 `TEAM_LOCKED`, 계약 "바꾸려면 호스트에게 요청합니다").
+* 호스트가 배정한 팀원끼리는 연락처가 자동으로 공개되지 않는다. 팀 응답에는 늘 보이는 것만 있다(화면이 연락처 공유를 권한다).
 
 ## 알림
 
@@ -163,7 +196,8 @@
 | --- | --- | --- | --- |
 | `TEAM_INVITED` | 초대를 받음, 받은 사람에게 | "회원3님이 알파 팀에 초대했어요"(`subject`는 보낸 사람의 닉네임, 푸시 본문은 메시지) | `teamId`, `invitationId` |
 | `TEAM_BELOW_MIN` | 지원한 팀의 팀원이 나가 최소 인원보다 적어짐, 호스트에게 | "알파 팀이 최소 인원(2명)보다 적어졌어요"(`subject`는 팀 이름) | `teamId`, `memberCount` |
-| `TEAM_JOIN_REQUESTED` · `TEAM_ASSIGNED` | 다음 PR | | |
+| `TEAM_JOIN_REQUESTED` | 내가 팀장인 팀에 합류 요청이 옴 | "회원8님이 인팀 팀에 합류를 요청했어요"(`subject`는 요청한 사람, 푸시 본문은 메시지) | `teamId`, `invitationId` |
+| `TEAM_ASSIGNED` | 호스트가 나를 팀에 넣거나 옮김 | "호스트팀 팀에 배정됐어요"(`subject`는 팀 이름) | `teamId` |
 
 끄는 설정은 없다(늘). 누르면 `activityId`의 활동 상세를 열고 화면은 `data.invitationId`로 초대를 띄운다. V73이 네 종류를 알림 종류 check에 함께 더했다.
 
@@ -182,7 +216,18 @@
 
 `activity_participations.team_id`(팀을 가리키는 외래 키, 팀이 지워지면 null, check: 신청에만). 기존 행은 null(개인 신청). 지원한 팀은 지원 취소 전에 해체할 수 없다.
 
+## 저장(V75)
+
+`team_opt_outs`: `(user_id, activity_id)` "초대 받지 않기"를 켠 사람과 시각. 참가 기록을 외래 키로 가리켜 신청 취소 · 빼기와 함께 지워진다. 새 표만 더한다.
+
+## 빈 곳
+
+* 초대 메시지 신고: 신고 도메인(`/v1/reports/{도메인}`)에 팀 초대를 더하지 않았다(대상 찾기 구현 · check 값이 든다). 지금은 보낸 사람을 프로필로 신고하고 차단한다.
+* 수집한 활동의 팀(팀장이 팀의 기록을 남기면 팀원 모두에게 적용): 없다. 팀은 앱에서 신청받는 활동만이다.
+* 신청 자격(팀원 모두가 자격을 갖춰야 함): 서버에 자격 확인이 아직 없다(관련 활동 자격 판정이 없어 팀에도 없다).
+* 안내 보내기(팀원 모두에게): 서버에 안내 기능이 없다.
+
 ## 계약에서 정한 것 · 기본값으로 둔 것
 
-* D-38(정원은 사람 수), D-39(지원서는 팀장이 한 번 답함), D-45(팀장이 고른 트랙이 팀원 모두에게)를 기본안대로 따른다(뒤 두 개는 다음 PR).
+* D-38(정원은 사람 수), D-39(지원서는 팀장이 한 번 답함), D-45(팀장이 고른 트랙이 팀원 모두에게)를 기본안대로 따른다.
 * 정해 둔 것(계약에 없음): 팀 인원 한도 50명, 이름 30자, 팀을 받는 것은 앱에서 신청받는 활동만, 모집 마감 뒤에는 지원 전 팀을 새로 만들 수 없다, 혼자 남은 팀장이 나가면 해체, 차단당한 쪽에는 `NOT_CONNECTED`로 답한다.

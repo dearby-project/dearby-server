@@ -67,4 +67,12 @@ interface TeamRepository {
 
     // 그 사람이 보낸 기다리는 초대 · 요청 수
     fun countPendingSentBy(userId: UserId): Int
+
+    // "초대 받지 않기"를 켠다(참가 기록이 없으면 false) · 끈다
+    fun optOut(userId: UserId, activityId: ActivityId, at: OffsetDateTime): Boolean
+
+    fun optIn(userId: UserId, activityId: ActivityId)
+
+    // 그 활동에서 "초대 받지 않기"를 켠 사람
+    fun findOptedOut(activityId: ActivityId): Set<UserId>
 }
