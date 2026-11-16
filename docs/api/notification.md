@@ -4,7 +4,7 @@
 
 * 기기 토큰 등록·지우기(로그인 사용자, 기기마다 여러 개, 플랫폼 `WEB`·`ANDROID`·`IOS`), 시험 알림, FCM이 다시는 쓸 수 없다고 한 토큰 지우기(#53)
 * 알림 기록과 내 알림 목록·안 읽은 수·읽음(하나·모두), 알림 설정, 플랫폼(Android·iOS·웹)마다의 푸시 페이로드, 다른 도메인이 부르는 알림 남기기(#110, 알림 1단계)
-* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표"), 과제(`ASSIGNMENT_POSTED` · `ASSIGNMENT_DUE`, [챕터와 과제 API](assignment.md)), 모집 마감 임박 · 시작 하루 전(`RECRUITMENT_DEADLINE` · `EVENT_REMINDER`, 아래 "모집 마감 · 시작 알림"), 선발 결과 묻기(`STAGE_QUESTION`, 아래 "선발 결과 묻기")다.
+* 실제로 알림을 만들어 보내는 일(선발 결과 묻기 #112, 새 모집·마감·행사 #111, 명함 교환 요청, 후기 요청 #143, 공지 #146 …)은 보내는 쪽 이슈가 한다. 지금 알림을 남기는 곳은 명함 교환(`CARD_EXCHANGED`, [명함 건네기 API](card-exchange.md) "알림"), "열리면 알림"(`RECRUITMENT_OPENED`, [발견 API](discover.md) "열리면 알림"), 선발 결과(`SELECTION_RESULT`, [참가 기록 API](participation.md) "선발 결과 발표"), 과제(`ASSIGNMENT_POSTED` · `ASSIGNMENT_DUE`, [챕터와 과제 API](assignment.md)), 모집 마감 임박 · 시작 하루 전(`RECRUITMENT_DEADLINE` · `EVENT_REMINDER`, 아래 "모집 마감 · 시작 알림"), 선발 결과 묻기(`STAGE_QUESTION`, 아래 "선발 결과 묻기"), 동아리 등록 요청의 결과(`CLUB_REQUEST_RESULT`, [소속 인증과 활동 등록 API](affiliation.md))다.
 
 화면 기준은 메인 시안의 ㉗-d · ㉗-d2(알림 설정), ㉗-g · ㉗-g2 · ㉗-gA(알림 목록), ㉘-f(받은 교환 요청 행), ㉖-a · ㉖-e(선발 결과 묻기의 잠금 화면 문구)와 둘째 시안의 ①-c(후기 요청 알림)다.
 
@@ -103,6 +103,7 @@
 | `ASSIGNMENT_POSTED` | 과제가 생기거나 마감이 바뀜, 대상인 확정된 참가자에게([챕터와 과제 API](assignment.md) "알림") | 과제(V62) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | `assignmentId`, `change`(`CREATED` · `DUE_CHANGED`) |
 | `ASSIGNMENT_DUE` | 과제 마감 24시간 전, 아직 내지 않은 대상 참가자에게 | 과제(V62) | 없음 | 없음 | 없음(늘) | `assignmentId` |
 | `SELECTION_RESULT` | 앱 참여 신청의 선발 결과: 단계 통과 · 확정 · 거절([참가 기록 API](participation.md) "선발 결과 발표") | 선발 결과 발표(V60) | 없음(누르면 활동 상세) | 없음 | 없음(늘) | `result`(`ADVANCED` · `CONFIRMED` · `REJECTED`), `stageId`(적은 단계일 때), `nextStageId`(`ADVANCED`일 때) |
+| `CLUB_REQUEST_RESULT` | 동아리 등록 요청의 승인 · 거절, 요청한 회원에게([소속 인증과 활동 등록 API](affiliation.md) "동아리 등록 요청") | V70 | 없음(승인이면 그 동아리, 거절이면 내 요청 목록) | 없음 | 없음(늘) | `clubRequestId`, `result`(`APPROVED` · `REJECTED`), `organizationId`(승인일 때) |
 | `ACTIVITY_SPACE_APPROVAL` | 활동 공간 승인 결과, 개설자에게(⑥-c) | #157 | 없음 | 없음 | 없음(늘) | 승인 · 거절은 그 이슈가 정한다 |
 
 * `CARD_EXCHANGED`는 누르면 활동 상세가 아니라 받은 명함(`GET /v1/received-cards/{data.receivedCardId}`)을 연다. `data.kind`가 `RECEIVED`이고 `receivedCardId`가 없으면(상대가 아직 명함을 주지 않았다) 상대의 프로필(`data.handle`)을 열거나 건넨 명함(`data.givenCardId`)을 거둘 수 있게 한다. `activityId`는 QR을 띄운 활동이고 없을 수 있다(활동 밖에서 건넴). `subject`는 상대(찍은 사람 · 명함을 준 사람)의 닉네임, `iconUrl`은 그 사람의 사진이다. 글은 `RECEIVED`가 "○○님이 내 명함을 받았어요", `GIVEN`이 "○○님이 명함을 줬어요"다. `data.kind`가 없는 알림은 찍으면 서로 교환되던 때(2026-11-16)에 남은 것이다("○○님과 명함을 교환했어요", `receivedCardId`가 늘 있다). 두 뜻을 종류 둘로 나누지 않은 것은 종류를 더하면 check 제약 마이그레이션이 들기 때문이다. 계약의 QR 교환에는 요청과 수락이 없어 `CARD_EXCHANGE_REQUEST`를 쓰지 않고 따로 두었다. `CARD_EXCHANGE_REQUEST`는 지금 보내는 곳이 없다.
