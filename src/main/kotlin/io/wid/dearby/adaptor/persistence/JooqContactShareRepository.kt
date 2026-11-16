@@ -64,6 +64,15 @@ class JooqContactShareRepository(private val dslContext: DSLContext) : ContactSh
         .orderBy(ACTIVITY_CONTACT_SHARES.CREATED_AT, ACTIVITY_CONTACT_SHARES.USER_ID)
         .fetch { it.value1()!! }
 
+    override fun findSharedTogether(a: UserId, b: UserId): List<ActivityId> {
+        val other = ACTIVITY_CONTACT_SHARES.`as`("other")
+        return dslContext.select(ACTIVITY_CONTACT_SHARES.ACTIVITY_ID)
+            .from(ACTIVITY_CONTACT_SHARES)
+            .join(other).on(other.ACTIVITY_ID.eq(ACTIVITY_CONTACT_SHARES.ACTIVITY_ID))
+            .where(ACTIVITY_CONTACT_SHARES.USER_ID.eq(a), other.USER_ID.eq(b))
+            .fetch { it.value1()!! }
+    }
+
     override fun markAsked(userId: UserId, activityId: ActivityId, at: OffsetDateTime): Boolean = try {
         dslContext.insertInto(ACTIVITY_CONTACT_SHARE_ASKS)
             .set(ACTIVITY_CONTACT_SHARE_ASKS.USER_ID, userId)

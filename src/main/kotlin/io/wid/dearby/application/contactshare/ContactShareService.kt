@@ -180,6 +180,20 @@ class ContactShareService(
         return entry(user.id, receiverId, activity.joining.mode == JoinMode.EXTERNAL) ?: throw notInList(handle)
     }
 
+    // 두 사람이 같은 활동의 참가자 목록에서 서로 보이는지(팀 초대의 "같은 활동의 참가자 목록에서 서로 공유 중인 회원", docs/api/team.md):
+    // 호스트가 켰고 닫히지 않은 활동에서 둘 다 켰고 둘 다 확정된 참가자다. 차단 · 신고로 서로 숨긴 사이는 아니다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun sharingTogether(a: UserId, b: UserId): Boolean {
+        if (b in blockService.hiddenFrom(a, listOf(b)) || a in blockService.hiddenFrom(b, listOf(a))) return false
+        val activities = contactShareRepository.findSharedTogether(a, b)
+        if (activities.isEmpty()) return false
+        val open = activityService.findOpenTo(activities, null).values.map { it.activity }
+        return open.any { activity ->
+            contactShareRepository.isEnabled(activity.id) && !ContactList.closed(activity, today()) &&
+                participationService.isParticipant(a, activity.id) && participationService.isParticipant(b, activity.id)
+        }
+    }
+
     @Suppress("SwallowedException") // 없는 핸들은 목록에 없는 사람과 같은 404다
     private fun userIdOf(handle: String): UserId? = try {
         profileService.findByHandle(handle).userId
