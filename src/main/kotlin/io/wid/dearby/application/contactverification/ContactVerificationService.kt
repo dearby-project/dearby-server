@@ -93,6 +93,39 @@ class ContactVerificationService(
         )
     }
 
+    /**
+     * 이메일 링크 토큰이 인증한 주소로 apply를 부른다(소속 인증, docs/api/affiliation.md). verify와 같은 토큰 확인 · 다시 쓰기 막기 · 하루 횟수
+     * (이메일과 함께 센다)를 거치고, 기록과 apply는 한 트랜잭션이다(apply가 던지면 토큰도 쓰지 않은 것으로 남는다). 프로필 연락처는 바꾸지 않는다.
+     * @throws ServiceUnavailableException Firebase 설정이 없을 때(EMAIL_VERIFICATION_DISABLED)
+     * @throws InvalidInputException 토큰이 맞지 않을 때(EMAIL_TOKEN_INVALID), 이미 쓴 토큰(EMAIL_TOKEN_ALREADY_USED)
+     * @throws TooManyRequestsException 하루 횟수를 넘었을 때(EMAIL_VERIFICATION_RATE_LIMITED)
+     */
+    @Throws(
+        ServiceUnavailableException::class,
+        InvalidInputException::class,
+        TooManyRequestsException::class,
+        UpstreamFailedException::class,
+    )
+    fun <T> withVerifiedEmail(userId: UserId, idToken: String?, apply: (String) -> T): T {
+        val type = ContactType.EMAIL
+        if (!contactTokenVerifier.enabled) throw ContactVerificationErrors.disabled(type)
+        val token = idToken.orEmpty().trim()
+        if (token.isEmpty()) throw InvalidInputException("인증 토큰(idToken)을 넣어 주세요")
+        val email = contactTokenVerifier.verify(type, token).trim()
+        val tokenHash = sha256(token)
+        @Suppress("UNCHECKED_CAST")
+        return transactionTemplate.execute {
+            contactVerificationRepository.lockVerifying()
+            if (contactVerificationRepository.existsByTokenHash(tokenHash)) {
+                throw ContactVerificationErrors.tokenAlreadyUsed(type, userId)
+            }
+            val at = now()
+            checkRate(userId, type, at)
+            contactVerificationRepository.create(ContactVerification(UUID.randomUUID(), userId, type, tokenHash, at))
+            apply(email)
+        } as T
+    }
+
     // 프로필이 없으면 404, 지금 연락처가 같은 값으로 이미 인증됐으면 409
     private fun requireNotVerified(userId: UserId, verified: Contact) {
         val current = profileService.myProfile(userId).profile.contact(verified.type)
