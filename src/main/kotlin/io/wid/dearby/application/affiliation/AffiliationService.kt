@@ -8,6 +8,7 @@ import io.wid.dearby.application.organization.OrganizationDraft
 import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationView
+import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.application.program.ProgramView
 import io.wid.dearby.domain.ConflictException
@@ -24,6 +25,7 @@ import io.wid.dearby.domain.authority.Scope
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.participation.ApprovalStatus
+import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramVisibility
 import io.wid.dearby.domain.user.User
@@ -52,6 +54,7 @@ class AffiliationService(
     private val programService: ProgramService,
     private val participationService: ParticipationService,
     private val authorityService: AuthorityService,
+    private val profileService: ProfileService,
     private val transactionTemplate: TransactionTemplate,
 ) {
 
@@ -194,6 +197,11 @@ class AffiliationService(
 
     @Transactional(readOnly = true)
     fun myClubRequests(user: User): List<ClubRequest> = affiliationRepository.findClubRequests(user.id, null)
+
+    // 요청한 회원의 프로필(응답의 requester). 프로필이 없거나 탈퇴했으면 그 사람은 빠진다
+    @Transactional(readOnly = true)
+    fun requesters(requests: List<ClubRequest>): Map<UserId, Profile> =
+        requests.map { it.userId }.distinct().mapNotNull { profileService.findProfile(it) }.associateBy { it.userId }
 
     // 운영자: 요청 목록(최근 순, 500개까지)
     @Transactional(readOnly = true)
