@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.web.v1.myactivities
 
+import io.wid.dearby.application.participation.AnnouncementPreview
 import io.wid.dearby.application.participation.AnnouncementSummary
 import io.wid.dearby.application.participation.Mark
 import io.wid.dearby.application.participation.SelectionService
 import io.wid.dearby.application.participation.SelectionSettings
+import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.participation.ResultNotice
 import io.wid.dearby.domain.participation.StageOutcome
 import io.wid.dearby.domain.user.User
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
@@ -61,6 +64,23 @@ class SelectionController(private val selectionService: SelectionService) {
         @Valid @RequestBody request: AnnouncementRequest,
         user: User,
     ): AnnouncementSummary = selectionService.announce(user, activityId, request.stageId, request.trackIds)
+
+    // 발표 미리 보기(participant.view · participant.decide). 발표와 같은 규칙으로 세기만 하고 바꾸지 않는다
+    @GetMapping("/selection-announcement-preview")
+    fun preview(
+        @PathVariable activityId: UUID,
+        @RequestParam("stageId", required = false) stageId: UUID?,
+        @RequestParam("trackIds", required = false) trackIds: List<UUID>?,
+        user: User,
+    ): AnnouncementPreview {
+        val tracks = trackIds.orEmpty()
+        if (tracks.size > MAX_TRACK_IDS) throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
+        return selectionService.preview(user, activityId, stageId, tracks)
+    }
+
+    private companion object {
+        const val MAX_TRACK_IDS = 15
+    }
 }
 
 data class SelectionRequest(val resultNotice: ResultNotice)

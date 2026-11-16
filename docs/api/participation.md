@@ -415,6 +415,7 @@
 | 방식 바꾸기 | `PUT /v1/activities/{id}/selection` `{"resultNotice": "BATCH"}` | 운영자 또는 `activity.edit` |
 | 표시 | `PUT /v1/activities/{id}/selection-marks` `{"stageId": "…", "marks": [{"userId": "…", "outcome": "PASSED"}]}` → 200 `{items: [신청자], totalCount}`(바뀐 사람들) | 운영자 또는 `participant.decide` |
 | 발표 | `POST /v1/activities/{id}/selection-announcements` `{"stageId": "…", "trackIds": ["…"]}` → 200 `{advanced, confirmed, rejected}` | 운영자 또는 `participant.decide` |
+| 발표 미리 보기 | `GET /v1/activities/{id}/selection-announcement-preview?stageId=&trackIds=` → 200 `{advanced, confirmed, rejected, overCapacity, capacity, approvedAfter}` | 운영자 또는 `participant.view` · `participant.decide` 가운데 하나 |
 
 * **단계**: 활동에 적은 선발 단계(`selectionStages`) 가운데 그 지원자(고른 구분)에게 맞는 것이다. 그 사람에게 일정이 없고 다른 구분에는 있는 단계는 건너뛴다(활동 API "선발 단계"와 같은 규칙, 대전 지원자는 서울에만 있는 면접을 건너뛴다). **단계를 적지 않은 활동은 단계가 하나**이고 `stageId`를 빼거나 null로 보낸다(단계를 적은 활동에서 빼거나 이 활동의 단계가 아닌 id면 400 `stageId`).
 * **결과를 알리는 방식** `resultNotice`: `IMMEDIATE`(바로 알림, 기본. 설정하지 않은 활동은 모두 이것) · `BATCH`(한꺼번에 발표). 앱 참여 활동에만 둔다(`EXTERNAL`이면 409 `NOT_APP_JOIN`). 활동 본문(`PUT /v1/activities/{id}`)에는 넣지 않았다: 그 칸을 모르는 관리 화면이 고치기로 지우지 않게 따로 둔다.
@@ -428,6 +429,18 @@
 | 표시 없음 | 그 단계에 남는다 |
 
 * 확정되는 수가 정원(승인된 수 + 이번에 확정되는 수)을 넘으면 409 `FULL`이고 아무것도 발표하지 않는다.
+* **발표 미리 보기**(2026-11-17): 발표와 같은 함수(`SelectionService.plan`, 도메인 `Participation.announce`)로 세기만 하고 저장 · 알림은 없다. 쿼리는 발표 본문과 같다(`stageId`는 단계를 적지 않은 활동이면 뺀다, `trackIds`는 쉼표로 15개까지). 오류도 발표와 같다(400 `stageId` · `trackIds`, 409 `NOT_APP_JOIN`). 화면이 표시 수를 세면 트랙마다 건너뛰는 단계 때문에 "합격 → 확정"과 "합격 → 다음 단계"가 어긋나므로 발표 확인 창은 이 값을 쓴다.
+
+```json
+{"advanced": 3, "confirmed": 2, "rejected": 1, "overCapacity": false, "capacity": 30, "approvedAfter": 12}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `advanced` · `confirmed` · `rejected` | 발표하면 다음 단계로 넘어갈 · 확정될 · 거절될 수 |
+| `overCapacity` | 확정되는 사람이 있고 승인된 수 + 확정되는 수가 정원을 넘는다. true면 발표가 409 `FULL`이다 |
+| `capacity` | 정원. 없으면 null |
+| `approvedAfter` | 발표 뒤 승인된 수(지금 승인된 수 + `confirmed`) |
 * 발표한 결과는 바꿀 수 없다. 거절된 사람을 되살리는 것은 지금처럼 `PUT …/participants/{userId}/approval` `APPROVED`다(정원 안이면 바로 확정).
 * **기존 승인 · 거절 주소(`PUT …/approval`)는 그대로다**: 방식과 단계에 관계없이 바로 결정하고, 이제 바뀌었을 때 지원자에게 알린다(계약 "바로 알림"). 단계가 하나뿐인 활동은 이 주소만 써도 지금과 같다.
 * 결과를 정한(표시하거나 발표한) 지원자가 있는 단계는 활동 고치기로 지울 수 없다(409 `STAGE_IN_USE`, 계약 "지원자가 아직 도달하지 않은 단계만 추가 · 삭제"). 이름 바꾸기와 새 단계 더하기는 된다.
@@ -456,6 +469,8 @@
 | `selection.currentStage` | 대기 중일 때 지금 단계. 단계를 적지 않은 활동은 `{"id": null, "name": null}`. 대기가 아니면 null |
 | `selection.mark` | 지금 단계에 해 둔 발표 전 표시(`PASSED` · `FAILED`). 없으면 null |
 | `selection.failedStage` | 거절됐고 단계 발표로 끝났을 때 그 단계. 바로 결정(`…/approval`)으로 거절했으면 null |
+| `selection.lastStage` | 지금 단계가 그 사람의 마지막 단계인지(합격을 발표하면 확정). 트랙마다 건너뛰는 단계가 달라 사람마다 다르다. 대기가 아니면 null(2026-11-17) |
+| `selection.nextStage` | 지금 단계 다음에 그 사람이 거칠 단계 `{id, name}`. 마지막 단계거나 대기가 아니면 null(2026-11-17) |
 
 저장(V60): `activity_selection_settings`(활동마다 방식, 행이 없으면 `IMMEDIATE`), `activity_stage_results`(`(user_id, activity_id, stage_key)`, `stage_key`는 단계 id이고 단계가 하나면 활동 id, `announced_at`이 null이면 발표 전. 참가 기록을 지우면 함께 지워진다). 알림 종류 check에 `SELECTION_RESULT`를 더했다.
 
@@ -519,6 +534,7 @@
 | POST /v1/activities/{activityId}/completions | `{userIds?}` | 200 `{items: [신청자], totalCount}` |
 | PUT · DELETE /v1/my-activities/{activityId}/completion | 없음 | 200 내 활동 |
 | POST /v1/activities/{activityId}/selection-announcements | `{stageId?, trackIds?}` | 200 `{advanced, confirmed, rejected}` |
+| GET /v1/activities/{activityId}/selection-announcement-preview?stageId=&trackIds= | 없음 | 200 `{advanced, confirmed, rejected, overCapacity, capacity, approvedAfter}` |
 
 ### 내 활동(응답 하나)
 
