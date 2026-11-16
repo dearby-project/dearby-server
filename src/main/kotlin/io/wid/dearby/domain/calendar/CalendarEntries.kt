@@ -3,6 +3,7 @@ package io.wid.dearby.domain.calendar
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
@@ -10,8 +11,12 @@ import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.participation.SelectionStatus
+import io.wid.dearby.domain.timetable.MyChoice
+import io.wid.dearby.domain.timetable.MyEntry
+import io.wid.dearby.domain.timetable.MyItem
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 // 참가 기록 하나가 구독 주소에 넣는 캘린더 항목(docs/api/calendar-feed.md "무엇이 들어가나", 계약 "캘린더로 내보내기"의 상태별 표).
 // 계약의 이름을 지금 서버의 자료로 옮긴 것이다:
@@ -27,7 +32,9 @@ import java.time.LocalTime
 object CalendarEntries {
 
     // event는 그 활동의 프로그램이 이벤트 종류인지(ProgramMode.EVENT), pageUrl은 활동 페이지 링크(웹 주소 설정이 없으면 null)다.
-    // now는 서울 벽시계 시각이다(ParticipationState와 같다)
+    // now는 서울 벽시계 시각이다(ParticipationState와 같다). myEntries는 확정된 참가자의 "내 일정"을 전체 시간마다(일정 id, 활동의
+    // 전체 시간은 null) 모은 것이고 그 일정의 설명에 순서대로 적는다(계약 "공통 항목과 담은 항목은 그 항목의 설명에 순서대로 적습니다")
+    @Suppress("LongParameterList") // 참가 기록 하나를 캘린더 항목으로 옮기는 데 드는 값이다
     fun of(
         activity: Activity,
         participation: Participation,
@@ -35,8 +42,9 @@ object CalendarEntries {
         event: Boolean,
         now: LocalDateTime,
         pageUrl: String?,
+        myEntries: Map<ScheduleId?, List<MyEntry>> = emptyMap(),
     ): List<IcsEvent> {
-        val context = Context(activity, state, pageUrl)
+        val context = Context(activity, state, pageUrl, myEntries)
         return when {
             participation.saveType != SaveType.APPLIED -> listOfNotNull(context.deadlineEvent())
 
@@ -49,7 +57,12 @@ object CalendarEntries {
         }
     }
 
-    private class Context(val activity: Activity, val state: ParticipationState, val pageUrl: String?) {
+    private class Context(
+        val activity: Activity,
+        val state: ParticipationState,
+        val pageUrl: String?,
+        val myEntries: Map<ScheduleId?, List<MyEntry>>,
+    ) {
 
         private val stages = state.resolved.schedules.filter { it.phase == SchedulePhase.SELECTION }
 
@@ -84,6 +97,7 @@ object CalendarEntries {
                     onlineUrl = schedule.onlineUrl,
                     pageUrl = pageUrl,
                     repeat = schedule.repeat,
+                    agenda = agenda(schedule.id),
                 )
             }
         }
@@ -101,7 +115,22 @@ object CalendarEntries {
                 busy = true,
                 place = state.resolved.place,
                 pageUrl = pageUrl,
+                agenda = agenda(null),
             )
+        }
+
+        // 그 전체 시간의 내 일정을 설명에 적을 줄로: "10:00 기조연설 · 그랜드볼룸". 여러 날에 걸친 시간표는 "2일차 10:00 …"처럼 날을 붙인다.
+        // 고를 것이 남은 시간대는 제목 없이 "13:00 고를 항목 2개"다(고르는 화면이 아닌 곳에는 고를 항목의 제목을 내지 않는다)
+        private fun agenda(scheduleId: ScheduleId?): List<String> {
+            val entries = myEntries[scheduleId].orEmpty()
+            val days = entries.any { it.start.day > 0 }
+            return entries.map { entry ->
+                val at = (if (days) "${entry.start.day + 1}일차 " else "") + entry.start.time.format(AGENDA_TIME)
+                when (entry) {
+                    is MyItem -> listOfNotNull("$at ${entry.item.title}", entry.item.place?.name).joinToString(" · ")
+                    is MyChoice -> "$at 고를 항목 ${entry.count}개"
+                }
+            }
         }
 
         // 지금 단계의 일정: 남은 선발 일정을 순서대로 보다가 결과를 묻는 일정(발표)을 만나면 거기까지.
@@ -157,4 +186,5 @@ object CalendarEntries {
     private fun uid(kind: String, id: String) = "$kind-$id@$UID_DOMAIN"
 
     private const val UID_DOMAIN = "dearby.wid.io.kr"
+    private val AGENDA_TIME = DateTimeFormatter.ofPattern("HH:mm")
 }

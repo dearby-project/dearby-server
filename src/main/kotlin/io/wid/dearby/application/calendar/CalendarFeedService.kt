@@ -4,6 +4,7 @@ import io.wid.dearby.application.calendar.required.CalendarFeedRepository
 import io.wid.dearby.application.calendar.required.CalendarFeedTokens
 import io.wid.dearby.application.calendar.required.CalendarLinks
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.application.timetable.TimetableService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
@@ -35,6 +36,7 @@ class CalendarFeedService(
     private val calendarFeedTokens: CalendarFeedTokens,
     private val calendarLinks: CalendarLinks,
     private val participationService: ParticipationService,
+    private val timetableService: TimetableService,
 ) {
 
     /**
@@ -78,7 +80,9 @@ class CalendarFeedService(
             ?: throw NotFoundException("구독 주소를 찾을 수 없습니다", "Calendar feed not found", "CALENDAR_FEED_NOT_FOUND")
         val now = LocalDateTime.now(IcsCalendar.SEOUL).truncatedTo(ChronoUnit.MINUTES)
         // 먼저 담은 활동부터, 활동 안에서는 일정 순서로(가져갈 때마다 같은 순서)
-        val events = participationService.all(userId)
+        val views = participationService.all(userId)
+        val myEntries = timetableService.myEntries(userId, views)
+        val events = views
             .sortedWith(compareBy({ it.participation.savedAt }, { it.participation.activityId }))
             .flatMap { view ->
                 CalendarEntries.of(
@@ -88,6 +92,7 @@ class CalendarFeedService(
                     event = view.activity.program.program.kind.mode == ProgramMode.EVENT,
                     now = now,
                     pageUrl = calendarLinks.activityUrl(view.participation.activityId),
+                    myEntries = myEntries[view.participation.activityId].orEmpty(),
                 )
             }
         return IcsCalendar(CALENDAR_NAME, events).write(OffsetDateTime.now(ZoneOffset.UTC))

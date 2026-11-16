@@ -4,18 +4,22 @@ import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.application.participation.ParticipationView
 import io.wid.dearby.application.timetable.required.TimetableRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
+import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.Occurrence
 import io.wid.dearby.domain.activity.Schedule
+import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.timetable.MyEntry
 import io.wid.dearby.domain.timetable.MyItem
 import io.wid.dearby.domain.timetable.MySchedule
 import io.wid.dearby.domain.timetable.Timetable
@@ -215,6 +219,22 @@ class TimetableService(
                 true
         }
             .sortedBy { it.span()!!.first }
+    }
+
+    // 확정된 참가자인 활동마다, 전체 시간마다(일정 id, 활동의 전체 시간은 null)의 "내 일정". 캘린더 내보내기가 일정의 설명에 적는다
+    // (docs/api/calendar-feed.md). views는 그 사용자의 참가 기록이다(같은 시각으로 계산한 것을 넘겨 다시 읽지 않는다)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun myEntries(userId: UserId, views: List<ParticipationView>): Map<ActivityId, Map<ScheduleId?, List<MyEntry>>> {
+        val participating = views.filter { it.state.participant }
+        val activityIds = participating.map { it.activity.activity.id }
+        val timetables = timetableRepository.find(activityIds)
+        val picked = timetableRepository.findPicks(userId, activityIds)
+        return participating.associate { view ->
+            val activity = view.activity.activity
+            val mine = view.state.resolved.tracks.map { it.id }
+            activity.id to timetables.getValue(activity.id).items.groupBy { it.scheduleId }
+                .mapValues { (_, items) -> MySchedule.of(activity, items, mine, picked) }
+        }
     }
 
     // 홈의 "오늘" 카드(계약 "홈의 오늘과 내 활동"): 오늘(서울) 걸친 전체 시간마다 지금 진행 중인 항목과 다음 항목.
