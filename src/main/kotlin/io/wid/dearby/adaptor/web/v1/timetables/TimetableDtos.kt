@@ -272,7 +272,10 @@ enum class MyEntryType { ITEM, CHOICE }
 
 // 전체 시간 하나(일정의 한 회차나 활동 기간)와 그 안의 내 일정. scheduleId가 null이면 활동(이벤트)의 전체 시간이다.
 // place는 일정의 장소(없으면 내 구분으로 해석한 활동의 장소), onlineUrl은 일정의 접속 링크다.
-// overlapping은 같은 응답의 다른 칸과 시간이 겹치는지다(계약 "시간이 겹치는 칸은 겹친다고 표시")
+// overlapping은 같은 응답의 다른 칸과 시간이 겹치는지다(계약 "시간이 겹치는 칸은 겹친다고 표시"). 취소한 회차는 겹침을 세지 않는다.
+// 회차 예외(docs/api/timetable.md "회차 예외")는 entries 뒤에 더했다: changed(이 회차만 고쳤는지, 활동 응답의 회차와 같은 뜻),
+// changedFields(바꾼 칸 이름, 바꾼 값은 위 칸에 들어 있다),
+// cancelled(취소한 회차), makeup(보강), holiday(시작한 날이 쉬는 날이면 그 쉬는 날, 아니면 null)
 data class MyBlockResponse(
     val activityId: UUID,
     val activityName: String,
@@ -284,6 +287,11 @@ data class MyBlockResponse(
     val onlineUrl: String?,
     val overlapping: Boolean,
     val entries: List<MyEntryResponse>,
+    val changed: Boolean,
+    val changedFields: List<String>,
+    val cancelled: Boolean,
+    val makeup: Boolean,
+    val holiday: BlockHolidayResponse?,
 ) {
     companion object {
         fun from(block: MyBlock, others: List<MyBlock> = emptyList()) = with(block) {
@@ -297,14 +305,23 @@ data class MyBlockResponse(
                 to = to?.let(MomentResponse::from),
                 place = place,
                 onlineUrl = onlineUrl,
-                overlapping = span != null && others.any { other ->
-                    other !== block && other.span()?.let { it.first < span.second && span.first < it.second } == true
+                overlapping = !cancelled && span != null && others.any { other ->
+                    other !== block && !other.cancelled &&
+                        other.span()?.let { it.first < span.second && span.first < it.second } == true
                 },
                 entries = entries.map { MyEntryResponse.from(it, activity.activity, from?.date) },
+                changed = changed.isNotEmpty(),
+                changedFields = changed,
+                cancelled = cancelled,
+                makeup = makeup,
+                holiday = holiday?.let { BlockHolidayResponse(it.from, it.to, it.name) },
             )
         }
     }
 }
+
+// 쉬는 날 하나(그날 포함, 이름은 없을 수 있다)
+data class BlockHolidayResponse(val from: LocalDate, val to: LocalDate, val name: String?)
 
 // 한 활동의 "내 일정": 전체 시간마다(활동의 전체 시간이 먼저, 이어서 내 일정의 순서). 날짜는 그 일정의 것이다(반복 일정이면 첫 회차)
 data class MyActivityTimetableResponse(val activityId: UUID, val pickedCount: Int, val blocks: List<MyBlockResponse>) {
