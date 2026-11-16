@@ -25,4 +25,5 @@ enum class NotificationType(
     ASSIGNMENT_POSTED, // 과제가 생기거나 마감이 바뀜, 대상 참가자에게(docs/api/assignment.md, V62)
     ASSIGNMENT_DUE, // 과제 마감 24시간 전, 아직 내지 않은 대상 참가자에게(V62)
     SELECTION_RESULT, // 앱 참여 신청의 선발 결과 발표: 단계 통과 · 확정 · 거절(docs/api/participation.md "선발 결과 발표", V60)
+    CLUB_REQUEST_RESULT, // 동아리 등록 요청의 승인 · 거절, 요청한 회원에게(docs/api/affiliation.md "동아리 등록 요청", V70)
 }

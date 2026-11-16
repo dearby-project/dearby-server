@@ -62,13 +62,14 @@
 * `requester`(2026-11-17 더함): 요청한 회원. `id`는 계정 id, `handle` · `name`은 지금 프로필의 핸들 · 닉네임이다. 프로필이 없거나 탈퇴했으면 `handle` · `name`이 null이다. 모든 요청 응답(만들기 · 내 목록 · 운영자 목록 · 결정)에 같다.
 * 이름(한 줄 100자), 소개(1000자, 선택), 공식 링크(홈페이지나 SNS, https 500자), 교내 동아리면 대학(`parentOrganizationId`, 없는 조직은 404). 어기면 400(`name` · `description` · `officialUrl`).
 * 운영자 결정: `approved: true`면 동아리 조직(`kind: CLUB`, 상위는 요청의 대학, 확인됨)을 만들어 `organizationId`에 단다. 이미 등록된 동아리와 같으면 `organizationId`로 그 동아리(종류가 CLUB이어야 한다, 아니면 400)를 단다. `approved: false`면 `reason`(500자)을 남긴다. 이미 결정한 요청은 409 `CLUB_REQUEST_DECIDED`.
-* 요청한 회원에게 알림은 아직 보내지 않는다(내 요청 목록의 `status`로 본다).
+* 결정하면 요청한 회원에게 알림 `CLUB_REQUEST_RESULT`를 남긴다(2026-11-17, [알림 API](notification.md) "종류"). 글은 승인이면 "{이름} 등록 요청이 승인됐어요"(동아리 이름에 "동아리"가 흔히 들어 있어 겹치지 않게 뺐다)(시스템 알림 본문 "동아리에 첫 활동을 등록할 수 있어요"), 거절이면 "{이름} 등록 요청이 거절됐어요: {사유}"(사유가 없으면 ": {사유}" 없이, 시스템 알림 본문은 사유나 "자세한 것은 요청 목록에서 볼 수 있어요")다. `subject`는 요청한 동아리 이름, `activityId`는 null이다. `data`: `clubRequestId`, `result`(`APPROVED` · `REJECTED`), `organizationId`(승인일 때 단 동아리). 화면은 승인이면 그 동아리 조직 페이지를, 거절이면 내 요청 목록을 연다. 끄는 설정은 없다(늘 푸시).
 
 ## 저장(V67)
 
 * `organization_affiliations`: `(user_id, organization_id)` 유일, `email_domain`, `verified_at`, `expires_at`. 계정 · 조직 cascade.
 * `program_registrations`: 프로그램마다 한 행, 조직 · 프로그램 cascade, `registered_by`(set null).
 * `club_requests`: 요청과 결정(`status` `PENDING` · `APPROVED` · `REJECTED`, `organization_id`, `reason`, `decided_by` · `decided_at`).
+* V70: 알림 종류 check 제약(`notifications_type_check`)에 `CLUB_REQUEST_RESULT`를 더한다(값을 더하기만 한다).
 
 ## 계약과 다르게 정한 것 · 빈 곳
 

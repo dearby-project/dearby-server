@@ -3,6 +3,8 @@ package io.wid.dearby.application.affiliation
 import io.wid.dearby.application.affiliation.required.AffiliationRepository
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.contactverification.ContactVerificationService
+import io.wid.dearby.application.notification.NotificationDraft
+import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.application.organization.OrganizationDraft
 import io.wid.dearby.application.organization.OrganizationService
@@ -22,6 +24,8 @@ import io.wid.dearby.domain.affiliation.ClubRequestStatus
 import io.wid.dearby.domain.affiliation.ProgramRegistration
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.notification.Notification
+import io.wid.dearby.domain.notification.NotificationType
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.organization.OrganizationKind
 import io.wid.dearby.domain.participation.ApprovalStatus
@@ -55,6 +59,7 @@ class AffiliationService(
     private val participationService: ParticipationService,
     private val authorityService: AuthorityService,
     private val profileService: ProfileService,
+    private val notificationService: NotificationService,
     private val transactionTemplate: TransactionTemplate,
 ) {
 
@@ -240,13 +245,36 @@ class AffiliationService(
                 ),
             ).organization.organization.id
         }
-        return checkNotNull(
+        val decided = checkNotNull(
             transactionTemplate.execute {
                 val request =
                     affiliationRepository.findClubRequest(id, forUpdate = true) ?: throw clubRequestNotFound(id)
                 val decided = request.decided(approved, organizationId, reason, admin.id, now())
                 affiliationRepository.saveClubRequest(decided)
                 decided
+            },
+        )
+        // 결정을 커밋한 뒤 요청한 회원에게 알린다(알림 남기기는 트랜잭션 밖에서 부른다)
+        notificationService.notify(decided.userId, clubRequestResult(decided))
+        return decided
+    }
+
+    // 동아리 등록 요청의 결과 알림. 승인이면 누르면 그 동아리(data.organizationId), 거절이면 사유를 함께 적는다
+    private fun clubRequestResult(request: ClubRequest): NotificationDraft {
+        val approved = request.status == ClubRequestStatus.APPROVED
+        val result = if (approved) "승인됐어요" else "거절됐어요"
+        val reason = request.reason?.takeIf { !approved && it.isNotBlank() }
+        val message = "${request.name} 등록 요청이 $result" + (reason?.let { ": $it" } ?: "")
+        return NotificationDraft(
+            type = NotificationType.CLUB_REQUEST_RESULT,
+            subject = request.name,
+            message = message.take(Notification.MAX_MESSAGE_LENGTH),
+            pushTitle = "${request.name} 등록 요청이 $result",
+            pushBody = reason ?: if (approved) "동아리에 첫 활동을 등록할 수 있어요" else "자세한 것은 요청 목록에서 볼 수 있어요",
+            data = buildMap {
+                put("clubRequestId", request.id.toString())
+                put("result", request.status.name)
+                request.organizationId?.let { put("organizationId", it.toString()) }
             },
         )
     }
