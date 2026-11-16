@@ -11,6 +11,7 @@ import io.wid.dearby.application.affiliation.VerifiedAffiliation
 import io.wid.dearby.application.organization.OrganizationDetail
 import io.wid.dearby.domain.affiliation.ClubRequest
 import io.wid.dearby.domain.affiliation.ClubRequestStatus
+import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.PermitAll
@@ -84,31 +85,37 @@ class AffiliationController(private val affiliationService: AffiliationService) 
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/club-requests")
     @ResponseStatus(HttpStatus.CREATED)
-    fun requestClub(@RequestBody request: ClubRequestRequest, user: User) = ClubRequestResponse.from(
-        affiliationService.requestClub(
-            user,
-            ClubRequestDraft(request.name, request.description, request.officialUrl, request.parentOrganizationId),
+    fun requestClub(@RequestBody request: ClubRequestRequest, user: User) = responses(
+        listOf(
+            affiliationService.requestClub(
+                user,
+                ClubRequestDraft(request.name, request.description, request.officialUrl, request.parentOrganizationId),
+            ),
         ),
-    )
+    ).single()
 
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/club-requests/me")
-    fun myClubRequests(user: User) =
-        ClubRequestListResponse(affiliationService.myClubRequests(user).map(ClubRequestResponse::from))
+    fun myClubRequests(user: User) = ClubRequestListResponse(responses(affiliationService.myClubRequests(user)))
 
     // 운영자: 요청 목록
     @RolesAllowed(UserRole.Name.ADMIN)
     @GetMapping("/club-requests")
     fun clubRequests(@RequestParam("status", required = false) status: ClubRequestStatus?) =
-        ClubRequestListResponse(affiliationService.clubRequests(status).map(ClubRequestResponse::from))
+        ClubRequestListResponse(responses(affiliationService.clubRequests(status)))
 
     // 운영자: 승인(동아리를 만들거나 이미 있는 동아리를 단다) · 거절
     @RolesAllowed(UserRole.Name.ADMIN)
     @PutMapping("/club-requests/{id}/decision")
-    fun decide(@PathVariable id: UUID, @RequestBody request: ClubDecisionRequest, user: User) =
-        ClubRequestResponse.from(
-            affiliationService.decideClub(user, id, request.approved, request.organizationId, request.reason),
-        )
+    fun decide(@PathVariable id: UUID, @RequestBody request: ClubDecisionRequest, user: User) = responses(
+        listOf(affiliationService.decideClub(user, id, request.approved, request.organizationId, request.reason)),
+    ).single()
+
+    // 요청마다 요청한 회원(id · 핸들 · 닉네임)을 붙인 응답
+    private fun responses(requests: List<ClubRequest>): List<ClubRequestResponse> {
+        val requesters = affiliationService.requesters(requests)
+        return requests.map { ClubRequestResponse.from(it, requesters[it.userId]) }
+    }
 }
 
 data class AffiliationRequest(val organizationId: UUID, val idToken: String? = null)
@@ -185,15 +192,19 @@ data class ClubRequestResponse(
     val reason: String?,
     val createdAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
+    val requester: ClubRequesterResponse,
 ) {
     companion object {
-        fun from(request: ClubRequest) = with(request) {
+        fun from(request: ClubRequest, profile: Profile?) = with(request) {
             ClubRequestResponse(
                 id, name, description, officialUrl, parentOrganizationId, status, organizationId, reason, createdAt,
-                decidedAt,
+                decidedAt, ClubRequesterResponse(userId, profile?.handle, profile?.name),
             )
         }
     }
 }
+
+// 요청한 회원. id는 계정 id다(운영자 화면의 회원 찾기에 쓴다). 프로필이 없거나 탈퇴했으면 handle · name이 null이다
+data class ClubRequesterResponse(val id: UUID, val handle: String?, val name: String?)
 
 data class ClubRequestListResponse(val items: List<ClubRequestResponse>)

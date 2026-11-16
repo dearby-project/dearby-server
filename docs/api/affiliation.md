@@ -51,6 +51,15 @@
 
 ## 동아리 등록 요청
 
+요청(응답 · 목록의 항목):
+
+```json
+{"id": "…", "name": "코딩 동아리", "description": null, "officialUrl": "https://…", "parentOrganizationId": "…",
+ "status": "PENDING", "organizationId": null, "reason": null, "createdAt": "…", "decidedAt": null,
+ "requester": {"id": "…", "handle": "doyun", "name": "도윤"}}
+```
+
+* `requester`(2026-11-17 더함): 요청한 회원. `id`는 계정 id, `handle` · `name`은 지금 프로필의 핸들 · 닉네임이다. 프로필이 없거나 탈퇴했으면 `handle` · `name`이 null이다. 모든 요청 응답(만들기 · 내 목록 · 운영자 목록 · 결정)에 같다.
 * 이름(한 줄 100자), 소개(1000자, 선택), 공식 링크(홈페이지나 SNS, https 500자), 교내 동아리면 대학(`parentOrganizationId`, 없는 조직은 404). 어기면 400(`name` · `description` · `officialUrl`).
 * 운영자 결정: `approved: true`면 동아리 조직(`kind: CLUB`, 상위는 요청의 대학, 확인됨)을 만들어 `organizationId`에 단다. 이미 등록된 동아리와 같으면 `organizationId`로 그 동아리(종류가 CLUB이어야 한다, 아니면 400)를 단다. `approved: false`면 `reason`(500자)을 남긴다. 이미 결정한 요청은 409 `CLUB_REQUEST_DECIDED`.
 * 요청한 회원에게 알림은 아직 보내지 않는다(내 요청 목록의 `status`로 본다).
