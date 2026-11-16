@@ -6,6 +6,7 @@ import io.wid.dearby.domain.card.CardGrant
 import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.ExchangeCodeStatus
+import io.wid.dearby.domain.participation.Completion
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.project.Project
 import java.time.OffsetDateTime
@@ -26,8 +27,9 @@ data class ExchangeCodeState(
     val givenCardId: CardGrantId? = null,
 )
 
-// 받은 사람에게 보이는 활동 기록 하나: 그 활동과, 주최 측이 승인한 신청이 아니라 본인이 남긴 기록인지
-data class SharedActivity(val activity: ActivityView, val selfRecorded: Boolean)
+// 받은 사람에게 보이는 활동 기록 하나: 그 활동과, 주최 측이 승인한 신청이 아니라 본인이 남긴 기록인지, 수료 표시(없으면 null.
+// 호스트가 표시했는지 본인 기록인지는 completion.source)
+data class SharedActivity(val activity: ActivityView, val selfRecorded: Boolean, val completion: Completion? = null)
 
 // 명함을 받은 사람에게 보이는 프로필을 그릴 값(SharedProfile에 조직 사슬 · 분류 이름, 활동, 프로젝트를 붙인 것).
 // 받지 못한 항목은 없는 것과 같은 값이다. 목록에 쓰는 가벼운 모양은 활동 기록과 프로젝트를 읽지 않아 빈 목록이다
