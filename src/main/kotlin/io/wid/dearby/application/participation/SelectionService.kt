@@ -141,15 +141,8 @@ class SelectionService(
         authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
         val (activity, announced) = inTransaction {
             val activity = activityService.lockForJoining(activityId)
-            requireAppJoin(activity)
-            val key = stageKey(activity, stageId)
-            val target = TrackTarget(trackIds.distinct())
-            val groupOf = activity.groupOfTrack()
-            if (trackIds.any { it !in groupOf }) throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
             val at = now()
-            val announced = participationRepository.findApplications(activityId, forUpdate = true)
-                .filter { target.matches(it.trackIds.toSet(), groupOf) }
-                .mapNotNull { it.announce(activity, key, user.id, at) }
+            val announced = plan(activity, stageId, trackIds, user, at, forUpdate = true)
             requireSeats(activity, announced)
             announced.forEach { participationRepository.save(it.participation, at) }
             activity to announced
@@ -161,6 +154,59 @@ class SelectionService(
             rejected = announced.count { it.outcome == AnnouncementOutcome.REJECTED },
         )
     }
+
+    /**
+     * 발표하면 어떻게 되는지 미리 센다(announce와 같은 규칙, 저장 · 알림 없음). 정원을 넘으면 overCapacity가 true다(발표하면 409 FULL).
+     * 운영자이거나 그 활동에서 participant.view · participant.decide 가운데 하나가 있어야 한다.
+     * @throws ConflictException 앱 참여 활동이 아닐 때(NOT_APP_JOIN)
+     * @throws InvalidInputException 이 활동의 단계가 아닌 stageId, 단계를 적은 활동에서 stageId가 없을 때, 이 활동의 항목이 아닌 trackIds
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, ConflictException::class, InvalidInputException::class)
+    fun preview(user: User, activityId: ActivityId, stageId: StageId?, trackIds: List<TrackId>): AnnouncementPreview {
+        val scope = Scope.activity(activityId)
+        if (!authorityService.allows(user, Permission.PARTICIPANT_VIEW, scope)) {
+            authorityService.require(user, Permission.PARTICIPANT_DECIDE, scope)
+        }
+        val activity = activityOf(activityId).activity
+        val announced = plan(activity, stageId, trackIds, user, now(), forUpdate = false)
+        val confirming = announced.filter {
+            it.outcome == AnnouncementOutcome.CONFIRMED
+        }.map { it.participation.userId }
+        val capacity = activity.joining.capacity
+        val approved = approvedOthers(activity.id, confirming)
+        return AnnouncementPreview(
+            advanced = announced.count { it.outcome == AnnouncementOutcome.ADVANCED },
+            confirmed = confirming.size,
+            rejected = announced.count { it.outcome == AnnouncementOutcome.REJECTED },
+            overCapacity = capacity != null && confirming.isNotEmpty() && approved + confirming.size > capacity,
+            capacity = capacity,
+            approvedAfter = approved + confirming.size,
+        )
+    }
+
+    // 발표할 것: 그 단계(stageId)에 표시를 해 둔 대상(trackIds) 지원자마다 발표한 결과. 저장하지 않는다
+    private fun plan(
+        activity: Activity,
+        stageId: StageId?,
+        trackIds: List<TrackId>,
+        user: User,
+        at: OffsetDateTime,
+        forUpdate: Boolean,
+    ): List<Announced> {
+        requireAppJoin(activity)
+        val key = stageKey(activity, stageId)
+        val target = TrackTarget(trackIds.distinct())
+        val groupOf = activity.groupOfTrack()
+        if (trackIds.any { it !in groupOf }) throw InvalidInputException("요청 값이 올바르지 않습니다: trackIds")
+        return participationRepository.findApplications(activity.id, forUpdate = forUpdate)
+            .filter { target.matches(it.trackIds.toSet(), groupOf) }
+            .mapNotNull { it.announce(activity, key, user.id, at) }
+    }
+
+    // 확정되는 사람(confirming)을 뺀 지금 승인된 수
+    private fun approvedOthers(activityId: ActivityId, confirming: List<UserId>): Int =
+        participationRepository.findApplications(activityId, forUpdate = false)
+            .count { it.application?.status == ApprovalStatus.APPROVED && it.userId !in confirming }
 
     /**
      * 승인 · 거절(바로 결정, 지금까지의 PUT …/approval). 바뀌었으면 지원자에게 알린다(계약 "바로 알림").
@@ -186,8 +232,7 @@ class SelectionService(
             it.outcome == AnnouncementOutcome.CONFIRMED
         }.map { it.participation.userId }
         if (confirming.isEmpty()) return
-        val approved = participationRepository.findApplications(activity.id, forUpdate = false)
-            .count { it.application?.status == ApprovalStatus.APPROVED && it.userId !in confirming }
+        val approved = approvedOthers(activity.id, confirming)
         if (approved + confirming.size > capacity) {
             throw ConflictException(
                 "정원을 넘어 발표할 수 없습니다",
@@ -310,3 +355,13 @@ data class Mark(val userId: UserId, val outcome: StageOutcome?)
 
 // 한꺼번에 발표한 수: 다음 단계로 넘어감, 확정, 거절
 data class AnnouncementSummary(val advanced: Int, val confirmed: Int, val rejected: Int)
+
+// 발표 미리 보기: 발표하면 넘어갈 · 확정될 · 거절될 수, 정원을 넘는지, 정원(없으면 null), 발표 뒤 승인된 수
+data class AnnouncementPreview(
+    val advanced: Int,
+    val confirmed: Int,
+    val rejected: Int,
+    val overCapacity: Boolean,
+    val capacity: Int?,
+    val approvedAfter: Int,
+)

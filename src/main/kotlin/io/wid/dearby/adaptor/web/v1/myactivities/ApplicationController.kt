@@ -167,11 +167,14 @@ data class ApplicantResponse(
     }
 }
 
-// 선발 자리: 지금 단계(대기일 때. 단계를 적지 않은 활동은 id · name이 null), 거기에 해 둔 발표 전 표시, 불합격한 단계(거절됐고 단계 결과로 끝났을 때)
+// 선발 자리: 지금 단계(대기일 때. 단계를 적지 않은 활동은 id · name이 null), 거기에 해 둔 발표 전 표시, 불합격한 단계(거절됐고 단계 결과로 끝났을 때),
+// 지금 단계가 그 사람의 마지막 단계인지(합격을 발표하면 확정. 대기가 아니면 null)와 다음 단계(마지막이면 null). 트랙마다 건너뛰는 단계가 달라 사람마다 다르다
 data class ApplicantSelectionResponse(
     val currentStage: StageRef?,
     val mark: StageOutcome?,
     val failedStage: StageRef?,
+    val lastStage: Boolean?,
+    val nextStage: StageRef?,
 ) {
     data class StageRef(val id: UUID?, val name: String?)
 
@@ -180,6 +183,8 @@ data class ApplicantSelectionResponse(
             position.current?.let { StageRef(it.stageId, it.name) },
             position.mark?.outcome,
             position.failed?.let { StageRef(it.stageId, it.name) },
+            position.current?.let { position.last },
+            position.nextStage?.let { StageRef(it.stageId, it.name) },
         )
     }
 }
