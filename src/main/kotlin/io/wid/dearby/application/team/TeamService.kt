@@ -243,9 +243,14 @@ class TeamService(
             val handedOver = if (leaderLeaving && successor != null) team.ledBy(successor) else team
             val after = handedOver.without(memberId)
             if (after.members.isEmpty()) teamRepository.delete(teamId) else teamRepository.update(after, now())
-            // 지원한 팀에서 나가면 그 사람의 신청만 취소되고 팀은 남는다(계약 "본인의 신청만 취소되고 팀은 유지")
-            if (team.status == TeamStatus.APPLIED && !host && leavesApplication(activity, team)) {
-                participationService.remove(memberId, team.activityId)
+            // 지원한 팀에서 나가면 그 사람의 신청만 취소되고 팀은 남는다(계약 "본인의 신청만 취소되고 팀은 유지").
+            // 신청이 남는 때(호스트가 뺌, 활동 안 팀 꾸리기 기간)는 팀 묶음만 푼다(docs/api/team.md "지원한 팀에서 빠질 때")
+            if (team.status == TeamStatus.APPLIED) {
+                if (!host && leavesApplication(activity, team)) {
+                    participationService.remove(memberId, team.activityId)
+                } else {
+                    participationService.leaveTeam(memberId, team.activityId, team.id)
+                }
             }
             after.takeIf {
                 team.status == TeamStatus.APPLIED && it.members.isNotEmpty() &&

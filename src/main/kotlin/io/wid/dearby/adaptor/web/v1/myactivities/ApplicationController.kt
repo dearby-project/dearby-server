@@ -156,6 +156,8 @@ data class ApplicantResponse(
     val selection: ApplicantSelectionResponse?,
     val completedAt: OffsetDateTime?, // 호스트가 수료로 표시한 시각(docs/api/participation.md "수료"). 없으면 null
     val teamId: UUID?, // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 지원자 목록은 이것으로 팀을 한 줄로 묶는다
+    // 지금 든 팀(지원한 팀 · 활동 안에서 꾸린 팀 · 호스트가 나눈 팀, 없으면 null). 활동 안의 팀으로 묶어 볼 때 쓴다(docs/api/team.md "신청자 목록의 팀")
+    val currentTeamId: UUID?,
 ) {
     companion object {
         fun from(view: ApplicantView) = with(view.applicant) {
@@ -171,6 +173,7 @@ data class ApplicantResponse(
                 view.position?.let(ApplicantSelectionResponse::from),
                 view.completion?.completedAt,
                 view.teamId,
+                currentTeamId,
             )
         }
     }
@@ -217,6 +220,8 @@ data class ApplicantDetailResponse(
     val decidedAt: OffsetDateTime?,
     val trackIds: List<UUID>,
     val answers: List<AnswerResponse>,
+    val teamId: UUID?, // 목록 한 줄과 같다
+    val currentTeamId: UUID?,
 ) {
     companion object {
         fun from(detail: ApplicantDetail): ApplicantDetailResponse {
@@ -232,6 +237,8 @@ data class ApplicantDetailResponse(
                 row.decidedAt,
                 detail.application.participation.trackIds,
                 AnswerResponse.of(detail.application),
+                row.teamId,
+                row.currentTeamId,
             )
         }
     }
