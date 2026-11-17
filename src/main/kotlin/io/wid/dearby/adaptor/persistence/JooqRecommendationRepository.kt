@@ -117,7 +117,7 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
         dslContext.selectFrom(DISCOVER_QUEUE_ITEMS)
             .where(DISCOVER_QUEUE_ITEMS.USER_ID.eq(userId), DISCOVER_QUEUE_ITEMS.QUEUE_DATE.eq(date))
             .orderBy(DISCOVER_QUEUE_ITEMS.POSITION)
-            .fetch { QueueEntry(it.position!!.toInt(), it.activityId!!, it.reasons!!.filterNotNull()) }
+            .fetch { QueueEntry(it.position!!.toInt(), it.activityId!!, it.reasons!!.filterNotNull(), it.createdAt!!) }
 
     override fun appendQueue(userId: UserId, date: LocalDate, entries: List<QueueEntry>, at: OffsetDateTime) {
         if (entries.isEmpty()) return

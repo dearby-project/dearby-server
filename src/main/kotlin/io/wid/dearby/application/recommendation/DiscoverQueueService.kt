@@ -118,44 +118,68 @@ class DiscoverQueueService(
         return Context(seoulNow.toLocalDate(), OffsetDateTime.now(ZoneOffset.UTC), seoulNow, signals, candidates, input)
     }
 
-    // 오늘 묶음 뒤에 고른 것을 붙인다. 같은 시리즈 둘까지는 오늘 묶음 전체에서 센다
+    // 오늘 묶음 뒤에 고른 것을 붙인다(docs/api/recommendation.md "다음 묶음").
+    // 1. 오늘 아직 받지 않은 후보를 점수 순으로. 같은 시리즈 둘까지는 오늘 묶음 전체에서 센다.
+    // 2. 그것으로 size를 못 채우면 남은 후보(오늘 이미 받은 활동, 시리즈 한도에 걸린 새 후보)를 지금 신호로 다시 점수 매겨 채운다.
+    //    같은 시리즈 둘까지는 이번 묶음 안에서 센다. 바로 앞 묶음에 든 활동은 맨 뒤로 미룬다(방금 본 카드가 곧바로 다시 오지 않게).
+    // 후보가 하나도 없으면 아무것도 붙이지 않는다. 이유는 고를 때 새로 짓는다
     private fun append(user: User, context: Context, size: Int) {
         recommendationRepository.deleteQueuesBefore(user.id, context.date)
         val stored = recommendationRepository.findQueue(user.id, context.date)
         val received = stored.mapTo(HashSet()) { it.activityId }
         val programs = context.candidates.associate { it.activityId to it.programId }
         val taken = stored.mapNotNull { programs[it.activityId] }.groupingBy { it }.eachCount()
-        val picks = QueueRules(context.input, context.now, context.seoulNow)
-            .pick(context.candidates.filter { it.activityId !in received }, size, taken)
+        val rules = QueueRules(context.input, context.now, context.seoulNow)
+        val fresh = rules.pick(context.candidates.filter { it.activityId !in received }, size, taken)
+        val picks = if (fresh.size >= size || stored.isEmpty()) {
+            fresh
+        } else {
+            val picked = fresh.mapTo(HashSet()) { it.facts.activityId }
+            val lastBatch = stored.maxOf { it.createdAt }
+            val deferred = stored.filter { it.createdAt == lastBatch }.mapTo(HashSet()) { it.activityId }
+            fresh + rules.pick(
+                context.candidates.filter { it.activityId !in picked },
+                size - fresh.size,
+                fresh.groupingBy { it.facts.programId }.eachCount(),
+                deferred,
+            )
+        }
         val start = (stored.maxOfOrNull { it.position } ?: -1) + 1
         recommendationRepository.appendQueue(
             user.id,
             context.date,
-            picks.mapIndexed { index, pick -> QueueEntry(start + index, pick.facts.activityId, pick.reasons) },
+            picks.mapIndexed { index, pick ->
+                QueueEntry(start + index, pick.facts.activityId, pick.reasons, context.now)
+            },
             context.now,
         )
     }
 
-    // 오늘 묶음을 순서대로 읽고 지금 후보가 아닌 항목은 뺀다. seen은 남은 항목 가운데 오늘(서울 0시 뒤) 반응을 남긴 항목 수
+    // 오늘 묶음을 순서대로 읽고 지금 후보가 아닌 항목은 뺀다. 같은 활동이 여러 자리에 있으면 마지막 자리 하나만 둔다.
+    // seen은 항목마다 그 자리에 넣은 뒤 반응(본 것으로 세는 종류)을 남겼는지다(다시 넣은 카드는 다시 보지 않은 것이 된다)
     private fun read(user: User, context: Context): DiscoverQueue {
         val open = context.candidates.associateBy { it.activityId }
-        val entries = recommendationRepository.findQueue(user.id, context.date).filter { it.activityId in open }
+        val stored = recommendationRepository.findQueue(user.id, context.date).filter { it.activityId in open }
+        val latest = stored.associateBy { it.activityId }
+        val entries = stored.filter { latest[it.activityId] === it }
         val views = activityService.find(entries.map { it.activityId }, context.seoulNow)
         val liked = context.signals.filter { it.kind == SignalKind.LIKE }.mapTo(HashSet()) { it.activityId }
-        val midnight = context.date.atStartOfDay(SEOUL).toOffsetDateTime()
-        val reacted = context.signals.filter { it.kind in SEEN_KINDS && !it.createdAt.isBefore(midnight) }
-            .mapTo(HashSet()) { it.activityId }
+        val reactedAt = context.signals.filter { it.kind in SEEN_KINDS }
+            .groupBy({ it.activityId }, { it.createdAt })
+            .mapValues { (_, times) -> times.max() }
         val items = entries.mapNotNull { entry ->
             views[entry.activityId]?.takeIf { it.program.viewable }?.let {
-                DiscoverQueueItem(it, open.getValue(entry.activityId).tags, entry.reasons, entry.activityId in liked)
+                val seen = reactedAt[entry.activityId]?.let { at -> !at.isBefore(entry.createdAt) } == true
+                DiscoverQueueItem(
+                    it,
+                    open.getValue(entry.activityId).tags,
+                    entry.reasons,
+                    entry.activityId in liked,
+                    seen,
+                )
             }
         }
-        return DiscoverQueue(
-            context.date,
-            items,
-            items.count { it.activity.activity.id in reacted },
-            !context.input.empty,
-        )
+        return DiscoverQueue(context.date, items, items.count { it.seen }, !context.input.empty)
     }
 
     // 이미 신청한 활동(지원함, 본인 기록 포함), 관심 없어요 · 자격 안 됨을 남긴 활동, 숨긴 시리즈의 활동을 뺀다.
@@ -262,15 +286,17 @@ class DiscoverQueueService(
     }
 }
 
-// 맞춤 대기열의 한 장: 활동(프로그램 요약 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 "관심 있어요"를 눌렀는지
+// 맞춤 대기열의 한 장: 활동(프로그램 요약 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 "관심 있어요"를 눌렀는지,
+// 이 자리에 넣은 뒤 반응을 남겼는지
 data class DiscoverQueueItem(
     val activity: ActivityView,
     val fields: List<Tag>,
     val reasons: List<String>,
     val liked: Boolean,
+    val seen: Boolean,
 )
 
-// 오늘(서울)의 묶음. seen은 남은 항목 가운데 오늘 반응한 수, personalized는 프로필이나 기록을 썼는지(false면 마감이 가까운 순)
+// 오늘(서울)의 묶음. seen은 남은 항목 가운데 넣은 뒤 반응한 수, personalized는 프로필이나 기록을 썼는지(false면 마감이 가까운 순)
 data class DiscoverQueue(
     val date: LocalDate,
     val items: List<DiscoverQueueItem>,
@@ -278,5 +304,11 @@ data class DiscoverQueue(
     val personalized: Boolean,
 )
 
-// 저장한 대기열 항목 하나: 자리(0부터, 더 받기는 뒤에 이어 붙는다), 활동, 고른 때의 이유
-data class QueueEntry(val position: Int, val activityId: ActivityId, val reasons: List<String>)
+// 저장한 대기열 항목 하나: 자리(0부터, 더 받기는 뒤에 이어 붙는다), 활동, 고른 때의 이유, 넣은 때(한 번에 넣은 묶음은 같은 값이다).
+// 다음 묶음이 오늘 받은 활동을 다시 넣을 수 있어 같은 활동이 여러 자리에 있을 수 있다
+data class QueueEntry(
+    val position: Int,
+    val activityId: ActivityId,
+    val reasons: List<String>,
+    val createdAt: OffsetDateTime,
+)

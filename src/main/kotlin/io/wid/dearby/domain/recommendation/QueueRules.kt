@@ -103,15 +103,17 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         input.lessFields.forEach { (tagId, at) -> lessField.merge(tagId, decay(at), Double::plus) }
     }
 
-    // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 오늘 묶음에 이미 든 프로그램마다의 수).
-    // 프로필과 기록이 비면 마감이 가까운 순이다
-    fun pick(candidates: List<ActivityFacts>, size: Int, taken: Map<ProgramId, Int> = emptyMap()): List<QueuePick> {
+    // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 이미 센 프로그램마다의 수).
+    // 프로필과 기록이 비면 마감이 가까운 순이다. deferred의 활동은 점수와 관계없이 맨 뒤로 미룬다(다음 묶음의 방금 본 카드)
+    fun pick(
+        candidates: List<ActivityFacts>,
+        size: Int,
+        taken: Map<ProgramId, Int> = emptyMap(),
+        deferred: Set<ActivityId> = emptySet(),
+    ): List<QueuePick> {
         val scored = candidates.map { score(it) }
-        val ordered = if (input.empty) {
-            scored.sortedWith(BY_DEADLINE)
-        } else {
-            scored.sortedWith(compareByDescending<Scored> { it.points }.then(BY_DEADLINE))
-        }
+        val byPoints = if (input.empty) BY_DEADLINE else compareByDescending<Scored> { it.points }.then(BY_DEADLINE)
+        val ordered = scored.sortedWith(compareBy<Scored> { it.facts.activityId in deferred }.then(byPoints))
         val perProgram = HashMap(taken)
         return ordered.asSequence()
             .filter { perProgram.merge(it.facts.programId, 1, Int::plus)!! <= PER_PROGRAM }

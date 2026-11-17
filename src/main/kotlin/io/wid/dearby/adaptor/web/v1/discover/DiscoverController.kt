@@ -110,13 +110,14 @@ data class DiscoverOrganizationResponse(
 data class DiscoverOrganizationListResponse(val items: List<DiscoverOrganizationResponse>, val totalCount: Int)
 
 // 맞춤 대기열의 한 장: 활동(공개 목록의 항목과 같은 칸), 그 시리즈(프로그램) 요약(activity.program과 같은 값), 분야 덜 보기에 보낼 분야,
-// 고른 이유, 내가 "관심 있어요"를 눌렀는지
+// 고른 이유, 내가 "관심 있어요"를 눌렀는지, 이 자리에 넣은 뒤 반응을 남겼는지(이어 보기는 처음 seen이 false인 카드부터)
 data class DiscoverQueueItemResponse(
     val activity: ActivitySummaryResponse,
     val program: ProgramResponse,
     val fields: List<DiscoverQueueFieldResponse>,
     val reasons: List<String>,
     val liked: Boolean,
+    val seen: Boolean,
 )
 
 data class DiscoverQueueFieldResponse(val id: UUID, val name: String)
@@ -139,6 +140,7 @@ data class DiscoverQueueResponse(
                     item.fields.map { DiscoverQueueFieldResponse(it.id, it.name) },
                     item.reasons,
                     item.liked,
+                    item.seen,
                 )
             },
             queue.items.size,
