@@ -228,6 +228,18 @@ class CardGrantService(
     @Transactional(readOnly = true)
     fun between(giverId: UserId, receiverId: UserId): CardGrant? = cardGrantRepository.findByPair(giverId, receiverId)
 
+    // viewer에게 보이는 그 회원의 연락처(팀 화면의 팀원 연락처, docs/api/team.md "팀원의 연락처"): 공개로 켠 연락처와 그 회원이 viewer에게
+    // 건넨(거두지 않은) 명함에 담은 연락처. 받은 명함 · 프로필 페이지에 보이는 것과 같고 더 넓히지 않는다. 그 회원이 viewer를 차단했으면
+    // 공개 연락처만이다. receivedCardId는 viewer가 받은 명함(거뒀거나 차단이면 null). 그 회원이 탈퇴했으면 null
+    @Transactional(readOnly = true)
+    fun contactsSeenBy(ownerId: UserId, viewerId: UserId): SeenContacts? {
+        val owner = profileService.findProfile(ownerId) ?: return null
+        val grant = cardGrantRepository.findByPair(ownerId, viewerId)
+            ?.takeUnless { it.revoked || blockService.blocks(ownerId, viewerId) }
+        val granted = grant?.cardId?.let(cardRepository::find)?.items.orEmpty()
+        return SeenContacts(owner.sharedWith(granted).profile.contacts, grant?.id)
+    }
+
     // giver가 receiver에게 지금 건넨 명함(기록 · 명함 id · 명함 이름). 거뒀으면 null. 참가자 목록 한 줄의 건넨 명함 이름에 쓴다
     @Transactional(readOnly = true)
     fun givenTo(giverId: UserId, receiverId: UserId): MyGivenCard? =

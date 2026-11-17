@@ -4,6 +4,7 @@ import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.block.BlockService
 import io.wid.dearby.application.card.CardGrantService
+import io.wid.dearby.application.card.SeenContacts
 import io.wid.dearby.application.contactshare.ContactShareService
 import io.wid.dearby.application.notification.NotificationDraft
 import io.wid.dearby.application.notification.NotificationService
@@ -649,6 +650,9 @@ class TeamService(
     }
 
     internal fun view(team: Team, viewer: User): TeamView {
+        // 지원 전 팀은 팀원끼리 서로의 연락처를 본다(계약 "지원 전에 꾸린 팀은 ... 팀 화면에서 서로의 연락처를 봅니다"). 활동 안 · 호스트의 팀과
+        // 호스트 · 초대받은 사람에게는 싣지 않는다
+        val seesContacts = team.origin == TeamOrigin.PRE_APPLY && team.has(viewer.id)
         val members = team.members.mapNotNull { member ->
             profileService.findProfile(member.userId)?.let {
                 TeamMemberView(
@@ -657,6 +661,8 @@ class TeamService(
                     it.name,
                     uploadService.publicUrl(it.imageKey),
                     team.isLeader(member.userId),
+                    contacts = cardGrantService.takeIf { seesContacts && member.userId != viewer.id }
+                        ?.contactsSeenBy(member.userId, viewer.id),
                 )
             }
         }
@@ -764,6 +770,7 @@ data class TeamMemberView(
     val name: String,
     val imageUrl: String?,
     val leader: Boolean,
+    val contacts: SeenContacts? = null, // 보는 사람에게 보이는 그 팀원의 연락처(지원 전 팀의 다른 팀원만, 그 밖은 null)
 )
 
 // 팀 하나: 팀, 팀원(탈퇴한 사람은 빠진다), 기다리는 초대 · 요청(팀원 · 호스트에게만), 인원 범위, 지금 팀원이 고칠 수 있는지
