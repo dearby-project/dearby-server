@@ -123,6 +123,7 @@ data class TeamResponse(
     val appliedAt: OffsetDateTime?,
     val createdAt: OffsetDateTime,
     val sizeWarning: TeamSizeWarning?, // 팀원 수가 인원 범위 밖이면(호스트 배정의 경고, 막지 않는다)
+    val selfRecorded: Boolean, // 바깥에서 지원하는 활동(수집한 활동)의 팀: 팀장이 팀의 기록을 남긴다(docs/api/team.md "수집한 활동의 팀")
 ) {
     companion object {
         fun from(view: TeamView) = with(view.team) {
@@ -160,6 +161,7 @@ data class TeamResponse(
                 appliedAt = appliedAt,
                 createdAt = createdAt,
                 sizeWarning = view.sizeWarning,
+                selfRecorded = view.selfRecorded,
             )
         }
     }
