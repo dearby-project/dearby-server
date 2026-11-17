@@ -1,6 +1,7 @@
 package io.wid.dearby.application.participation
 
 import io.wid.dearby.application.activity.ActivityView
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ResolvedActivity
 import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.Track
@@ -9,7 +10,6 @@ import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.applicationform.Answer
 import io.wid.dearby.domain.applicationform.ApplicationForm
 import io.wid.dearby.domain.organization.OrganizationId
-import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.Completion
 import io.wid.dearby.domain.participation.NextEvent
 import io.wid.dearby.domain.participation.Participation
@@ -20,6 +20,7 @@ import io.wid.dearby.domain.participation.SelectionProgress
 import io.wid.dearby.domain.pastactivity.PastActivityRequest
 import io.wid.dearby.domain.pastactivity.PersonalRecordState
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -49,7 +50,11 @@ data class ParticipationView(
 
     // 호스트의 확인을 기다리는 참여 확인 요청(지난 활동 추가)
     val pendingConfirmation: Boolean
-        get() = participation.application?.let { it.confirmationRequest && it.status == ApprovalStatus.PENDING } == true
+        get() = participation.application?.pendingConfirmation == true
+
+    // 확인을 기다리는 참여 확인 요청이고 활동 기간이 끝났다(now는 서울 벽시계 시각). 프로필의 지난 활동 섹션에 든다
+    fun pendingOver(now: LocalDateTime): Boolean = pendingConfirmation &&
+        state.resolved.period.to?.let { now > it.date.atTime(it.time ?: RecruitmentStatus.UNKNOWN_END) } == true
 }
 
 // 개인 기록: 활동에 이어지지 않은 지난 활동 등록 요청(본인이 기록함)과 고른 조직(지금 이름, 지워졌거나 고르지 않았으면 null), 기간으로 정한 상태

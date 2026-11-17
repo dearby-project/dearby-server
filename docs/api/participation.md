@@ -306,6 +306,7 @@
 | `PARTICIPATING` | 참여 중 | 지원함, `selectionStatus`가 `DONE`, 활동 기간이 시작됨 |
 | `WAITING` | 대기 중 | 지원함, `DONE`, 활동 기간이 시작되지 않음(시작을 모르는 활동 포함) |
 | `SELECTING` | 선발 중 | 지원함, `REMAINING` |
+| `AWAITING_CONFIRMATION` | 확인 기다리는 중 | 호스트가 연 활동에 "참여했어요"로 낸 참여 확인 요청이 대기 중(`confirmationRequest: true`, `approvalStatus: PENDING`, 위 "지난 활동 추가"). 활동 기간과 관계없이 이 값이다(2026-11-18 더함) |
 | `BOOKMARKED` | 찜 | 찜 |
 | `ENDED` | 끝남 | 지원함이고 `FAILED`이거나, 지원함 · 찜이고 활동 기간이 끝남 |
 
@@ -313,7 +314,8 @@
 * 캘린더에만 넣은 활동은 내 활동이 아니라 `status`가 null이다.
 * `endReason`(`ENDED`일 때만): `FAILED`(탈락으로 남김. 그 기록을 지우면 되돌아간다) · `PERIOD_OVER`(활동 기간이 끝남). 둘 다면 `FAILED`다.
 * "참여 중"을 활동 기간 시작만으로 정하지 않는다. 시안 ① 설명은 "참여 중(활동 기간이 시작됨) → 활동 대기 중(선발을 모두 통과했고 활동 시작 전) → 선발 중(선발 단계가 남음)"이라 적는데, 결과를 남기지 않은 지원자를 기간이 시작됐다고 참여 중으로 올리면 사용자가 남기지 않은 참여를 서버가 만든다. 그래서 세 상태를 한 줄기로 읽어 대기 중과 같은 조건(남은 선발 단계 없음)에 기간 시작을 더했다. 결과를 남기지 않은 활동은 기간이 시작돼도 선발 중이고 질문이 남는다.
-* 순서는 열거 순서다: 참여 중 → 대기 중 → 선발 중 → 찜 → 끝남(시안 ① "참여 중 → 활동 대기 중 → 선발 중", "찜은 … 선발 중 뒤").
+* 순서는 열거 순서다: 참여 중 → 대기 중 → 선발 중 → 확인 기다리는 중 → 찜 → 끝남(시안 ① "참여 중 → 활동 대기 중 → 선발 중", "찜은 … 선발 중 뒤").
+* `AWAITING_CONFIRMATION`(2026-11-18): 참여 확인 요청이 선발 중(`SELECTING`)이나 끝남(`ENDED`)에 섞여 홈의 "지원 중"에 들던 것을 서버에서 가른다. `selectionStatus`는 `REMAINING`(아직 확정이 아니다), `endReason` · `currentStageId`는 null, `selection.stages`는 단계만 있고 `status`가 모두 null이다(선발 과정에 서지 않는다). `date`는 활동 시작일(모르면 끝)이다. `status=SELECTING`으로 거르면 빠지고, 필요하면 `status=AWAITING_CONFIRMATION`을 함께 보낸다. 캘린더 구독에는 선발 단계를 내지 않는다. 확인되면 참가자(`WAITING` · `PARTICIPATING` · `ENDED`), 거절되면 `ENDED`(`endReason: FAILED`)다.
 
 ### 참가자
 
@@ -397,20 +399,20 @@
 * `completed`: 수료했는지(빼면 false). 이벤트(프로그램 종류가 `ProgramMode.EVENT`)에 true면 409 `NOT_PROGRAM`. `trackIds`: 고른 구분(담기와 같은 규칙, 빼면 지금 고른 것 그대로). 본문을 통째로 빼도 된다.
 * 모집이 끝난 활동, 지난 기수, 진행 중인 활동 모두 된다. 없는 활동은 404. 담기처럼 맞춤 대기열의 "신청 취소" 신호를 지운다.
 * **수집한 활동(`joinMode: EXTERNAL`)**: 지원함으로 담고 **참가 확정**(본인 기록, `attendedAt`)으로 둔다. 선발 단계가 있어도 단계 결과를 남기지 않고 바로 참가자다(`selectionStatus: DONE`, 선발 막대는 모두 `PASSED`). 담지 않았거나 찜 · 캘린더에만이면 지원함으로 올린다. `completed: true`면 수료 본인 기록(`completion.recordedBy: SELF`)을 붙이고, false면 본인 기록 수료를 지운다. 다시 보내도 결과가 같다(`attendedAt`은 처음 누른 때 그대로).
-* **호스트가 연 활동(`INSTANT` · `APPROVAL`)**: 본인이 확정을 만들 수 없어 **참여 확인 요청**을 낸다. 신청 칸을 같이 쓰는 대기 신청이고(`approvalStatus: PENDING`, `confirmationRequest: true`, `requestedCompletion`), 화면은 "확인 기다리는 중"으로 그린다. 호스트가 확인하면 확정(`APPROVED`)된 참가자, 거절하면 `REJECTED`다.
+* **호스트가 연 활동(`INSTANT` · `APPROVAL`)**: 본인이 확정을 만들 수 없어 **참여 확인 요청**을 낸다. 신청 칸을 같이 쓰는 대기 신청이고(`approvalStatus: PENDING`, `confirmationRequest: true`, `requestedCompletion`), 내 활동의 `status`는 `AWAITING_CONFIRMATION`("확인 기다리는 중")이다. 호스트가 확인하면 확정(`APPROVED`)된 참가자, 거절하면 `REJECTED`다.
   * 모집 중(`recruitmentStatus: OPEN`)인 활동은 409 `USE_APPLICATION`(참여 신청으로 한다). 대기 중인 보통 신청이 있으면 409 `APPLICATION_EXISTS`, 거절된 신청 · 요청이 있으면 409 `APPLICATION_REJECTED`. 이미 확정된 신청이면 그대로 200(수료는 호스트가 표시한다). 이미 낸 요청이면 고른 구분과 수료 여부만 바꾼다.
   * 요청 취소는 내 활동에서 빼기(`DELETE /v1/my-activities/{activityId}`)다.
-  * 참여 확인 요청은 선발 단계에 서지 않는다(선발 표시 · 발표의 대상이 아니다, `NOT_AT_STAGE`). 정원을 보지 않고(이미 참여한 사람을 확인한다), 지원서 질문도 묻지 않는다.
+  * 참여 확인 요청은 선발과 섞지 않는다(2026-11-18): 선발 단계에 서지 않아 선발 표시(409 `NOT_AT_STAGE`) · 발표 · 발표 미리 보기의 수 · 선발 결과 알림(`SELECTION_RESULT`)의 대상이 아니고, 기본 신청자 목록(승인 대기 목록)에서 빠지며, 팀 지원의 "이미 지원한 팀원" · 팀의 지원자 판정에도 세지 않는다. 정원을 보지 않고(이미 참여한 사람을 확인한다. 확인된 뒤에는 확정된 수에 든다), 지원서 질문도 묻지 않는다.
 * 탈락 선택지를 단계 기록으로 남기면(`PUT /v1/stage-records/{scheduleId}`, `FAILED`) 참가 확정(`attendedAt`)을 거둔다. 담은 방식을 찜 · 캘린더에만으로 바꿔도 거둔다.
 
 `DELETE /v1/my-activities/{activityId}/attendance`: 수집한 활동에서 참가 확정과 수료 본인 기록을 지운다. 지원함과 단계 기록은 남는다(단계 결과로 다시 계산한다). 호스트가 연 활동이면 409 `APP_JOIN_ACTIVITY`, 담지 않았으면 404 `MY_ACTIVITY_NOT_FOUND`.
 
 **호스트 쪽**:
 
-* `GET /v1/activities/{id}/confirmation-requests?status=`: 참여 확인 요청만 신청 순으로. `status`(`PENDING` · `APPROVED` · `REJECTED`)를 빼면 `PENDING`. 줄은 신청자 목록의 줄과 같다. 참여 확인 요청은 신청자 목록(`GET …/participants`)에도 섞여 나온다: 줄마다 `confirmationRequest`(참여 확인 요청인지)와 `requestedCompletion`(수료했다고 했는지)을 더했다(신청자 한 사람 응답도 같다).
+* `GET /v1/activities/{id}/confirmation-requests?status=`: 참여 확인 요청만 신청 순으로. `status`(`PENDING` · `APPROVED` · `REJECTED`)를 빼면 `PENDING`. 줄은 신청자 목록의 줄과 같다. 신청자 목록(`GET …/participants`)은 **확인을 기다리는 참여 확인 요청을 기본으로 뺀다**(2026-11-18, 선발 · 승인 대기와 섞지 않게). `includeConfirmationRequests=true`면 넣는다. 확인 · 거절된 요청은 기본 목록에도 나온다. 줄마다 `confirmationRequest`(참여 확인 요청인지)와 `requestedCompletion`(수료했다고 했는지)이 있다(신청자 한 사람 응답도 같다).
 * `PUT /v1/activities/{id}/confirmation-requests/{userId}` `{"status": "APPROVED" | "REJECTED", "completed": true | false}`: 확인하면 확정된 참가자가 되고, `completed`(빼면 요청한 `requestedCompletion` 그대로)가 true이고 이벤트가 아니면 호스트 수료 표시(`recordedBy: HOST`)를 붙인다. 거절하면 수료 표시를 지운다. 확인 ↔ 거절은 오갈 수 있다. 참여 확인 요청이 아니거나 그 사람이 탈퇴했으면 404 `CONFIRMATION_REQUEST_NOT_FOUND`, `PENDING`은 400.
-* 기존 승인 · 거절(`PUT …/participants/{userId}/approval`)로 결정해도 같은 신청이 바뀐다(정원을 보지 않는다). 다만 수료는 붙이지 않고, 선발 결과 알림(`SELECTION_RESULT`) 대신 참여 확인 결과 알림(`CONFIRMATION_RESULT`)을 보낸다.
-* 알림: 참여 확인 요청을 새로 내면 호스트에게 `CONFIRMATION_REQUESTED`, 확인 · 거절로 상태가 바뀌면 요청한 회원에게 `CONFIRMATION_RESULT`를 남긴다(아래 "알림"). 기존 승인 · 거절 주소로 결정해도 `SELECTION_RESULT`가 아니라 `CONFIRMATION_RESULT`다.
+* 참여 확인 요청은 이 주소로만 결정한다(2026-11-18). 기존 승인 · 거절(`PUT …/participants/{userId}/approval`)과 팀 단위 결정(`PUT /v1/teams/{teamId}/approval`, 참여 확인 요청은 팀이 없어 실제로는 닿지 않는다)은 참여 확인 요청이면(대기 · 확인 · 거절 모두) 409 `USE_CONFIRMATION_REQUEST`다.
+* 알림: 참여 확인 요청을 새로 내면 호스트에게 `CONFIRMATION_REQUESTED`, 확인 · 거절로 상태가 바뀌면 요청한 회원에게 `CONFIRMATION_RESULT`를 남긴다(아래 "알림"). 참여 확인 요청에는 `SELECTION_RESULT`를 보내지 않는다.
 
 ### 등록 요청과 개인 기록
 
@@ -468,7 +470,7 @@
 
 | 곳 | 본인 기록 참가 확정("참여했어요") | 참여 확인 요청(대기) | 개인 기록 |
 | --- | --- | --- | --- |
-| 내 활동 목록 · 한 건 | 나온다(참가자) | 나온다(`SELECTING`, 기간이 끝났으면 `ENDED`) | 목록에 섞여 나온다(`kind: PERSONAL`) |
+| 내 활동 목록 · 한 건 | 나온다(참가자) | 나온다(`AWAITING_CONFIRMATION`) | 목록에 섞여 나온다(`kind: PERSONAL`) |
 | 프로필의 활동 섹션(주인) | 나온다 | 나온다("확인 기다리는 중") | 나온다 |
 | 명함의 활동 기록 | 나온다(`selfRecorded: true`) | 나오지 않는다 | 나온다(`kind: PERSONAL`) |
 | 맞춤 대기열의 기록([맞춤 대기열 API](recommendation.md) "기록의 가중치") | 확정 1.0 | 확정 1.0 | 활동이 없어 쓰지 않는다 |
@@ -501,7 +503,7 @@
 | --- | --- | --- |
 | 신청 | `POST /v1/activities/{id}/applications` `{"trackIds": […]}`(본문 생략 가능) | 로그인. 200과 내 활동 |
 | 취소 | `DELETE /v1/my-activities/{activityId}`(기록 지우기) | 로그인 |
-| 신청자 목록 | `GET /v1/activities/{id}/participants` | 운영자 또는 그 활동의 `participant.view`([권한 · 역할 API](role.md)) |
+| 신청자 목록 | `GET /v1/activities/{id}/participants?includeConfirmationRequests=` | 운영자 또는 그 활동의 `participant.view`([권한 · 역할 API](role.md)). 확인을 기다리는 참여 확인 요청은 기본으로 빠진다(위 "지난 활동 추가") |
 | 승인 · 거절 · 내보내기 | `PUT /v1/activities/{id}/participants/{userId}/approval` `{"status": "APPROVED"}` · `{"status": "REJECTED"}` | 운영자 또는 `participant.decide` |
 | 구분 정하기 | `PUT /v1/activities/{id}/participants/{userId}/tracks` `{"trackIds": […]}` | 운영자 또는 `participant.decide`. 위 "호스트가 구분 정하기" |
 
@@ -861,7 +863,7 @@
 | `participating` | 참여 중 | 참가자이고 끝나지 않음(`status`가 `PARTICIPATING`이나 `WAITING`) | `next`가 가까운 순(시안 "다음 일정이 가까운 순") |
 | `past` | 지난 활동 | 참가자이고 활동 기간이 끝남(`status: ENDED`, `endReason: PERIOD_OVER`) | 끝난 날(해석된 `period.to`)이 최근인 순 |
 
-* 지난 활동 추가(2026-11-17): 개인 기록이 섞이고(끝났으면 지난 활동, 아니면 참여 중), 주인에게는 호스트의 확인을 기다리는 참여 확인 요청(`confirmationRequest: true`, `approvalStatus: PENDING`, 기간이 끝났으면 지난 활동)도 나온다("확인 기다리는 중"). 명함을 받은 사람에게는 참여 확인 요청이 나오지 않는다.
+* 지난 활동 추가(2026-11-17): 개인 기록이 섞이고(끝났으면 지난 활동, 아니면 참여 중), 주인에게는 호스트의 확인을 기다리는 참여 확인 요청(`status: AWAITING_CONFIRMATION`, 활동 기간이 끝났으면 지난 활동, 아니면 참여 중)도 나온다("확인 기다리는 중"). 명함을 받은 사람에게는 참여 확인 요청이 나오지 않는다.
 
 * 두 섹션 모두 위 "참가자"인 활동만이다. 선발 중인 활동과 찜은 어느 섹션에도 넣지 않는다(시안 ㉗-a의 참여 중 섹션은 참여 중과 대기 중 행뿐이다).
 * 지난 활동에는 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜을 넣지 않는다. 참여했다고 사용자가 남긴 적이 없는 활동이다.
@@ -903,6 +905,7 @@
 | 409 | `PAST_ACTIVITY_LINKED` | 이미 활동에 이어진 등록 요청 고치기 · 잇기 |
 | 409 | `PAST_ACTIVITY_DECIDED` | 대기 중이 아닌 등록 요청 반려 |
 | 409 | `USE_APPLICATION` · `APPLICATION_EXISTS` · `APPLICATION_REJECTED` · `NOT_PROGRAM` · `APP_JOIN_ACTIVITY` | "참여했어요"와 거두기(위 "지난 활동 추가") |
+| 409 | `USE_CONFIRMATION_REQUEST` | 참여 확인 요청을 기존 승인 · 거절 · 팀 단위 결정으로 결정(위 "지난 활동 추가") |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 | 409 | `SCHEDULE_IN_USE` | 활동 고치기에서 고른 사람이 있는 일정을 뺌(관리자, [활동 API](activity.md)) |
 | 409 | `STATUS_OPTION_IN_USE` | 활동 고치기에서 고른 사람이 있는 선택지를 빼거나 종류를 바꿈(관리자) |

@@ -160,8 +160,15 @@ data class Participation(
         val current = checkNotNull(application) { "신청이 아닌 기록" }
         require(status != ApprovalStatus.PENDING) { "대기로는 되돌리지 않는다" }
         if (status == current.status) return this
-        // 참여 확인 요청(지난 참여)은 이미 참여한 사람을 확인하는 것이라 정원을 보지 않는다
-        if (status == ApprovalStatus.APPROVED && !current.confirmationRequest) {
+        // 참여 확인 요청은 호스트가 확인 요청 주소로만 결정한다(Participation.decideConfirmation, 선발과 섞지 않는다)
+        if (current.confirmationRequest) {
+            throw ConflictException(
+                "참여 확인 요청은 참여 확인 요청 목록에서 확인 · 거절합니다",
+                "Decide confirmation request as application: $activityId $userId",
+                "USE_CONFIRMATION_REQUEST",
+            )
+        }
+        if (status == ApprovalStatus.APPROVED) {
             requireSeat(activity, approved)
             requireTrackSeats(activity, trackIds, approvedByTrack)
         }
@@ -372,7 +379,10 @@ data class Application(
     val confirmationRequest: Boolean = false,
     // 참여 확인 요청에 "수료했어요"를 함께 골랐는지. 호스트가 확인하면 수료 표시가 된다
     val requestedCompletion: Boolean = false,
-)
+) {
+    // 호스트의 확인을 기다리는 참여 확인 요청: 선발(표시 · 발표 · 승인 대기 · 지원 중)에 섞지 않는다(docs/api/participation.md "지난 활동 추가")
+    val pendingConfirmation: Boolean get() = confirmationRequest && status == ApprovalStatus.PENDING
+}
 
 // 선발 단계 하나에 사용자가 남긴 결과: 그 일정의 상태 선택지 하나와 남긴 시각
 data class StageRecord(val scheduleId: ScheduleId, val statusOptionId: StatusOptionId, val recordedAt: OffsetDateTime)

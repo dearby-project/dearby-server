@@ -52,7 +52,6 @@ class SelectionService(
     private val authorityService: AuthorityService,
     private val notificationService: NotificationService,
     private val transactionTemplate: TransactionTemplate,
-    private val attendanceService: AttendanceService,
 ) {
 
     /**
@@ -113,7 +112,10 @@ class SelectionService(
             val expanded = marks.flatMap { mark ->
                 val teamId = applications.firstOrNull { it.userId == mark.userId }?.teamId
                     ?: return@flatMap listOf(mark)
-                applications.filter { it.teamId == teamId && it.application?.status == ApprovalStatus.PENDING }
+                applications.filter {
+                    it.teamId == teamId && it.application?.status == ApprovalStatus.PENDING &&
+                        it.application?.pendingConfirmation != true
+                }
                     .map { Mark(it.userId, mark.outcome) }.ifEmpty { listOf(mark) }
             }.distinctBy { it.userId }
             val marked = expanded.map { mark ->
@@ -280,11 +282,7 @@ class SelectionService(
      */
     fun decide(user: User, activityId: ActivityId, applicantId: UserId, status: ApprovalStatus): ApplicantView {
         val decision = inTransaction { participationService.decide(user, activityId, applicantId, status) }
-        // 참여 확인 요청(지난 참여)의 확인은 선발 결과가 아니라 참여 확인 결과로 알린다(docs/api/participation.md "지난 활동 추가")
-        if (decision.changed && decision.participation.application?.confirmationRequest == true) {
-            attendanceService.notifyDecided(decision.participation)
-            return decision.applicant
-        }
+        // 참여 확인 요청은 여기서 결정하지 않는다(Participation.decide가 409 USE_CONFIRMATION_REQUEST)
         if (decision.changed) {
             val activity = activityOf(activityId)
             val outcome = if (status == ApprovalStatus.APPROVED) {

@@ -30,7 +30,8 @@ data class SelectionProgress(
             position: SelectionPosition? = null,
         ): SelectionProgress {
             val stages = resolved.stages
-            if (participation.saveType != SaveType.APPLIED) {
+            // 확인을 기다리는 참여 확인 요청은 선발 과정에 서지 않는다(단계만, 상태 없음)
+            if (outOfSelection(participation)) {
                 return SelectionProgress(stages.map { StageProgress(it, null) }, null, false, null)
             }
             val kinds = stages.map { records[it.announcement?.id]?.option?.kind }
@@ -84,6 +85,10 @@ data class SelectionProgress(
                 else -> stages.indexOfFirst { stage -> stage.schedules.any { it.id == currentScheduleId } }
             }
         }
+
+        // 내 상태를 붙이지 않는 기록: 지원함이 아님(찜 · 캘린더에만), 확인을 기다리는 참여 확인 요청
+        private fun outOfSelection(participation: Participation): Boolean =
+            participation.saveType != SaveType.APPLIED || participation.application?.pendingConfirmation == true
 
         private fun statusOf(index: Int, failed: Int, current: Int, passedUntil: Int): StageStatus = when {
             index == failed -> StageStatus.FAILED

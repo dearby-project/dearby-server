@@ -586,7 +586,8 @@ class TeamService(
 
     // 그 활동에 지원(대기 · 확정)한 사람인지
     internal fun applied(activityId: ActivityId, userId: UserId): Boolean =
-        participationService.find(userId, activityId)?.participation?.application?.status
+        participationService.find(userId, activityId)?.participation?.application
+            ?.takeUnless { it.pendingConfirmation }?.status
             .let { it == ApprovalStatus.PENDING || it == ApprovalStatus.APPROVED }
 
     // 그 활동의 확정된 참가자(앱 참여 신청이 승인됨)인지
