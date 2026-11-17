@@ -4,7 +4,7 @@
 
 - 도메인은 `follow`다(`application/follow`, adaptor의 저장소 · 컨트롤러). organization · program(팔로우할 곳 읽기), activity(알림에 쓸 활동 읽기), notification(새 모집 알림)을 한 방향으로 부르고 그쪽은 이 도메인을 모른다. recommendation이 팔로우한 곳을 읽으려고 이 도메인을 부른다(한 방향).
 - 누가 팔로우했는지는 아무에게도(호스트 · 운영자 API에도) 주지 않는다. 수만 준다.
-- 맞춤 대기열의 하트("관심 있어요")는 팔로우와 따로다([맞춤 대기열 API](recommendation.md) "신호").
+- 찜(예전 맞춤 대기열의 "관심 있어요"와 하나, [참가 기록 API](participation.md) "찜")은 팔로우와 따로다.
 
 ## 엔드포인트
 

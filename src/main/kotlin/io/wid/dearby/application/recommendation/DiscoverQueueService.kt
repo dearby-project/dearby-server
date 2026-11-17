@@ -5,6 +5,7 @@ import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.affiliation.AffiliationService
 import io.wid.dearby.application.follow.FollowService
 import io.wid.dearby.application.job.JobCategoryService
+import io.wid.dearby.application.participation.BookmarkService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationView
 import io.wid.dearby.application.profile.ProfileService
@@ -37,7 +38,7 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 // 맞춤 대기열(docs/api/recommendation.md, 계약 02 "맞춤 대기열의 추천"). 따로 묻는 설정 없이 프로필(희망 직무 · 현직업 · 지금 상태 · 소속)과
-// 활동 기록(내 활동, 반응 신호)으로 고른다. 오늘(서울) 고른 묶음은 저장해 하루 동안 같은 순서로 이어 보고(예전 dearby-api의 discovery_queue와 같다),
+// 활동 기록(내 활동, 찜, 반응 신호)으로 고른다. 오늘(서울) 고른 묶음은 저장해 하루 동안 같은 순서로 이어 보고(예전 dearby-api의 discovery_queue와 같다),
 // "더 받기"는 오늘 받은 활동을 빼고 남은 후보에서 뒤에 붙인다. 읽을 때마다 그사이 빠질 것(모집이 끝남, 내 활동에 담음, 관심 없어요 · 자격 안 됨 ·
 // 시리즈 숨기기, 자격이 맞지 않게 됨)을 다시 거른다.
 // activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
@@ -51,6 +52,7 @@ class DiscoverQueueService(
     private val jobCategoryService: JobCategoryService,
     private val affiliationService: AffiliationService,
     private val followService: FollowService,
+    private val bookmarkService: BookmarkService,
 ) {
 
     /**
@@ -80,12 +82,13 @@ class DiscoverQueueService(
         return read(user, context)
     }
 
-    // 한 번 부를 때의 재료: 오늘(서울), 시각, 내 신호, 거른 후보, 점수의 재료
+    // 한 번 부를 때의 재료: 오늘(서울), 시각, 내 신호, 찜한 활동과 찜한 때, 거른 후보, 점수의 재료
     private class Context(
         val date: LocalDate,
         val now: OffsetDateTime,
         val seoulNow: LocalDateTime,
         val signals: List<RecommendationSignal>,
+        val bookmarks: Map<ActivityId, OffsetDateTime>,
         val candidates: List<ActivityFacts>,
         val input: QueueInput,
     )
@@ -95,6 +98,7 @@ class DiscoverQueueService(
         val profile = profileService.findProfile(user.id)
         val participations = participationService.all(user.id)
         val signals = recommendationRepository.findSignals(user.id)
+        val bookmarks = bookmarkService.bookmarkedAt(user.id)
         val facts = recommendationRepository.findFacts(
             (participations.map { it.participation.activityId } + signals.map { it.activityId }).distinct(),
         ).associateBy { it.activityId }
@@ -108,7 +112,7 @@ class DiscoverQueueService(
         )
         val input = QueueInput(
             jobTerms = jobTerms(profile),
-            history = history(participations, signals, facts),
+            history = history(participations, bookmarks, signals, facts),
             lessFields = signals.filter { it.kind == SignalKind.LESS_FIELD }
                 .mapNotNull { signal -> signal.tagId?.let { it to signal.createdAt } },
             memberOrganizations = members,
@@ -116,7 +120,15 @@ class DiscoverQueueService(
             followedOrganizations = followed.organizations,
             followedPrograms = followed.programs,
         )
-        return Context(seoulNow.toLocalDate(), OffsetDateTime.now(ZoneOffset.UTC), seoulNow, signals, candidates, input)
+        return Context(
+            seoulNow.toLocalDate(),
+            OffsetDateTime.now(ZoneOffset.UTC),
+            seoulNow,
+            signals,
+            bookmarks,
+            candidates,
+            input,
+        )
     }
 
     // 오늘 묶음 뒤에 고른 것을 붙인다(docs/api/recommendation.md "다음 묶음").
@@ -164,9 +176,12 @@ class DiscoverQueueService(
         val latest = stored.associateBy { it.activityId }
         val entries = stored.filter { latest[it.activityId] === it }
         val views = activityService.find(entries.map { it.activityId }, context.seoulNow)
-        val liked = context.signals.filter { it.kind == SignalKind.LIKE }.mapTo(HashSet()) { it.activityId }
-        val reactedAt = context.signals.filter { it.kind in SEEN_KINDS }
-            .groupBy({ it.activityId }, { it.createdAt })
+        // 찜한 때도 본 것으로 세는 반응이다(예전 관심 있어요)
+        val reactedAt = (
+            context.signals.filter { it.kind in SEEN_KINDS }.map { it.activityId to it.createdAt } +
+                context.bookmarks.toList()
+            )
+            .groupBy({ it.first }, { it.second })
             .mapValues { (_, times) -> times.max() }
         val items = entries.mapNotNull { entry ->
             views[entry.activityId]?.takeIf { it.program.viewable }?.let {
@@ -175,7 +190,7 @@ class DiscoverQueueService(
                     it,
                     open.getValue(entry.activityId).tags,
                     entry.reasons,
-                    entry.activityId in liked,
+                    entry.activityId in context.bookmarks,
                     seen,
                 )
             }
@@ -234,9 +249,10 @@ class DiscoverQueueService(
             ).toSet()
     }
 
-    // 활동 기록: 신청한 활동마다 하나(확정된 신청 1.0 · 신청 0.7, 시각은 처음 담은 때)와 반응 신호(신청 취소 포함)
+    // 활동 기록: 신청한 활동마다 하나(확정된 신청 1.0 · 신청 0.7, 시각은 처음 담은 때), 찜(0.4, 시각은 찜한 때)과 반응 신호(신청 취소 포함)
     private fun history(
         participations: List<ParticipationView>,
+        bookmarks: Map<ActivityId, OffsetDateTime>,
         signals: List<RecommendationSignal>,
         facts: Map<ActivityId, ActivityFacts>,
     ): List<HistoryEvent> {
@@ -249,29 +265,23 @@ class DiscoverQueueService(
             }
             HistoryEvent(activityFacts, weight, view.participation.savedAt, relation)
         }
+        val bookmarked = bookmarks.mapNotNull { (activityId, at) ->
+            facts[activityId]?.let { HistoryEvent(it, QueueRules.BOOKMARK, at, ProgramRelation.BOOKMARKED) }
+        }
         val reactions = signals.mapNotNull { signal ->
             val weight = SIGNAL_WEIGHTS[signal.kind] ?: return@mapNotNull null
             val activityFacts = facts[signal.activityId] ?: return@mapNotNull null
-            HistoryEvent(
-                activityFacts,
-                weight,
-                signal.createdAt,
-                ProgramRelation.LIKED.takeIf {
-                    signal.kind ==
-                        SignalKind.LIKE
-                },
-            )
+            HistoryEvent(activityFacts, weight, signal.createdAt, null)
         }
-        return records + reactions
+        return records + bookmarked + reactions
     }
 
     private companion object {
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
         const val MAX_SIZE = 30
 
-        // 본 것으로 세는 반응(예전과 같다. 자세히 봄은 넘기지 않고 돌아올 수 있어 세지 않는다)
+        // 본 것으로 세는 반응(예전과 같다. 찜은 찜한 때로 따로 센다. 자세히 봄은 넘기지 않고 돌아올 수 있어 세지 않는다)
         val SEEN_KINDS = setOf(
-            SignalKind.LIKE,
             SignalKind.DISMISS,
             SignalKind.HIDE_PROGRAM,
             SignalKind.INELIGIBLE,
@@ -282,7 +292,6 @@ class DiscoverQueueService(
 
         // 관심에 더하는 신호. LESS_FIELD는 분야 감점으로 따로, HIDE_PROGRAM · INELIGIBLE은 빼기만 한다
         val SIGNAL_WEIGHTS = mapOf(
-            SignalKind.LIKE to QueueRules.LIKE,
             SignalKind.COMPLETE to QueueRules.COMPLETE,
             SignalKind.OPEN_DETAIL to QueueRules.OPEN_DETAIL,
             SignalKind.SKIP_EARLY to QueueRules.SKIP_EARLY,
@@ -292,13 +301,13 @@ class DiscoverQueueService(
     }
 }
 
-// 맞춤 대기열의 한 장: 활동(프로그램 요약 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 "관심 있어요"를 눌렀는지,
-// 이 자리에 넣은 뒤 반응을 남겼는지
+// 맞춤 대기열의 한 장: 활동(프로그램 요약 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 찜했는지,
+// 이 자리에 넣은 뒤 반응(찜 포함)을 남겼는지
 data class DiscoverQueueItem(
     val activity: ActivityView,
     val fields: List<Tag>,
     val reasons: List<String>,
-    val liked: Boolean,
+    val bookmarked: Boolean,
     val seen: Boolean,
 )
 

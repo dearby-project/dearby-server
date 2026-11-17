@@ -33,6 +33,12 @@ interface ParticipationRepository {
     // 참가 기록을 지운다(고른 구분과 단계 기록도 함께). 없으면 false
     fun delete(userId: UserId, activityId: ActivityId): Boolean
 
+    // 찜(BOOKMARKED)인 참가 기록만 지운다(고른 구분도 함께). 찜이 아니거나 없으면 false
+    fun deleteBookmark(userId: UserId, activityId: ActivityId): Boolean
+
+    // 그 사용자가 찜한 활동과 찜한 때(행의 updated_at)
+    fun findBookmarks(userId: UserId): Map<ActivityId, OffsetDateTime>
+
     // 그 활동의 승인된 신청 수(탈퇴한 사람과 except는 빼고, #117 정원)
     fun countApproved(activityId: ActivityId, except: UserId): Int
 

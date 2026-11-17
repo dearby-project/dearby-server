@@ -66,7 +66,8 @@ class MyActivityController(
         MyActivityResponse.from(participationService.get(user.id, activityId))
 
     // 담기·담은 방식 바꾸기·구분 바꾸기(전체 바꾸기). 200과 내 기록. 없는 활동 404, 이 활동의 항목이 아닌 trackIds 400.
-    // 담으면 맞춤 대기열의 "신청 취소" 신호(REMOVE)를 지운다(docs/api/recommendation.md "신호")
+    // 담으면 맞춤 대기열의 "신청 취소" 신호(REMOVE)를 지우고, 찜이면 "관심 없어요"(DISMISS)도 지운다(docs/api/recommendation.md "신호").
+    // 찜은 PUT /v1/bookmarks/{activityId}와 같은 찜이다(docs/api/participation.md "찜")
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/my-activities/{activityId}")
     fun save(
@@ -75,13 +76,13 @@ class MyActivityController(
         user: User,
     ): MyActivityResponse {
         val saved = participationService.save(user.id, activityId, request.saveType, request.trackIds)
-        recommendationSignalService.saved(user.id, activityId)
+        recommendationSignalService.saved(user.id, activityId, request.saveType)
         return MyActivityResponse.from(saved)
     }
 
     // 내 활동에서 빼기·캘린더 연동 해제. 204(담지 않았어도 204). 고른 구분과 단계 기록도 함께 지워진다.
     // 지운 것이 신청(지원함)이었으면 맞춤 대기열에 "신청 취소" 신호(REMOVE)를 남긴다(docs/api/recommendation.md "신호").
-    // 찜 · 캘린더에만을 지울 때는 남기지 않는다(계약 "맞춤 대기열의 추천": 찜은 추천의 재료가 아니다)
+    // 찜 · 캘린더에만을 지울 때는 남기지 않는다(찜 취소는 관심이 사라질 뿐 부정 신호가 아니다)
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/my-activities/{activityId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
