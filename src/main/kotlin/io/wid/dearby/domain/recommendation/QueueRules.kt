@@ -56,8 +56,11 @@ data class HistoryEvent(
     val relation: ProgramRelation?,
 )
 
-// 프로필의 직무에서 끌어낸 낱말과 그 무게(희망 직무 > 현직업, 고른 분류 > 그 조상)
-data class JobTerm(val text: String, val weight: Double)
+// 직무 낱말이 나온 곳: 희망 직무인지(아니면 현직업), 회원이 고른 직무 분류의 이름(이유 "희망 직무 '데이터'와 맞아요"에 쓴다)
+data class JobSource(val desired: Boolean, val name: String)
+
+// 프로필의 직무에서 끌어낸 낱말과 그 무게(희망 직무 > 현직업, 고른 분류 > 그 조상), 나온 곳(모르면 null)
+data class JobTerm(val text: String, val weight: Double, val source: JobSource? = null)
 
 // 한 회원의 추천 재료. lessFields는 "분야 덜 보기"의 (분야, 시각), memberOrganizations는 소속(인증한 소속 · 동아리 · 현직업의 조직),
 // organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디, followedOrganizations · followedPrograms는 팔로우한 조직 · 시리즈
@@ -126,6 +129,18 @@ class QueueRules(
         }
     }
 
+    // 이유의 근거가 될 기록: 관계가 있는(관심 있어요 · 신청 · 확정된 신청) 양의 기록과 감쇠한 가중치
+    private class Evidence(val facts: ActivityFacts, val relation: ProgramRelation, val weight: Double)
+
+    private val evidence: List<Evidence> = input.history.mapNotNull { event ->
+        event.relation?.takeIf { event.weight > 0 }?.let { Evidence(event.facts, it, event.weight * decay(event.at)) }
+    }
+
+    // 직무마다 그 낱말(내용 관심의 프로필 쪽 근거를 가른다)
+    private val jobTokens: Map<JobSource, Set<String>> = input.jobTerms.filter { it.source != null }
+        .groupBy({ it.source!! }, { it.text })
+        .mapValues { (_, texts) -> texts.flatMap { text -> ContentTokenizer.tokens(text).map { it.term } }.toSet() }
+
     private var contentMatch: ContentMatch? = null
 
     // 말뭉치는 후보(생성자가 받은 것, 비면 pick이 받은 것)와 기록에 쓰인 활동(모집이 끝난 것 포함). 기록은 모두(부정 포함) 감쇠해 넘긴다
@@ -157,19 +172,20 @@ class QueueRules(
 
     private class Scored(val facts: ActivityFacts, val points: Double, val reasons: List<String>)
 
-    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례)과 마감 임박 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다.
-    // 내용 관심은 프로필과 기록이 비면 쓰지 않는다
+    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례, 같은 글은 하나)과 마감 임박 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다.
+    // 내용 관심은 프로필과 기록이 비면 쓰지 않는다. 이유는 근거(직무 · 기록한 활동)를 보이고, 근거를 정하지 못하면 분야 · 낱말 · 종류 이름이다
     private fun score(facts: ActivityFacts, match: ContentMatch): Scored {
-        val fields = facts.tags.map { it to fieldInterest(it) }.sortedByDescending { it.second }
-        val field = fields.firstOrNull()?.second ?: 0.0
+        val fields = facts.tags.map(::fieldInterest).sortedByDescending { it.value }
+        val field = fields.firstOrNull()?.value ?: 0.0
         val kind = squash(kindHistory[facts.kind] ?: 0.0)
         val organization = organization(facts)
         val content = if (input.empty) 0.0 else match.score(facts.activityId)
-        val fieldReasons =
-            fields.filter { it.second >= REASON_THRESHOLD && it.first.id !in lessField }.map { it.first.name }
-        val interests = listOfNotNull(organization.reason) + fieldReasons +
-            listOfNotNull(contentReason(facts, match, content, fieldReasons)) +
-            listOfNotNull(KIND_NAMES.getValue(facts.kind).takeIf { kind >= REASON_THRESHOLD })
+        val shownFields = fields.filter { it.value >= REASON_THRESHOLD && it.tag.id !in lessField }
+        val interests = (
+            listOfNotNull(organization.reason) + shownFields.map { fieldReason(facts, it) } +
+                listOfNotNull(contentReason(facts, match, content, shownFields.map { it.tag.name })) +
+                listOfNotNull(kindReason(facts).takeIf { kind >= REASON_THRESHOLD })
+            ).distinct()
         val end = facts.recruitEnd?.takeIf { !it.isBefore(seoulNow) && !it.isAfter(seoulNow.plus(DEADLINE_WINDOW)) }
         val reasons =
             interests.take(MAX_INTEREST_REASONS) + listOfNotNull(end?.let { "${it.monthValue}월 ${it.dayOfMonth}일 마감" })
@@ -179,25 +195,66 @@ class QueueRules(
         return Scored(facts, points, reasons)
     }
 
-    // 내용 관심이 문턱 이상이면 u_t · d_t가 가장 큰 원래 낱말 둘("백엔드·Spring"). 분야 이유와 같은 낱말은 뺀다
+    // 내용 관심이 문턱 이상이면 가장 크게 보탠 근거: 기록한 활동 하나("관심 표시한 ○○와 비슷해요")나 직무 하나("희망 직무 '데이터'와 맞아요").
+    // 근거를 정하지 못하면 u_t · d_t가 가장 큰 원래 낱말 둘("백엔드·Spring", 분야 이유의 분야와 같은 낱말은 뺀다)
     private fun contentReason(
         facts: ActivityFacts,
         match: ContentMatch,
         content: Double,
-        fieldReasons: List<String>,
+        fieldNames: List<String>,
     ): String? {
         if (content < CONTENT_REASON_THRESHOLD) return null
-        val shown = fieldReasons.map(::normalized).toSet()
+        val shares = match.historyShares(facts.activityId)
+        val past = evidence.filter { other(facts, it.facts) && (shares[it.facts.activityId] ?: 0.0) > 0 }
+            .groupBy { it.facts.activityId }
+            .map { (id, records) -> records.minBy { it.relation } to shares.getValue(id) }
+            .maxWithOrNull(compareBy<Pair<Evidence, Double>> { it.second }.thenBy { it.first.facts.activityId })
+        val job = jobTokens.map { (source, terms) -> source to match.profileShare(facts.activityId, terms) }
+            .filter { it.second > 0 }
+            .maxByOrNull { it.second }
+        if (past != null && (job == null || past.second >= job.second)) return similarReason(past.first)
+        if (job != null) return jobReason(job.first)
+        val shown = fieldNames.map(::normalized).toSet()
         return match.topWords(facts.activityId).filter { normalized(it) !in shown }.take(CONTENT_REASON_WORDS)
             .takeIf { it.isNotEmpty() }?.joinToString("·")
     }
 
-    // 분야 하나의 관심(-1~1): 프로필의 직무가 맞는 정도와 기록의 관심을 합친다
-    private fun fieldInterest(tag: Tag): Double {
-        val profile = input.jobTerms.filter { matches(tag.name, it.text) }.maxOfOrNull { it.weight } ?: 0.0
+    private class FieldInterest(
+        val tag: Tag,
+        val value: Double,
+        val profile: Double,
+        val job: JobSource?,
+        val history: Double,
+    )
+
+    // 분야 하나의 관심(-1~1): 프로필의 직무가 맞는 정도와 기록의 관심을 합친다. 맞은 직무 낱말 가운데 가장 무거운 것의 나온 곳을 둔다
+    private fun fieldInterest(tag: Tag): FieldInterest {
+        val matched = input.jobTerms.filter { matches(tag.name, it.text) }.maxByOrNull { it.weight }
+        val profile = matched?.weight ?: 0.0
         val history = squash(fieldHistory[tag.id] ?: 0.0)
-        return if (history >= 0) 1 - (1 - profile) * (1 - history) else (profile + history).coerceAtLeast(-1.0)
+        val value = if (history >= 0) 1 - (1 - profile) * (1 - history) else (profile + history).coerceAtLeast(-1.0)
+        return FieldInterest(tag, value, profile, matched?.source, history)
     }
+
+    // 분야 이유: 프로필 쪽이 크면 맞은 직무, 기록 쪽이 크면 그 분야의 기록한 활동 가운데 가장 무거운 것. 근거가 없으면 분야 이름
+    private fun fieldReason(facts: ActivityFacts, field: FieldInterest): String {
+        if (field.job != null && field.profile >= field.history) return jobReason(field.job)
+        return strongest(facts) { past -> past.tags.any { it.id == field.tag.id } }?.let(::similarReason)
+            ?: field.job?.let(::jobReason)
+            ?: field.tag.name
+    }
+
+    // 종류 이유: 같은 종류의 기록한 활동 가운데 가장 무거운 것. 없으면 종류 이름
+    private fun kindReason(facts: ActivityFacts): String =
+        strongest(facts) { it.kind == facts.kind }?.let(::similarReason) ?: KIND_NAMES.getValue(facts.kind)
+
+    // 근거가 될 기록 가운데 조건에 맞는 가장 무거운 것. 이 후보 자신과 같은 시리즈의 기록은 뺀다(시리즈는 1번 이유가 말한다)
+    private fun strongest(facts: ActivityFacts, condition: (ActivityFacts) -> Boolean): Evidence? = evidence
+        .filter { other(facts, it.facts) && condition(it.facts) }
+        .maxWithOrNull(compareBy<Evidence> { it.weight }.thenBy { it.facts.activityId })
+
+    private fun other(candidate: ActivityFacts, past: ActivityFacts) =
+        past.activityId != candidate.activityId && past.programId != candidate.programId
 
     private class OrganizationScore(val score: Double, val reason: String?)
 
@@ -339,6 +396,50 @@ class QueueRules(
             ProgramKind.LECTURE to "강연",
             ProgramKind.WORKSHOP to "워크숍",
         )
+
+        // 근거형 이유의 글(docs/api/recommendation.md "이유")
+        // 직무: "희망 직무 '데이터'와 맞아요", "현직업 '백엔드 개발자'와 맞아요"
+        fun jobReason(source: JobSource): String {
+            val name = shortened(source.name, MAX_JOB_NAME)
+            return "${if (source.desired) "희망 직무" else "현직업"} '$name'${withParticle(name)} 맞아요"
+        }
+
+        // 기록한 활동: "관심 표시한 ○○와 비슷해요", 신청 · 확정된 신청이면 "신청한 ○○와 비슷해요"
+        private fun similarReason(evidence: Evidence): String {
+            val facts = evidence.facts
+            val name = shortened(facts.text.activityName.ifBlank { facts.programName }, MAX_ACTIVITY_NAME)
+            val verb = if (evidence.relation == ProgramRelation.LIKED) "관심 표시한" else "신청한"
+            return "$verb $name${withParticle(name)} 비슷해요"
+        }
+
+        private const val MAX_JOB_NAME = 10
+        private const val MAX_ACTIVITY_NAME = 12
+        private const val ELLIPSIS = "…"
+
+        // 칩에 들어가게 글자 수(코드 포인트)를 줄인다. 넘으면 앞부분과 "…"
+        fun shortened(name: String, max: Int): String {
+            val trimmed = name.trim()
+            val count = trimmed.codePointCount(0, trimmed.length)
+            if (count <= max) return trimmed
+            return trimmed.substring(0, trimmed.offsetByCodePoints(0, max - 1)).trimEnd() + ELLIPSIS
+        }
+
+        // 받침이 있으면 "과", 없으면 "와". 한글은 마지막 글자, 숫자는 읽는 소리, 영문은 l · m · n · ng로 끝나면 받침으로 본다
+        fun withParticle(name: String): String {
+            val last = name.lastOrNull { it.isLetterOrDigit() } ?: return "와"
+            val final = when (last) {
+                in '가'..'힣' -> (last - '가') % JONGSEONG_COUNT != 0
+
+                in '0'..'9' -> last in "013678"
+
+                else -> name.lowercase().trimEnd { !it.isLetterOrDigit() }.let {
+                    it.endsWith("l") || it.endsWith("m") || it.endsWith("n") || it.endsWith("ng")
+                }
+            }
+            return if (final) "과" else "와"
+        }
+
+        private const val JONGSEONG_COUNT = 28
 
         val RELATION_REASONS = mapOf(
             ProgramRelation.CONFIRMED to "지난 기수에 참여했어요",
