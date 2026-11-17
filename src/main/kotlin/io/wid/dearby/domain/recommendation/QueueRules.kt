@@ -15,8 +15,7 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sign
 
-// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(이름 · 종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분, 필수 자격 줄.
-// eligibilityOverridden은 구분 항목이 필수 자격을 덮어쓴 것이 있는지(그러면 자격을 판정하지 않는다)
+// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(이름 · 종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분
 data class ActivityFacts(
     val activityId: ActivityId,
     val programId: ProgramId,
@@ -26,8 +25,6 @@ data class ActivityFacts(
     val registeredOrganizationId: OrganizationId?,
     val tags: List<Tag>,
     val recruitEnd: LocalDateTime?,
-    val eligibility: List<String>,
-    val eligibilityOverridden: Boolean,
 )
 
 // 조직 사슬을 잇는 마디: 이름, 상위 조직, 바로 아래 조직 수(넓은 상위 조직으로는 관심을 올리지 않는다)
@@ -38,8 +35,8 @@ data class OrganizationNode(
     val childCount: Int,
 )
 
-// 같은 시리즈의 이유로 쓰는 관계(강한 순)
-enum class ProgramRelation { APPLIED, SAVED, LIKED }
+// 같은 시리즈의 이유로 쓰는 관계(강한 순): 확정된 신청, 신청(확정 전 · 탈락 포함), 관심 있어요
+enum class ProgramRelation { CONFIRMED, APPLIED, LIKED }
 
 // 활동 기록 하나: 그 활동의 사실, 감쇠 전 가중치(부정 신호는 음수), 시각, 같은 시리즈의 이유로 쓸 관계(없으면 null)
 data class HistoryEvent(
@@ -237,17 +234,15 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         const val DEADLINE_POINTS = 5.0
         const val LESS_FIELD_POINTS = 50.0
 
-        // 기록의 가중치(예전 대기열과 같다). 캘린더에만은 예전에 없던 것이라 찜보다 약하게 두었다
-        const val PARTICIPATED = 1.0
-        const val APPLIED = 0.7
-        const val BOOKMARKED = 0.5
-        const val CALENDAR_ONLY = 0.3
+        // 기록의 가중치(계약 02 "맞춤 대기열의 추천"의 재료만). 찜 · 캘린더에만은 쓰지 않는다(2026-11-17 결정)
+        const val CONFIRMED = 1.0 // 확정된 신청
+        const val APPLIED = 0.7 // 신청(대기 · 선발 중 · 탈락, 본인 기록 포함)
         const val LIKE = 0.4
         const val COMPLETE = 0.1
         const val OPEN_DETAIL = 0.1
         const val SKIP_EARLY = -0.05
         const val DISMISS = -0.3
-        const val REMOVE = -0.2
+        const val CANCELLED = -0.2 // 신청 취소(REMOVE 신호)
 
         // 직무 낱말의 무게
         const val DESIRED_JOB = 1.0
@@ -289,8 +284,8 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         )
 
         val RELATION_REASONS = mapOf(
-            ProgramRelation.APPLIED to "지난 기수에 지원했어요",
-            ProgramRelation.SAVED to "내 활동에 담았던 시리즈",
+            ProgramRelation.CONFIRMED to "지난 기수에 참여했어요",
+            ProgramRelation.APPLIED to "지난 기수에 신청했어요",
             ProgramRelation.LIKED to "관심 표시한 시리즈",
         )
 

@@ -7,7 +7,7 @@ import io.wid.dearby.domain.tag.TagId
 import java.time.OffsetDateTime
 
 // 저장하는 반응 신호의 종류(docs/api/recommendation.md "신호"). (회원, 활동, 종류)마다 한 행이다.
-// REMOVE만 회원이 보내지 않는다: 내 활동에서 지우면 서버가 남기고 다시 담으면 지운다
+// REMOVE만 회원이 보내지 않는다: 신청(지원함)을 내 활동에서 지우면(신청 취소) 서버가 남기고 다시 담으면 지운다
 enum class SignalKind {
     LIKE, // 관심 있어요
     DISMISS, // 관심 없어요(그 활동을 다시 보이지 않는다)
@@ -17,7 +17,7 @@ enum class SignalKind {
     COMPLETE, // 끝까지 봄(화면이 저절로 남긴다)
     SKIP_EARLY, // 일찍 넘김(화면이 저절로 남긴다)
     OPEN_DETAIL, // 자세히 봄(화면이 저절로 남긴다)
-    REMOVE, // 내 활동에서 지움(서버가 남긴다)
+    REMOVE, // 신청 취소: 신청(지원함)으로 담은 활동을 내 활동에서 지움(서버가 남긴다. 찜 · 캘린더에만을 지울 때는 남기지 않는다)
     ;
 
     // 회원이 보내고 되돌릴 수 있는 종류인지
