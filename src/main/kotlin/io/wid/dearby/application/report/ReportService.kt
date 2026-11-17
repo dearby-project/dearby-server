@@ -47,7 +47,7 @@ class ReportService(
     @Transactional
     fun report(reporterId: UserId, reportDomain: ReportDomain, reportDraft: ReportDraft): Report {
         val detail = normalizedDetail(reportDraft.detail)
-        val target = reportTargetResolvers[reportDomain].resolve(reportDraft)
+        val target = reportTargetResolvers[reportDomain].resolve(reportDraft.copy(reporterId = reporterId))
         if (target.ownerId == reporterId) {
             throw InvalidInputException("자기 자신은 신고할 수 없습니다", "Self report: $reporterId")
         }
@@ -63,6 +63,7 @@ class ReportService(
             createdAt = now(),
             reviewerId = null,
             reviewedAt = null,
+            targetContent = target.content,
         )
         return reportRepository.create(report)
     }

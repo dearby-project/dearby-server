@@ -5,6 +5,7 @@ package io.wid.dearby.domain.report
 // 구현 하나, 테이블의 check에 이름 하나, 신고 본문(ReportDraft)에 그 대상 식별자 칸을 더한다
 enum class ReportDomain(val apiName: String) {
     PROFILE("profiles"),
+    TEAM_INVITATION("team-invitations"), // 팀 초대 · 합류 요청의 메시지(V76, docs/api/report.md "팀 초대")
     ;
 
     companion object {

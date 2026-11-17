@@ -60,9 +60,15 @@ class ReportController(private val reportService: ReportService) {
     ) = ReportResponse.from(reportService.review(reportDomain, reportId, user.id, request.status))
 }
 
-// 만들기 본문. 대상 식별자는 도메인마다 다르다: profiles는 handle. reason은 꼭 넣는다(빠졌거나 모르는 값이면 읽을 수 없는 본문 400)
-data class ReportRequest(val handle: String? = null, val reason: ReportReason, val detail: String? = null) {
-    fun toDraft() = ReportDraft(handle, reason, detail)
+// 만들기 본문. 대상 식별자는 도메인마다 다르다: profiles는 handle, team-invitations는 invitationId.
+// reason은 꼭 넣는다(빠졌거나 모르는 값이면 읽을 수 없는 본문 400)
+data class ReportRequest(
+    val handle: String? = null,
+    val reason: ReportReason,
+    val detail: String? = null,
+    val invitationId: UUID? = null,
+) {
+    fun toDraft() = ReportDraft(handle, reason, detail, invitationId)
 }
 
 data class ReportStatusRequest(val status: ReportStatus)
@@ -87,6 +93,7 @@ data class ReportResponse(
     val createdAt: OffsetDateTime,
     val reviewerId: UUID?,
     val reviewedAt: OffsetDateTime?,
+    val targetContent: String?, // 신고 시점의 신고한 글(팀 초대의 메시지). 프로필 신고는 null
 ) {
     companion object {
         fun from(report: Report) = ReportResponse(
@@ -100,6 +107,7 @@ data class ReportResponse(
             createdAt = report.createdAt,
             reviewerId = report.reviewerId,
             reviewedAt = report.reviewedAt,
+            targetContent = report.targetContent,
         )
     }
 }

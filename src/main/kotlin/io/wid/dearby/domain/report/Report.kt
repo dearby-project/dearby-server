@@ -22,6 +22,7 @@ data class Report(
     val createdAt: OffsetDateTime,
     val reviewerId: UserId?, // 처리(처리함·기각)한 관리자. 처리 전이면 null
     val reviewedAt: OffsetDateTime?,
+    val targetContent: String? = null, // 신고 시점에 신고한 글(팀 초대는 그 메시지). 프로필 신고는 null
 ) {
     init {
         // 2026-11-09 사용자 결정(#31): 기타 사유는 무엇인지 알 수 있게 내용을 꼭 받는다
