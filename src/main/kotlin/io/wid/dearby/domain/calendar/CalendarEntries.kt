@@ -48,6 +48,9 @@ object CalendarEntries {
         return when {
             participation.saveType != SaveType.APPLIED -> listOfNotNull(context.deadlineEvent())
 
+            // 확인을 기다리는 참여 확인 요청(지난 활동 추가)은 선발 단계를 내지 않는다
+            participation.application?.pendingConfirmation == true -> emptyList()
+
             state.selectionStatus == SelectionStatus.DONE -> context.activityEvents(event)
 
             state.selectionStatus == SelectionStatus.REMAINING ->

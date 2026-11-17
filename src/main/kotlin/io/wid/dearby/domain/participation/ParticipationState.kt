@@ -41,7 +41,12 @@ data class ParticipationState(
         fun of(activity: Activity, participation: Participation, now: LocalDateTime): ParticipationState {
             val resolved = activity.resolve(participation.trackIds)
             val selection = selection(activity, resolved, participation, now)
-            val status = status(participation.saveType, selection.status, resolved.period, now)
+            val awaiting = participation.application?.pendingConfirmation == true
+            val status = if (participation.saveType == SaveType.APPLIED && awaiting) {
+                ParticipationStatus.AWAITING_CONFIRMATION
+            } else {
+                status(participation.saveType, selection.status, resolved.period, now)
+            }
             val endReason = when {
                 status != ParticipationStatus.ENDED -> null
                 selection.status == SelectionStatus.FAILED -> EndReason.FAILED
@@ -62,6 +67,8 @@ data class ParticipationState(
                 next = next?.let { NextEvent(it.type, it.scheduleId, it.at) },
                 date = selection.failedDate.takeIf { endReason == EndReason.FAILED }
                     ?: periodDate(status, endReason, resolved.period)
+                    // 확인을 기다리는 참여 확인 요청은 참가한 활동처럼 활동 시작일(모르면 끝)
+                    ?: (resolved.period.from ?: resolved.period.to)?.date?.takeIf { awaiting }
                     ?: next?.at?.date
                     // 다음 일정이 없으면 가장 최근에 지난 일정의 날짜, 날짜가 하나도 없는 활동은 담은 날
                     ?: past.maxByOrNull { it.end }?.at?.date
@@ -264,6 +271,9 @@ enum class ParticipationStatus {
     PARTICIPATING, // 참여 중: 남은 선발 단계가 없고 활동 기간이 시작됐다
     WAITING, // 대기 중: 남은 선발 단계가 없고 활동 기간이 시작되지 않았다
     SELECTING, // 선발 중: 선발 단계가 남았다
+
+    // 확인 기다리는 중: 호스트가 연 활동에 "참여했어요"로 낸 참여 확인 요청이 대기 중이다(지난 활동 추가). 선발 중과 섞지 않는다
+    AWAITING_CONFIRMATION,
     BOOKMARKED, // 찜
     ENDED, // 끝남: 탈락으로 남겼거나 활동 기간이 끝났다
 }

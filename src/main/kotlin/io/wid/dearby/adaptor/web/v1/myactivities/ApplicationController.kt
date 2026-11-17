@@ -64,10 +64,16 @@ class ApplicationController(
         )
     }
 
-    // 신청자 전부(신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다)
+    // 신청자 전부(신청 순, 쪽 없음: 정원이 10000까지라 한 번에 준다). 확인을 기다리는 참여 확인 요청(지난 활동 추가)은 선발 · 승인 대기와
+    // 섞지 않게 기본으로 빼고, includeConfirmationRequests=true면 넣는다(줄의 confirmationRequest로 가른다)
     @GetMapping("/participants")
-    fun participants(@PathVariable activityId: UUID, user: User): ApplicantListResponse {
-        val items = participationService.applicants(user, activityId).map(ApplicantResponse::from)
+    fun participants(
+        @PathVariable activityId: UUID,
+        @RequestParam("includeConfirmationRequests", defaultValue = "false") includeConfirmationRequests: Boolean,
+        user: User,
+    ): ApplicantListResponse {
+        val items = participationService.applicants(user, activityId, includeConfirmationRequests)
+            .map(ApplicantResponse::from)
         return ApplicantListResponse(items, items.size, participationService.trackCounts(activityId))
     }
 

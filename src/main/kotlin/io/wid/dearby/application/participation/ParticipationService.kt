@@ -194,11 +194,16 @@ class ParticipationService(
     fun profileActivities(userId: UserId): ProfileActivities = sections(userId, owner = true)
 
     private fun sections(userId: UserId, owner: Boolean): ProfileActivities {
+        val now = seoulNow()
         val (past, participating) = (
             views(userId).filter { it.state.participant || (owner && it.pendingConfirmation) } +
                 personalRecords(userId)
             )
-            .partition { it.recordStatus == ParticipationStatus.ENDED }
+            // 확인을 기다리는 참여 확인 요청은 활동 기간으로 가른다(끝났으면 지난 활동)
+            .partition {
+                it.recordStatus == ParticipationStatus.ENDED ||
+                    (it is ParticipationView && it.pendingOver(now))
+            }
         return ProfileActivities(participating.sortedWith(BY_NEXT), past.sortedWith(BY_END_DESC))
     }
 
@@ -398,8 +403,10 @@ class ParticipationService(
         if (activity.recruitmentStatus(seoulNow()) != RecruitmentStatus.OPEN) {
             throw ConflictException("모집 중이 아닙니다", "Recruitment not open: ${activity.id}", "RECRUITMENT_NOT_OPEN")
         }
+        // 확인을 기다리는 참여 확인 요청(지난 활동 추가)은 지원이 아니다
         val live = currents.values.filterNotNull().filter {
-            it.application?.status == ApprovalStatus.PENDING || it.application?.status == ApprovalStatus.APPROVED
+            it.application?.pendingConfirmation != true &&
+                (it.application?.status == ApprovalStatus.PENDING || it.application?.status == ApprovalStatus.APPROVED)
         }
         if (live.isNotEmpty() && (live.size != currents.size || live.any { it.teamId != teamId })) {
             throw ConflictException(
@@ -501,16 +508,22 @@ class ParticipationService(
      * @throws NotFoundException 없는 활동일 때
      * @throws ForbiddenException participant.view가 없을 때
      */
+    // includePendingConfirmations가 false면(신청자 목록의 기본) 확인을 기다리는 참여 확인 요청을 뺀다: 선발 · 승인 대기와 섞지 않는다
+    // (확인 요청은 confirmationRequests로 보고 decideConfirmation으로만 결정한다)
     @Throws(NotFoundException::class, ForbiddenException::class)
     @Transactional(readOnly = true)
-    fun applicants(user: User, activityId: ActivityId): List<ApplicantView> {
+    fun applicants(
+        user: User,
+        activityId: ActivityId,
+        includePendingConfirmations: Boolean = true,
+    ): List<ApplicantView> {
         authorityService.require(user, Permission.PARTICIPANT_VIEW, Scope.activity(activityId))
         val activity = activityOf(activityId)
         val participations = participationRepository.findApplications(activityId, forUpdate = false)
             .associateBy { it.userId }
-        return participationRepository.findApplicants(activityId).map {
-            applicantView(it, activity, participations[it.userId])
-        }
+        return participationRepository.findApplicants(activityId)
+            .filter { includePendingConfirmations || !it.application.pendingConfirmation }
+            .map { applicantView(it, activity, participations[it.userId]) }
     }
 
     /**
