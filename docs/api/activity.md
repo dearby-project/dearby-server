@@ -693,7 +693,7 @@
 
 * **활동 한 건 응답**(`GET /v1/activities/{id}`)에 `related`(위 모양, 없으면 null)를 더했다. 만들기 · 고치기 · 목록 응답에는 늘 null이다. 고치기 본문에 그대로 돌려보내도 서버는 읽지 않는다.
 * 고르는 대상은 부르는 사람에게 열리는 활동 · 시리즈다(숨김 · 연 사람 탈퇴면 404). 자기 자신이나 자기가 속한 시리즈, `activityId`와 `programId`를 함께 보내거나 둘 다 빼면 400 `target`. 다시 PUT하면 바꾼다(하나만).
-* `eligibility`는 빼면 `NONE`이다. `PARTICIPATING` · `COMPLETED` · `PARTICIPATING_OR_COMPLETED`는 호스트 계약 뒤라 400 `ELIGIBILITY_NOT_SUPPORTED`다(값과 DB check만 미리 둔다). 그래서 관련 활동은 신청 · 선발에 아무 영향이 없다.
+* `eligibility`는 빼면 `NONE`이다. `PARTICIPATING` · `COMPLETED` · `PARTICIPATING_OR_COMPLETED`는 호스트 계약 뒤라 400 `ELIGIBILITY_NOT_SUPPORTED`다(값과 DB check만 미리 둔다). 그래서 관련 활동은 신청 · 선발에 아무 영향이 없다. 판정을 넣을 때의 규칙(2026-11-17 사용자 결정, 계약 DECISIONS "본인 기록 … 신청 자격에 인정"): "참가 중" · "수료자"는 호스트가 확정 · 표시한 기록과 본인 기록(수집한 활동의 "참여했어요" · 단계 결과로 된 참가자, 수료 본인 기록 `recordedBy: SELF`)을 모두 센다. 호스트의 확인을 기다리는 참여 확인 요청과 활동에 이어지지 않은 개인 기록은 세지 않는다([참가 기록 API](participation.md) "지난 활동 추가").
 * 대상이 나중에 숨겨지면 보는 사람에게 열리지 않는 동안 `related`는 null(보기는 204)이고 연결은 남는다. 대상 활동 · 시리즈나 고른 활동을 지우면 연결도 지워진다.
 * 이 활동을 고른 활동들의 항목: `{"activity": 활동 요약, "kind": "ACTIVITY" | "SERIES", "sameHost": true}`. 활동 주소는 이 활동을 가리킨 것과 이 활동의 시리즈를 가리킨 것을 함께 준다(계약 "시리즈를 고른 활동은 … 그 시리즈의 모든 회차 페이지에 보입니다"). 시리즈 주소는 시리즈를 가리킨 것만이다. 보는 사람에게 열리는 활동만, 고른 순서다. 쪽은 없다.
 * 저장(V64): `activity_related_links`(활동마다 한 행, 대상은 `target_activity_id`와 `target_program_id` 가운데 하나, 셋 다 cascade).

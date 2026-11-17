@@ -3,6 +3,7 @@ package io.wid.dearby.adaptor.web.v1.myactivities
 import io.wid.dearby.application.participation.ApplicantDetail
 import io.wid.dearby.application.participation.ApplicantView
 import io.wid.dearby.application.participation.ApplicationDetail
+import io.wid.dearby.application.participation.AttendanceService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.SelectionService
 import io.wid.dearby.application.participation.TrackCount
@@ -41,6 +42,7 @@ class ApplicationController(
     private val participationService: ParticipationService,
     private val selectionService: SelectionService,
     private val teamService: TeamService,
+    private val attendanceService: AttendanceService,
 ) {
 
     // 200과 내 활동. 이미 대기 · 승인이면 고른 구분만 바꾼다
@@ -129,7 +131,7 @@ class ApplicationController(
     ): ApplicantResponse {
         if (request.status == ApprovalStatus.PENDING) throw InvalidInputException("요청 값이 올바르지 않습니다: status")
         return ApplicantResponse.from(
-            participationService.decideConfirmation(user, activityId, userId, request.status, request.completed),
+            attendanceService.decideConfirmation(user, activityId, userId, request.status, request.completed),
         )
     }
 

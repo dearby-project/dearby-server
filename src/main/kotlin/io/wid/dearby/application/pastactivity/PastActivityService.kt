@@ -3,7 +3,10 @@ package io.wid.dearby.application.pastactivity
 import io.wid.dearby.application.activity.ActivityDraft
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.activity.ActivityView
+import io.wid.dearby.application.notification.NotificationDraft
+import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.organization.OrganizationService
+import io.wid.dearby.application.participation.AttendanceService
 import io.wid.dearby.application.participation.OrganizationRef
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.PersonalRecordView
@@ -19,6 +22,8 @@ import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.notification.Notification
+import io.wid.dearby.domain.notification.NotificationType
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.pastactivity.PastActivityDraft
 import io.wid.dearby.domain.pastactivity.PastActivityRequest
@@ -53,6 +58,8 @@ class PastActivityService(
     private val organizationService: OrganizationService,
     private val profileService: ProfileService,
     private val transactionTemplate: TransactionTemplate,
+    private val attendanceService: AttendanceService,
+    private val notificationService: NotificationService,
 ) {
 
     /**
@@ -129,13 +136,18 @@ class PastActivityService(
                 requestIds.distinct().map { id ->
                     val request = pastActivityRepository.find(id, forUpdate = true) ?: throw notFound(id)
                     val linked = request.linked(activityId, admin.id, now())
-                    participationService.attendForLink(request.userId, activityId, request.completed)
+                    val attended = participationService.attendForLink(request.userId, activityId, request.completed)
                     pastActivityRepository.save(linked)
-                    linked
+                    linked to attended
                 }
             },
         )
-        return views(linked)
+        // 알림은 트랜잭션을 끝낸 뒤: 요청한 회원에게 이어졌다는 것, 호스트가 연 활동이면 호스트에게 참여 확인 요청
+        linked.forEach { (request, attended) ->
+            notifyResult(request, attended.view.activity, attended.view.pendingConfirmation)
+            if (attended.requested) attendanceService.notifyRequested(request.userId, attended.view.activity)
+        }
+        return views(linked.map { it.first })
     }
 
     /**
@@ -220,12 +232,53 @@ class PastActivityService(
      * @throws InvalidInputException 사유가 500자를 넘을 때
      */
     @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
-    @Transactional
     fun reject(admin: User, id: UUID, reason: String?): PastActivityView {
-        val request = pastActivityRepository.find(id, forUpdate = true) ?: throw notFound(id)
-        val rejected = request.rejected(reason, admin.id, now())
-        pastActivityRepository.save(rejected)
+        val rejected = checkNotNull(
+            transactionTemplate.execute {
+                val request = pastActivityRepository.find(id, forUpdate = true) ?: throw notFound(id)
+                request.rejected(reason, admin.id, now()).also(pastActivityRepository::save)
+            },
+        )
+        notifyResult(rejected, null, false)
         return views(listOf(rejected)).single()
+    }
+
+    // 요청한 회원에게 결과를 알린다(PAST_ACTIVITY_REQUEST_RESULT, 끄는 설정 없음). 이었으면 그 활동(호스트가 연 활동이면 확인을 기다린다는 것),
+    // 반려했으면 사유. 트랜잭션 밖에서 부른다
+    private fun notifyResult(request: PastActivityRequest, activity: ActivityView?, confirmationRequested: Boolean) {
+        val linked = request.status == PastActivityRequestStatus.LINKED && activity != null
+        val name = request.name
+        val (message, title, body) = if (linked) {
+            Triple(
+                "$name 기록이 ${activity.activity.name}에 이어졌어요",
+                "$name 기록이 이어졌어요",
+                if (confirmationRequested) "호스트가 확인하면 참가 확정이 돼요" else "참가 확정으로 바뀌었어요",
+            )
+        } else {
+            Triple(
+                "$name 등록 요청이 반려됐어요" + request.reason?.let { ": $it" }.orEmpty(),
+                "$name 등록 요청이 반려됐어요",
+                request.reason ?: "개인 기록으로 남아 있어요",
+            )
+        }
+        notificationService.notify(
+            request.userId,
+            NotificationDraft(
+                type = NotificationType.PAST_ACTIVITY_REQUEST_RESULT,
+                subject = name,
+                message = message.take(Notification.MAX_MESSAGE_LENGTH),
+                pushTitle = title,
+                pushBody = body,
+                activityId = activity?.activity?.id.takeIf { linked },
+                iconUrl = activity?.program?.host?.logoUrl.takeIf { linked },
+                thumbnailUrl = activity?.program?.program?.cover?.url.takeIf { linked },
+                data = buildMap {
+                    put("pastActivityRequestId", request.id.toString())
+                    put("result", request.status.name)
+                    if (linked) put("confirmationRequested", confirmationRequested.toString())
+                },
+            ),
+        )
     }
 
     // 운영자 응답의 요청 한 줄: 고른 조직, 이은 활동, 요청한 회원의 프로필(없거나 탈퇴했으면 null)

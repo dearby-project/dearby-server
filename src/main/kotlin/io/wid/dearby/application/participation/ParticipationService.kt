@@ -813,12 +813,8 @@ class ParticipationService(
      */
     @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
     @Transactional
-    fun attend(
-        userId: UserId,
-        activityId: ActivityId,
-        trackIds: Collection<TrackId>?,
-        completed: Boolean,
-    ): ParticipationView = attend(userId, activityId, trackIds, completed, linking = false)
+    fun attend(userId: UserId, activityId: ActivityId, trackIds: Collection<TrackId>?, completed: Boolean): Attended =
+        attend(userId, activityId, trackIds, completed, linking = false)
 
     /**
      * 운영자가 지난 활동 등록 요청을 그 활동에 이을 때(PastActivityService): 그 회원이 "참여했어요"를 누른 것과 같다. 다만 이벤트에는 수료를
@@ -826,7 +822,7 @@ class ParticipationService(
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
-    fun attendForLink(userId: UserId, activityId: ActivityId, completed: Boolean): ParticipationView =
+    fun attendForLink(userId: UserId, activityId: ActivityId, completed: Boolean): Attended =
         attend(userId, activityId, null, completed, linking = true)
 
     private fun attend(
@@ -835,7 +831,7 @@ class ParticipationService(
         trackIds: Collection<TrackId>?,
         completed: Boolean,
         linking: Boolean,
-    ): ParticipationView {
+    ): Attended {
         val view = activityService.find(listOf(activityId), seoulNow())[activityId]
             ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
         // 담기와 같은 잠금: 앱 참여 활동은 신청 · 결정과 같은 잠금, 수집한 활동은 사용자끼리 막지 않는 key share
@@ -864,7 +860,11 @@ class ParticipationService(
             at,
         )
         if (attended != current) participationRepository.save(attended, at)
-        return view(userId, activityId)
+        // 참여 확인 요청을 새로 냈는지(호스트에게 알린다). 이미 대기 중인 요청을 다시 보낸 것은 새 요청이 아니다
+        val pending = { p: Participation? ->
+            p?.application?.let { it.confirmationRequest && it.status == ApprovalStatus.PENDING } == true
+        }
+        return Attended(view(userId, activityId), requested = pending(attended) && !pending(current))
     }
 
     /**
@@ -910,7 +910,7 @@ class ParticipationService(
         requesterId: UserId,
         status: ApprovalStatus,
         completed: Boolean?,
-    ): ApplicantView {
+    ): Decision {
         authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
         val view = activityService.find(listOf(activityId), seoulNow())[activityId]
             ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
@@ -933,7 +933,11 @@ class ParticipationService(
             at,
         )
         if (decided != current) participationRepository.save(decided, at)
-        return applicantView(applicant.copy(application = checkNotNull(decided.application)), activity, decided)
+        return Decision(
+            applicantView(applicant.copy(application = checkNotNull(decided.application)), activity, decided),
+            changed = decided.application?.status != current.application?.status,
+            participation = decided,
+        )
     }
 
     // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정의 참가 기록(고른 구분·단계 기록 포함)
