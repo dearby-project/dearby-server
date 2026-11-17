@@ -28,7 +28,7 @@ data class ActivityFacts(
     val text: ContentText = ContentText(),
 )
 
-// 내용 유사도(ContentMatch)에 쓰는 활동의 글: 활동 이름 · 소개, 프로그램 소개, 여는 조직 · 등록된 조직의 이름.
+// 내용 관심(ContentMatch)에 쓰는 활동의 글: 활동 이름 · 소개, 프로그램 소개, 여는 조직 · 등록된 조직의 이름.
 // 프로그램 이름과 분야(태그) 이름은 ActivityFacts의 것을 쓴다
 data class ContentText(
     val activityName: String = "",
@@ -88,7 +88,7 @@ class QueueRules(
     private val input: QueueInput,
     private val now: OffsetDateTime,
     private val seoulNow: LocalDateTime,
-    // 내용 유사도의 말뭉치(후보 전체). 비면 pick이 받은 후보를 말뭉치로 쓴다
+    // 내용 관심의 말뭉치에 넣을 후보 전체(기록의 활동은 따로 더한다). 비면 pick이 받은 후보를 쓴다
     private val corpus: List<ActivityFacts> = emptyList(),
 ) {
 
@@ -119,26 +119,21 @@ class QueueRules(
         input.lessFields.forEach { (tagId, at) -> lessField.merge(tagId, decay(at), Double::plus) }
     }
 
-    // 내용 유사도의 질의(낱말마다의 무게): 직무 낱말은 그 무게의 가장 큰 값, 관심 있어요 · 신청 · 확정 기록은 감쇠한 가중치를 더한 값.
-    // 둘을 더한다. 부정 반응(관심 없어요 · 일찍 넘김 · 신청 취소)과 약한 신호(끝까지 봄 · 자세히 봄)는 넣지 않는다
-    private val contentQuery: Map<String, Double> = run {
-        val job = HashMap<String, Double>()
+    // 내용 관심의 프로필 낱말: 직무 낱말을 낱말로 나눠 그 무게의 가장 큰 값
+    private val profileTerms: Map<String, Double> = HashMap<String, Double>().also { terms ->
         input.jobTerms.forEach { term ->
-            ContentTokenizer.tokens(term.text).forEach { job.merge(it.term, term.weight, ::maxOf) }
+            ContentTokenizer.tokens(term.text).forEach { terms.merge(it.term, term.weight, ::maxOf) }
         }
-        val history = HashMap<String, Double>()
-        input.history.filter { it.relation != null && it.weight > 0 }.forEach { event ->
-            val weight = event.weight * decay(event.at)
-            ContentTokenizer.tokens(ContentMatch.queryTextOf(event.facts)).map { it.term }.distinct()
-                .forEach { history.merge(it, weight, Double::plus) }
-        }
-        (job.keys + history.keys).associateWith { (job[it] ?: 0.0) + (history[it] ?: 0.0) }
     }
 
     private var contentMatch: ContentMatch? = null
 
-    private fun contentMatch(candidates: List<ActivityFacts>): ContentMatch =
-        contentMatch ?: ContentMatch(corpus.ifEmpty { candidates }, contentQuery).also { contentMatch = it }
+    // 말뭉치는 후보(생성자가 받은 것, 비면 pick이 받은 것)와 기록에 쓰인 활동(모집이 끝난 것 포함). 기록은 모두(부정 포함) 감쇠해 넘긴다
+    private fun contentMatch(candidates: List<ActivityFacts>): ContentMatch = contentMatch ?: ContentMatch(
+        corpus.ifEmpty { candidates } + input.history.map { it.facts },
+        input.history.map { it.facts.activityId to it.weight * decay(it.at) },
+        profileTerms,
+    ).also { contentMatch = it }
 
     // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 이미 센 프로그램마다의 수).
     // 프로필과 기록이 비면 마감이 가까운 순이다. deferred의 활동은 점수와 관계없이 맨 뒤로 미룬다(다음 묶음의 방금 본 카드)
@@ -184,7 +179,7 @@ class QueueRules(
         return Scored(facts, points, reasons)
     }
 
-    // 내용 관심이 문턱 이상이면 가장 크게 보탠 원래 낱말 둘("백엔드·Spring"). 분야 이유와 같은 낱말은 뺀다
+    // 내용 관심이 문턱 이상이면 u_t · d_t가 가장 큰 원래 낱말 둘("백엔드·Spring"). 분야 이유와 같은 낱말은 뺀다
     private fun contentReason(
         facts: ActivityFacts,
         match: ContentMatch,
@@ -289,10 +284,10 @@ class QueueRules(
         const val KIND_POINTS = 30.0
         const val ORGANIZATION_POINTS = 20.0
         const val DEADLINE_POINTS = 5.0
-        const val CONTENT_POINTS = 15.0 // 내용 유사도(BM25, 0~1)
+        const val CONTENT_POINTS = 15.0 // 내용 관심(사용자 벡터와 문서 벡터의 코사인, 0~1)
 
         // 내용 관심이 이 값 이상이면 이유에 낱말 둘을 쓴다
-        private const val CONTENT_REASON_THRESHOLD = 0.5
+        private const val CONTENT_REASON_THRESHOLD = 0.3
         private const val CONTENT_REASON_WORDS = 2
         const val LESS_FIELD_POINTS = 50.0
 
