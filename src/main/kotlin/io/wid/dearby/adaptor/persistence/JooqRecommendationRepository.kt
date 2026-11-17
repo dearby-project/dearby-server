@@ -189,6 +189,7 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
         val rows = dslContext.select(
             ACTIVITIES.ID,
             ACTIVITIES.PROGRAM_ID,
+            PROGRAMS.NAME,
             PROGRAMS.KIND,
             PROGRAMS.ORGANIZATION_ID,
             PROGRAM_REGISTRATIONS.ORGANIZATION_ID,
@@ -221,6 +222,7 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
         return ActivityFacts(
             activityId = get(ACTIVITIES.ID)!!,
             programId = programId,
+            programName = get(PROGRAMS.NAME)!!,
             kind = ProgramKind.valueOf(get(PROGRAMS.KIND)!!),
             organizationId = get(PROGRAMS.ORGANIZATION_ID),
             registeredOrganizationId = get(PROGRAM_REGISTRATIONS.ORGANIZATION_ID),

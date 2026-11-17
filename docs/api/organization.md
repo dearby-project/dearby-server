@@ -379,7 +379,7 @@ API만 있고 화면은 뒤로 미뤘다.
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/organizations?page=&size=&q=&kind=&schoolCategory=&topLevel= | 없음 | 없음 | 200 `{items: [목록 항목], totalCount}` |
-| GET /v1/organizations/{id} | 없음 | 없음 | 200 조직 |
+| GET /v1/organizations/{id} | 없음 | 없음 | 200 조직 + `followerCount` · `following`([팔로우 API](follow.md) "조직 · 시리즈 페이지의 칸") |
 | GET /v1/organizations/{id}/children?page=&size= | 없음 | 없음 | 200 `{items: [목록 항목], totalCount}` |
 | POST /v1/organizations | ADMIN | 조직 본문 | 201 조직 |
 | PUT /v1/organizations/{id} | ADMIN 또는 `organization.edit`(#136) | 조직 본문 | 200 조직 |

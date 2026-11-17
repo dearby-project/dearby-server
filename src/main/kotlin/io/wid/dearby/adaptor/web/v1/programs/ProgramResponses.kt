@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.programs
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.adaptor.web.v1.tags.TagResponse
 import io.wid.dearby.application.organization.OrganizationDetail
@@ -68,6 +69,14 @@ data class ProgramResponse(
         }
     }
 }
+
+// 프로그램 한 건 조회(GET /v1/programs/{id})의 응답: 프로그램에 팔로워 수와 내가 팔로우했는지(비로그인이면 null)를 더한다
+// (docs/api/follow.md). 목록 · 활동 안의 프로그램 · 만들기 · 고치기 응답에는 붙이지 않는다
+data class ProgramPageResponse(
+    @get:JsonUnwrapped val program: ProgramResponse,
+    val followerCount: Int,
+    val following: Boolean?,
+)
 
 // 여는 쪽(docs/api/program.md "여는 쪽(host)")
 data class ProgramHostResponse(

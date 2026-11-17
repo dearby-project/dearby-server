@@ -66,6 +66,14 @@ data class OrganizationResponse(
     }
 }
 
+// 조직 한 건 조회(GET /v1/organizations/{id})의 응답: 조직에 팔로워 수와 내가 팔로우했는지(비로그인이면 null)를 더한다(docs/api/follow.md).
+// 만들기 · 고치기 응답에는 붙이지 않는다
+data class OrganizationPageResponse(
+    @get:JsonUnwrapped val organization: OrganizationResponse,
+    val followerCount: Int,
+    val following: Boolean?,
+)
+
 // 목록·상위·하위 조직 요약: 썸네일(로고, 없으면 색 바탕 첫 글자)과 이름. 그 조직 화면은 id로 연다.
 // logoUrl은 상세처럼 상위 조직의 로고를 이어 쓴 값일 수 있다(보여 주기만 하므로 logoInherited는 싣지 않는다).
 // kind · homepageDomain(#176)은 썸네일용이다: 로고가 없으면 클라이언트가 도메인으로 회사 로고(Brandfetch)를, 그것도 없으면 종류 아이콘을 그린다.

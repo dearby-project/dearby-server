@@ -183,7 +183,7 @@
 | 메서드·경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
 | GET /v1/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount}` |
-| GET /v1/programs/{id} | 없음(운영자면 숨긴 것도) | 없음 | 200 프로그램 |
+| GET /v1/programs/{id} | 없음(운영자면 숨긴 것도) | 없음 | 200 프로그램 + `followerCount` · `following`([팔로우 API](follow.md) "조직 · 시리즈 페이지의 칸") |
 | GET /v1/organizations/{id}/programs?page=&size= | 없음 | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
 | POST /v1/programs | ADMIN 또는 `program.create`(#136), `organizationId` 없으면 로그인한 누구나(#117) | 프로그램 본문 | 201 프로그램 |
 | PUT · DELETE /v1/programs/{id}/hidden | ADMIN | 없음 | 200 프로그램(#117) |

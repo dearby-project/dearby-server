@@ -15,11 +15,12 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sign
 
-// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분, 필수 자격 줄.
+// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(이름 · 종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분, 필수 자격 줄.
 // eligibilityOverridden은 구분 항목이 필수 자격을 덮어쓴 것이 있는지(그러면 자격을 판정하지 않는다)
 data class ActivityFacts(
     val activityId: ActivityId,
     val programId: ProgramId,
+    val programName: String,
     val kind: ProgramKind,
     val organizationId: OrganizationId?,
     val registeredOrganizationId: OrganizationId?,
@@ -52,17 +53,20 @@ data class HistoryEvent(
 data class JobTerm(val text: String, val weight: Double)
 
 // 한 회원의 추천 재료. lessFields는 "분야 덜 보기"의 (분야, 시각), memberOrganizations는 소속(인증한 소속 · 동아리 · 현직업의 조직),
-// organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디
+// organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디, followedOrganizations · followedPrograms는 팔로우한 조직 · 시리즈
 data class QueueInput(
     val jobTerms: List<JobTerm>,
     val history: List<HistoryEvent>,
     val lessFields: List<Pair<TagId, OffsetDateTime>>,
     val memberOrganizations: Set<OrganizationId>,
     val organizations: Map<OrganizationId, OrganizationNode>,
+    val followedOrganizations: Set<OrganizationId> = emptySet(),
+    val followedPrograms: Set<ProgramId> = emptySet(),
 ) {
     // 프로필과 기록이 모두 비었는지(그러면 마감 순이다)
     val empty: Boolean
-        get() = jobTerms.isEmpty() && history.isEmpty() && lessFields.isEmpty() && memberOrganizations.isEmpty()
+        get() = jobTerms.isEmpty() && history.isEmpty() && lessFields.isEmpty() && memberOrganizations.isEmpty() &&
+            followedOrganizations.isEmpty() && followedPrograms.isEmpty()
 }
 
 // 고른 활동과 고른 이유(점수는 내보내지 않는다)
@@ -148,21 +152,38 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
 
     private class OrganizationScore(val score: Double, val reason: String?)
 
-    // 같은 조직 · 시리즈에 관심(-1~1)과 그 이유 하나
+    // 같은 조직 · 시리즈에 관심(-1~1)과 그 이유 하나. 팔로우한 시리즈는 시리즈 관심 1, 팔로우한 조직(여는 조직이나 등록된 조직이 그 조직.
+    // 하위 조직은 넣지 않는다)은 소속과 같은 1이다
     private fun organization(facts: ActivityFacts): OrganizationScore {
         val own = listOfNotNull(facts.organizationId, facts.registeredOrganizationId).distinct()
         val member = membership(own)
+        val follow = follow(facts, own)
         val atOrganization = own.maxOfOrNull { organizationHistory[it] ?: 0.0 }?.let(::squash) ?: 0.0
         val parent = facts.organizationId?.let(::parentOf)
         val atParent = parent?.let { squash(organizationHistory[it.id] ?: 0.0) } ?: 0.0
-        val program = squash(programHistory[facts.programId] ?: 0.0)
+        val program = if (follow.program) FOLLOWED_PROGRAM else squash(programHistory[facts.programId] ?: 0.0)
         val history = maxOf(atOrganization, atParent)
-        val positive = maxOf(member?.second ?: 0.0, history.coerceAtLeast(0.0)) + program.coerceAtLeast(0.0)
+        val positive = maxOf(member?.second ?: 0.0, follow.organizationScore, history.coerceAtLeast(0.0)) +
+            program.coerceAtLeast(0.0)
         val score = (positive + history.coerceAtMost(0.0) + program.coerceAtMost(0.0)).coerceIn(-1.0, 1.0)
-        val reason = programRelation[facts.programId]?.takeIf { program > 0 }?.let(RELATION_REASONS::getValue)
+        val reason = follow.programReason
+            ?: programRelation[facts.programId]?.takeIf { program > 0 }?.let(RELATION_REASONS::getValue)
+            ?: follow.organizationReason
             ?: member?.let { "내 소속 ${it.first}" }
             ?: organizationReason(own, atOrganization, parent, atParent)
         return OrganizationScore(score, reason)
+    }
+
+    private class Follow(val program: Boolean, val programReason: String?, val organization: OrganizationNode?) {
+        val organizationScore: Double get() = if (organization != null) FOLLOWED_ORGANIZATION else 0.0
+        val organizationReason: String? get() = organization?.let { "팔로우한 ${it.name}" }
+    }
+
+    // 팔로우: 그 시리즈를 팔로우했는지, 여는 조직 · 등록된 조직 가운데 팔로우한 조직(여는 조직 먼저, 하위 조직은 보지 않는다)
+    private fun follow(facts: ActivityFacts, own: List<OrganizationId>): Follow {
+        val program = facts.programId in input.followedPrograms
+        val organization = own.firstOrNull { it in input.followedOrganizations }?.let { input.organizations[it] }
+        return Follow(program, "팔로우한 ${facts.programName}".takeIf { program }, organization)
     }
 
     // 기록으로 생긴 조직 관심의 이유: 그 조직, 아니면 같은 상위 조직
@@ -236,6 +257,10 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
 
         const val PER_PROGRAM = 2
         private const val MEMBER_SELF = 1.0
+
+        // 팔로우(docs/api/follow.md "추천"): 시리즈는 시리즈 관심 1, 조직은 소속(같은 조직)과 같은 1
+        private const val FOLLOWED_PROGRAM = 1.0
+        private const val FOLLOWED_ORGANIZATION = MEMBER_SELF
         private const val MEMBER_RELATED = 0.6
         private const val ORGANIZATION_SHARE = 0.6
         private const val PARENT_SHARE = 0.3

@@ -6,6 +6,7 @@ import io.wid.dearby.application.card.CardGrantService
 import io.wid.dearby.application.card.CardService
 import io.wid.dearby.application.card.GuestCardService
 import io.wid.dearby.application.contactverification.ContactVerificationService
+import io.wid.dearby.application.follow.FollowService
 import io.wid.dearby.application.inquiry.InquiryService
 import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.organization.OrganizationService
@@ -37,6 +38,7 @@ class RetentionService(
     private val projectService: ProjectService,
     private val participationService: ParticipationService,
     private val recruitmentAlertService: RecruitmentAlertService,
+    private val followService: FollowService,
     private val recommendationSignalService: RecommendationSignalService,
     private val verifiedItemService: VerifiedItemService,
     private val notificationService: NotificationService,
@@ -59,6 +61,7 @@ class RetentionService(
         projectService.destroyDeleted(at)
         participationService.destroyWithdrawn(at)
         recruitmentAlertService.destroyWithdrawn(at)
+        followService.destroyWithdrawn(at)
         recommendationSignalService.destroyWithdrawn(at)
         verifiedItemService.destroyExpired(at)
         notificationService.destroyExpired(at)

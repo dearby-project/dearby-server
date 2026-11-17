@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.organization
 
+import io.wid.dearby.application.follow.FollowService
 import io.wid.dearby.application.organization.OrganizationListFilter
 import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -34,7 +35,10 @@ import java.util.UUID
 // 미확인 조직(#139)은 공개 조회에 나오지 않는다. 운영자만 목록(verified=false)과 상세로 보고, 확인(PATCH)·합치기(DELETE ?mergeInto=)를 한다
 @RestController
 @RequestMapping("/v1/organizations")
-class OrganizationController(private val organizationService: OrganizationService) {
+class OrganizationController(
+    private val organizationService: OrganizationService,
+    private val followService: FollowService,
+) {
 
     // 확인된 조직의 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
     // verified=false는 미확인 조직의 목록이고 관리자만 본다(토큰이 없으면 401, ADMIN이 없으면 403).
@@ -69,11 +73,15 @@ class OrganizationController(private val organizationService: OrganizationServic
         return OrganizationListResponse.from(organizationService.list(page, size, filter))
     }
 
-    // 없으면 404, id가 UUID 모양이 아니면 400. 미확인 조직은 관리자에게만 보이고 다른 사람에게는 없는 조직처럼 404다
+    // 없으면 404, id가 UUID 모양이 아니면 400. 미확인 조직은 관리자에게만 보이고 다른 사람에게는 없는 조직처럼 404다.
+    // 조직 페이지라 팔로워 수와 내가 팔로우했는지(비로그인이면 null)를 붙인다(docs/api/follow.md)
     @PermitAll
     @GetMapping("/{id}")
-    fun get(@PathVariable("id") id: UUID, user: User?) =
-        OrganizationResponse.from(organizationService.get(id, includeUnverified = user.isAdmin()))
+    fun get(@PathVariable("id") id: UUID, user: User?): OrganizationPageResponse {
+        val organization = OrganizationResponse.from(organizationService.get(id, includeUnverified = user.isAdmin()))
+        val follow = followService.organizationState(id, user?.id)
+        return OrganizationPageResponse(organization, follow.followerCount, follow.following)
+    }
 
     // 바로 아래 하위 조직의 이름 순 목록. page·size는 목록과 같다. 없는 조직 404, id가 UUID 모양이 아니면 400
     @PermitAll
