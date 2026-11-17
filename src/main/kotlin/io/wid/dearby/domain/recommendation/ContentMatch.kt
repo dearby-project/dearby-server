@@ -81,16 +81,26 @@ class ContentMatch(
         normalize(document.counts.mapValues { (term, tf) -> idf(term) * tf * (K1 + 1) / (tf + norm) })
     }
 
+    // 기록 활동마다 사용자 벡터에 더한 배수(감쇠한 가중치, 부정은 γ를 곱한 음수). 같은 활동의 기록은 더한다
+    private val historyScales: Map<ActivityId, Double> = HashMap<ActivityId, Double>().also { scales ->
+        history.forEach { (id, weight) ->
+            scales.merge(id, if (weight < 0) NEGATIVE_SCALE * weight else weight, Double::plus)
+        }
+    }
+
+    // 프로필 낱말 벡터(직무 무게 × IDF, L2 정규화, PROFILE_WEIGHT를 곱함)
+    private val profileVector: Map<String, Double> =
+        normalize(profile.mapValues { (term, weight) -> weight * idf(term) }).mapValues { (_, value) ->
+            PROFILE_WEIGHT * value
+        }
+
     // 사용자 벡터(L2 정규화). 비면 빈 벡터
     private val user: Map<String, Double> = run {
         val sum = HashMap<String, Double>()
-        history.forEach { (id, weight) ->
-            val scale = if (weight < 0) NEGATIVE_SCALE * weight else weight
+        historyScales.forEach { (id, scale) ->
             vectors[id]?.forEach { (term, value) -> sum.merge(term, scale * value, Double::plus) }
         }
-        normalize(profile.mapValues { (term, weight) -> weight * idf(term) }).forEach { (term, value) ->
-            sum.merge(term, PROFILE_WEIGHT * value, Double::plus)
-        }
+        profileVector.forEach { (term, value) -> sum.merge(term, value, Double::plus) }
         normalize(sum)
     }
 
@@ -112,6 +122,22 @@ class ContentMatch(
         }
         return byWord.entries.filter { it.value > 0 }.sortedByDescending { it.value }.map { it.key }
             .distinctBy { it.lowercase() }
+    }
+
+    // 이유의 근거: 기록 활동 하나가 이 후보의 내용 관심에 보탠 몫(정규화 전 사용자 벡터의 그 성분과 후보 벡터의 내적). 0 이하는 빠진다
+    fun historyShares(activityId: ActivityId): Map<ActivityId, Double> {
+        val vector = vectors[activityId] ?: return emptyMap()
+        return historyScales.mapNotNull { (id, scale) ->
+            val past = vectors[id] ?: return@mapNotNull null
+            val dot = past.entries.sumOf { (term, value) -> value * (vector[term] ?: 0.0) }
+            (id to scale * dot).takeIf { it.second > 0 }
+        }.toMap()
+    }
+
+    // 이유의 근거: 프로필 낱말 벡터 가운데 terms(직무 하나의 낱말)만으로 이 후보의 내용 관심에 보탠 몫
+    fun profileShare(activityId: ActivityId, terms: Set<String>): Double {
+        val vector = vectors[activityId] ?: return 0.0
+        return terms.sumOf { (profileVector[it] ?: 0.0) * (vector[it] ?: 0.0) }
     }
 
     companion object {

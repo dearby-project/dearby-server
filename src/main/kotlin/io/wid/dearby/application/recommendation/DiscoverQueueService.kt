@@ -17,6 +17,7 @@ import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.recommendation.ActivityFacts
 import io.wid.dearby.domain.recommendation.HistoryEvent
+import io.wid.dearby.domain.recommendation.JobSource
 import io.wid.dearby.domain.recommendation.JobTerm
 import io.wid.dearby.domain.recommendation.ProgramRelation
 import io.wid.dearby.domain.recommendation.QueueInput
@@ -208,14 +209,19 @@ class DiscoverQueueService(
         if (profile == null) return emptyList()
         val current = profile.currentJobs.mapNotNull { it.jobCategoryId }
         val paths = jobCategoryService.findPaths(profile.desiredJobs + current)
-        fun terms(id: JobCategoryId, own: Double, ancestor: Double): List<JobTerm> {
+
+        // 이유에는 회원이 고른 분류의 한국어 이름을 쓴다(조상 낱말로 맞아도 고른 분류를 보인다)
+        fun terms(id: JobCategoryId, desired: Boolean, own: Double, ancestor: Double): List<JobTerm> {
             val path = paths[id] ?: return emptyList()
             val category = path.category
-            return (listOfNotNull(category.name.ko, category.name.en) + category.aliases).map { JobTerm(it, own) } +
-                path.ancestors.flatMap { listOfNotNull(it.name.ko, it.name.en) }.map { JobTerm(it, ancestor) }
+            val source = JobSource(desired, category.name.ko)
+            return (listOfNotNull(category.name.ko, category.name.en) + category.aliases)
+                .map { JobTerm(it, own, source) } +
+                path.ancestors.flatMap { listOfNotNull(it.name.ko, it.name.en) }.map { JobTerm(it, ancestor, source) }
         }
-        return profile.desiredJobs.flatMap { terms(it, QueueRules.DESIRED_JOB, QueueRules.DESIRED_JOB_ANCESTOR) } +
-            current.flatMap { terms(it, QueueRules.CURRENT_JOB, QueueRules.CURRENT_JOB_ANCESTOR) }
+        return profile.desiredJobs.flatMap {
+            terms(it, true, QueueRules.DESIRED_JOB, QueueRules.DESIRED_JOB_ANCESTOR)
+        } + current.flatMap { terms(it, false, QueueRules.CURRENT_JOB, QueueRules.CURRENT_JOB_ANCESTOR) }
     }
 
     // 소속: 기한이 남은 인증한 소속, 동아리 참가 기록으로 생긴 소속, 현직업의 조직
