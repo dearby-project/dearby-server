@@ -670,6 +670,14 @@ class ParticipationService(
         }
     }
 
+    // 신청을 둔 채 지원한 팀에서 빠질 때 팀 묶음을 푼다(Participation.leftTeam, docs/api/team.md "지원한 팀에서 빠질 때"). 그 팀으로 낸 신청이 아니면 그대로다
+    @Transactional
+    fun leaveTeam(userId: UserId, activityId: ActivityId, teamId: java.util.UUID) {
+        val current = participationRepository.findForUpdate(userId, activityId) ?: return
+        val left = current.leftTeam(teamId)
+        if (left != current) participationRepository.save(left, now())
+    }
+
     // 참가 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다
     @Transactional
     fun remove(userId: UserId, activityId: ActivityId) {

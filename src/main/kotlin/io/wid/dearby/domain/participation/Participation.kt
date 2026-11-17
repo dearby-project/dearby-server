@@ -28,9 +28,13 @@ data class Participation(
     val savedAt: OffsetDateTime, // 처음 담은 시각
     val application: Application? = null, // 앱 참여 활동에 한 신청(#117). null이면 본인 기록이다
     val completion: Completion? = null, // 수료 표시(Completion.kt). 지원함일 때만
-    // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 신청에만 붙는다. 활동 안에서 팀을 옮겨도 지원한 팀 그대로다
+    // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 신청에만 붙는다. 신청을 둔 채 그 팀에서 빠지면(호스트가 빼거나 옮김,
+    // 활동 안 팀 꾸리기 기간에 스스로 나감) 비운다(leftTeam): 지금도 지원한 팀에 있는 사람만 팀 단위 결정 · 취소를 따른다
     val teamId: UUID? = null,
 ) {
+
+    // 지원한 팀(teamId)에서 빠졌다: 신청은 그대로 두고 팀 묶음만 푼다. 다른 팀이면 그대로다
+    fun leftTeam(teamId: UUID): Participation = if (this.teamId == teamId) copy(teamId = null) else this
 
     // 담은 방식과 고른 구분을 통째로 바꾼다(지원함 ↔ 찜 ↔ 캘린더에만, 구분 바꾸기). 단계 기록은 그대로 둔다:
     // 지원함이 아닌 동안과 해석 결과에서 빠진 일정의 기록은 숨겨질 뿐이다
