@@ -37,6 +37,8 @@ data class ActivitySummary(
     val joinMode: JoinMode, // 참여 방식(#117)
     val capacity: Int?, // 정원(앱 참여에만)
     val closedAt: OffsetDateTime?, // 개설자가 닫은 시각(#117)
+    val description: String? = null, // 소개 글
+    val descriptionSourceUrl: String? = null, // 소개의 원문 주소
 ) {
     // 지금의 모집 상태(닫았으면 CLOSED, Activity.recruitmentStatus와 같다)
     fun recruitmentStatus(now: LocalDateTime) = RecruitmentStatus.of(recruitment, now, closedAt != null)

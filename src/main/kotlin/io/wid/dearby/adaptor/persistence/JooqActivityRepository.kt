@@ -310,6 +310,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                 JoinMode.valueOf(it.joinMode!!),
                 it.capacity,
                 it.closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
+                it.description,
+                it.descriptionSourceUrl,
             )
         }
     }
@@ -458,6 +460,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.PLACE_REGION_CODE to activity.place?.regionCode,
         ACTIVITIES.APPLY_URL to activity.applyUrl,
         ACTIVITIES.OFFICIAL_URL to activity.officialUrl,
+        ACTIVITIES.DESCRIPTION to activity.description,
+        ACTIVITIES.DESCRIPTION_SOURCE_URL to activity.descriptionSourceUrl,
         ACTIVITIES.ELIGIBILITY to activity.eligibility.toTypedArray(),
         ACTIVITIES.PREFERRED_ELIGIBILITY to activity.preferredEligibility.toTypedArray(),
         ACTIVITIES.FEE to activity.fee,
@@ -548,6 +552,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         joining = Joining(JoinMode.valueOf(joinMode!!), capacity, minParticipants),
         // 응답이 서버 · DB 시간대에 따라 달라지지 않게 UTC로 맞춘다(만들 때 넣는 값과 같은 모양)
         closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
+        description = description,
+        descriptionSourceUrl = descriptionSourceUrl,
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(

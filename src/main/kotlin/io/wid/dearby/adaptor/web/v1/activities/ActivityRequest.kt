@@ -61,6 +61,11 @@ data class ActivityRequest(
     @field:Size(max = Activity.URL_MAX_LENGTH)
     @field:Pattern(regexp = Activity.URL_PATTERN)
     val officialUrl: String? = null,
+    // 소개 글(여러 줄, 2000자까지)과 그 원문 주소. 고치기는 전체 바꾸기라 빼면 지워진다(받은 값을 그대로 돌려보낸다)
+    @field:Size(max = Activity.DESCRIPTION_MAX_LENGTH) val description: String? = null,
+    @field:Size(max = Activity.URL_MAX_LENGTH)
+    @field:Pattern(regexp = Activity.URL_PATTERN)
+    val descriptionSourceUrl: String? = null,
     @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT)
     val eligibility: List<String> = emptyList(),
     @field:Size(max = Activity.MAX_ELIGIBILITY_COUNT)
@@ -94,6 +99,8 @@ data class ActivityRequest(
         place = place?.toPlace(),
         applyUrl = applyUrl,
         officialUrl = officialUrl,
+        description = description,
+        descriptionSourceUrl = descriptionSourceUrl,
         eligibility = eligibility,
         preferredEligibility = preferredEligibility,
         fee = fee,
@@ -328,4 +335,12 @@ data class TrackGroupSettingRequest(
 data class TrackSettingRequest(
     val id: UUID,
     @field:Min(1) @field:Max(Joining.MAX_CAPACITY.toLong()) val capacity: Int? = null,
+)
+
+// 소개 글만 바꾸는 본문(PUT /v1/activities/{id}/description). 둘 다 빼면 소개를 지운다
+data class ActivityDescriptionRequest(
+    @field:Size(max = Activity.DESCRIPTION_MAX_LENGTH) val description: String? = null,
+    @field:Size(max = Activity.URL_MAX_LENGTH)
+    @field:Pattern(regexp = Activity.URL_PATTERN)
+    val descriptionSourceUrl: String? = null,
 )

@@ -31,6 +31,8 @@ data class Activity(
     val stages: List<StageDefinition> = emptyList(), // 선발 단계(없으면 선발 일정의 순서와 통과 선택지로 묶는다)
     val joining: Joining = Joining.EXTERNAL, // 참여 방식 · 정원 · 최소 인원(#117)
     val closedAt: OffsetDateTime? = null, // 개설자가 모집을 닫은 시각(#117). 닫으면 모집 상태가 CLOSED다
+    val description: String? = null, // 소개 글(여러 줄). 없으면 null
+    val descriptionSourceUrl: String? = null, // 소개를 원문에서 요약했을 때 그 원문 주소
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
@@ -38,6 +40,9 @@ data class Activity(
         requireValid(!period.endsBeforeStart(), "period")
         requireValid(applyUrl == null || isUrl(applyUrl), "applyUrl")
         requireValid(officialUrl == null || isUrl(officialUrl), "officialUrl")
+        requireValid(description == null || isDescription(description), "description")
+        requireValid(descriptionSourceUrl == null || isUrl(descriptionSourceUrl), "descriptionSourceUrl")
+        requireValid(descriptionSourceUrl == null || description != null, "descriptionSourceUrl")
         requireValid(isEligibility(eligibility), "eligibility")
         requireValid(isEligibility(preferredEligibility), "preferredEligibility")
         requireValid(fee == null || isOneLine(fee, FEE_MAX_LENGTH), "fee")
@@ -167,6 +172,8 @@ data class Activity(
         trackGroups: List<TrackGroup>,
         stages: List<StageDefinition>,
         joining: Joining,
+        description: String? = null,
+        descriptionSourceUrl: String? = null,
     ): Activity = create(
         id,
         programId,
@@ -184,7 +191,15 @@ data class Activity(
         trackGroups,
         stages,
         joining,
+        description,
+        descriptionSourceUrl,
     ).copy(closedAt = closedAt)
+
+    // 소개만 바꾼 활동(PUT /v1/activities/{id}/description). 비우면 소개와 출처를 모두 지운다
+    fun describe(description: String?, descriptionSourceUrl: String?): Activity = copy(
+        description = description?.let(::cleanedDescription),
+        descriptionSourceUrl = descriptionSourceUrl?.trim()?.ifEmpty { null },
+    )
 
     // 모집을 닫은 활동. 이미 닫았으면 그대로다(닫은 시각을 바꾸지 않는다)
     fun close(at: OffsetDateTime): Activity = if (closedAt != null) this else copy(closedAt = at)
@@ -209,6 +224,7 @@ data class Activity(
         const val MAX_SCHEDULE_GROUP_COUNT = 200
         const val MAX_STAGE_COUNT = 5 // 계약 "선발 단계": 최대 5단계
         const val MAX_TRACK_GROUP_COUNT = 5
+        const val DESCRIPTION_MAX_LENGTH = 2000 // activities.description
 
         private val URL = Regex(URL_PATTERN)
 
@@ -230,6 +246,8 @@ data class Activity(
             trackGroups: List<TrackGroup>,
             stages: List<StageDefinition> = emptyList(),
             joining: Joining = Joining.EXTERNAL,
+            description: String? = null,
+            descriptionSourceUrl: String? = null,
         ) = Activity(
             id = id,
             programId = programId,
@@ -247,7 +265,19 @@ data class Activity(
             trackGroups = trackGroups,
             stages = stages,
             joining = joining,
+            description = description?.let(::cleanedDescription),
+            descriptionSourceUrl = descriptionSourceUrl?.trim()?.ifEmpty { null },
         )
+
+        // 소개 글의 정리: 줄바꿈을 \n으로 맞추고 한글을 조합형으로, 앞뒤 공백을 지운다. 비면 없는 것(null)이다
+        private fun cleanedDescription(text: String): String? =
+            cleaned(text.replace("\r\n", "\n").replace('\r', '\n')).ifEmpty { null }
+
+        // 소개 글: 비지 않고 DESCRIPTION_MAX_LENGTH자까지, 줄바꿈 · 탭 밖의 제어 문자가 없다
+        private fun isDescription(text: String) = text.isNotEmpty() &&
+            text == text.trim() &&
+            text.length <= DESCRIPTION_MAX_LENGTH &&
+            text.none { it.isISOControl() && it != '\n' && it != '\t' }
 
         internal fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
 

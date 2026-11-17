@@ -132,6 +132,12 @@ class ActivityController(
     fun reopen(@PathVariable("id") id: UUID, user: User) =
         ActivityResponse.from(activityService.setClosed(user, id, closed = false))
 
+    // 소개 글만 바꾸기(docs/api/activity.md "소개"). 통째로 바꾸기라 빠진 칸은 지운다. 200과 활동. 운영자이거나 activity.edit
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PutMapping("/activities/{id}/description")
+    fun describe(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityDescriptionRequest, user: User) =
+        ActivityResponse.from(activityService.describe(user, id, request.description, request.descriptionSourceUrl))
+
     // 트랙 설정(가리기 · 트랙별 정원, docs/api/activity.md "트랙 설정"). 통째로 바꾸기. 200과 활동. 운영자이거나 activity.edit
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}/track-settings")
