@@ -1,0 +1,117 @@
+package io.wid.dearby.domain.recommendation
+
+import io.wid.dearby.domain.activity.ActivityId
+import java.text.Normalizer
+import kotlin.math.ln
+
+// 낱말 하나와 그것이 나온 원래 낱말(이유에 쓴다). 한글 두 글자 조각은 원래 낱말이 그 조각을 품은 낱말이다
+data class ContentToken(val term: String, val word: String)
+
+/**
+ * 내용 유사도의 낱말 나누기(docs/api/recommendation.md "내용 유사도").
+ * NFC로 맞추고, 글자 · 숫자가 아닌 것을 모두 띄어 쓴 뒤 공백으로 나눈 낱말(소문자)을 쓴다. 한 글자 낱말과 불용어는 버린다.
+ * 세 글자 이상의 낱말에 든 한글은 이어진 두 글자 조각(bigram)도 더한다("데이터분석" → 데이 · 이터 · 터분 · 분석). 조각도 불용어면 버린다.
+ */
+object ContentTokenizer {
+
+    // 불용어: 거의 모든 활동 글에 나와 가르는 힘이 없는 낱말(조각 포함). 시작값이고 데이터를 보며 고친다
+    val STOP_WORDS = setOf(
+        "모집", "기수", "참가자", "참가", "활동", "프로그램", "지원", "지원자", "신청", "참여", "대상", "운영", "진행", "예정",
+        "과정", "교육생", "수료", "기간", "일정", "안내", "모집중", "있는", "있습", "합니", "니다", "습니", "됩니", "위한", "통해",
+        "함께", "그리고", "the", "and", "for", "with", "of", "to", "in",
+    )
+
+    private const val MIN_WORD_LENGTH = 2
+    private const val BIGRAM_FROM_LENGTH = 3
+    private val SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
+
+    fun tokens(text: String): List<ContentToken> {
+        val normalized = Normalizer.normalize(text, Normalizer.Form.NFC)
+        return normalized.split(SEPARATOR).filter { it.length >= MIN_WORD_LENGTH }.flatMap { word ->
+            val lower = word.lowercase()
+            val whole = listOf(ContentToken(lower, word)).filter { it.term !in STOP_WORDS }
+            if (lower in STOP_WORDS || lower.length < BIGRAM_FROM_LENGTH) return@flatMap whole
+            whole + bigrams(lower).filter { it !in STOP_WORDS }.map { ContentToken(it, word) }
+        }
+    }
+
+    // 이어진 한글 두 글자 조각
+    private fun bigrams(word: String): List<String> = word.windowed(2).filter { pair -> pair.all(::isHangul) }
+
+    private fun isHangul(c: Char) = c in '가'..'힣'
+}
+
+/**
+ * BM25(docs/api/recommendation.md "내용 유사도"). 말뭉치는 후보 활동 전체이고 질의는 낱말마다의 무게다.
+ * 활동마다 `Σ 질의 무게 × IDF × tf(k1+1) / (tf + k1(1 − b + b·|d|/평균 |d|))`를 구해 후보 안 최댓값으로 나눠 0~1로 맞춘다.
+ * IDF는 `ln(1 + (N − df + 0.5)/(df + 0.5))`
+ */
+class ContentMatch(corpus: List<ActivityFacts>, private val query: Map<String, Double>) {
+
+    private class Document(val length: Int, val counts: Map<String, Int>, val words: Map<String, Set<String>>)
+
+    private val documents: Map<ActivityId, Document> = corpus.associate { facts ->
+        val tokens = ContentTokenizer.tokens(textOf(facts))
+        facts.activityId to Document(
+            tokens.size,
+            tokens.groupingBy { it.term }.eachCount(),
+            tokens.groupBy({ it.term }, { it.word }).mapValues { (_, words) -> words.toSet() },
+        )
+    }
+    private val averageLength = documents.values.map { it.length }.average().takeIf { it > 0 } ?: 1.0
+    private val idf: Map<String, Double> = query.keys.associateWith { term ->
+        val df = documents.values.count { term in it.counts }
+        ln(1 + (documents.size - df + HALF) / (df + HALF))
+    }
+
+    // 활동마다 낱말이 보탠 몫(원래 낱말로 모은 것)과 합
+    private val contributions: Map<ActivityId, Map<String, Double>> = documents.mapValues { (_, document) ->
+        val byWord = HashMap<String, Double>()
+        query.forEach { (term, weight) ->
+            val tf = document.counts[term] ?: return@forEach
+            val norm = K1 * (1 - B + B * document.length / averageLength)
+            val part = weight * idf.getValue(term) * tf * (K1 + 1) / (tf + norm)
+            // 같은 낱말 조각이 여러 원래 낱말에서 나왔으면 똑같이 나눈다
+            val words = document.words.getValue(term)
+            words.forEach { byWord.merge(it, part / words.size, Double::plus) }
+        }
+        byWord
+    }
+    private val raw: Map<ActivityId, Double> = contributions.mapValues { (_, parts) -> parts.values.sum() }
+    private val max = raw.values.maxOrNull()?.takeIf { it > 0 }
+
+    // 0~1의 내용 관심(후보 안 최댓값으로 나눈 값). 말뭉치에 없거나 맞는 낱말이 없으면 0
+    fun score(activityId: ActivityId): Double = max?.let { (raw[activityId] ?: 0.0) / it } ?: 0.0
+
+    // 가장 크게 보탠 원래 낱말(큰 순). 소문자로 같은 낱말은 하나만
+    fun topWords(activityId: ActivityId): List<String> = contributions[activityId].orEmpty().entries
+        .filter { it.value > 0 }
+        .sortedByDescending { it.value }
+        .map { it.key }
+        .distinctBy { it.lowercase() }
+
+    companion object {
+        const val K1 = 1.2
+        const val B = 0.75
+        private const val HALF = 0.5
+
+        // 후보의 문서: 활동 이름, 시리즈 이름, 분야 이름, 활동 소개, 프로그램 소개, 조직 이름
+        fun textOf(facts: ActivityFacts): String = listOfNotNull(
+            facts.text.activityName,
+            facts.programName,
+            facts.tags.joinToString(" ") { it.name },
+            facts.text.activityDescription,
+            facts.text.programDescription,
+            facts.text.organizationNames.joinToString(" "),
+        ).joinToString("\n")
+
+        // 기록의 글(질의): 활동 이름, 시리즈 이름, 분야 이름
+        fun queryTextOf(facts: ActivityFacts): String = listOf(
+            facts.text.activityName,
+            facts.programName,
+            facts.tags.joinToString(" ") {
+                it.name
+            },
+        ).joinToString("\n")
+    }
+}

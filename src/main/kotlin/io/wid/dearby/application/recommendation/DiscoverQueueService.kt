@@ -129,7 +129,7 @@ class DiscoverQueueService(
         val received = stored.mapTo(HashSet()) { it.activityId }
         val programs = context.candidates.associate { it.activityId to it.programId }
         val taken = stored.mapNotNull { programs[it.activityId] }.groupingBy { it }.eachCount()
-        val rules = QueueRules(context.input, context.now, context.seoulNow)
+        val rules = QueueRules(context.input, context.now, context.seoulNow, context.candidates)
         val fresh = rules.pick(context.candidates.filter { it.activityId !in received }, size, taken)
         val picks = if (fresh.size >= size || stored.isEmpty()) {
             fresh

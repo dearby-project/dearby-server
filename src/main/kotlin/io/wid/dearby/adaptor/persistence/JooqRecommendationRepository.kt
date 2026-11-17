@@ -22,6 +22,7 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramKind
 import io.wid.dearby.domain.recommendation.ActivityFacts
+import io.wid.dearby.domain.recommendation.ContentText
 import io.wid.dearby.domain.recommendation.OrganizationNode
 import io.wid.dearby.domain.recommendation.RecommendationSignal
 import io.wid.dearby.domain.recommendation.SignalKind
@@ -178,12 +179,19 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             .associateBy { it.id }
     }
 
-    // 활동 행과 그 프로그램(이름 · 종류 · 여는 조직 · 등록된 조직)을 한 번에, 태그는 프로그램마다 한 번 더 읽는다
+    // 활동 행과 그 프로그램(이름 · 종류 · 여는 조직 · 등록된 조직), 내용 유사도에 쓸 글(활동 이름 · 소개, 프로그램 소개, 여는 조직
+    // 이름 · 등록된 조직 이름)을 한 번에, 태그는 프로그램마다 한 번 더 읽는다
     private fun facts(condition: Condition): List<ActivityFacts> {
+        val registered = ORGANIZATIONS.`as`("registered")
         val rows = dslContext.select(
             ACTIVITIES.ID,
             ACTIVITIES.PROGRAM_ID,
             PROGRAMS.NAME,
+            ACTIVITIES.NAME,
+            ACTIVITIES.DESCRIPTION,
+            PROGRAMS.DESCRIPTION,
+            ORGANIZATIONS.NAME,
+            registered.NAME,
             PROGRAMS.KIND,
             PROGRAMS.ORGANIZATION_ID,
             PROGRAM_REGISTRATIONS.ORGANIZATION_ID,
@@ -193,6 +201,8 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             .from(ACTIVITIES)
             .join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
             .leftJoin(PROGRAM_REGISTRATIONS).on(PROGRAM_REGISTRATIONS.PROGRAM_ID.eq(PROGRAMS.ID))
+            .leftJoin(ORGANIZATIONS).on(ORGANIZATIONS.ID.eq(PROGRAMS.ORGANIZATION_ID))
+            .leftJoin(registered).on(registered.ID.eq(PROGRAM_REGISTRATIONS.ORGANIZATION_ID))
             .where(condition)
             .fetch()
         val tags = tagsOf(rows.map { it.value2()!! }.distinct())
@@ -211,6 +221,15 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
 
     private fun Record.toFacts(tags: Map<ProgramId, List<Tag>>): ActivityFacts {
         val programId = get(ACTIVITIES.PROGRAM_ID)!!
+        val text = ContentText(
+            activityName = get(ACTIVITIES.NAME)!!,
+            activityDescription = get(ACTIVITIES.DESCRIPTION),
+            programDescription = get(PROGRAMS.DESCRIPTION),
+            organizationNames = listOfNotNull(
+                get(ORGANIZATION_NAME_INDEX, String::class.java),
+                get(REGISTERED_NAME_INDEX, String::class.java),
+            ).distinct(),
+        )
         return ActivityFacts(
             activityId = get(ACTIVITIES.ID)!!,
             programId = programId,
@@ -222,10 +241,14 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             recruitEnd = get(ACTIVITIES.RECRUIT_TO_DATE)?.atTime(
                 get(ACTIVITIES.RECRUIT_TO_TIME) ?: RecruitmentStatus.UNKNOWN_END,
             ),
+            text = text,
         )
     }
 
     private companion object {
+        // facts()의 select에서 여는 조직 · 등록된 조직 이름의 자리(같은 표를 두 번 읽어 이름 대신 자리로 꺼낸다)
+        const val ORGANIZATION_NAME_INDEX = 6
+        const val REGISTERED_NAME_INDEX = 7
         const val USER_FOREIGN_KEY = "recommendation_signals_user_id_fkey"
         const val ACTIVITY_FOREIGN_KEY = "recommendation_signals_activity_id_fkey"
     }
