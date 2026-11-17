@@ -11,7 +11,7 @@
 | 메서드와 경로 | 인가 | 응답 |
 | --- | --- | --- |
 | GET /v1/discover/queue?size= | 로그인 | 200 대기열 |
-| POST /v1/discover/queue/refill?size= | 로그인 | 200 대기열(더 받은 뒤의 오늘 묶음 전체) |
+| POST /v1/discover/queue/refill?size= | 로그인 | 200 대기열(다음 묶음을 붙인 뒤의 오늘 묶음 전체) |
 | POST /v1/me/recommendation-signals | 로그인 | 204 |
 | DELETE /v1/me/recommendation-signals?activityId=&kind= | 로그인 | 204 |
 
@@ -31,7 +31,8 @@
       "program": {"id": "…c6", "name": "클라우드 컨퍼런스", "kind": "CONFERENCE", "…": "프로그램 응답 그대로"},
       "fields": [{"id": "…aa", "name": "클라우드"}, {"id": "…a2", "name": "백엔드"}],
       "reasons": ["클라우드", "백엔드", "11월 18일 마감"],
-      "liked": false
+      "liked": false,
+      "seen": false
     }
   ],
   "totalCount": 8,
@@ -48,8 +49,9 @@
 | `items[].fields` | 그 시리즈의 분야(태그) `{id, name}`, 붙인 순서. "분야 덜 보기"는 여기서 고른 `id`를 `tagId`로 보낸다 |
 | `items[].reasons` | 고른 이유(아래 "이유"). 0~3개. 점수는 주지 않는다 |
 | `items[].liked` | 내가 "관심 있어요"를 남겼는지 |
+| `items[].seen` | 이 자리에 넣은 뒤 본 것으로 세는 반응을 남겼는지(아래 "이어 보기"). 다시 넣은 카드는 `false`로 돌아간다 |
 | `totalCount` | `items`의 수 |
-| `seen` | `items` 가운데 오늘(서울 0시 뒤) 반응을 남긴 항목 수 |
+| `seen` | `items` 가운데 `seen`이 `true`인 항목 수 |
 | `personalized` | 프로필이나 기록을 썼는지. `false`면 마감이 가까운 순이다 |
 
 ### 오늘 묶음과 이어 보기
@@ -58,9 +60,22 @@
 
 - 오늘(서울) 묶음이 없으면 부를 때 `size`개(1~30, 기본 10, 범위 밖은 400)를 골라 저장한다. 그날 다시 부르면 고른 순서 그대로 준다(`size`는 묶음을 만들 때만 쓴다). 지난 날짜의 묶음은 새 묶음을 만들 때 지운다.
 - 읽을 때마다 그사이 빠질 항목을 다시 거른다: 모집이 끝났거나 닫힘, 신청함, 관심 없어요 · 자격 안 됨 · 시리즈 숨기기를 남김, 공개에서 빠짐. 그래서 반응한 카드가 목록에서 빠지면 `totalCount`가 줄어든다.
-- 이어 보기: 화면은 `seen`이 아니라 항목마다 반응을 남겼는지로 처음 반응하지 않은 카드부터 연다. "3 / 7"은 `seen + 1` / `totalCount`처럼 쓴다. 본 것으로 세는 반응은 `LIKE` · `DISMISS` · `HIDE_PROGRAM` · `INELIGIBLE` · `LESS_FIELD` · `COMPLETE` · `SKIP_EARLY`다(예전과 같다. `OPEN_DETAIL`은 세지 않는다). 걸러져 빠진 항목은 세지 않는다.
-- 더 받기 `POST /v1/discover/queue/refill?size=10`: 오늘 받은 활동을 빼고 남은 후보에서 `size`개를 오늘 묶음 뒤에 붙이고 묶음 전체를 준다. 남은 후보가 없으면 그대로다. 같은 시리즈 둘까지는 오늘 묶음 전체에서 센다. 오늘 묶음이 없을 때 부르면 새로 만든다.
-- 이유는 고른 때의 글을 그대로 둔다. 그날 안에 신호를 바꿔도 이미 받은 카드의 이유는 바뀌지 않고, 다음 날 새 묶음부터 반영된다(예전은 신호가 바뀌면 반응하지 않은 카드를 다시 골랐다. 지금은 하지 않는다).
+- 이어 보기: 화면은 `items[].seen`이 `false`인 첫 카드부터 연다. "3 / 7"은 `seen + 1` / `totalCount`처럼 쓴다. 본 것으로 세는 반응은 `LIKE` · `DISMISS` · `HIDE_PROGRAM` · `INELIGIBLE` · `LESS_FIELD` · `COMPLETE` · `SKIP_EARLY`다(예전과 같다. `OPEN_DETAIL`은 세지 않는다). 그 카드를 묶음에 넣은 뒤에 남긴(같은 반응을 다시 남기면 시각이 새로 된다) 반응만 센다. 걸러져 빠진 항목은 세지 않는다.
+- 이유는 고른 때의 글을 그대로 둔다. 그날 안에 신호를 바꿔도 이미 받은 카드의 이유는 바뀌지 않는다. 다음 묶음으로 다시 넣는 카드는 그때 이유를 새로 짓는다.
+
+### 다음 묶음
+
+`POST /v1/discover/queue/refill?size=10`(2026-11-17 결정: 몇 번이든 받을 수 있다). 오늘 묶음 뒤에 `size`개까지 붙이고 묶음 전체를 준다. 오늘 묶음이 없을 때 부르면 새로 만든다(처음 부를 때와 같다).
+
+1. 새 후보: 오늘 아직 받지 않은 후보를 점수 순으로 넣는다. 같은 시리즈 둘까지는 오늘 묶음 전체에서 센다.
+2. 다시 넣기: 1로 `size`를 못 채우면 남은 후보(오늘 이미 받은 활동과, 시리즈 한도에 걸린 새 후보)를 지금 신호로 다시 점수 매겨 채운다. 후보에서 빼는 것(신청한 활동, 관심 없어요 · 자격 안 됨 · 시리즈 숨기기)은 여기서도 빠진다. 같은 시리즈 둘까지는 이번에 붙이는 묶음 안에서 센다. 바로 앞 묶음(가장 최근에 붙인 묶음)에 든 활동은 점수와 관계없이 맨 뒤로 미룬다.
+3. 후보가 하나도 없으면 아무것도 붙이지 않고 그대로 준다.
+
+같은 활동이 오늘 묶음에 여러 번 들 수 있다. 저장은 자리마다 한 행이고(`position`이 늘어난다), 응답에는 활동마다 **마지막 자리 하나만** 그 자리 순서로 나온다. 그래서:
+
+- `totalCount`는 오늘 받은 서로 다른 활동 수(걸러진 것 빼고)다. 다시 넣기만 한 다음 묶음은 `totalCount`가 늘지 않고 다시 넣은 카드가 목록 뒤로 옮겨진다.
+- 다시 넣은 카드는 `seen: false`가 된다. 화면은 응답을 받은 뒤 `seen: false`인 첫 카드부터 연다.
+- 다음 묶음이 무언가 붙였는지는 `seen < totalCount`로 안다. 응답의 `seen == totalCount`이면 고를 것이 하나도 없다(모든 후보를 뺐다) — 그때만 끝 화면을 보인다.
 
 ### 후보
 
@@ -205,7 +220,7 @@
 - 반응 이름과 화면 글: 관심 있어요 `LIKE`(다시 누르면 `DELETE kind=LIKE`), 관심 없어요 `DISMISS`, 분야 덜 보기 `LESS_FIELD`(+ `fields`의 `id`), 시리즈 숨기기 `HIDE_PROGRAM`, 자격 안 됨 `INELIGIBLE`. 저절로 남기는 것: 마지막 장면까지 봄 `COMPLETE`, 첫 장면에서 넘김 `SKIP_EARLY`, 자세히 봄 `OPEN_DETAIL`.
 - 반응 뒤 "되돌리기"는 같은 `kind`로 `DELETE`를 부른다.
 - `liked`로 하트를 그린다. 찜(내 활동)과는 따로다. 찜한 활동도 대기열에 나올 수 있다(신청한 활동만 빠진다).
-- 다 본 뒤 "더 받기"는 `POST /v1/discover/queue/refill`. 받은 묶음이 그대로면(`totalCount`가 늘지 않음) "오늘 더 고를 활동이 없어요" 같은 끝 화면을 보인다.
+- 다 본 뒤 "다음 묶음"은 `POST /v1/discover/queue/refill`이고 늘 누를 수 있게 둔다. 응답에서 `seen: false`인 첫 카드부터 연다. 응답이 `seen == totalCount`(0개 포함)일 때만 "오늘 더 고를 활동이 없어요" 같은 끝 화면을 보인다. `totalCount`가 늘지 않아도 다시 넣은 카드가 있을 수 있다(위 "다음 묶음").
 
 ## 예전과 달라진 것
 
@@ -247,7 +262,7 @@
 마이그레이션 V77(`V77__recommendation.sql`). 새 표 둘만 더한다(이전 서버는 이 표를 모른다).
 
 - `recommendation_signals`: `(user_id, activity_id, kind)` 기본 키, `tag_id`(`LESS_FIELD`만, check), `created_at`. `kind` check는 위 아홉 종류와 `REMOVE`다. 계정 · 활동 · 태그를 지우면 함께 지워진다(on delete cascade). `activity_id` · `tag_id` 색인.
-- `discover_queue_items`: `(user_id, queue_date, position)` 기본 키, `activity_id`, `reasons`(글 배열), `created_at`. 계정 · 활동을 지우면 함께 지워진다. 지난 날짜는 그 회원의 새 묶음을 만들 때 지운다. 동시에 처음 부르면 같은 자리는 먼저 넣은 쪽이 남는다(`on conflict do nothing`).
+- `discover_queue_items`: `(user_id, queue_date, position)` 기본 키, `activity_id`, `reasons`(글 배열), `created_at`. 계정 · 활동을 지우면 함께 지워진다. 지난 날짜는 그 회원의 새 묶음을 만들 때 지운다. 동시에 처음 부르면 같은 자리는 먼저 넣은 쪽이 남는다(`on conflict do nothing`). 다음 묶음으로 같은 활동이 다른 자리에 다시 들 수 있다. `created_at`은 한 번에 붙인 묶음마다 같은 값이라 "바로 앞 묶음"과 항목의 `seen`을 이것으로 가린다. 새 칸은 없다(V77 그대로).
 - 탈퇴한 계정의 두 표의 행은 탈퇴 30일 뒤 하루 한 번 파기 작업이 지운다([로그인 API](auth.md) "보관과 파기").
 - 팔로우는 `organization_follows` · `program_follows`(V78, [팔로우 API](follow.md) "저장")를 follow 도메인을 거쳐 읽는다.
 - 후보 · 기록의 사실은 저장하지 않고 부를 때마다 `activities` · `programs` · `program_tags` · `tags` · `program_registrations` · `organizations`에서 읽는다. 모집 상태와 공개 범위의 SQL은 `RecruitmentConditions` · `ProgramListing`을 활동 저장소와 함께 쓴다.
