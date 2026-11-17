@@ -178,14 +178,8 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             .associateBy { it.id }
     }
 
-    // 활동 행과 그 프로그램(종류 · 여는 조직 · 등록된 조직), 구분 항목이 필수 자격을 덮어썼는지를 한 번에, 태그는 프로그램마다 한 번 더 읽는다
+    // 활동 행과 그 프로그램(이름 · 종류 · 여는 조직 · 등록된 조직)을 한 번에, 태그는 프로그램마다 한 번 더 읽는다
     private fun facts(condition: Condition): List<ActivityFacts> {
-        val overridden = exists(
-            selectOne().from(ACTIVITY_TRACKS)
-                .join(ACTIVITY_TRACK_GROUPS).on(ACTIVITY_TRACK_GROUPS.ID.eq(ACTIVITY_TRACKS.GROUP_ID))
-                .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(ACTIVITIES.ID))
-                .and(ACTIVITY_TRACKS.ELIGIBILITY.isNotNull),
-        ).`as`("overridden")
         val rows = dslContext.select(
             ACTIVITIES.ID,
             ACTIVITIES.PROGRAM_ID,
@@ -195,8 +189,6 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             PROGRAM_REGISTRATIONS.ORGANIZATION_ID,
             ACTIVITIES.RECRUIT_TO_DATE,
             ACTIVITIES.RECRUIT_TO_TIME,
-            ACTIVITIES.ELIGIBILITY,
-            overridden,
         )
             .from(ACTIVITIES)
             .join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
@@ -230,8 +222,6 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             recruitEnd = get(ACTIVITIES.RECRUIT_TO_DATE)?.atTime(
                 get(ACTIVITIES.RECRUIT_TO_TIME) ?: RecruitmentStatus.UNKNOWN_END,
             ),
-            eligibility = get(ACTIVITIES.ELIGIBILITY)?.filterNotNull().orEmpty(),
-            eligibilityOverridden = get("overridden", Boolean::class.java) == true,
         )
     }
 

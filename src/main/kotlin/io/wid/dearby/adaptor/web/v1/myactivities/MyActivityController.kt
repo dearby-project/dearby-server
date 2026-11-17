@@ -66,7 +66,7 @@ class MyActivityController(
         MyActivityResponse.from(participationService.get(user.id, activityId))
 
     // 담기·담은 방식 바꾸기·구분 바꾸기(전체 바꾸기). 200과 내 기록. 없는 활동 404, 이 활동의 항목이 아닌 trackIds 400.
-    // 담으면 맞춤 대기열의 "내 활동에서 지움" 신호(REMOVE)를 지운다(docs/api/recommendation.md "신호")
+    // 담으면 맞춤 대기열의 "신청 취소" 신호(REMOVE)를 지운다(docs/api/recommendation.md "신호")
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/my-activities/{activityId}")
     fun save(
@@ -80,15 +80,17 @@ class MyActivityController(
     }
 
     // 내 활동에서 빼기·캘린더 연동 해제. 204(담지 않았어도 204). 고른 구분과 단계 기록도 함께 지워진다.
-    // 지운 기록이 있었으면 맞춤 대기열에 "내 활동에서 지움" 신호(REMOVE)를 남긴다(docs/api/recommendation.md "신호")
+    // 지운 것이 신청(지원함)이었으면 맞춤 대기열에 "신청 취소" 신호(REMOVE)를 남긴다(docs/api/recommendation.md "신호").
+    // 찜 · 캘린더에만을 지울 때는 남기지 않는다(계약 "맞춤 대기열의 추천": 찜은 추천의 재료가 아니다)
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/my-activities/{activityId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun remove(@PathVariable("activityId") activityId: UUID, user: User) {
         // 팀으로 지원한 팀원의 취소는 팀에서 나가는 것이다(docs/api/team.md "지원한 뒤의 변경"): 팀장은 넘긴 뒤에야 나간다
+        val applied = participationService.find(user.id, activityId)?.participation?.saveType == SaveType.APPLIED
         val removed =
             teamService.cancelMine(user, activityId) != null || participationService.remove(user.id, activityId)
-        if (removed) recommendationSignalService.removed(user.id, activityId)
+        if (removed && applied) recommendationSignalService.removed(user.id, activityId)
     }
 
     // 본인 기록의 수료(수집한 활동, docs/api/participation.md "수료"). 200과 내 활동

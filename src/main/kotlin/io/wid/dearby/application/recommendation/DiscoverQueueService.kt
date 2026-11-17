@@ -16,7 +16,6 @@ import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.recommendation.ActivityFacts
-import io.wid.dearby.domain.recommendation.EligibilityRules
 import io.wid.dearby.domain.recommendation.HistoryEvent
 import io.wid.dearby.domain.recommendation.JobTerm
 import io.wid.dearby.domain.recommendation.ProgramRelation
@@ -101,7 +100,7 @@ class DiscoverQueueService(
         val members = memberOrganizations(user, profile)
         val followed = followService.followed(user.id)
         val candidates = recommendationRepository.findOpenCandidates(seoulNow)
-            .filter { allowed(it, participations, signals, facts, profile) }
+            .filter { allowed(it, participations, signals, facts) }
         val organizations = recommendationRepository.findOrganizationChains(
             (candidates + facts.values).flatMap { listOfNotNull(it.organizationId, it.registeredOrganizationId) } +
                 members,
@@ -159,22 +158,25 @@ class DiscoverQueueService(
         )
     }
 
-    // 내 활동에 있는 것(캘린더에만 포함), 관심 없어요 · 자격 안 됨을 남긴 활동, 숨긴 시리즈의 활동, 자격이 맞지 않는 것을 뺀다
+    // 이미 신청한 활동(지원함, 본인 기록 포함), 관심 없어요 · 자격 안 됨을 남긴 활동, 숨긴 시리즈의 활동을 뺀다.
+    // 찜 · 캘린더에만으로 담은 활동은 빼지 않는다(계약 "이미 신청한 활동은 빼고")
     private fun allowed(
         candidate: ActivityFacts,
         participations: List<ParticipationView>,
         signals: List<RecommendationSignal>,
         facts: Map<ActivityId, ActivityFacts>,
-        profile: Profile?,
     ): Boolean {
-        if (participations.any { it.participation.activityId == candidate.activityId }) return false
+        val applied = participations.any {
+            it.participation.activityId == candidate.activityId && it.participation.saveType == SaveType.APPLIED
+        }
+        if (applied) return false
         val excluded = signals.any {
             it.activityId == candidate.activityId && (it.kind == SignalKind.DISMISS || it.kind == SignalKind.INELIGIBLE)
         }
         val hidden = signals.any {
             it.kind == SignalKind.HIDE_PROGRAM && facts[it.activityId]?.programId == candidate.programId
         }
-        return !excluded && !hidden && !EligibilityRules.excludes(candidate, profile?.employmentStatus)
+        return !excluded && !hidden
     }
 
     // 희망 직무와 현직업의 직무 분류에서 낱말을 뽑는다: 고른 분류의 이름(한국어 · 영어)과 별칭, 그 조상의 이름
@@ -202,23 +204,18 @@ class DiscoverQueueService(
             ).toSet()
     }
 
-    // 활동 기록: 내 활동마다 가장 강한 것 하나(참여 1.0 · 지원 0.7 · 찜 0.5 · 캘린더에만 0.3, 시각은 처음 담은 때)와 반응 신호
+    // 활동 기록: 신청한 활동마다 하나(확정된 신청 1.0 · 신청 0.7, 시각은 처음 담은 때)와 반응 신호(신청 취소 포함)
     private fun history(
         participations: List<ParticipationView>,
         signals: List<RecommendationSignal>,
         facts: Map<ActivityId, ActivityFacts>,
     ): List<HistoryEvent> {
-        val records = participations.mapNotNull { view ->
+        val records = participations.filter { it.participation.saveType == SaveType.APPLIED }.mapNotNull { view ->
             val activityFacts = facts[view.participation.activityId] ?: return@mapNotNull null
-            val (weight, relation) = when {
-                view.participation.saveType == SaveType.APPLIED && view.state.participant ->
-                    QueueRules.PARTICIPATED to ProgramRelation.APPLIED
-
-                view.participation.saveType == SaveType.APPLIED -> QueueRules.APPLIED to ProgramRelation.APPLIED
-
-                view.participation.saveType == SaveType.BOOKMARKED -> QueueRules.BOOKMARKED to ProgramRelation.SAVED
-
-                else -> QueueRules.CALENDAR_ONLY to ProgramRelation.SAVED
+            val (weight, relation) = if (view.state.participant) {
+                QueueRules.CONFIRMED to ProgramRelation.CONFIRMED
+            } else {
+                QueueRules.APPLIED to ProgramRelation.APPLIED
             }
             HistoryEvent(activityFacts, weight, view.participation.savedAt, relation)
         }
@@ -260,7 +257,7 @@ class DiscoverQueueService(
             SignalKind.OPEN_DETAIL to QueueRules.OPEN_DETAIL,
             SignalKind.SKIP_EARLY to QueueRules.SKIP_EARLY,
             SignalKind.DISMISS to QueueRules.DISMISS,
-            SignalKind.REMOVE to QueueRules.REMOVE,
+            SignalKind.REMOVE to QueueRules.CANCELLED,
         )
     }
 }

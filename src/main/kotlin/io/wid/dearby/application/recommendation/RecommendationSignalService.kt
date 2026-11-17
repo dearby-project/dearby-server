@@ -68,7 +68,7 @@ class RecommendationSignalService(
         recommendationRepository.delete(userId, activityId, kind)
     }
 
-    // 내 활동에서 지웠다(DELETE /v1/my-activities/{activityId}): REMOVE를 남긴다. 그 사이 활동 · 계정이 지워졌으면 남기지 않는다
+    // 신청을 취소했다(지원함으로 담은 활동을 DELETE /v1/my-activities/{activityId}로 지움): REMOVE를 남긴다. 그 사이 활동 · 계정이 지워졌으면 남기지 않는다
     fun removed(userId: UserId, activityId: ActivityId) {
         try {
             recommendationRepository.save(RecommendationSignal(userId, activityId, SignalKind.REMOVE, null, now()))
