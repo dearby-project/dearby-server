@@ -678,11 +678,10 @@ class ParticipationService(
         if (left != current) participationRepository.save(left, now())
     }
 
-    // 참가 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다
+    // 참가 기록을 지운다(내 활동에서 빼기, 캘린더 연동 해제). 고른 구분과 단계 기록도 함께 지워진다. 담지 않았으면 조용히 끝낸다.
+    // 지운 기록이 있으면 true
     @Transactional
-    fun remove(userId: UserId, activityId: ActivityId) {
-        participationRepository.delete(userId, activityId)
-    }
+    fun remove(userId: UserId, activityId: ActivityId): Boolean = participationRepository.delete(userId, activityId)
 
     /**
      * 선발 단계의 결과를 남기거나 바꾼다(그 일정의 상태 선택지 하나). 사용자가 스스로 남기는 기록이다.

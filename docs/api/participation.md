@@ -626,7 +626,7 @@
 
 ### DELETE /v1/my-activities/{activityId}
 
-204. 담지 않았어도 204다(다시 불러도 된다). 고른 구분과 단계 기록도 함께 지워진다.
+204. 담지 않았어도 204다(다시 불러도 된다). 고른 구분과 단계 기록도 함께 지워진다. 지운 기록이 있었으면 맞춤 대기열의 "내 활동에서 지움" 신호(`REMOVE`)를 남기고, 다시 담으면(PUT) 그 신호를 지운다([맞춤 대기열 API](recommendation.md) "신호").
 
 ### PUT · DELETE /v1/stage-records/{scheduleId}
 

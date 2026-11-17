@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web.v1.myactivities
 
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationSort
+import io.wid.dearby.application.recommendation.RecommendationSignalService
 import io.wid.dearby.application.team.TeamService
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
@@ -35,6 +36,7 @@ import java.util.UUID
 class MyActivityController(
     private val participationService: ParticipationService,
     private val teamService: TeamService,
+    private val recommendationSignalService: RecommendationSignalService,
 ) {
 
     // 내 활동 목록(지원함·찜). status(여럿은 쉼표)로 거르고 from·to(yyyy-MM-dd, 둘 다 포함)로 참여 이력의 날짜를 거른다.
@@ -63,22 +65,30 @@ class MyActivityController(
     fun get(@PathVariable("activityId") activityId: UUID, user: User) =
         MyActivityResponse.from(participationService.get(user.id, activityId))
 
-    // 담기·담은 방식 바꾸기·구분 바꾸기(전체 바꾸기). 200과 내 기록. 없는 활동 404, 이 활동의 항목이 아닌 trackIds 400
+    // 담기·담은 방식 바꾸기·구분 바꾸기(전체 바꾸기). 200과 내 기록. 없는 활동 404, 이 활동의 항목이 아닌 trackIds 400.
+    // 담으면 맞춤 대기열의 "내 활동에서 지움" 신호(REMOVE)를 지운다(docs/api/recommendation.md "신호")
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/my-activities/{activityId}")
     fun save(
         @PathVariable("activityId") activityId: UUID,
         @Valid @RequestBody request: MyActivityRequest,
         user: User,
-    ) = MyActivityResponse.from(participationService.save(user.id, activityId, request.saveType, request.trackIds))
+    ): MyActivityResponse {
+        val saved = participationService.save(user.id, activityId, request.saveType, request.trackIds)
+        recommendationSignalService.saved(user.id, activityId)
+        return MyActivityResponse.from(saved)
+    }
 
-    // 내 활동에서 빼기·캘린더 연동 해제. 204(담지 않았어도 204). 고른 구분과 단계 기록도 함께 지워진다
+    // 내 활동에서 빼기·캘린더 연동 해제. 204(담지 않았어도 204). 고른 구분과 단계 기록도 함께 지워진다.
+    // 지운 기록이 있었으면 맞춤 대기열에 "내 활동에서 지움" 신호(REMOVE)를 남긴다(docs/api/recommendation.md "신호")
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping("/my-activities/{activityId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun remove(@PathVariable("activityId") activityId: UUID, user: User) {
         // 팀으로 지원한 팀원의 취소는 팀에서 나가는 것이다(docs/api/team.md "지원한 뒤의 변경"): 팀장은 넘긴 뒤에야 나간다
-        teamService.cancelMine(user, activityId) ?: participationService.remove(user.id, activityId)
+        val removed =
+            teamService.cancelMine(user, activityId) != null || participationService.remove(user.id, activityId)
+        if (removed) recommendationSignalService.removed(user.id, activityId)
     }
 
     // 본인 기록의 수료(수집한 활동, docs/api/participation.md "수료"). 200과 내 활동
