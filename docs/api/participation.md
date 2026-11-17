@@ -30,7 +30,7 @@
 | 화면의 동작 | 요청 |
 | --- | --- |
 | 내 활동에 추가 › 지원함 | `PUT /v1/my-activities/{activityId}` `{"saveType": "APPLIED", "trackIds": […]}` |
-| 내 활동에 추가 › 찜 | 같은 PUT, `saveType: BOOKMARKED` |
+| 내 활동에 추가 › 찜 | 같은 PUT, `saveType: BOOKMARKED`. 찜 단추 하나로는 `PUT /v1/bookmarks/{activityId}`(아래 "찜") |
 | 지원함 ↔ 찜 바꾸기, 구분 바꾸기 | 같은 PUT(전체 바꾸기) |
 | 캘린더 연동(담지 않은 활동을 캘린더 집합에만) | 같은 PUT, `saveType: CALENDAR_ONLY` |
 | 내 활동에서 빼기, 캘린더 연동 해제 | `DELETE /v1/my-activities/{activityId}` |
@@ -40,6 +40,73 @@
 * 지원함이나 찜을 캘린더에만으로 바꾸는 PUT은 받는다(내 활동에서는 빠지고 캘린더 집합에는 남는다). 시안에 그 버튼은 없다.
 * 담은 방식을 바꿔도 고른 구분과 단계 기록은 남는다. 지원함이 아닌 동안 단계 기록은 응답에 싣지 않고, 다시 지원함으로 바꾸면 그대로 보인다.
 * 빼기(DELETE)는 기록을 지운다: 고른 구분과 단계 기록도 함께 지워지고 다시 담아도 돌아오지 않는다.
+
+### 찜
+
+2026-11-17 사용자 결정("북마크로 바꾸자", dearby-contracts `DECISIONS.md` · 02 "팔로우"): 찜(내 활동의 `BOOKMARKED`)과 맞춤 대기열의 "관심 있어요"는 하나다. 북마크 모양의 "찜" 하나만 두고, 맞춤 대기열 · 활동 상세 어디서 눌러도 같은 찜이다. 찜은 추천에 관심 신호로 반영되고([맞춤 대기열 API](recommendation.md) "기록의 가중치": +0.4, 예전 관심 있어요와 같은 무게), 다시 보는 곳은 "찜한 활동"(내 프로필) 하나다.
+
+- 진실의 원천은 참가 기록의 담은 방식 `BOOKMARKED`다. 따로 표를 두지 않았다: 찜은 이미 내 활동(홈의 찜 라벨, 참여 이력)과 캘린더 구독("찜만": 지원 마감일만 한가함으로, [캘린더 내보내기 API](calendar-feed.md))에 이어져 있고, 담은 방식이 하나라 "지원함이면서 찜"이 생기지 않는다(신청이 찜보다 강한 기록이다). 그래서 대기열에서 찜해도 내 활동에 찜으로 들어가고 캘린더 구독에 지원 마감일이 들어간다.
+- 찜한 때는 그 기록 행의 `updated_at`이다(처음 담은 때 `savedAt`과 다르다: 캘린더에만 넣었다가 찜하면 찜한 때가 새로 된다). 추천의 감쇠 · 대기열의 "본 것" · 찜한 활동의 순서가 이것을 쓴다.
+
+| 메서드 · 경로 | 하는 일 | 응답 |
+| --- | --- | --- |
+| PUT /v1/bookmarks/{activityId} | 찜하기 | 204 |
+| DELETE /v1/bookmarks/{activityId} | 찜 취소 | 204 |
+| GET /v1/bookmarks/me?size=&cursor= | 찜한 활동 한 쪽 | 200 |
+
+`PUT /v1/bookmarks/{activityId}`(본문 없음) → 204
+
+- 담지 않은 활동은 찜으로 담는다(`trackIds` 없음). 캘린더에만 넣은 활동은 찜으로 올린다(고른 구분 그대로). 이미 찜이면 그대로 204(찜한 때도 그대로).
+- 지원함으로 담은 활동은 409 `ALREADY_APPLIED`(바꾸지 않는다. 지원함 ↔ 찜 바꾸기는 `PUT /v1/my-activities/{activityId}`).
+- 없는 활동이거나 그 회원에게 열리지 않는 활동(숨긴 프로그램 · 연 사람 탈퇴)은 404. 링크 전용 프로그램의 활동은 받는다. 모집이 끝난 활동도 받는다.
+- 찜하면 맞춤 대기열의 "관심 없어요"(`DISMISS`)와 "신청 취소"(`REMOVE`) 신호를 지운다. `PUT /v1/my-activities/{activityId}` `saveType: BOOKMARKED`도 같다(같은 찜이다). 반대로 대기열에서 "관심 없어요"를 남기면 찜을 지운다(예전 관심 있어요 · 관심 없어요가 서로를 지운 것과 같다).
+
+`DELETE /v1/bookmarks/{activityId}` → 204
+
+- 찜인 기록만 지운다(고른 구분도 함께). 찜이 아니거나(지원함 · 캘린더에만은 그대로) 없어도 204. 맞춤 대기열에 부정 신호를 남기지 않는다(관심이 사라질 뿐이다).
+- `DELETE /v1/my-activities/{activityId}`로 찜을 빼도 같은 찜 취소다.
+
+`GET /v1/bookmarks/me?size=20&cursor=`
+
+```json
+{
+  "items": [
+    {
+      "activity": {"id": "…db", "name": "클라우드 컨퍼런스 2026", "recruitmentStatus": "OPEN", "…": "공개 목록의 항목과 같은 칸"},
+      "program": {"id": "…c6", "name": "클라우드 컨퍼런스", "kind": "CONFERENCE", "…": "프로그램 응답 그대로"},
+      "fields": [{"id": "…aa", "name": "클라우드"}],
+      "bookmarkedAt": "2026-11-17T03:12:45.12Z"
+    }
+  ],
+  "nextCursor": "MjAyNi0xMS0xN1QwMzoxMjo0NS4xMlp8…",
+  "totalCount": 12
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `items[].activity` · `program` · `fields` | 맞춤 대기열 항목의 같은 칸과 같은 모양이다. 화면은 대기열 카드나 목록 줄 부품을 그대로 쓴다 |
+| `items[].bookmarkedAt` | 찜한 때 |
+| `nextCursor` | 다음 쪽을 부를 때 `cursor`로 그대로 보낸다. `null`이면 마지막 쪽 |
+| `totalCount` | 보이는 찜한 활동의 전체 수 |
+
+- 찜한 때의 최근 순(같으면 활동 id 역순)이다. 맞춤 대기열과 같은 판정으로 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 뺀다(링크 전용 프로그램의 활동은 남는다). 모집이 끝난 활동도 남는다(`activity.recruitmentStatus`로 가린다).
+- `size` 1~100(기본 20). 범위 밖이나 읽을 수 없는 `cursor`는 400. 비로그인은 401.
+- `GET /v1/my-activities?status=BOOKMARKED`도 찜을 주지만 내 활동 모양(상태 · 다음 일정)이고 순서가 다르다. "찜한 활동" 화면은 이 목록을 쓴다.
+- 묶음 끝 화면의 "이번 묶음에서 찜한 활동"은 대기열 응답의 `items[].bookmarked`로 고른다.
+
+#### 옛 길
+
+합치기 전 주소는 지금 배포된 클라이언트가 바로 죽지 않게 새 찜으로 이어 두었다(자세히는 [맞춤 대기열 API](recommendation.md) "옛 길"). 새 화면은 쓰지 않는다.
+
+| 옛 요청 | 지금 |
+| --- | --- |
+| `POST /v1/me/recommendation-signals` `{kind: "LIKE"}` | `PUT /v1/bookmarks/{activityId}`(지원함이면 409 대신 그대로 204) |
+| `POST …` `{kind: "UNLIKE"}`, `DELETE /v1/me/recommendation-signals?kind=LIKE` | `DELETE /v1/bookmarks/{activityId}` |
+| `GET /v1/me/liked-activities` | `GET /v1/bookmarks/me`와 같은 목록, `bookmarkedAt` 대신 `likedAt` |
+| 대기열 `items[].liked` | `items[].bookmarked`와 같은 값 |
+
+`PUT /v1/my-activities/{activityId}` `saveType: BOOKMARKED`는 옛 길이 아니다. 활동 상세의 지원함 · 찜 드롭다운이 계속 쓰는 같은 찜이다.
 
 ### 고른 구분
 
@@ -529,6 +596,8 @@
 | GET /v1/activities/{activityId}/timeline?trackIds= | 없음 | 200 활동의 타임라인(위 "활동의 타임라인"). 토큰이 있으면 내 구분과 진행 상태가 붙는다 |
 | PUT /v1/my-activities/{activityId} | `{saveType, trackIds?}` | 200 내 활동 |
 | DELETE /v1/my-activities/{activityId} | 없음 | 204 |
+| PUT · DELETE /v1/bookmarks/{activityId} | 없음 | 204(위 "찜") |
+| GET /v1/bookmarks/me?size=&cursor= | 없음 | 200 찜한 활동 한 쪽(위 "찜") |
 | PUT /v1/stage-records/{scheduleId} | `{statusOptionId}` | 200 내 활동(그 일정의 활동) |
 | DELETE /v1/stage-records/{scheduleId} | 없음 | 200 내 활동 |
 | GET /v1/profiles/me/activities | 없음 | 200 `{participating: [내 활동], past: [내 활동]}` |
@@ -671,6 +740,7 @@
 | 409 | `APPLICATION_REJECTED` | 바로 참여에서 거절된 뒤 다시 신청 |
 | 409 | `USE_APPLICATION` | 앱 참여 활동을 신청 없이 지원함으로 담음 |
 | 409 | `APPLICATION_EXISTS` | 신청한 기록의 담은 방식 바꾸기 |
+| 409 | `ALREADY_APPLIED` | 지원함으로 담은 활동을 찜하기(`PUT /v1/bookmarks/{activityId}`) |
 | 409 | `ACTIVITY_CHANGED` | 앱 참여 활동 담기 도중 참여 방식이 바뀜(다시 보낸다) |
 | 409 | `APP_JOIN_ACTIVITY` | 앱 참여 활동에 단계 기록 |
 | 404 | `APPLICATION_NOT_FOUND` | 승인 · 거절할 신청이 없거나 그 사람이 탈퇴함, 내 신청 · 신청자 한 사람 보기에서 신청이 없음 |
@@ -689,9 +759,10 @@
 
 V26이 새 테이블 셋을 더한다. 기존 테이블과 행은 바꾸지 않는다.
 
-* `activity_participations`: `(user_id, activity_id)` 기본 키, `save_type`(`APPLIED` · `BOOKMARKED` · `CALENDAR_ONLY`, check), `created_at`(처음 담은 시각) · `updated_at`. `user_id`는 계정 행을 지우면 함께 지워지고(탈퇴 2년 뒤), `activity_id`는 지우기를 막는다(아래).
+* `activity_participations`: `(user_id, activity_id)` 기본 키, `save_type`(`APPLIED` · `BOOKMARKED` · `CALENDAR_ONLY`, check), `created_at`(처음 담은 시각) · `updated_at`(찜이면 찜한 때, 위 "찜"). `user_id`는 계정 행을 지우면 함께 지워지고(탈퇴 2년 뒤), `activity_id`는 지우기를 막는다(아래).
 * `activity_participation_tracks`: `(user_id, track_id)` 기본 키, `activity_id`. 참가 기록을 지우면 함께 지워지고, 항목(`activity_tracks`)을 지우면 그 행만 지워진다.
 * `activity_participation_stage_records`: `(user_id, schedule_id)` 기본 키, `activity_id`, `status_option_id`, `recorded_at`. 참가 기록을 지우면 함께 지워진다. 일정(`activity_schedules`: 기본 일정과 항목 일정이 같은 표)과 선택지를 가리키는 두 외래 키는 기본(no action)이라 기록이 있는 일정 · 선택지 행을 지우는 문장이 막힌다(아래).
+* V80(`V80__bookmarks_absorb_likes.sql`, 위 "찜"): 맞춤 대기열의 `LIKE` 신호를 찜으로 옮겼다. 담지 않은 활동은 찜 기록을 새로 넣고(`created_at` · `updated_at` = `LIKE`를 남긴 때), 캘린더에만은 찜으로 올리고, 이미 찜이면 `updated_at`을 둘 가운데 늦은 때로, 지원함이면 그대로 둔다. 활동마다 기록이 하나라 중복이 없다. 찜한 활동 목록을 읽는 부분 색인 `activity_participations_bookmarked_idx`(`(user_id, updated_at) where save_type = 'BOOKMARKED'`)를 더했다. `LIKE`에서 옮긴 찜도 다른 참가 기록처럼 활동 지우기를 막는다(409 `HAS_PARTICIPATIONS`).
 * 화면 상태, 참가자인지(참여 확정), 끝난 활동, 다음 일정, 참여 이력의 날짜는 저장하지 않는다.
 * "묶음마다 하나", "항목은 그 활동의 것", "선택지는 그 일정의 것"은 DB 제약이 아니라 도메인(`Participation`)이 본다. 쓰기가 활동 행을 잠그고 읽으므로(아래) 검증한 뒤 깨지지 않고, 항목과 선택지는 다른 묶음 · 일정으로 옮길 수 없어([활동 API](activity.md) "구분의 id") 저장한 뒤에도 유지된다.
 

@@ -150,6 +150,21 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
     override fun delete(userId: UserId, activityId: ActivityId): Boolean =
         dslContext.deleteFrom(ACTIVITY_PARTICIPATIONS).where(own(userId, activityId)).execute() == 1
 
+    override fun deleteBookmark(userId: UserId, activityId: ActivityId): Boolean = dslContext
+        .deleteFrom(ACTIVITY_PARTICIPATIONS)
+        .where(own(userId, activityId))
+        .and(ACTIVITY_PARTICIPATIONS.SAVE_TYPE.eq(SaveType.BOOKMARKED.name))
+        .execute() == 1
+
+    // 찜한 때는 그 행의 updated_at이다(V80, 찜 기록은 담은 방식을 바꾸거나 다시 담을 때만 쓰인다)
+    override fun findBookmarks(userId: UserId): Map<ActivityId, OffsetDateTime> = dslContext
+        .select(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID, ACTIVITY_PARTICIPATIONS.UPDATED_AT)
+        .from(ACTIVITY_PARTICIPATIONS)
+        .where(ACTIVITY_PARTICIPATIONS.USER_ID.eq(userId))
+        .and(ACTIVITY_PARTICIPATIONS.SAVE_TYPE.eq(SaveType.BOOKMARKED.name))
+        .fetch()
+        .associate { it.value1()!! to it.value2()!! }
+
     override fun saveRecord(userId: UserId, activityId: ActivityId, stageRecord: StageRecord) {
         dslContext.insertInto(ACTIVITY_PARTICIPATION_STAGE_RECORDS)
             .set(ACTIVITY_PARTICIPATION_STAGE_RECORDS.USER_ID, userId)

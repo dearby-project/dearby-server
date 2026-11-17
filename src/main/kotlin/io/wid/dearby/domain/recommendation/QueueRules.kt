@@ -45,8 +45,8 @@ data class OrganizationNode(
     val childCount: Int,
 )
 
-// 같은 시리즈의 이유로 쓰는 관계(강한 순): 확정된 신청, 신청(확정 전 · 탈락 포함), 관심 있어요
-enum class ProgramRelation { CONFIRMED, APPLIED, LIKED }
+// 같은 시리즈의 이유로 쓰는 관계(강한 순): 확정된 신청, 신청(확정 전 · 탈락 포함), 찜
+enum class ProgramRelation { CONFIRMED, APPLIED, BOOKMARKED }
 
 // 활동 기록 하나: 그 활동의 사실, 감쇠 전 가중치(부정 신호는 음수), 시각, 같은 시리즈의 이유로 쓸 관계(없으면 null)
 data class HistoryEvent(
@@ -129,7 +129,7 @@ class QueueRules(
         }
     }
 
-    // 이유의 근거가 될 기록: 관계가 있는(관심 있어요 · 신청 · 확정된 신청) 양의 기록과 감쇠한 가중치
+    // 이유의 근거가 될 기록: 관계가 있는(찜 · 신청 · 확정된 신청) 양의 기록과 감쇠한 가중치
     private class Evidence(val facts: ActivityFacts, val relation: ProgramRelation, val weight: Double)
 
     private val evidence: List<Evidence> = input.history.mapNotNull { event ->
@@ -195,7 +195,7 @@ class QueueRules(
         return Scored(facts, points, reasons)
     }
 
-    // 내용 관심이 문턱 이상이면 가장 크게 보탠 근거: 기록한 활동 하나("관심 표시한 ○○와 비슷해요")나 직무 하나("희망 직무 '데이터'와 맞아요").
+    // 내용 관심이 문턱 이상이면 가장 크게 보탠 근거: 기록한 활동 하나("찜한 ○○와 비슷해요")나 직무 하나("희망 직무 '데이터'와 맞아요").
     // 근거를 정하지 못하면 u_t · d_t가 가장 큰 원래 낱말 둘("백엔드·Spring", 분야 이유의 분야와 같은 낱말은 뺀다)
     private fun contentReason(
         facts: ActivityFacts,
@@ -348,10 +348,10 @@ class QueueRules(
         private const val CONTENT_REASON_WORDS = 2
         const val LESS_FIELD_POINTS = 50.0
 
-        // 기록의 가중치(계약 02 "맞춤 대기열의 추천"의 재료만). 찜 · 캘린더에만은 쓰지 않는다(2026-11-17 결정)
+        // 기록의 가중치(계약 02 "맞춤 대기열의 추천"의 재료만). 캘린더에만은 쓰지 않는다
         const val CONFIRMED = 1.0 // 확정된 신청
         const val APPLIED = 0.7 // 신청(대기 · 선발 중 · 탈락, 본인 기록 포함)
-        const val LIKE = 0.4
+        const val BOOKMARK = 0.4 // 찜(2026-11-17 결정: 예전 관심 있어요와 하나)
         const val COMPLETE = 0.1
         const val OPEN_DETAIL = 0.1
         const val SKIP_EARLY = -0.05
@@ -404,11 +404,11 @@ class QueueRules(
             return "${if (source.desired) "희망 직무" else "현직업"} '$name'${withParticle(name)} 맞아요"
         }
 
-        // 기록한 활동: "관심 표시한 ○○와 비슷해요", 신청 · 확정된 신청이면 "신청한 ○○와 비슷해요"
+        // 기록한 활동: "찜한 ○○와 비슷해요", 신청 · 확정된 신청이면 "신청한 ○○와 비슷해요"
         private fun similarReason(evidence: Evidence): String {
             val facts = evidence.facts
             val name = shortened(facts.text.activityName.ifBlank { facts.programName }, MAX_ACTIVITY_NAME)
-            val verb = if (evidence.relation == ProgramRelation.LIKED) "관심 표시한" else "신청한"
+            val verb = if (evidence.relation == ProgramRelation.BOOKMARKED) "찜한" else "신청한"
             return "$verb $name${withParticle(name)} 비슷해요"
         }
 
@@ -444,7 +444,7 @@ class QueueRules(
         val RELATION_REASONS = mapOf(
             ProgramRelation.CONFIRMED to "지난 기수에 참여했어요",
             ProgramRelation.APPLIED to "지난 기수에 신청했어요",
-            ProgramRelation.LIKED to "관심 표시한 시리즈",
+            ProgramRelation.BOOKMARKED to "찜한 시리즈",
         )
 
         // 마감이 가까운 순(모르면 끝), 같으면 활동 id

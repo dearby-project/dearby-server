@@ -2,7 +2,6 @@ package io.wid.dearby.adaptor.web.v1.recommendationsignals
 
 import io.wid.dearby.application.recommendation.RecommendationSignalService
 import io.wid.dearby.domain.recommendation.SignalAction
-import io.wid.dearby.domain.recommendation.SignalKind
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
 import jakarta.annotation.security.RolesAllowed
@@ -22,18 +21,19 @@ import java.util.UUID
 @RequestMapping("/v1/me/recommendation-signals")
 class RecommendationSignalController(private val recommendationSignalService: RecommendationSignalService) {
 
-    // 반응을 남긴다. 204(같은 반응이면 시각만 새로 한다). LESS_FIELD는 그 활동의 분야 tagId가 필요하다(아니면 400). 없는 활동 404
+    // 반응을 남긴다. 204(같은 반응이면 시각만 새로 한다). LESS_FIELD는 그 활동의 분야 tagId가 필요하다(아니면 400). 없는 활동 404.
+    // kind=LIKE · UNLIKE는 옛 길이고 찜하기 · 찜 취소다(PUT · DELETE /v1/bookmarks/{activityId})
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun record(@RequestBody request: RecommendationSignalRequest, user: User) =
         recommendationSignalService.record(user, request.activityId, request.kind, request.tagId)
 
-    // 반응을 되돌린다. 204(없어도). REMOVE · UNLIKE는 400
+    // 반응을 되돌린다. 204(없어도). REMOVE · UNLIKE는 400. kind=LIKE는 옛 길이고 찜 취소다(DELETE /v1/bookmarks/{activityId}와 같다)
     @RolesAllowed(UserRole.Name.USER)
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun undo(@RequestParam("activityId") activityId: UUID, @RequestParam("kind") kind: SignalKind, user: User) =
+    fun undo(@RequestParam("activityId") activityId: UUID, @RequestParam("kind") kind: SignalAction, user: User) =
         recommendationSignalService.undo(user.id, activityId, kind)
 }
 
