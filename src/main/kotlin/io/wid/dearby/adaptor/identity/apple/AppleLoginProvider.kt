@@ -1,6 +1,5 @@
 package io.wid.dearby.adaptor.identity.apple
 
-import io.wid.dearby.adaptor.identity.ClientOrigins
 import io.wid.dearby.adaptor.identity.SignInState
 import io.wid.dearby.adaptor.identity.SignInStateRepository
 import io.wid.dearby.adaptor.identity.SignInStep
@@ -8,6 +7,7 @@ import io.wid.dearby.adaptor.identity.claimValidator
 import io.wid.dearby.adaptor.identity.cleanDisplayName
 import io.wid.dearby.adaptor.identity.decodeIdToken
 import io.wid.dearby.adaptor.identity.idTokenDecoder
+import io.wid.dearby.adaptor.identity.isWebRedirectUri
 import io.wid.dearby.adaptor.identity.newNonce
 import io.wid.dearby.adaptor.identity.requireNonce
 import io.wid.dearby.adaptor.identity.requireSubject
@@ -43,10 +43,9 @@ import java.util.UUID
 // authorization code는 .p8 키로 애플 refresh token으로 바꿔 AppleIdentity에 담고, 로그인·연결 뒤 보관했다가 연결 해제·계정 삭제 때 폐기한다
 // (App Store 심사 기준 5.1.1(v))
 @Component
-@EnableConfigurationProperties(AppleProperties::class, ClientOrigins::class)
+@EnableConfigurationProperties(AppleProperties::class)
 class AppleLoginProvider(
     private val appleProperties: AppleProperties,
-    clientOrigins: ClientOrigins,
     private val signInStateRepository: SignInStateRepository,
     private val appleTokenClient: AppleTokenClient,
     private val appleTokenRepository: AppleTokenRepository,
@@ -56,11 +55,6 @@ class AppleLoginProvider(
     override val provider = IdentityProvider.APPLE
 
     private val log = LoggerFactory.getLogger(javaClass)
-
-    // Apple JS(웹)의 redirectURI로 받을 값(docs/api/auth.md "redirect URI 허용 목록"): 웹·어드민 주소 + /(끝 / 포함), APPLE_REDIRECT_URIS.
-    // 기동할 때 한 번 남긴다
-    private val allowedRedirectUris = clientOrigins.redirectUris("/", appleProperties.redirectUris)
-        .also { log.info("Apple redirect URIs: {}", it) }
 
     private val json = JsonMapper.builder().build()
     private val decoder = idTokenDecoder(
@@ -166,11 +160,12 @@ class AppleLoginProvider(
     }
 
     // nonce는 한 번만 쓴다. 클라이언트는 받은 nonce를 해시하지 않고 그대로 인가 요청에 넣는다
-    // 허용하지 않은 redirectUri는 nonce를 쓰기 전에 400으로 막는다(애플을 부르지 않고, 같은 nonce로 다시 보낼 수 있다)
+    // redirectUri 모양이 틀리면(애플 Return URL은 https만) nonce를 쓰기 전에 400으로 막는다(애플을 부르지 않고, 같은 nonce로 다시 보낼 수 있다).
+    // Services ID에 등록한 주소인지는 애플이 본다(docs/api/auth.md "redirect URI 검사")
     private fun verifyIdToken(credential: AppleIdTokenCredential): AppleIdentity {
         val redirectUri = credential.redirectUri
-        if (redirectUri != null && redirectUri !in allowedRedirectUris) {
-            throw InvalidInputException("허용하지 않은 redirectUri입니다", "Apple redirectUri not in allowed list")
+        if (redirectUri != null && !isWebRedirectUri(redirectUri, allowLoopbackHttp = false)) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: redirectUri", "Apple redirectUri malformed")
         }
         signInStateRepository.consumeNonce(provider, credential.nonce)
         return withAppleToken(
@@ -278,7 +273,7 @@ sealed interface AppleCredential : ProviderCredential {
 
 // idToken은 애플 identity token, nonce는 POST /v1/auth/apple/nonce가 준 값(인가 요청에 그대로 넣는다),
 // code는 authorization code(애플 토큰으로 바꿔 두었다가 연결 해제·계정 삭제 때 폐기), displayName은 첫 인가 때만 오는 이름,
-// redirectUri는 Apple JS(웹)가 인가 요청에 넣은 redirectURI 그대로(허용 목록 중 하나, code 교환에 쓴다. iOS는 보내지 않는다)
+// redirectUri는 Apple JS(웹)가 인가 요청에 넣은 redirectURI 그대로(https 주소, code 교환에 쓴다. iOS는 보내지 않는다)
 data class AppleIdTokenCredential(
     @field:NotBlank val idToken: String,
     @field:NotBlank val nonce: String,

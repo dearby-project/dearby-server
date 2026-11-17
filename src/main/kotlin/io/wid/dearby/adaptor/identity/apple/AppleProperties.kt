@@ -8,8 +8,6 @@ data class AppleProperties(
     val clientIds: List<String> = emptyList(), // identity token의 aud로 받을 값: iOS 번들 ID, 웹 방식·Apple JS용 Services ID
     val servicesId: String? = null, // 웹 방식(Android) 인가 요청의 client_id. callbackUrl과 함께 있어야 웹 방식을 쓴다
     val callbackUrl: String? = null, // Services ID에 등록한 Return URL(이 서버의 POST /v1/auth/apple-web/callback)
-    // 기본 허용 목록(웹·어드민 주소 + /, AppleLoginProvider) 밖에 Apple JS(웹)의 redirectURI로 더 받을 값(쉼표 구분, #44)
-    val redirectUris: List<String> = emptyList(),
     val appRedirectUri: String = "dearby://auth/apple", // 콜백이 결과 code 또는 error를 붙여 앱으로 돌려보내는 주소
     val jwkSetUri: String = "https://appleid.apple.com/auth/keys",
     val apiBaseUrl: String = "https://appleid.apple.com", // 토큰 받기(/auth/token)·폐기(/auth/revoke)
