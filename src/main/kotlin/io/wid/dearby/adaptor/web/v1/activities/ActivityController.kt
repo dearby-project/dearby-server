@@ -55,11 +55,16 @@ class ActivityController(
         @RequestParam("programHost", required = false) programHost: ProgramHostType?,
         @RequestParam("includeClosed", required = false) includeClosed: Boolean?,
         @RequestParam("q", required = false) query: String?,
+        @RequestParam("includeEnded", required = false) includeEnded: Boolean?,
         user: User?,
     ): ActivitySummaryListResponse {
-        // 이름 검색(q)만 보내면 누구나 쓴다(docs/api/discover.md "검색"): 공개 목록을 활동 이름으로 거른다
+        // 이름 검색(q)만 보내면 누구나 쓴다(docs/api/discover.md "검색"): 공개 목록을 활동 이름으로 거른다.
+        // includeEnded=true(지난 활동 추가, 누구나)면 지난 3년 한도를 풀고 q를 프로그램(시리즈) 이름에서도 찾는다
         if (listOf(includeHiddenPrograms, includeLinkOnlyPrograms, programHost, includeClosed).all { it == null }) {
-            val filter = query?.let(activityService::searchFilter) ?: ActivityBrowseFilter.PUBLIC
+            val filter = when {
+                includeEnded == true -> activityService.endedSearchFilter(query)
+                else -> query?.let(activityService::searchFilter) ?: ActivityBrowseFilter.PUBLIC
+            }
             return ActivitySummaryListResponse.from(
                 activityService.browse(recruitmentStatus, programId, page, size, user, filter),
             )
@@ -72,9 +77,9 @@ class ActivityController(
             includeHiddenPrograms ?: false,
             includeLinkOnlyPrograms ?: false,
             programHost,
-            includeClosed ?: false,
+            includeClosed ?: (includeEnded == true),
             query,
-        )
+        ).copy(queryProgramName = includeEnded == true)
         return ActivitySummaryListResponse.from(
             activityService.browse(recruitmentStatus, programId, page, size, user, filter),
         )

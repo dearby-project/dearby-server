@@ -4,6 +4,7 @@ import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.applicationform.ApplicationFormService
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.required.ParticipationRepository
+import io.wid.dearby.application.pastactivity.required.PastActivityRepository
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ConflictException
@@ -30,9 +31,13 @@ import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.ParticipationStatus
 import io.wid.dearby.domain.participation.SaveType
+import io.wid.dearby.domain.participation.attend
 import io.wid.dearby.domain.participation.complete
 import io.wid.dearby.domain.participation.completeSelf
+import io.wid.dearby.domain.participation.decideConfirmation
 import io.wid.dearby.domain.participation.position
+import io.wid.dearby.domain.participation.unattend
+import io.wid.dearby.domain.pastactivity.PersonalRecordState
 import io.wid.dearby.domain.program.ProgramMode
 import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
@@ -62,6 +67,7 @@ class ParticipationService(
     private val authorityService: AuthorityService,
     private val uploadService: UploadService,
     private val applicationFormService: ApplicationFormService,
+    private val pastActivityRepository: PastActivityRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -83,9 +89,10 @@ class ParticipationService(
     ): ParticipationPage {
         if (page < 0) throw InvalidInputException("요청 값이 올바르지 않습니다: page")
         if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
-        val views = views(userId)
-            .filter { it.state.status != null && (statuses.isEmpty() || it.state.status in statuses) }
-            .filter { dates == null || it.state.date in dates }
+        // 개인 기록(목록에 없는 지난 활동, 지난 활동 추가)도 같은 규칙으로 섞는다
+        val views = (views(userId) + personalRecords(userId))
+            .filter { it.recordStatus != null && (statuses.isEmpty() || it.recordStatus in statuses) }
+            .filter { dates == null || it.recordDate in dates }
             .sortedWith(if (sort == ParticipationSort.STATUS) BY_STATUS else BY_DATE)
         val offset = page.toLong() * size
         return ParticipationPage(
@@ -182,30 +189,44 @@ class ParticipationService(
     // 두 섹션 모두 참가자(ParticipationState.participant)인 활동만이다. 참여 중: 대기 중이거나 참여 중, 다음 일정이 가까운 순.
     // 지난 활동: 활동 기간이 끝난 것, 끝난 날이 최근인 순. 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜은 넣지 않는다
     // (참여했다고 남긴 적이 없다)
+    // 지난 활동 추가: 개인 기록(목록에 없는 지난 활동)도 섞고, 주인에게는 호스트의 확인을 기다리는 참여 확인 요청도 보인다("확인 기다리는 중")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun profileActivities(userId: UserId): ProfileActivities {
-        val (past, participating) = views(userId)
-            .filter { it.state.participant }
-            .partition { it.state.status == ParticipationStatus.ENDED }
+    fun profileActivities(userId: UserId): ProfileActivities = sections(userId, owner = true)
+
+    private fun sections(userId: UserId, owner: Boolean): ProfileActivities {
+        val (past, participating) = (
+            views(userId).filter { it.state.participant || (owner && it.pendingConfirmation) } +
+                personalRecords(userId)
+            )
+            .partition { it.recordStatus == ParticipationStatus.ENDED }
         return ProfileActivities(participating.sortedWith(BY_NEXT), past.sortedWith(BY_END_DESC))
+    }
+
+    // 그 사용자의 개인 기록(활동에 이어지지 않은 지난 활동 등록 요청)과 지금 상태
+    private fun personalRecords(userId: UserId): List<PersonalRecordView> {
+        val now = seoulNow()
+        return pastActivityRepository.findByUser(userId).filter { it.first.personal }.map { (request, organization) ->
+            PersonalRecordView(request, organization, PersonalRecordState.of(request, now))
+        }
     }
 
     // 그 사용자의 프로필 활동 섹션 가운데 viewer에게 열리는 활동만(명함에 활동 기록을 담아 건넸을 때 받은 사람이 본다,
     // docs/api/card-exchange.md). 숨긴 프로그램 · 연 사람이 탈퇴한 프로그램의 활동은 빠진다(ActivityService.findOpenTo와 같은 판정).
     // 누구에게 보일지(건넨 명함에 그 묶음이 담겼는지)는 부르는 쪽(card)이 정한다
+    // 개인 기록은 열림 판정 없이 함께 보인다(본인과 명함을 받은 사람에게만, 계약 05 "지난 활동 추가")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun sharedProfileActivities(userId: UserId, viewer: User?): ProfileActivities {
-        val activities = profileActivities(userId)
+        val activities = sections(userId, owner = false)
         val open = activityService.findOpenTo(
-            (activities.participating + activities.past).map {
+            (activities.participating + activities.past).filterIsInstance<ParticipationView>().map {
                 it.activity.activity.id
             },
             viewer,
         )
-        return ProfileActivities(
-            activities.participating.filter { it.activity.activity.id in open },
-            activities.past.filter { it.activity.activity.id in open },
-        )
+        val shown = { record: ActivityRecordView ->
+            record !is ParticipationView || record.activity.activity.id in open
+        }
+        return ProfileActivities(activities.participating.filter(shown), activities.past.filter(shown))
     }
 
     // 그 사용자가 그 활동의 참가자인지(ParticipationState.participant: 프로필 활동 섹션에 나오는 활동). 담지 않았으면 false.
@@ -782,11 +803,150 @@ class ParticipationService(
         return view(userId, activityId)
     }
 
+    /**
+     * "참여했어요"(지난 활동 추가, docs/api/participation.md "지난 활동 추가"): 끝난 활동 · 지난 기수도 참가 확정으로 담는다. 수집한 활동은
+     * 본인 기록의 참가 확정과 수료 본인 기록, 호스트가 연 활동은 호스트에게 참여 확인 요청(대기)이다(Participation.attend).
+     * trackIds가 null이면 고른 구분을 그대로 둔다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ConflictException NOT_PROGRAM, USE_APPLICATION, APPLICATION_EXISTS, APPLICATION_REJECTED, ACTIVITY_CHANGED
+     * @throws InvalidInputException 그 활동의 항목이 아닌 trackIds
+     */
+    @Throws(NotFoundException::class, ConflictException::class, InvalidInputException::class)
+    @Transactional
+    fun attend(
+        userId: UserId,
+        activityId: ActivityId,
+        trackIds: Collection<TrackId>?,
+        completed: Boolean,
+    ): ParticipationView = attend(userId, activityId, trackIds, completed, linking = false)
+
+    /**
+     * 운영자가 지난 활동 등록 요청을 그 활동에 이을 때(PastActivityService): 그 회원이 "참여했어요"를 누른 것과 같다. 다만 이벤트에는 수료를
+     * 붙이지 않고(요청의 수료 여부를 버린다) 모집 중인 호스트 활동에도 참여 확인 요청을 낸다. 부르는 쪽이 트랜잭션을 연다.
+     */
+    @Throws(NotFoundException::class, ConflictException::class)
+    @Transactional
+    fun attendForLink(userId: UserId, activityId: ActivityId, completed: Boolean): ParticipationView =
+        attend(userId, activityId, null, completed, linking = true)
+
+    private fun attend(
+        userId: UserId,
+        activityId: ActivityId,
+        trackIds: Collection<TrackId>?,
+        completed: Boolean,
+        linking: Boolean,
+    ): ParticipationView {
+        val view = activityService.find(listOf(activityId), seoulNow())[activityId]
+            ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
+        // 담기와 같은 잠금: 앱 참여 활동은 신청 · 결정과 같은 잠금, 수집한 활동은 사용자끼리 막지 않는 key share
+        val appJoin = view.activity.joining.mode != JoinMode.EXTERNAL
+        val activity = if (appJoin) {
+            activityService.lockForJoining(
+                activityId,
+            )
+        } else {
+            activityService.lockForRecord(activityId)
+        }
+        if ((activity.joining.mode != JoinMode.EXTERNAL) != appJoin) {
+            throw ConflictException("활동이 방금 바뀌었습니다. 다시 시도해 주세요", "Join mode changed: $activityId", "ACTIVITY_CHANGED")
+        }
+        val event = view.program.program.kind.mode == ProgramMode.EVENT
+        val at = now()
+        val current = participationRepository.findForUpdate(userId, activityId)
+        val attended = Participation.attend(
+            current,
+            userId,
+            activity,
+            trackIds,
+            completed && !(linking && event),
+            event,
+            if (linking) RecruitmentStatus.CLOSED else activity.recruitmentStatus(seoulNow()),
+            at,
+        )
+        if (attended != current) participationRepository.save(attended, at)
+        return view(userId, activityId)
+    }
+
+    /**
+     * "참여했어요"를 거둔다(수집한 활동): 참가 확정과 수료 본인 기록을 지운다. 지원함과 단계 기록은 남는다.
+     * @throws NotFoundException 담지 않은 활동(MY_ACTIVITY_NOT_FOUND)
+     * @throws ConflictException 호스트가 연 활동(APP_JOIN_ACTIVITY)
+     */
+    @Throws(NotFoundException::class, ConflictException::class)
+    @Transactional
+    fun unattend(userId: UserId, activityId: ActivityId): ParticipationView {
+        val activity = activityService.lockForRecord(activityId)
+        val current = participationRepository.findForUpdate(userId, activityId) ?: throw notSaved(activityId)
+        val updated = current.unattend(activity)
+        if (updated != current) participationRepository.save(updated, now())
+        return view(userId, activityId)
+    }
+
+    /**
+     * 호스트가 보는 참여 확인 요청(지난 활동 추가): 그 활동의 신청 가운데 "참여했어요"로 들어온 것, status(없으면 대기)인 것만 신청 순으로.
+     * 운영자이거나 그 활동에서 participant.view가 있어야 한다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException participant.view가 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional(readOnly = true)
+    fun confirmationRequests(user: User, activityId: ActivityId, status: ApprovalStatus?): List<ApplicantView> =
+        applicants(user, activityId).filter {
+            it.applicant.application.confirmationRequest &&
+                it.applicant.application.status == (status ?: ApprovalStatus.PENDING)
+        }
+
+    /**
+     * 호스트가 참여 확인 요청을 확인(APPROVED) · 거절(REJECTED)한다. 확인하면 확정된 참가자가 되고 completed(null이면 요청한 대로)가 true면
+     * 호스트 수료 표시를 붙인다(이벤트는 붙이지 않는다). 정원은 보지 않는다. 운영자이거나 participant.decide가 있어야 한다.
+     * @throws NotFoundException 없는 활동, 참여 확인 요청이 없거나 그 사람이 탈퇴했을 때(CONFIRMATION_REQUEST_NOT_FOUND)
+     * @throws ForbiddenException participant.decide가 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional
+    fun decideConfirmation(
+        user: User,
+        activityId: ActivityId,
+        requesterId: UserId,
+        status: ApprovalStatus,
+        completed: Boolean?,
+    ): ApplicantView {
+        authorityService.require(user, Permission.PARTICIPANT_DECIDE, Scope.activity(activityId))
+        val view = activityService.find(listOf(activityId), seoulNow())[activityId]
+            ?: throw NotFoundException("활동을 찾을 수 없습니다", "Activity not found: $activityId")
+        val activity = activityService.lockForJoining(activityId)
+        val current = participationRepository.findForUpdate(requesterId, activityId)
+        val applicant = current?.let { participationRepository.findApplicant(activityId, requesterId) }
+        if (current == null || applicant == null || current.application?.confirmationRequest != true) {
+            throw NotFoundException(
+                "참여 확인 요청을 찾을 수 없습니다",
+                "Confirmation request not found: $activityId $requesterId",
+                "CONFIRMATION_REQUEST_NOT_FOUND",
+            )
+        }
+        val at = now()
+        val decided = current.decideConfirmation(
+            status,
+            completed,
+            view.program.program.kind.mode == ProgramMode.EVENT,
+            user.id,
+            at,
+        )
+        if (decided != current) participationRepository.save(decided, at)
+        return applicantView(applicant.copy(application = checkNotNull(decided.application)), activity, decided)
+    }
+
     // 하루 한 번 파기(#22, docs/api/auth.md "보관과 파기"): 탈퇴한 지 30일 지난 계정의 참가 기록(고른 구분·단계 기록 포함)
     @Transactional
     fun destroyWithdrawn(at: OffsetDateTime) {
         val destroyed = participationRepository.deleteOfUsersWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT)
-        log.info("Retention participations: destroyed {} participations", destroyed)
+        // 지난 활동 등록 요청(개인 기록)도 같은 기한에 지운다
+        val requests = pastActivityRepository.deleteOfUsersWithdrawnBefore(at - Retention.WITHDRAWN_CONTENT)
+        log.info(
+            "Retention participations: destroyed {} participations, {} past activity requests",
+            destroyed,
+            requests,
+        )
     }
 
     // 단계 기록을 쓰기 전: 그 일정의 활동을 잠그고 읽은 뒤 내 참가 기록 행을 잠그고 읽는다(활동 → 참가 기록 순서)
@@ -830,23 +990,21 @@ class ParticipationService(
         const val MAX_PAGE_SIZE = 100
 
         // 다음 일정이 가까운 순(다음 일정이 없으면 뒤, 같은 날이면 시각을 아는 것 먼저)
-        val BY_NEXT: Comparator<ParticipationView> =
-            compareBy<ParticipationView, LocalDate?>(nullsLast<LocalDate>()) { it.state.next?.at?.date }
-                .thenBy(nullsLast<LocalTime>()) { it.state.next?.at?.time }
-                .thenBy { it.participation.activityId }
+        val BY_NEXT: Comparator<ActivityRecordView> =
+            compareBy<ActivityRecordView, LocalDate?>(nullsLast<LocalDate>()) { it.recordNext?.at?.date }
+                .thenBy(nullsLast<LocalTime>()) { it.recordNext?.at?.time }
+                .thenBy { it.recordId }
 
         // 참여 이력: 날짜 오름차순. 같은 날짜 안에서는 먼저 담은 것부터
-        val BY_DATE: Comparator<ParticipationView> = compareBy<ParticipationView> { it.state.date }
-            .thenBy { it.participation.savedAt }
-            .thenBy { it.participation.activityId }
+        val BY_DATE: Comparator<ActivityRecordView> = compareBy<ActivityRecordView> { it.recordDate }
+            .thenBy { it.recordSavedAt }
+            .thenBy { it.recordId }
 
         // 홈: 참여 중 → 대기 중 → 선발 중 → 찜 → 끝남(ParticipationStatus의 순서), 같은 상태 안에서는 다음 일정이 가까운 순
-        val BY_STATUS: Comparator<ParticipationView> = compareBy<ParticipationView> { it.state.status }.then(BY_NEXT)
+        val BY_STATUS: Comparator<ActivityRecordView> = compareBy<ActivityRecordView> { it.recordStatus }.then(BY_NEXT)
 
         // 지난 활동: 끝난 날이 최근인 순
-        val BY_END_DESC: Comparator<ParticipationView> =
-            compareByDescending<ParticipationView> {
-                it.state.resolved.period.to?.date
-            }.thenBy { it.participation.activityId }
+        val BY_END_DESC: Comparator<ActivityRecordView> =
+            compareByDescending<ActivityRecordView> { it.recordPeriodEnd }.thenBy { it.recordId }
     }
 }

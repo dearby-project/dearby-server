@@ -194,8 +194,12 @@ QR 화면을 닫을 때 부른다. 내 안 쓴 코드를 못 쓰게 하고 204�
     "imageUrl": null, "employmentStatus": null, "currentJobs": [], "desiredJobs": [], "jobSeeking": false,
     "realName": "김도윤",
     "participatingActivities": [{"activity": {"…": "활동 요약"}, "selfRecorded": true,
-                                 "completion": {"completedAt": "2026-11-16T16:03:37.75Z", "recordedBy": "SELF"}}],
-    "pastActivities": [],
+                                 "completion": {"completedAt": "2026-11-16T16:03:37.75Z", "recordedBy": "SELF"},
+                                 "kind": "ACTIVITY", "personal": null}],
+    "pastActivities": [{"activity": null, "selfRecorded": true, "completion": null, "kind": "PERSONAL",
+                        "personal": {"id": "9b1f…", "name": "코드잇 해커톤 2024", "organization": null, "organizationName": "코드잇",
+                                     "kind": "HACKATHON", "from": "2024-03", "to": "2024-04", "url": null, "completed": false,
+                                     "requestStatus": "PENDING", "reason": null}}],
     "projects": [{"id": "c9a1…", "name": "모아", "from": "2025-03", "to": null, "relatedApps": [], "gitHubRepositories": []}]
   }
 }
@@ -347,7 +351,8 @@ QR 화면을 닫을 때 부른다. 내 안 쓴 코드를 못 쓰게 하고 204�
 - 받지 못한 항목은 비어 있는 것과 구분되지 않는다(null · 빈 배열 · `false`). "비공개 항목이 있어요" 같은 표시나 개수는 없다. 어느 항목이 공개라서 온 것인지 명함이라서 온 것인지도 싣지 않는다.
 - 명함의 id · 이름 · 기본 명함인지 · 장수는 어디에도 없다.
 - 항목에 `public`은 싣지 않는다(공개용 프로필과 같다).
-- 활동 기록의 한 줄은 `{activity, selfRecorded, completion}`이다. `activity`는 활동 요약이고, `selfRecorded`는 주최 측이 승인한 신청(앱 참여)이 아니라 본인이 남긴 기록이면 `true`다(화면의 "본인이 기록함"). `completion`은 수료 표시다(2026-11-17 더함): 내 활동의 `completion`과 같은 모양 `{completedAt, recordedBy}`이고 수료가 아니면 null이다. `recordedBy`가 `SELF`면 본인이 남긴 수료라 "본인이 기록함"을 붙이고 `HOST`면 주최 측이 표시한 것이다([참가 기록 API](participation.md) "수료"). 수료는 활동 기록의 일부라 활동 기록 묶음을 명함에 담아 건넸을 때만 보인다(계약 05 "활동 기록 … 공개 프로필에는 싣지 않습니다"). 공개용 프로필 · 참가자 목록에는 없다. 건넨 사람이 남긴 단계 기록, 고른 구분, 담은 시각은 싣지 않는다. 받은 사람에게 열리지 않는 활동(숨긴 프로그램, 연 사람이 탈퇴한 프로그램)은 빠진다.
+- 지난 활동 추가(2026-11-17, [참가 기록 API](participation.md) "지난 활동 추가"): 목록에 없는 활동의 개인 기록도 섞여 나온다. 그 줄은 `kind: "PERSONAL"`, `activity: null`, `selfRecorded: true`이고 `personal`에 적은 값(`{id, name, organization, organizationName, kind, from, to, url, completed, requestStatus, reason}`, 내 활동의 `personal`과 같은 모양)이 실린다. 활동의 줄은 `kind: "ACTIVITY"`, `personal: null`이다. 호스트의 확인을 기다리는 참여 확인 요청은 나오지 않는다.
+- 활동 기록의 한 줄은 `{activity, selfRecorded, completion, kind, personal}`이다. `activity`는 활동 요약이고, `selfRecorded`는 주최 측이 승인한 신청(앱 참여)이 아니라 본인이 남긴 기록이면 `true`다(화면의 "본인이 기록함"). `completion`은 수료 표시다(2026-11-17 더함): 내 활동의 `completion`과 같은 모양 `{completedAt, recordedBy}`이고 수료가 아니면 null이다. `recordedBy`가 `SELF`면 본인이 남긴 수료라 "본인이 기록함"을 붙이고 `HOST`면 주최 측이 표시한 것이다([참가 기록 API](participation.md) "수료"). 수료는 활동 기록의 일부라 활동 기록 묶음을 명함에 담아 건넸을 때만 보인다(계약 05 "활동 기록 … 공개 프로필에는 싣지 않습니다"). 공개용 프로필 · 참가자 목록에는 없다. 건넨 사람이 남긴 단계 기록, 고른 구분, 담은 시각은 싣지 않는다. 받은 사람에게 열리지 않는 활동(숨긴 프로그램, 연 사람이 탈퇴한 프로그램)은 빠진다.
 - 프로필에서 지운 항목은 명함에서도 빠지므로([명함 API](card.md) "프로필에서 없어진 항목") 받은 사람에게도 보이지 않는다. 값을 고치면 고친 값이 보인다.
 
 ### 거둔 뒤

@@ -279,16 +279,16 @@ class AffiliationService(
         )
     }
 
-    // 동아리에 등록할 수 있는 회원([미정 D-49] 기본안): 그 동아리의 프로그램(조직 프로그램이거나 그 동아리에 등록된 프로그램)에 호스트가
-    // 확정했거나 수료로 표시한 회원, 또는 그 동아리 등록을 요청해 승인받은 회원. 본인 기록만 있는 회원은 등록할 수 없다.
-    // 동아리가 아닌 조직은 이메일로 인증한 지금 소속이 있어야 한다
+    // 동아리에 등록할 수 있는 회원([미정 D-49]): 그 동아리의 프로그램(조직 프로그램이거나 그 동아리에 등록된 프로그램)에 참가 중이거나
+    // 수료한 회원(호스트가 확정한 기록과 본인 기록 모두, 계약 05 "지난 활동 추가" 2026-11-17 "본인 기록은 … 동아리 등록 자격에 쓰입니다"),
+    // 또는 그 동아리 등록을 요청해 승인받은 회원. 동아리가 아닌 조직은 이메일로 인증한 지금 소속이 있어야 한다
     private fun canRegister(userId: UserId, organization: OrganizationDetail): Boolean {
         val id = organization.organization.organization.id
         if (organization.organization.organization.attributes.kind != OrganizationKind.CLUB) {
             return affiliationRepository.findAffiliation(userId, id)?.active(now()) == true
         }
         if (id in affiliationRepository.findApprovedClubs(userId)) return true
-        return clubAffiliations(userId).any { it.organization.organization.organization.id == id && !it.selfRecorded }
+        return clubAffiliations(userId).any { it.organization.organization.organization.id == id }
     }
 
     // 동아리 참가 기록으로 생긴 소속: 동아리 프로그램(조직 프로그램이거나 동아리에 등록된 프로그램)의 참가자(확정 · 본인 기록의 참가자)와 수료자

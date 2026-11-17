@@ -3,6 +3,8 @@ package io.wid.dearby.adaptor.web.v1.cards
 import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.adaptor.web.v1.activities.ActivitySummaryResponse
 import io.wid.dearby.adaptor.web.v1.myactivities.CompletionResponse
+import io.wid.dearby.adaptor.web.v1.myactivities.PersonalRecordResponse
+import io.wid.dearby.adaptor.web.v1.myactivities.RecordKind
 import io.wid.dearby.adaptor.web.v1.profiles.CurrentJobResponse
 import io.wid.dearby.adaptor.web.v1.profiles.PublicProfileResponse
 import io.wid.dearby.adaptor.web.v1.projects.ProjectResponse
@@ -59,16 +61,21 @@ data class ExchangeCodeStateResponse(
 
 // 받은 사람에게 보이는 활동 기록 하나: 활동의 요약(내 활동 응답의 activity와 같은 모양)과 본인이 남긴 기록인지
 // completion은 수료 표시(2026-11-17 더함, 내 활동의 completion과 같은 모양). 수료가 아니면 null이고, recordedBy가 SELF면 "본인이 기록함"이다
+// 개인 기록(지난 활동 추가)이면 kind가 PERSONAL이고 activity가 null, personal에 적은 값이 있다(내 활동의 personal과 같은 모양)
 data class SharedActivityResponse(
-    val activity: ActivitySummaryResponse,
+    val activity: ActivitySummaryResponse?,
     val selfRecorded: Boolean,
     val completion: CompletionResponse?,
+    val kind: RecordKind = RecordKind.ACTIVITY,
+    val personal: PersonalRecordResponse? = null,
 ) {
     companion object {
         fun from(shared: SharedActivity) = SharedActivityResponse(
-            ActivitySummaryResponse.from(shared.activity),
+            shared.activity?.let { ActivitySummaryResponse.from(it) },
             shared.selfRecorded,
             shared.completion?.let { CompletionResponse(it.completedAt, it.source) },
+            if (shared.personal == null) RecordKind.ACTIVITY else RecordKind.PERSONAL,
+            shared.personal?.let { PersonalRecordResponse.from(it) },
         )
     }
 }

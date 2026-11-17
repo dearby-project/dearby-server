@@ -4,8 +4,10 @@ import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.block.BlockService
 import io.wid.dearby.application.card.required.CardGrantRepository
 import io.wid.dearby.application.card.required.CardRepository
+import io.wid.dearby.application.participation.ActivityRecordView
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationView
+import io.wid.dearby.application.participation.PersonalRecordView
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.profile.PublicProfileView
 import io.wid.dearby.application.project.ProjectService
@@ -21,6 +23,8 @@ import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.GrantSource
 import io.wid.dearby.domain.card.sharedWith
+import io.wid.dearby.domain.participation.Completion
+import io.wid.dearby.domain.participation.CompletionSource
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.user.User
 import org.slf4j.LoggerFactory
@@ -329,11 +333,22 @@ class CardGrantService(
 
     // 신청(앱 참여, 주최 측이 승인)이 아닌 기록은 본인이 남긴 것이다(계약 "본인이 기록함"). 수료는 참가자의 수료 표시만 싣는다
     // (내 활동의 completion과 같은 판정)
-    private fun sharedActivity(view: ParticipationView) = SharedActivity(
-        view.activity,
-        view.participation.application == null,
-        view.participation.completion?.takeIf { view.state.participant },
-    )
+    // 개인 기록(지난 활동 추가)은 본인 기록이고 수료는 적은 대로다
+    private fun sharedActivity(record: ActivityRecordView) = when (record) {
+        is ParticipationView -> SharedActivity(
+            record.activity,
+            record.participation.application == null,
+            record.participation.completion?.takeIf { record.state.participant },
+        )
+
+        is PersonalRecordView -> SharedActivity(
+            null,
+            true,
+            Completion(record.request.createdAt, CompletionSource.SELF, record.request.userId)
+                .takeIf { record.request.completed },
+            record,
+        )
+    }
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
 }

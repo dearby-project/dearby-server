@@ -270,6 +270,8 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                 decidedBy,
                 decidedAt?.withOffsetSameInstant(ZoneOffset.UTC),
                 results,
+                confirmationRequest = confirmationRequest!!,
+                requestedCompletion = requestedCompletion!!,
             )
         },
         completion = completedAt?.let {
@@ -280,6 +282,7 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
             )
         },
         teamId = teamId,
+        attendedAt = attendedAt?.withOffsetSameInstant(ZoneOffset.UTC),
     )
 
     private fun ActivityStageResultsRecord.toResult() = StageResult(
@@ -317,6 +320,8 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
         ACTIVITY_PARTICIPATIONS.DECIDED_BY,
         ACTIVITY_PARTICIPATIONS.DECIDED_AT,
         TEAM_MEMBERS.TEAM_ID,
+        ACTIVITY_PARTICIPATIONS.CONFIRMATION_REQUEST,
+        ACTIVITY_PARTICIPATIONS.REQUESTED_COMPLETION,
     )
         .from(ACTIVITY_PARTICIPATIONS)
         .join(USERS).on(USERS.ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID))
@@ -342,6 +347,8 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                     it.value6()!!.withOffsetSameInstant(ZoneOffset.UTC),
                     it.value7(),
                     it.value8()?.withOffsetSameInstant(ZoneOffset.UTC),
+                    confirmationRequest = it.value10()!!,
+                    requestedCompletion = it.value11()!!,
                 ),
                 currentTeamId = it.value9(),
             )
@@ -373,6 +380,10 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
             ACTIVITY_PARTICIPATIONS.COMPLETION_SOURCE to participation.completion?.source?.name,
             ACTIVITY_PARTICIPATIONS.COMPLETED_BY to participation.completion?.completedBy,
             ACTIVITY_PARTICIPATIONS.TEAM_ID to participation.teamId?.takeIf { this != null },
+            // 지난 활동 추가(V81): 본인 확정, 참여 확인 요청과 그 수료 여부
+            ACTIVITY_PARTICIPATIONS.ATTENDED_AT to participation.attendedAt,
+            ACTIVITY_PARTICIPATIONS.CONFIRMATION_REQUEST to (this?.confirmationRequest ?: false),
+            ACTIVITY_PARTICIPATIONS.REQUESTED_COMPLETION to (this?.requestedCompletion ?: false),
         )
     }
 

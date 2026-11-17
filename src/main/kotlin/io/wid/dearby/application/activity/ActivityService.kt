@@ -219,6 +219,20 @@ class ActivityService(
     )
 
     /**
+     * 지난 활동 추가의 검색(docs/api/discover.md "검색"의 includeEnded): 공개 목록에서 지난 3년 한도를 풀고(오래전에 끝난 활동 · 지난 기수까지),
+     * q가 있으면 활동 이름이나 프로그램(시리즈) 이름으로 찾는다.
+     * @throws InvalidInputException q가 100자를 넘을 때
+     */
+    @Throws(InvalidInputException::class)
+    fun endedSearchFilter(query: String?): ActivityBrowseFilter = adminFilter(
+        includeHiddenPrograms = false,
+        includeLinkOnlyPrograms = false,
+        programHost = null,
+        includeClosed = true,
+        query = query,
+    ).copy(queryProgramName = true)
+
+    /**
      * 운영자용 활동 목록 조건(#182)을 정리한다. q는 NFC로 맞추고 앞뒤 공백을 지우며 비면 검색하지 않는다. 프로그램 쪽 조건은 프로그램 목록과 같다.
      * @throws InvalidInputException q가 100자를 넘을 때
      */

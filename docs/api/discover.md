@@ -121,6 +121,8 @@
 - 활동과 프로그램의 `q`는 지금까지 운영자용 조건이었다. 이제 `q`만 보내면 누구나 쓴다(공개 범위 안에서만 찾는다). 다른 운영자용 조건(`includeHidden…` · `includeLinkOnly…` · `host` · `includeClosed`)을 함께 보내면 지금처럼 운영자만 쓴다.
 - 링크 전용과 숨긴 프로그램, 그 활동은 나오지 않는다. 모집이 끝난 활동과 모집 중인 활동이 없는 프로그램은 나온다(발견 목록에는 없어도 검색으로는 찾는다).
 - 활동 검색은 활동 이름만 본다. 프로그램 이름으로 그 활동들을 찾으려면 프로그램 검색 결과에서 프로그램 화면으로 간다.
+- **끝난 활동까지 찾기** `includeEnded=true`(2026-11-17, "지난 활동 추가", [참가 기록 API](participation.md) "지난 활동 추가"): 누구나 쓴다. 지난 활동 묶음(`CLOSED`)의 "지난 3년" 한도를 풀어 오래전에 끝난 활동 · 지난 기수까지 넣고, `q`를 활동 이름과 그 활동이 딸린 프로그램(시리즈) 이름에서 찾는다(둘 가운데 하나에 들면 나온다). 공개 범위는 그대로다(링크 전용 · 숨긴 프로그램의 활동은 나오지 않는다). 순서 · 쪽은 공개 목록 그대로이고(모집 중 → 모집 예정 → 지난 활동 최근 순), `recruitmentStatus=CLOSED`로 끝난 것만 볼 수 있다. 시리즈의 지난 기수 목록은 `programId=…&recruitmentStatus=CLOSED&includeEnded=true`다. 예: `GET /v1/activities?q=SSAFY&includeEnded=true&recruitmentStatus=CLOSED`.
+- 운영자용 조건과 함께 보내면 `includeEnded`는 `includeClosed`를 켜고 프로그램 이름 검색을 더한다.
 
 ## 열리면 알림
 

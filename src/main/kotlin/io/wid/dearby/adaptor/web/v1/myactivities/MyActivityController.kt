@@ -105,6 +105,28 @@ class MyActivityController(
     fun uncomplete(@PathVariable("activityId") activityId: UUID, user: User) =
         MyActivityResponse.from(participationService.setSelfCompleted(user.id, activityId, false))
 
+    // "참여했어요"(지난 활동 추가, docs/api/participation.md "지난 활동 추가"): 끝난 활동 · 지난 기수도 참가 확정으로 담는다.
+    // 수집한 활동은 본인 기록의 참가 확정 · 수료, 호스트가 연 활동은 호스트에게 참여 확인 요청. 200과 내 활동.
+    // 담기와 같이 맞춤 대기열의 "신청 취소" 신호를 지운다
+    @RolesAllowed(UserRole.Name.USER)
+    @PutMapping("/my-activities/{activityId}/attendance")
+    fun attend(
+        @PathVariable("activityId") activityId: UUID,
+        @Valid @RequestBody(required = false) request: AttendanceRequest?,
+        user: User,
+    ): MyActivityResponse {
+        val attended =
+            participationService.attend(user.id, activityId, request?.trackIds, request?.completed ?: false)
+        recommendationSignalService.saved(user.id, activityId, SaveType.APPLIED)
+        return MyActivityResponse.from(attended)
+    }
+
+    // "참여했어요"를 거둔다(수집한 활동). 참가 확정과 수료 본인 기록을 지우고 지원함은 남긴다. 200과 내 활동
+    @RolesAllowed(UserRole.Name.USER)
+    @DeleteMapping("/my-activities/{activityId}/attendance")
+    fun unattend(@PathVariable("activityId") activityId: UUID, user: User) =
+        MyActivityResponse.from(participationService.unattend(user.id, activityId))
+
     // 선발 단계의 결과를 남기거나 바꾼다(사용자가 스스로 남기는 기록). 200과 그 활동의 내 기록
     @RolesAllowed(UserRole.Name.USER)
     @PutMapping("/stage-records/{scheduleId}")
@@ -128,6 +150,12 @@ class MyActivityController(
 data class MyActivityRequest(
     val saveType: SaveType,
     @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT) val trackIds: List<UUID> = emptyList(),
+)
+
+// "참여했어요" 본문(생략 가능). completed는 수료했는지(빼면 false, 이벤트에 true면 409 NOT_PROGRAM), trackIds는 고른 구분(빼면 그대로)
+data class AttendanceRequest(
+    val completed: Boolean? = null,
+    @field:Size(max = Activity.MAX_TRACK_GROUP_COUNT) val trackIds: List<UUID>? = null,
 )
 
 // 단계 기록 본문: 그 일정의 상태 선택지 id
