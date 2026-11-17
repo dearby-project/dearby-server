@@ -8,6 +8,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_PARTICI
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SELECTION_SETTINGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_STAGE_RESULTS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.TEAM_MEMBERS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.participation.Applicant
@@ -300,10 +301,16 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
         ACTIVITY_PARTICIPATIONS.APPLIED_AT,
         ACTIVITY_PARTICIPATIONS.DECIDED_BY,
         ACTIVITY_PARTICIPATIONS.DECIDED_AT,
+        TEAM_MEMBERS.TEAM_ID,
     )
         .from(ACTIVITY_PARTICIPATIONS)
         .join(USERS).on(USERS.ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID))
         .leftJoin(PROFILES).on(PROFILES.USER_ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID).and(PROFILES.DELETED_AT.isNull))
+        // 지금 든 팀(한 활동에 팀 하나라 많아야 한 줄). participation은 team을 모르고 표만 읽는다
+        .leftJoin(TEAM_MEMBERS).on(
+            TEAM_MEMBERS.ACTIVITY_ID.eq(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID)
+                .and(TEAM_MEMBERS.USER_ID.eq(ACTIVITY_PARTICIPATIONS.USER_ID)),
+        )
         .where(ACTIVITY_PARTICIPATIONS.ACTIVITY_ID.eq(activityId))
         .and(ACTIVITY_PARTICIPATIONS.APPROVAL_STATUS.isNotNull)
         .and(userId?.let(ACTIVITY_PARTICIPATIONS.USER_ID::eq) ?: noCondition())
@@ -321,6 +328,7 @@ class JooqParticipationRepository(private val dslContext: DSLContext) :
                     it.value7(),
                     it.value8()?.withOffsetSameInstant(ZoneOffset.UTC),
                 ),
+                currentTeamId = it.value9(),
             )
         }
 

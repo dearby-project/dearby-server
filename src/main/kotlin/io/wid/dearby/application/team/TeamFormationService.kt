@@ -214,6 +214,8 @@ class TeamFormationService(
         val current = teamRepository.findByMember(activityId, userId) ?: return
         val locked = teamRepository.findForUpdate(current.id) ?: return
         val after = locked.without(userId)
+        // 지원한 팀에서 옮기면 신청은 그대로 두고 팀 묶음만 푼다(docs/api/team.md "지원한 팀에서 빠질 때")
+        participationService.leaveTeam(userId, activityId, locked.id)
         if (after.members.isEmpty()) {
             teamRepository.delete(
                 locked.id,
