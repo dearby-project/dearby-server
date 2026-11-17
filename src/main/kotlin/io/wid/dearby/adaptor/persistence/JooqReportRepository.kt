@@ -35,6 +35,7 @@ class JooqReportRepository(private val dslContext: DSLContext) : ReportRepositor
             .set(REPORTS.DETAIL, report.detail)
             .set(REPORTS.STATUS, report.status.name)
             .set(REPORTS.CREATED_AT, report.createdAt)
+            .set(REPORTS.TARGET_CONTENT, report.targetContent)
             .returning()
             .fetchSingle()
             .toReport()
@@ -113,6 +114,7 @@ class JooqReportRepository(private val dslContext: DSLContext) : ReportRepositor
         createdAt = createdAt!!,
         reviewerId = reviewerId,
         reviewedAt = reviewedAt,
+        targetContent = targetContent,
     )
 
     private companion object {

@@ -530,6 +530,25 @@ class TeamService(
         }
     }
 
+    /**
+     * 신고할 초대 메시지(docs/api/report.md "팀 초대", 계약 "초대 메시지는 신고할 수 있습니다"): 그 초대 · 합류 요청을 받은 쪽(초대는 받은 사람,
+     * 합류 요청은 지금 그 팀의 팀장)만 찾는다. 답했거나 거둔 것도 된다. 보낸 사람과 팀 이름, 메시지를 돌려준다.
+     * @throws NotFoundException 없거나 내가 받은 것이 아닐 때, 보낸 사람이 탈퇴했을 때(INVITATION_NOT_FOUND)
+     * @throws InvalidInputException 메시지가 없을 때
+     */
+    @Throws(NotFoundException::class, InvalidInputException::class)
+    fun reportableMessage(reporterId: UserId, invitationId: TeamInvitationId): ReportableMessage {
+        val invitation = teamRepository.findInvitation(invitationId) ?: throw invitationNotFound(invitationId)
+        val team = teamRepository.find(invitation.teamId) ?: throw invitationNotFound(invitationId)
+        val receiver = if (invitation.kind == InvitationKind.INVITE) invitation.userId else team.leaderId
+        if (receiver != reporterId) throw invitationNotFound(invitationId)
+        val senderId = invitation.senderId ?: throw invitationNotFound(invitationId)
+        val sender = profileService.findProfile(senderId) ?: throw invitationNotFound(invitationId)
+        val message =
+            invitation.message ?: throw InvalidInputException("신고할 메시지가 없는 초대입니다", "No message: $invitationId")
+        return ReportableMessage(senderId, sender.handle, team.name, message)
+    }
+
     // 나에게 온 기다리는 초대(초대 · 내가 팀장인 팀에 온 합류 요청)와 내가 보낸 기다리는 것. 차단한 사이의 것은 빠진다
     fun myInvitations(user: User): MyInvitations {
         val received = teamRepository.findPendingFor(user.id) +
@@ -799,5 +818,8 @@ data class InvitationView(
     val user: TeamPerson?,
     val sender: TeamPerson?,
 )
+
+// 신고할 초대 메시지: 보낸 사람(id · 지금 핸들), 팀 이름, 메시지
+data class ReportableMessage(val senderId: UserId, val senderHandle: String, val teamName: String, val message: String)
 
 data class MyInvitations(val received: List<InvitationView>, val sent: List<InvitationView>)

@@ -9,7 +9,7 @@
 ## 공통
 
 * 기본 경로·JSON 이름·오류 본문은 [로그인 API](auth.md) "공통"과 같다.
-* `{도메인}`은 무엇을 신고하는지를 다른 주소처럼 복수형 자원 이름으로 쓴다. 지금은 `profiles` 하나다. 모르는 도메인(`PROFILES`·`profile` 포함)은 400이고 인가보다 먼저 확인한다.
+* `{도메인}`은 무엇을 신고하는지를 다른 주소처럼 복수형 자원 이름으로 쓴다. 지금은 `profiles`와 `team-invitations`(2026-11-17, 아래 "팀 초대")다. 모르는 도메인(`PROFILES`·`profile` 포함)은 400이고 인가보다 먼저 확인한다.
 * 열거 값(`reason`·`status`)은 대문자 이름 그대로 쓴다([프로젝트 API](project.md)와 같다). 소문자는 받지 않는다.
 * 신고하기는 로그인 사용자(USER), 목록과 처리 표시는 관리자(ADMIN)만 한다. 토큰이 없으면 401이고 `WWW-Authenticate: Bearer` 헤더가 붙는다. 역할이 없는 토큰이면 403이다. 관리자 지정은 [조직 API](organization.md) "공통"과 같다.
 * 본문은 인가보다 먼저 읽으므로 읽을 수 없는 본문(빠진 칸, 모르는 열거 값 포함)은 토큰이 없어도 400이다. 읽을 수 있는 본문이어야 401·403이 나온다.
@@ -27,6 +27,7 @@
 | `{도메인}` | 대상 | 본문의 대상 식별자 | 대상 id(`targetId`) | 표시 이름(`targetDisplayName`) |
 | --- | --- | --- | --- | --- |
 | `profiles` | 프로필 | `handle` | 그 사용자 id | 신고할 때 찾은 프로필의 지금 핸들 |
+| `team-invitations` | 팀 초대 · 합류 요청의 메시지 | `invitationId` | 그 초대 id | `{보낸 사람의 지금 핸들} · {팀 이름}`(100자에서 자름) |
 
 도메인마다 대상을 찾는 방법이 달라 서버는 도메인마다 대상 찾기 구현(`ReportTargetResolver`)을 하나씩 두고 `ReportTargetResolvers`가 도메인으로 고른다. 구현이 빠지거나 겹치면 서버가 뜨지 않는다. 도메인을 더할 때 바꿀 곳은 `ReportDomain`의 주석에 있다.
 
@@ -58,6 +59,21 @@
 {"id": "28d0ad59-02cd-42bc-bb7c-3c38ce4df93c", "createdAt": "2026-11-09T11:05:54.904809+09:00"}
 ```
 
+## 신고하기: POST /v1/reports/team-invitations
+
+2026-11-17. 계약 02 "활동 안에서 팀 꾸리기": "초대 메시지는 신고할 수 있습니다." 팀 초대(팀장이 회원에게)와 합류 요청(참가자가 팀에)에 딸린 메시지를 신고한다([팀 API](team.md) "초대와 합류 요청").
+
+```json
+{"invitationId": "bdeb…", "reason": "SPAM", "detail": "광고예요"}
+```
+
+* `invitationId`는 받은 초대 · 요청의 `id`(`GET /v1/team-invitations/me`의 `received[].id`, 알림의 `data.invitationId`)다. 빠지면 400.
+* 받은 쪽만 신고한다: 초대는 받은 사람(`user`), 합류 요청은 지금 그 팀의 팀장. 그 밖(보낸 사람, 다른 회원)과 없는 초대는 404 `INVITATION_NOT_FOUND`다. 답했거나 거둔 초대도 행이 있으면 된다(팀이 해체되면 초대도 지워져 404).
+* 메시지가 없는 초대는 400(신고할 글이 없다. 보낸 사람은 프로필로 신고한다). 답 메시지(`reply`)는 신고 대상이 아니다.
+* `reason` · `detail`, 같은 대상의 처리 전 신고(409 `REPORT_ALREADY_PENDING`), 응답은 프로필 신고와 같다.
+* 운영자는 `GET /v1/reports/team-invitations`로 본다. 신고에는 신고 시점의 메시지 사본이 `targetContent`로 남는다(아래 "신고"). 대상의 주인은 보낸 사람이다(자기 신고 400은 생기지 않는다).
+* 신고해도 초대는 그대로다. 차단은 따로 한다([회원 차단 API](block.md)). 참가자 목록 · 팀 찾기의 "나를 신고한 사람 숨기기"는 프로필 신고만 센다.
+
 ## 관리자
 
 ### 신고
@@ -71,6 +87,7 @@
 | 칸 | 뜻 |
 | --- | --- |
 | `targetId` | 대상 id(`profiles`는 사용자 id). 대상이 탈퇴해도 남는다 |
+| `targetContent` | 신고 시점에 신고한 글의 사본(`team-invitations`는 그 메시지, 300자). `profiles`는 null. 2026-11-17 더함(V76) |
 | `targetDisplayName` | 신고 시점의 표시 이름(`profiles`는 핸들). 지금 핸들과 다를 수 있고 그 핸들을 지금은 다른 사람이 쓸 수도 있으니 사람은 `targetId`로 가린다 |
 | `reporterId` | 신고한 사용자. 그 사용자 행이 지워지면 null |
 | `reason`·`detail` | 사유와 내용(비었으면 null) |
