@@ -40,6 +40,8 @@ data class ActivityDraft(
     val scheduleGroups: List<ScheduleGroupDraft>,
     val stages: List<StageDraft>,
     val joining: Joining,
+    val description: String? = null,
+    val descriptionSourceUrl: String? = null,
 )
 
 // 항목을 둘 이상 붙인 일정그룹 하나. id가 있으면 그 활동의 그 그룹을 고치는 것이고 없으면 새 그룹이다. trackIds는 이미 있는 항목의 id다

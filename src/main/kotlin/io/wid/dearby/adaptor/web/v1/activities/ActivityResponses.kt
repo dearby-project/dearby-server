@@ -49,6 +49,8 @@ data class ActivityResponse(
     val place: Place?,
     val applyUrl: String?,
     val officialUrl: String?,
+    val description: String?, // 소개 글(여러 줄, 없으면 null)
+    val descriptionSourceUrl: String?, // 소개의 원문 주소
     val eligibility: List<String>, // 필수 조건
     val preferredEligibility: List<String>, // 우대 조건(#138). 없으면 빈 목록
     val fee: String?,
@@ -80,6 +82,8 @@ data class ActivityResponse(
                 place = place,
                 applyUrl = applyUrl,
                 officialUrl = officialUrl,
+                description = description,
+                descriptionSourceUrl = descriptionSourceUrl,
                 eligibility = eligibility,
                 preferredEligibility = preferredEligibility,
                 fee = fee,
@@ -121,6 +125,8 @@ data class ActivitySummaryResponse(
     val joinMode: JoinMode, // 참여 방식(상세와 같은 값)
     val capacity: Int?, // 정원(앱 참여에만, 없으면 제한 없음)
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각
+    val description: String?, // 소개 글(상세와 같은 값)
+    val descriptionSourceUrl: String?,
 ) {
     companion object {
         // 활동 하나를 목록 행의 모양으로 줄인다(내 활동 응답의 activity, #104)
@@ -146,6 +152,8 @@ data class ActivitySummaryResponse(
                 joinMode = joining.mode,
                 capacity = joining.capacity,
                 closedAt = closedAt,
+                description = description,
+                descriptionSourceUrl = descriptionSourceUrl,
             )
         }
 
@@ -163,6 +171,8 @@ data class ActivitySummaryResponse(
                 joinMode = joinMode,
                 capacity = capacity,
                 closedAt = closedAt,
+                description = description,
+                descriptionSourceUrl = descriptionSourceUrl,
             )
         }
     }

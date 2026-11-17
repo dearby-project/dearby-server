@@ -285,6 +285,8 @@ class ActivityService(
                 trackGroups = built.trackGroups,
                 stages = built.stages,
                 joining = joining,
+                description = description,
+                descriptionSourceUrl = descriptionSourceUrl,
             )
         }
         activityRepository.create(activity, now())
@@ -336,6 +338,8 @@ class ActivityService(
                 trackGroups = built.trackGroups,
                 stages = built.stages,
                 joining = joining,
+                description = description,
+                descriptionSourceUrl = descriptionSourceUrl,
             )
         }
         // 활동 행을 잠근 뒤라 사용자 기록 쓰기(활동 행을 key share로 먼저 잡는다)가 그 사이에 끼지 않는다
@@ -401,6 +405,23 @@ class ActivityService(
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         val activity = if (closed) current.close(now()) else current.reopen()
+        if (activity != current) activityRepository.update(activity, now())
+        return view(activity)
+    }
+
+    /**
+     * 소개 글만 바꾼다(PUT /v1/activities/{id}/description, docs/api/activity.md "소개"). 운영자이거나 activity.edit이 있어야 한다.
+     * 비우면 소개와 출처를 지운다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     * @throws InvalidInputException 소개가 2000자를 넘거나 출처가 https 주소가 아닐 때, 소개 없이 출처만 줄 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class)
+    @Transactional
+    fun describe(user: User, id: ActivityId, description: String?, descriptionSourceUrl: String?): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val activity = current.describe(description, descriptionSourceUrl)
         if (activity != current) activityRepository.update(activity, now())
         return view(activity)
     }

@@ -24,6 +24,8 @@
 | `place` | 장소 | 선택. 아래 "장소" | ④ 장소 카드, 행의 장소 줄, ⑩ 지도 |
 | `applyUrl` | 신청 링크 | 선택. `https://`로 시작하고 공백·제어 문자가 없는 500자까지 | ③·④의 고정 버튼 "신청하러 가기" |
 | `officialUrl` | 공식 안내 | 선택. 규칙은 `applyUrl`과 같다 | ③·④ 주최 카드의 "공식 안내 보기" |
+| `description` | 소개 글 | 선택. 여러 줄, 2000자까지. 아래 "소개" | ③·④ 소개 카드 |
+| `descriptionSourceUrl` | 소개의 원문 주소 | 선택. 소개를 원문에서 요약했을 때만. 규칙은 `applyUrl`과 같고 `description` 없이 주면 400 | 소개 카드의 "원문 보기" |
 | `eligibility` | 자격의 필수 조건 | 글 줄의 목록. 20줄까지, 줄마다 앞뒤 공백을 지운 한 줄 100자까지. 보낸 순서대로 | ③ 자격 카드("만 29세 이하", "미취업자", "졸업 또는 졸업예정") |
 | `preferredEligibility` | 자격의 우대 조건 | 규칙은 `eligibility`와 같다(20줄, 줄마다 100자, 보낸 순서). 응답에는 늘 목록이고(없으면 빈 목록) 요청에서는 빼면 빈 목록이다 | 2026-11-11 사용자 요청(#138). 시안에 우대 표현이 없다(아래 "자격: 필수와 우대") |
 | `fee` | 참여비 | 선택. 앞뒤 공백을 지운 한 줄 50자까지("무료", "30만 원") | ③·④ 소개 카드의 참여비 줄 |
@@ -43,6 +45,17 @@
 * 글 칸의 길이는 보낸 그대로 센다(인가보다 먼저 보는 형식 검사라 정리하기 전의 값을 본다). 앞뒤 공백도 글자로 세고, 풀어 쓴 자모는 자모 수로 센다.
 * `eligibility`·`preferredEligibility`·`benefits`만 다르다: 한 줄의 길이와 빈 줄을 저장할 때 정리한 값으로 확인한다(관리자 토큰이어야 400이 나온다). 줄 수(20줄, 혜택은 10개)는 형식 검사라 토큰이 없어도 400이다.
 * `fee`와 장소의 글 칸, `dateLabel`은 빈 글자(`""`)를 보내면 없는 것으로 본다. `applyUrl`·`officialUrl`은 빈 글자가 400이다(없으면 빼거나 null).
+
+## 소개
+
+2026-11-17 사용자 결정(계약 `01-domain.md` "활동 공통"의 `description`). 활동(기수 · 회차)마다의 소개 글이다. 프로그램의 한 줄 `description`(발견 행)과 따로다.
+
+* `description`: 여러 줄 글, 2000자까지(시작값). 줄바꿈은 `\n`으로 저장한다(`\r\n` · `\r`도 받아 바꾼다). 한글은 조합형으로 맞추고 앞뒤 공백을 지우며, 비면(`""` · 공백만) 없는 것(null)이다. 줄바꿈 · 탭 밖의 제어 문자는 400.
+* `descriptionSourceUrl`: 소개를 원문(공식 안내 등)에서 요약했을 때 그 원문 주소. https, 500자까지. 소개 없이 출처만 주면 400이다.
+* 활동 한 건 · 목록의 항목(`GET /v1/activities`, 프로그램의 활동, 맞춤 대기열 · 내 활동의 `activity`) 모두에 싣는다.
+* **고치기(`PUT /v1/activities/{id}`)는 전체 바꾸기라 두 칸을 빼면 소개가 지워진다.** 관리 화면은 받은 활동의 `description` · `descriptionSourceUrl`을 그대로 돌려보낸다. 이 칸을 모르는 옛 관리 화면으로 고치면 소개가 지워진다.
+* 소개만 고치기: `PUT /v1/activities/{id}/description` `{"description": "…", "descriptionSourceUrl": "https://…"}` → 200 활동. 운영자이거나 `activity.edit`. 이것도 통째로 바꾸기다: 둘 다 빼면(`{}`) 소개와 출처를 지운다. 다른 칸은 건드리지 않는다. 없는 활동 404.
+* 맞춤 대기열의 내용 유사도(BM25)가 이 글과 프로그램 `description`을 함께 쓴다([맞춤 대기열 API](recommendation.md)).
 
 ## 자격: 필수와 우대
 
@@ -712,6 +725,7 @@
 | PUT /v1/activities/{id}/closed | ADMIN 또는 `activity.edit`(#117) | 없음 | 200 활동 |
 | DELETE /v1/activities/{id}/closed | ADMIN 또는 `activity.edit` | 없음 | 200 활동 |
 | PUT /v1/activities/{id}/track-settings | ADMIN 또는 `activity.edit` | 트랙 설정 | 200 활동. 위 "트랙 설정" |
+| PUT /v1/activities/{id}/description | ADMIN 또는 `activity.edit` | `{description, descriptionSourceUrl}` | 200 활동. 위 "소개" |
 
 ### 활동(조회·만들기·고치기 응답, 목록의 항목)
 
@@ -725,6 +739,8 @@
   "place": {"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227, "regionCode": "서울"},
   "applyUrl": "https://www.skttechacademy.com/apply",
   "officialUrl": "https://www.skttechacademy.com",
+  "description": "AI 기초부터 실전 프로젝트까지 10주 과정입니다.\n수료생에게 채용 연계를 돕습니다.",
+  "descriptionSourceUrl": "https://www.skttechacademy.com",
   "eligibility": ["만 29세 이하", "미취업자"],
   "preferredEligibility": ["AI 관련 전공자"],
   "fee": "무료",
@@ -849,6 +865,8 @@
   "period": {"from": {"date": "2026-12-18"}, "to": {"date": "2027-02-26"}},
   "place": {"name": "SK텔레콤 보라매사옥", "address": "서울 관악구 보라매로5길 1", "short": "서울 관악구", "lat": 37.4936, "lng": 126.9227},
   "officialUrl": "https://www.skttechacademy.com",
+  "description": "AI 기초부터 실전 프로젝트까지 10주 과정입니다.\n수료생에게 채용 연계를 돕습니다.",
+  "descriptionSourceUrl": "https://www.skttechacademy.com",
   "eligibility": ["만 29세 이하", "미취업자"],
   "preferredEligibility": ["AI 관련 전공자"],
   "fee": "무료",
@@ -878,6 +896,7 @@
 * 본문은 만들기와 같고 값을 모두 바꾼다. 빠진 칸은 비우므로 바꾸지 않을 값도 함께 보낸다(`schedules`를 빼면 일정을 모두 지운다). 뒤 이슈가 칸을 더하면 그 칸을 모르는 관리 화면의 고치기가 그 값을 비운다: 관리 화면은 받은 활동에 고칠 칸만 바꿔 통째로 되돌려 보낸다. `preferredEligibility`(#138)도 그렇다: 그 칸을 모르고 받은 칸만 골라 보내는 관리 화면은 우대 조건(활동과 항목 덮어쓰기)을 지운다.
 * 받은 활동을 고쳐 그대로 보내면 된다. 일정과 선택지의 `id`를 그대로 두어야 그 일정이 유지된다(위 "일정과 선택지의 id"). 구분도 같다(위 "구분의 id").
 * `scheduleGroups`·`selectionStages`·`mode`·일정의 `stage`(2026-11-16)도 그렇다: 그 칸을 모르고 받은 칸만 골라 보내는 관리 화면은 여러 항목을 붙인 일정그룹과 선발 단계를 지우고 구분의 방식을 `APPLY`로 되돌린다. 단계를 적은 활동이면 선발 일정의 `stage`만 빼고 `selectionStages`를 그대로 보내는 본문은 400이다(`schedules.stage`).
+* `description` · `descriptionSourceUrl`(2026-11-17)도 그렇다: 빼면 소개가 지워진다(위 "소개").
 * `trackGroups`를 빼고 보내면 구분이 모두 지워진다(위의 전체 바꾸기 규칙). `trackGroups`를 모르는 관리 화면이 구분이 있는 활동을 고치면 구분이 사라지므로, 관리 화면은 구분을 아는 판으로 함께 바꾼다.
 * 같은 활동을 동시에 고치면 차례로 저장되어 나중 것이 남는다.
 * 200과 고친 활동. 없는 활동이면 404다.
@@ -909,7 +928,7 @@
 
 V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행은 바꾸지 않는다.
 
-* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`, V48의 시·도 코드 `place_region_code`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`. V27에서 `preferred_eligibility`(글 배열)가 더해졌다.
+* `activities`: `id`, `program_id`(프로그램을 가리키는 외래 키, 활동이 있는 프로그램은 지울 수 없다), `name`, 모집 기간(`recruit_from_date`·`recruit_from_time`·`recruit_to_date`·`recruit_to_time`), 활동 기간(`period_*` 네 칸), 장소(`place_name`·`place_address`·`place_short`·`place_lat`·`place_lng`, V48의 시·도 코드 `place_region_code`), `apply_url`, `official_url`, `eligibility`(글 배열), `fee`, `benefits`(글 배열), `created_at`, `updated_at`. V27에서 `preferred_eligibility`(글 배열)가, V79에서 `description`(varchar 2000) · `description_source_url`(varchar 500, 둘 다 null 허용)이 더해졌다.
     * 날짜는 `date`, 시각은 `time` 칸이다(한국 시각의 달력 날짜와 벽시계 시각). 시각을 모르면 시각 칸이 null이다.
     * "시각은 날짜가 있을 때만", "끝 날짜는 시작 날짜보다 앞서지 않는다", "좌표는 둘 다 있거나 둘 다 없고 범위 안"은 DB check로도 막는다.
     * 유일 색인 `activities_program_name_key`는 `(program_id, lower(name))`이고(정렬은 `"C"`) 프로그램별 목록의 색인도 겸한다.
@@ -998,7 +1017,7 @@ V23이 새 테이블 셋과 `programs.website_url` 칸을 더한다. 기존 행�
 
 정할 것:
 
-* 소개 카드의 글: ③·④ 소개 카드에는 맨 위 한 줄("삼성의 7개월 AI 기초부터 취업까지"), 활동 줄의 글("7개월 · AI 기초부터 취업까지", "10주 · 이론·실습 교육과 해커톤"), 소개 글이 있다. 이슈의 범위 목록에 없고, 활동(기수)의 글인지 프로그램의 글인지 시안이 말하지 않아 넣지 않았다(프로그램에는 발견 행에 쓰는 한 줄 `description`이 이미 있다). 활동에 둔다면 선택 칸 셋(`summary` 한 줄, `periodSummary` 한 줄, `description` 여러 줄)을 더하면 된다. 이 칸이 없으면 공개 조회가 소개 카드의 글을 그릴 수 없다.
+* 소개 카드의 글(2026-11-17 `description`만 정함, 위 "소개"): ③·④ 소개 카드에는 맨 위 한 줄("삼성의 7개월 AI 기초부터 취업까지"), 활동 줄의 글("7개월 · AI 기초부터 취업까지", "10주 · 이론·실습 교육과 해커톤"), 소개 글이 있다. 이슈의 범위 목록에 없고, 활동(기수)의 글인지 프로그램의 글인지 시안이 말하지 않아 넣지 않았다(프로그램에는 발견 행에 쓰는 한 줄 `description`이 이미 있다). 활동에 둔다면 선택 칸 셋(`summary` 한 줄, `periodSummary` 한 줄, `description` 여러 줄)을 더하면 된다. 이 칸이 없으면 공개 조회가 소개 카드의 글을 그릴 수 없다.
 * 일정의 종류: 시안의 행은 "다음 일정 종류 + D-day"(마감 D-5, 행사 D-18, 교육 시작 D-55)를 쓰고 직접 개설의 일정 시트(㉙-c3)에는 "종류(기존 일정 종류)" 칸이 있지만, 종류의 목록은 시안 어디에도 없다. 지금은 `title`만 있다. 목록을 정하면 `activity_schedules`에 칸 하나를 더한다.
 * 일정의 메모·장소·겹침 확인 시간·가져온 일정 보호("어드민 일정 편집기"가 든 칸), 반복(④의 "교육기간 … 월~금 09:00 ~ 18:00"): 넣지 않았다. 반복은 직접 개설의 반복 일정 이슈와 함께 정한다. 그 전까지 그런 일정은 날짜 범위만 넣는다.
 * 날짜를 달까지만 아는 기간: ⑥의 지난 활동 소제목 "2025년 7월"이 지난 해를 달로 묶는 표시 규칙인지 끝 날짜를 모르는 데이터인지 시안에 설명이 없다. 뒤쪽이라면 `period`에는 글자 날짜가 없다.
