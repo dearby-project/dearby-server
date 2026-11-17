@@ -130,7 +130,8 @@ class TeamService(
             val origin = if (settings.formationOpen(activity, seoulNow()) && confirmed(activityId, user.id)) {
                 TeamOrigin.IN_ACTIVITY
             } else {
-                if (!settings.acceptsTeams) throw teamsNotAccepted(activityId)
+                // 바깥에서 지원하는 활동(수집한 활동)에는 팀 설정 없이도 지원 전 팀을 꾸린다(계약 "수집한 활동의 팀")
+                if (!settings.acceptsTeams && !selfRecorded(activity)) throw teamsNotAccepted(activityId)
                 if (activity.teamDeadlinePassed(seoulNow())) throw teamLocked(activityId)
                 requireNotApplied(activityId, user.id)
                 TeamOrigin.PRE_APPLY
@@ -396,6 +397,8 @@ class TeamService(
             val (activity, team) = lockedTeam(user, teamId)
             requireLeader(team, user.id)
             if (team.origin != TeamOrigin.PRE_APPLY) throw teamsNotAccepted(team.activityId)
+            // 바깥에서 지원하는 활동은 앱으로 지원하지 않고 팀장이 팀의 기록을 남긴다(TeamRecordService)
+            if (selfRecorded(activity)) throw notAppJoin(team.activityId)
             val settings = settingsOf(team.activityId)
             if (!settings.acceptsTeams) throw teamsNotAccepted(team.activityId)
             if (!settings.fits(team.members.size)) {
@@ -578,6 +581,9 @@ class TeamService(
         if (!editable(activity, team)) throw teamLocked(activity.id)
     }
 
+    // 바깥에서 지원하는 활동(수집한 활동, joinMode EXTERNAL)인지: 팀은 기록만 함께 남긴다(계약 "수집한 활동의 팀")
+    internal fun selfRecorded(activity: Activity): Boolean = activity.joining.mode == JoinMode.EXTERNAL
+
     // 그 활동에 지원(대기 · 확정)한 사람인지
     internal fun applied(activityId: ActivityId, userId: UserId): Boolean =
         participationService.find(userId, activityId)?.participation?.application?.status
@@ -613,8 +619,9 @@ class TeamService(
     }
 
     internal fun requireRoom(team: Team) {
-        val max = settingsOf(team.activityId).maxMembers
-        if (max != null && team.members.size >= max) {
+        // 인원을 정하지 않은 팀(수집한 활동의 팀)도 팀 인원 한도(50)까지다
+        val max = settingsOf(team.activityId).maxMembers ?: TeamSettings.MAX_MEMBERS
+        if (team.members.size >= max) {
             throw ConflictException("팀이 최대 인원입니다", "Team full: ${team.id}", "TEAM_FULL")
         }
     }
@@ -705,6 +712,7 @@ class TeamService(
             minMembers = settings.minMembers,
             maxMembers = settings.maxMembers,
             editable = activity != null && editable(activity, team),
+            selfRecorded = activity != null && selfRecorded(activity),
             sizeWarning = when {
                 settings.minMembers == null -> null
                 team.members.size < settings.minMembers -> TeamSizeWarning.BELOW_MIN
@@ -766,7 +774,7 @@ class TeamService(
     internal fun alreadyInTeam(activityId: ActivityId, userId: UserId) =
         ConflictException("이미 이 활동의 팀에 들었습니다", "Already in team: $activityId $userId", "ALREADY_IN_TEAM")
 
-    private fun notAppJoin(activityId: ActivityId) =
+    internal fun notAppJoin(activityId: ActivityId) =
         ConflictException("앱에서 신청받는 활동이 아닙니다", "Team on external activity: $activityId", "NOT_APP_JOIN")
 
     private companion object {
@@ -806,6 +814,7 @@ data class TeamView(
     val maxMembers: Int?,
     val editable: Boolean,
     val sizeWarning: TeamSizeWarning? = null,
+    val selfRecorded: Boolean = false, // 바깥에서 지원하는 활동의 팀: 팀장이 팀의 기록(지원함 · 단계 결과)을 남긴다
 )
 
 // 팀원 수가 인원 범위 밖(계약 "팀 인원의 최소와 최대를 벗어나게 배정하면 알려 주되 막지는 않습니다")
