@@ -117,6 +117,9 @@ data class ActivityTimeline(
 // 승인 · 거절 하나: 그 신청자, 바뀌었는지(같은 결정이면 그대로다), 바뀐 기록
 data class Decision(val applicant: ApplicantView, val changed: Boolean, val participation: Participation)
 
+// "참여했어요" 하나: 그 뒤의 내 활동과, 호스트에게 참여 확인 요청을 새로 냈는지(알림을 보낸다)
+data class Attended(val view: ParticipationView, val requested: Boolean)
+
 // 확정된 참가자 한 사람과 그 사람의 해석된 구분 항목(과제의 대상을 정한다)
 data class ConfirmedParticipant(val applicant: ApplicantView, val trackIds: List<TrackId>)
 

@@ -409,8 +409,8 @@
 
 * `GET /v1/activities/{id}/confirmation-requests?status=`: 참여 확인 요청만 신청 순으로. `status`(`PENDING` · `APPROVED` · `REJECTED`)를 빼면 `PENDING`. 줄은 신청자 목록의 줄과 같다. 참여 확인 요청은 신청자 목록(`GET …/participants`)에도 섞여 나온다: 줄마다 `confirmationRequest`(참여 확인 요청인지)와 `requestedCompletion`(수료했다고 했는지)을 더했다(신청자 한 사람 응답도 같다).
 * `PUT /v1/activities/{id}/confirmation-requests/{userId}` `{"status": "APPROVED" | "REJECTED", "completed": true | false}`: 확인하면 확정된 참가자가 되고, `completed`(빼면 요청한 `requestedCompletion` 그대로)가 true이고 이벤트가 아니면 호스트 수료 표시(`recordedBy: HOST`)를 붙인다. 거절하면 수료 표시를 지운다. 확인 ↔ 거절은 오갈 수 있다. 참여 확인 요청이 아니거나 그 사람이 탈퇴했으면 404 `CONFIRMATION_REQUEST_NOT_FOUND`, `PENDING`은 400.
-* 기존 승인 · 거절(`PUT …/participants/{userId}/approval`)로 결정해도 같은 신청이 바뀐다(정원을 보지 않는다). 다만 수료는 붙이지 않고, 선발 결과 알림(`SELECTION_RESULT`)도 보내지 않는다.
-* 알림은 아직 없다(요청이 들어왔을 때 호스트에게, 결정했을 때 회원에게). 계약에 없어 두지 않았다.
+* 기존 승인 · 거절(`PUT …/participants/{userId}/approval`)로 결정해도 같은 신청이 바뀐다(정원을 보지 않는다). 다만 수료는 붙이지 않고, 선발 결과 알림(`SELECTION_RESULT`) 대신 참여 확인 결과 알림(`CONFIRMATION_RESULT`)을 보낸다.
+* 알림: 참여 확인 요청을 새로 내면 호스트에게 `CONFIRMATION_REQUESTED`, 확인 · 거절로 상태가 바뀌면 요청한 회원에게 `CONFIRMATION_RESULT`를 남긴다(아래 "알림"). 기존 승인 · 거절 주소로 결정해도 `SELECTION_RESULT`가 아니라 `CONFIRMATION_RESULT`다.
 
 ### 등록 요청과 개인 기록
 
@@ -460,7 +460,7 @@
 
   `requestIds` 말고는 모두 선택이고 비우면 첫 요청의 값이다. `programId`(시리즈)를 주면 그 프로그램에 활동을 더하고, 아니면 `organizationId`(없으면 첫 요청이 고른 조직, 그것도 없으면 400 `organizationId`)가 여는 공개 프로그램(이름 `programName`, 없으면 활동 이름)을 함께 만든다. 활동은 바깥 신청(`EXTERNAL`), 기간은 시작 달 1일 ~ 끝 달 말일, `url`은 활동의 공식 링크(`officialUrl`)다. 만든 뒤 위 "잇기"와 같이 요청들을 잇는다. 응답은 201 `{"activity": 활동 요약, "requests": [요청]}`. 요청을 먼저 모두 확인하고 만든다(이미 이어진 요청이 있으면 만들지 않고 409). 활동 · 프로그램 규칙에 걸리면 그 오류(400, 409 `ACTIVITY_NAME_TAKEN`)다.
 * 반려 `PUT /v1/past-activity-requests/{id}/rejection` `{"reason": "…"}`(500자, 생략 가능): 대기 중인 요청만(아니면 409 `PAST_ACTIVITY_DECIDED`). 그 회원의 개인 기록으로 남는다.
-* 요청한 회원에게 알림은 아직 없다(잇기 · 반려). 계약에 없어 두지 않았다.
+* 잇기 · 반려하면 요청한 회원에게 `PAST_ACTIVITY_REQUEST_RESULT`를 남기고, 호스트가 연 활동에 이어 참여 확인 요청이 새로 생기면 그 호스트에게 `CONFIRMATION_REQUESTED`도 남긴다(아래 "알림").
 
 **개인 기록의 상태**(`PersonalRecordState`, 저장하지 않는다): 참가 확정이라 `selectionStatus: DONE`이고 선발 단계가 없다. 기간(시작 달 1일 00:00 ~ 끝 달 말일 23:59)으로 `status`를 정한다: 끝났으면 `ENDED`(`endReason: PERIOD_OVER`), 시작했으면 `PARTICIPATING`, 아니면 `WAITING`. 끝 달을 모르면 끝나지 않는다. `date`는 시작 달 1일, `next`는 지나지 않은 활동 시작(`PERIOD_START`) · 끝(`PERIOD_END`)이다. 그래서 프로필의 활동 섹션에서 끝난 개인 기록은 "지난 활동", 아니면 "참여 중"에 든다.
 
@@ -473,13 +473,24 @@
 | 명함의 활동 기록 | 나온다(`selfRecorded: true`) | 나오지 않는다 | 나온다(`kind: PERSONAL`) |
 | 맞춤 대기열의 기록([맞춤 대기열 API](recommendation.md) "기록의 가중치") | 확정 1.0 | 확정 1.0 | 활동이 없어 쓰지 않는다 |
 | 동아리 소속 · 동아리 등록 자격([소속 API](affiliation.md)) | 쓴다("본인이 기록함") | 쓰지 않는다 | 쓰지 않는다 |
-| 신청 자격의 "수료자" | 호스트가 표시한 수료만(계약). 신청 자격 판정은 아직 서버에 없다 | | |
+| 신청 자격("참가 중" · "수료자", [활동 API](activity.md) "관련 활동") | 인정한다(2026-11-17 사용자 결정: 참가 · 수료 본인 기록 모두). 다만 신청 자격 판정은 아직 서버에 없다(출시 범위는 "제한 없음"만) | 인정하지 않는다(호스트가 확인하면 확정된 참가자로 인정) | 쓰지 않는다 |
 | 캘린더 구독 · 시간표 · 참가자 목록 공유 | 지금처럼 참가자로 쓴다 | 쓰지 않는다 | 쓰지 않는다 |
+
+### 알림
+
+계약에 없어 서버가 정한 종류 셋이다(2026-11-17, V82). 셋 다 끄는 설정이 없고(늘 푸시) 행 안 버튼이 없다. 글은 [알림 API](notification.md) "알림 남기기"의 규칙대로 `message`가 `subject`로 시작한다.
+
+| `type` | 언제 · 누구에게 | 목록 글(`message`) · 시스템 알림(`pushTitle` / `pushBody`) | `activityId` · `data` |
+| --- | --- | --- | --- |
+| `CONFIRMATION_REQUESTED` | 호스트가 연 활동에 참여 확인 요청이 새로 생김("참여했어요", 운영자의 잇기). 그 활동 범위와 위쪽에서 `participant.decide`가 든 역할을 받은 사람들(운영자 계정 · 요청한 본인은 빼고, `TEAM_BELOW_MIN`과 같은 대상). 이미 대기 중인 요청을 다시 보낸 것은 보내지 않는다 | "도윤님이 SSAFY 12기에 참여했다고 확인을 요청했어요"(`subject`는 요청한 회원의 닉네임, 없으면 핸들) · "SSAFY 12기" / "도윤님이 참여 확인을 요청했어요"(수료도 골랐으면 "참여 · 수료 확인을") | 그 활동. `requesterId`, `requestedCompletion`(`"true"` · `"false"`). `iconUrl`은 요청한 회원의 사진. 누르면 그 활동의 참여 확인 요청 목록 |
+| `CONFIRMATION_RESULT` | 호스트가 참여 확인 요청을 확인 · 거절해 상태가 바뀜, 요청한 회원에게 | 확인: "SSAFY 12기 참여가 확인됐어요"(수료 표시가 붙었으면 "참여와 수료가 확인됐어요") / "활동 기록에 확정으로 올라갔어요". 거절: "SSAFY 12기 참여 확인 요청이 거절됐어요" / "내 활동에서 볼 수 있어요"(`subject`·`pushTitle`은 활동 이름) | 그 활동. `result`(`APPROVED` · `REJECTED`), `completed`(`"true"` · `"false"`) |
+| `PAST_ACTIVITY_REQUEST_RESULT` | 운영자가 지난 활동 등록 요청을 활동에 이음 · 반려함, 요청한 회원에게 | 이음: "코드잇 해커톤 2024 기록이 코드잇 해커톤 2024에 이어졌어요" · "코드잇 해커톤 2024 기록이 이어졌어요" / "참가 확정으로 바뀌었어요"(호스트가 연 활동이면 "호스트가 확인하면 참가 확정이 돼요"). 반려: "코드잇 해커톤 2024 등록 요청이 반려됐어요: {사유}"(사유가 없으면 ": {사유}" 없이) · 같은 글 / 사유나 "개인 기록으로 남아 있어요"(`subject`는 요청의 이름) | 이으면 그 활동, 반려면 null. `pastActivityRequestId`, `result`(`LINKED` · `REJECTED`), `confirmationRequested`(이을 때만). 이으면 활동 상세, 반려면 내 등록 요청 목록을 연다 |
 
 ### 저장(V81)
 
 * `activity_participations`에 칸 셋: `attended_at`(참여했어요를 누른 때, 지원함이고 신청이 아닌 기록에만), `confirmation_request`(참여 확인 요청, 신청이 있는 기록에만 true), `requested_completion`(요청한 수료 여부, 참여 확인 요청에만). 기존 행은 null · false다.
 * `past_activity_requests`: 등록 요청과 결정. `user_id`(계정을 지우면 함께), `organization_id`(조직을 지우면 null, 이름은 `organization_name`에 남는다), `program_kind`, `start_month` · `end_month`(그 달 1일), `url`, `completed`, `status`(`PENDING` · `LINKED` · `REJECTED`), `activity_id`(활동을 지우면 null), `reason`, `decided_by` · `decided_at`, 색인 `(user_id)` · `(status, created_at)` · `(activity_id)`. 탈퇴 30일 뒤 하루 한 번 파기 작업이 참가 기록과 함께 지운다.
+* V82: 알림 종류 check 제약(`notifications_type_check`)에 위 셋을 더한다(값을 더하기만 한다).
 * 배포 메모: 칸을 더하기만 하고 기존 행을 바꾸지 않으므로 V80까지 아는 서버를 다시 띄워도 뜬다. 다만 이전 서버는 새 칸을 모르므로 참여 확인 요청을 보통 대기 신청으로, 참가 확정(`attended_at`)을 단계 결과로만 본다.
 
 ## 앱 참여 신청

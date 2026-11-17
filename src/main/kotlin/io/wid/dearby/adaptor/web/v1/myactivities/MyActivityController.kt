@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.myactivities
 
+import io.wid.dearby.application.participation.AttendanceService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationSort
 import io.wid.dearby.application.recommendation.RecommendationSignalService
@@ -37,6 +38,7 @@ class MyActivityController(
     private val participationService: ParticipationService,
     private val teamService: TeamService,
     private val recommendationSignalService: RecommendationSignalService,
+    private val attendanceService: AttendanceService,
 ) {
 
     // 내 활동 목록(지원함·찜). status(여럿은 쉼표)로 거르고 from·to(yyyy-MM-dd, 둘 다 포함)로 참여 이력의 날짜를 거른다.
@@ -115,8 +117,7 @@ class MyActivityController(
         @Valid @RequestBody(required = false) request: AttendanceRequest?,
         user: User,
     ): MyActivityResponse {
-        val attended =
-            participationService.attend(user.id, activityId, request?.trackIds, request?.completed ?: false)
+        val attended = attendanceService.attend(user, activityId, request?.trackIds, request?.completed ?: false)
         recommendationSignalService.saved(user.id, activityId, SaveType.APPLIED)
         return MyActivityResponse.from(attended)
     }

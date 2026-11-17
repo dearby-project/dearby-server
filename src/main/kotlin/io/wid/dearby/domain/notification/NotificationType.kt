@@ -1,7 +1,7 @@
 package io.wid.dearby.domain.notification
 
 // 알림 종류(docs/api/notification.md "종류"). DB(notifications.type)·JSON·푸시 data의 type에 이름 그대로 쓴다.
-// 배지와 행 안 버튼은 화면이 이 이름으로 고른다. 종류를 더하면 check 제약(V47, V53 · V55 · V60 · V62가 다시 만든 notifications_type_check)도 함께 바꾼다
+// 배지와 행 안 버튼은 화면이 이 이름으로 고른다. 종류를 더하면 check 제약(V47, V53 · V55 · V60 · V62 · V70 · V73 · V82가 다시 만든 notifications_type_check)도 함께 바꾼다
 enum class NotificationType(
     // 시스템 알림에 행동 버튼이 있다(iOS는 길게 눌러 보이는 카테고리 액션, Android는 앱이 그리는 버튼).
     // iOS는 버튼이 숨어 있어 본문 앞에 "꾹 눌러 "를 붙인다(시안 ㉖-a · ㉖-e)
@@ -30,4 +30,7 @@ enum class NotificationType(
     TEAM_JOIN_REQUESTED, // 내가 팀장인 팀에 합류 요청이 옴(V73)
     TEAM_ASSIGNED, // 호스트가 나를 팀에 넣거나 옮김(V73)
     TEAM_BELOW_MIN, // 팀원이 나가 팀이 최소 인원보다 적어짐, 호스트에게(V73)
+    CONFIRMATION_REQUESTED, // 호스트가 연 활동에 "참여했어요"로 참여 확인을 요청함, 호스트에게(docs/api/participation.md "지난 활동 추가", V82)
+    CONFIRMATION_RESULT, // 호스트가 참여 확인 요청을 확인 · 거절함, 요청한 회원에게(V82)
+    PAST_ACTIVITY_REQUEST_RESULT, // 운영자가 지난 활동 등록 요청을 활동에 이음 · 반려함, 요청한 회원에게(V82)
 }
