@@ -3,12 +3,13 @@ package io.wid.dearby.domain.recommendation
 import io.wid.dearby.domain.activity.ActivityId
 import java.text.Normalizer
 import kotlin.math.ln
+import kotlin.math.sqrt
 
 // 낱말 하나와 그것이 나온 원래 낱말(이유에 쓴다). 한글 두 글자 조각은 원래 낱말이 그 조각을 품은 낱말이다
 data class ContentToken(val term: String, val word: String)
 
 /**
- * 내용 유사도의 낱말 나누기(docs/api/recommendation.md "내용 유사도").
+ * 내용 관심의 낱말 나누기(docs/api/recommendation.md "내용 관심").
  * NFC로 맞추고, 글자 · 숫자가 아닌 것을 모두 띄어 쓴 뒤 공백으로 나눈 낱말(소문자)을 쓴다. 한 글자 낱말과 불용어는 버린다.
  * 세 글자 이상의 낱말에 든 한글은 이어진 두 글자 조각(bigram)도 더한다("데이터분석" → 데이 · 이터 · 터분 · 분석). 조각도 불용어면 버린다.
  */
@@ -42,60 +43,89 @@ object ContentTokenizer {
 }
 
 /**
- * BM25(docs/api/recommendation.md "내용 유사도"). 말뭉치는 후보 활동 전체이고 질의는 낱말마다의 무게다.
- * 활동마다 `Σ 질의 무게 × IDF × tf(k1+1) / (tf + k1(1 − b + b·|d|/평균 |d|))`를 구해 후보 안 최댓값으로 나눠 0~1로 맞춘다.
+ * 내용 관심(docs/api/recommendation.md "내용 관심"). 말뭉치는 그 요청의 후보와 기록에 쓰인 활동 전체다.
+ * 문서마다 낱말 무게 `IDF × tf(k1+1) / (tf + k1(1 − b + b·|d|/평균 |d|))`를 L2로 정규화한 벡터 d를 만들고,
+ * 사용자 벡터 u(기록 문서 벡터의 감쇠 가중 합 − γ × 부정 기록 + 프로필 낱말 벡터, L2 정규화)와의 코사인을 0 아래에서 자른다.
  * IDF는 `ln(1 + (N − df + 0.5)/(df + 0.5))`
+ *
+ * history는 기록마다 (활동, 감쇠한 가중치)이고 부정 기록은 음수다. profile은 직무 낱말마다 무게(같은 낱말은 큰 값)다
  */
-class ContentMatch(corpus: List<ActivityFacts>, private val query: Map<String, Double>) {
+class ContentMatch(
+    corpus: List<ActivityFacts>,
+    history: List<Pair<ActivityId, Double>>,
+    profile: Map<String, Double>,
+) {
 
-    private class Document(val length: Int, val counts: Map<String, Int>, val words: Map<String, Set<String>>)
+    private class Document(val counts: Map<String, Int>, val words: Map<String, Set<String>>)
 
-    private val documents: Map<ActivityId, Document> = corpus.associate { facts ->
+    private val documents: Map<ActivityId, Document> = corpus.distinctBy { it.activityId }.associate { facts ->
         val tokens = ContentTokenizer.tokens(textOf(facts))
         facts.activityId to Document(
-            tokens.size,
             tokens.groupingBy { it.term }.eachCount(),
             tokens.groupBy({ it.term }, { it.word }).mapValues { (_, words) -> words.toSet() },
         )
     }
-    private val averageLength = documents.values.map { it.length }.average().takeIf { it > 0 } ?: 1.0
-    private val idf: Map<String, Double> = query.keys.associateWith { term ->
-        val df = documents.values.count { term in it.counts }
-        ln(1 + (documents.size - df + HALF) / (df + HALF))
+    private val lengths: Map<ActivityId, Int> = documents.mapValues { (_, document) -> document.counts.values.sum() }
+    private val averageLength = lengths.values.average().takeIf { it > 0 } ?: 1.0
+    private val documentFrequency: Map<String, Int> =
+        documents.values.flatMap { it.counts.keys }.groupingBy { it }.eachCount()
+
+    private fun idf(term: String): Double {
+        val df = documentFrequency[term] ?: 0
+        return ln(1 + (documents.size - df + HALF) / (df + HALF))
     }
 
-    // 활동마다 낱말이 보탠 몫(원래 낱말로 모은 것)과 합
-    private val contributions: Map<ActivityId, Map<String, Double>> = documents.mapValues { (_, document) ->
+    // 문서 벡터(L2 정규화)
+    private val vectors: Map<ActivityId, Map<String, Double>> = documents.mapValues { (id, document) ->
+        val norm = K1 * (1 - B + B * lengths.getValue(id) / averageLength)
+        normalize(document.counts.mapValues { (term, tf) -> idf(term) * tf * (K1 + 1) / (tf + norm) })
+    }
+
+    // 사용자 벡터(L2 정규화). 비면 빈 벡터
+    private val user: Map<String, Double> = run {
+        val sum = HashMap<String, Double>()
+        history.forEach { (id, weight) ->
+            val scale = if (weight < 0) NEGATIVE_SCALE * weight else weight
+            vectors[id]?.forEach { (term, value) -> sum.merge(term, scale * value, Double::plus) }
+        }
+        normalize(profile.mapValues { (term, weight) -> weight * idf(term) }).forEach { (term, value) ->
+            sum.merge(term, PROFILE_WEIGHT * value, Double::plus)
+        }
+        normalize(sum)
+    }
+
+    // 0~1의 내용 관심: max(0, cos(u, d)). 말뭉치에 없거나 사용자 벡터가 비면 0
+    fun score(activityId: ActivityId): Double {
+        val vector = vectors[activityId] ?: return 0.0
+        return vector.entries.sumOf { (term, value) -> value * (user[term] ?: 0.0) }.coerceAtLeast(0.0)
+    }
+
+    // u_t · d_t가 큰 원래 낱말(큰 순). 같은 낱말 조각이 여러 원래 낱말에서 나왔으면 똑같이 나눈다. 소문자로 같은 낱말은 하나만
+    fun topWords(activityId: ActivityId): List<String> {
+        val vector = vectors[activityId] ?: return emptyList()
+        val document = documents.getValue(activityId)
         val byWord = HashMap<String, Double>()
-        query.forEach { (term, weight) ->
-            val tf = document.counts[term] ?: return@forEach
-            val norm = K1 * (1 - B + B * document.length / averageLength)
-            val part = weight * idf.getValue(term) * tf * (K1 + 1) / (tf + norm)
-            // 같은 낱말 조각이 여러 원래 낱말에서 나왔으면 똑같이 나눈다
+        vector.forEach { (term, value) ->
+            val part = value * (user[term] ?: return@forEach)
             val words = document.words.getValue(term)
             words.forEach { byWord.merge(it, part / words.size, Double::plus) }
         }
-        byWord
+        return byWord.entries.filter { it.value > 0 }.sortedByDescending { it.value }.map { it.key }
+            .distinctBy { it.lowercase() }
     }
-    private val raw: Map<ActivityId, Double> = contributions.mapValues { (_, parts) -> parts.values.sum() }
-    private val max = raw.values.maxOrNull()?.takeIf { it > 0 }
-
-    // 0~1의 내용 관심(후보 안 최댓값으로 나눈 값). 말뭉치에 없거나 맞는 낱말이 없으면 0
-    fun score(activityId: ActivityId): Double = max?.let { (raw[activityId] ?: 0.0) / it } ?: 0.0
-
-    // 가장 크게 보탠 원래 낱말(큰 순). 소문자로 같은 낱말은 하나만
-    fun topWords(activityId: ActivityId): List<String> = contributions[activityId].orEmpty().entries
-        .filter { it.value > 0 }
-        .sortedByDescending { it.value }
-        .map { it.key }
-        .distinctBy { it.lowercase() }
 
     companion object {
         const val K1 = 1.2
         const val B = 0.75
+
+        // 부정 기록(관심 없어요 · 일찍 넘김 · 신청 취소)에 곱하는 γ. 그 가중치(−0.3 · −0.05 · −0.2)가 이미 작다
+        const val NEGATIVE_SCALE = 1.0
+
+        // L2로 정규화한 프로필 낱말 벡터의 무게(기록 문서 벡터 하나와 같은 크기)
+        const val PROFILE_WEIGHT = 1.0
         private const val HALF = 0.5
 
-        // 후보의 문서: 활동 이름, 시리즈 이름, 분야 이름, 활동 소개, 프로그램 소개, 조직 이름
+        // 문서: 활동 이름, 시리즈 이름, 분야 이름, 활동 소개, 프로그램 소개, 조직 이름
         fun textOf(facts: ActivityFacts): String = listOfNotNull(
             facts.text.activityName,
             facts.programName,
@@ -105,13 +135,9 @@ class ContentMatch(corpus: List<ActivityFacts>, private val query: Map<String, D
             facts.text.organizationNames.joinToString(" "),
         ).joinToString("\n")
 
-        // 기록의 글(질의): 활동 이름, 시리즈 이름, 분야 이름
-        fun queryTextOf(facts: ActivityFacts): String = listOf(
-            facts.text.activityName,
-            facts.programName,
-            facts.tags.joinToString(" ") {
-                it.name
-            },
-        ).joinToString("\n")
+        private fun normalize(vector: Map<String, Double>): Map<String, Double> {
+            val length = sqrt(vector.values.sumOf { it * it })
+            return if (length > 0) vector.mapValues { (_, value) -> value / length } else emptyMap()
+        }
     }
 }

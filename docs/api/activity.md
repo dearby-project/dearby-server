@@ -55,7 +55,7 @@
 * 활동 한 건 · 목록의 항목(`GET /v1/activities`, 프로그램의 활동, 맞춤 대기열 · 내 활동의 `activity`) 모두에 싣는다.
 * **고치기(`PUT /v1/activities/{id}`)는 전체 바꾸기라 두 칸을 빼면 소개가 지워진다.** 관리 화면은 받은 활동의 `description` · `descriptionSourceUrl`을 그대로 돌려보낸다. 이 칸을 모르는 옛 관리 화면으로 고치면 소개가 지워진다.
 * 소개만 고치기: `PUT /v1/activities/{id}/description` `{"description": "…", "descriptionSourceUrl": "https://…"}` → 200 활동. 운영자이거나 `activity.edit`. 이것도 통째로 바꾸기다: 둘 다 빼면(`{}`) 소개와 출처를 지운다. 다른 칸은 건드리지 않는다. 없는 활동 404.
-* 맞춤 대기열의 내용 유사도(BM25)가 이 글과 프로그램 `description`을 함께 쓴다([맞춤 대기열 API](recommendation.md)).
+* 맞춤 대기열의 내용 관심(문서 벡터)이 이 글과 프로그램 `description`을 함께 쓴다([맞춤 대기열 API](recommendation.md)).
 
 ## 자격: 필수와 우대
 
