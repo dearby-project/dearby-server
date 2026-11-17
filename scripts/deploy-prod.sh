@@ -68,8 +68,6 @@ check() {
 }
 docker logs dearby-server-prod-app-1 2>&1 |
   grep -E "Successfully applied|Schema .* is up to date|Started" | tail -3 || true
-# 로그인 redirect URI 허용 목록과, 모양이 틀려 뺀 WEB_ORIGIN · ADMIN_ORIGIN의 WARN(#217). 배포는 실패시키지 않으니 여기서 본다
-docker logs dearby-server-prod-app-1 2>&1 | grep -E "redirect URIs|origin 모양이 아니라" || true
 check /v1/organizations 200
 check /v1/users/me 401
 check /v1/profiles/no-such-handle 404

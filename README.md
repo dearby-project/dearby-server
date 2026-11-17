@@ -40,7 +40,7 @@ docker compose --env-file .env.local --profile dev up -d
 ./gradlew bootRun
 ```
 
-`--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다. access token 서명 키는 `JWT_KEY_PATH`(예: `data/jwt/private.pem`)에 없으면 처음 뜰 때 만든다. 디스코드·애플 로그인의 redirect URI 허용 목록은 서버가 `WEB_ORIGIN`·`ADMIN_ORIGIN`(웹·어드민 개발 서버 주소)으로 만들므로 새 주소는 제공자 콘솔에만 등록한다. `DISCORD_REDIRECT_URIS`·`APPLE_REDIRECT_URIS`는 그 밖의 주소를 더할 때만 쓴다([docs/api/auth.md](docs/api/auth.md) "redirect URI 허용 목록").
+`--profile dev`는 개발용 DB `postgres`를 함께 띄운다. 데이터는 `data/postgres`에 남는다. `bootRun`은 local 프로필로 뜨고 `.env.local`의 값을 읽는다. 다른 환경에서는 같은 이름의 환경 변수로 넘긴다. access token 서명 키는 `JWT_KEY_PATH`(예: `data/jwt/private.pem`)에 없으면 처음 뜰 때 만든다. 디스코드·애플 로그인의 redirect URI는 서버가 허용 목록 없이 모양만 보므로 새 주소(웹·어드민·앱)는 제공자 콘솔에만 등록한다([docs/api/auth.md](docs/api/auth.md) "redirect URI 검사").
 
 ### 파일 저장소(AWS S3)
 
