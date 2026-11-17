@@ -7,6 +7,7 @@ import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.ScheduleId
+import io.wid.dearby.domain.activity.StatusKind
 import io.wid.dearby.domain.activity.StatusOptionId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackMode
@@ -31,6 +32,9 @@ data class Participation(
     // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 신청에만 붙는다. 신청을 둔 채 그 팀에서 빠지면(호스트가 빼거나 옮김,
     // 활동 안 팀 꾸리기 기간에 스스로 나감) 비운다(leftTeam): 지금도 지원한 팀에 있는 사람만 팀 단위 결정 · 취소를 따른다
     val teamId: UUID? = null,
+    // 수집한 활동(바깥 신청)에 "참여했어요"를 누른 때(docs/api/participation.md "지난 활동 추가"). 본인 기록의 참가 확정이다:
+    // 선발 단계 기록과 관계없이 참가자다(ParticipationState). 지원함이고 신청이 아닌 기록에만 있다
+    val attendedAt: OffsetDateTime? = null,
 ) {
 
     // 지원한 팀(teamId)에서 빠졌다: 신청은 그대로 두고 팀 묶음만 푼다. 다른 팀이면 그대로다
@@ -53,6 +57,7 @@ data class Participation(
             trackIds = chosen,
             // 수료는 확정된(지원함) 기록에 붙는 표시다: 지원함이 아니게 되면 지운다
             completion = completion.takeIf { saveType == SaveType.APPLIED },
+            attendedAt = attendedAt.takeIf { saveType == SaveType.APPLIED },
         )
     }
 
@@ -129,8 +134,11 @@ data class Participation(
         if (stage.statusOptions.none { it.id == statusOptionId }) {
             throw InvalidInputException("요청 값이 올바르지 않습니다: statusOptionId")
         }
+        // 탈락을 남기면 "참여했어요"(본인 확정)를 거둔다: 참여하지 않았다는 기록이 뒤에 왔다
+        val failed = stage.statusOptions.first { it.id == statusOptionId }.kind == StatusKind.FAILED
         return copy(
             records = records.filter { it.scheduleId != scheduleId } + StageRecord(scheduleId, statusOptionId, at),
+            attendedAt = attendedAt.takeUnless { failed },
         )
     }
 
@@ -152,7 +160,8 @@ data class Participation(
         val current = checkNotNull(application) { "신청이 아닌 기록" }
         require(status != ApprovalStatus.PENDING) { "대기로는 되돌리지 않는다" }
         if (status == current.status) return this
-        if (status == ApprovalStatus.APPROVED) {
+        // 참여 확인 요청(지난 참여)은 이미 참여한 사람을 확인하는 것이라 정원을 보지 않는다
+        if (status == ApprovalStatus.APPROVED && !current.confirmationRequest) {
             requireSeat(activity, approved)
             requireTrackSeats(activity, trackIds, approvedByTrack)
         }
@@ -359,6 +368,10 @@ data class Application(
     val decidedBy: UserId?,
     val decidedAt: OffsetDateTime?,
     val results: List<StageResult> = emptyList(),
+    // 호스트가 연 활동에 "참여했어요"로 낸 참여 확인 요청(docs/api/participation.md "지난 활동 추가"). 선발 단계에 서지 않고 정원을 보지 않는다
+    val confirmationRequest: Boolean = false,
+    // 참여 확인 요청에 "수료했어요"를 함께 골랐는지. 호스트가 확인하면 수료 표시가 된다
+    val requestedCompletion: Boolean = false,
 )
 
 // 선발 단계 하나에 사용자가 남긴 결과: 그 일정의 상태 선택지 하나와 남긴 시각

@@ -364,6 +364,124 @@
 | 탈락으로 남긴 활동 | 그 단계의 날짜. 그 날짜가 남긴 날보다 뒤이거나 글자 날짜만 있는 단계면 남긴 날(서울) |
 | 그 밖(대기 중 · 선발 중 · 찜 · 캘린더에만) | `next`의 날짜. 다음 일정이 없으면 가장 최근에 지난 일정(모집 · 일정 · 기간)의 날짜, 날짜가 하나도 없는 활동은 담은 날(서울) |
 
+## 지난 활동 추가
+
+2026-11-17(dearby-contracts product/05-profile.md "지난 활동 추가", DECISIONS 같은 날 "지난 활동 추가", 02 "수집한 활동" · "수료" · "자격 확인"). Dearby를 쓰기 전에 참여한 활동도 활동 기록에 넣는다. 들어가는 곳은 내 활동(참여 이력)과 내 프로필 활동 기록의 "지난 활동 추가"다.
+
+1. **찾기**: 끝난 활동 · 지난 기수까지 찾는다. `GET /v1/activities?q=…&includeEnded=true`([발견 API](discover.md) "검색"): 지난 3년 한도를 풀고 `q`를 활동 이름과 프로그램(시리즈) 이름에서 찾는다. 시리즈의 지난 기수는 같은 주소에 `programId=…&recruitmentStatus=CLOSED&includeEnded=true`다(따로 목록을 두지 않았다).
+2. **"참여했어요"**: 고른 활동에 `PUT /v1/my-activities/{activityId}/attendance`. 아래 "참여했어요".
+3. **목록에 없으면 등록 요청**: `POST /v1/past-activity-requests`. 적자마자 개인 기록으로 활동 기록에 섞여 나온다. 아래 "등록 요청과 개인 기록".
+
+| 동작 | 요청 | 판정 |
+| --- | --- | --- |
+| 참여했어요 | `PUT /v1/my-activities/{activityId}/attendance` `{"completed": true, "trackIds": […]}`(본문 생략 가능) → 200 내 활동 | 로그인(본인) |
+| 참여했어요 거두기(수집한 활동) | `DELETE /v1/my-activities/{activityId}/attendance` → 200 내 활동 | 로그인(본인) |
+| 호스트: 참여 확인 요청 목록 | `GET /v1/activities/{id}/confirmation-requests?status=` → 200 `{items: [신청자], totalCount}` | 운영자 또는 `participant.view` |
+| 호스트: 확인 · 거절 | `PUT /v1/activities/{id}/confirmation-requests/{userId}` `{"status": "APPROVED", "completed": true}` → 200 신청자 | 운영자 또는 `participant.decide` |
+| 등록 요청 | `POST /v1/past-activity-requests` → 201 내 활동(개인 기록) | 로그인 |
+| 내 등록 요청 | `GET /v1/past-activity-requests/me` → 200 `{items: [요청], totalCount}` | 로그인 |
+| 고치기 · 지우기 | `PUT /v1/past-activity-requests/{id}` → 200 내 활동(개인 기록) · `DELETE …/{id}` → 204 | 로그인(내 요청) |
+| 운영자: 요청 목록 | `GET /v1/past-activity-requests?status=&page=&size=` → 200 `{items: [요청], totalCount}` | 운영자 |
+| 운영자: 이미 있는 활동에 잇기 | `POST /v1/past-activity-requests/links` `{"requestIds": […], "activityId": "…"}` → 200 `{items: [요청], totalCount}` | 운영자 |
+| 운영자: 새 활동을 만들어 잇기 | `POST /v1/past-activity-requests/activities` `{"requestIds": […], …}` → 201 `{activity, requests}` | 운영자 |
+| 운영자: 반려 | `PUT /v1/past-activity-requests/{id}/rejection` `{"reason": "…"}`(생략 가능) → 200 요청 | 운영자 |
+
+### 참여했어요
+
+`PUT /v1/my-activities/{activityId}/attendance`
+
+```json
+{"completed": true, "trackIds": ["4076…"]}
+```
+
+* `completed`: 수료했는지(빼면 false). 이벤트(프로그램 종류가 `ProgramMode.EVENT`)에 true면 409 `NOT_PROGRAM`. `trackIds`: 고른 구분(담기와 같은 규칙, 빼면 지금 고른 것 그대로). 본문을 통째로 빼도 된다.
+* 모집이 끝난 활동, 지난 기수, 진행 중인 활동 모두 된다. 없는 활동은 404. 담기처럼 맞춤 대기열의 "신청 취소" 신호를 지운다.
+* **수집한 활동(`joinMode: EXTERNAL`)**: 지원함으로 담고 **참가 확정**(본인 기록, `attendedAt`)으로 둔다. 선발 단계가 있어도 단계 결과를 남기지 않고 바로 참가자다(`selectionStatus: DONE`, 선발 막대는 모두 `PASSED`). 담지 않았거나 찜 · 캘린더에만이면 지원함으로 올린다. `completed: true`면 수료 본인 기록(`completion.recordedBy: SELF`)을 붙이고, false면 본인 기록 수료를 지운다. 다시 보내도 결과가 같다(`attendedAt`은 처음 누른 때 그대로).
+* **호스트가 연 활동(`INSTANT` · `APPROVAL`)**: 본인이 확정을 만들 수 없어 **참여 확인 요청**을 낸다. 신청 칸을 같이 쓰는 대기 신청이고(`approvalStatus: PENDING`, `confirmationRequest: true`, `requestedCompletion`), 화면은 "확인 기다리는 중"으로 그린다. 호스트가 확인하면 확정(`APPROVED`)된 참가자, 거절하면 `REJECTED`다.
+  * 모집 중(`recruitmentStatus: OPEN`)인 활동은 409 `USE_APPLICATION`(참여 신청으로 한다). 대기 중인 보통 신청이 있으면 409 `APPLICATION_EXISTS`, 거절된 신청 · 요청이 있으면 409 `APPLICATION_REJECTED`. 이미 확정된 신청이면 그대로 200(수료는 호스트가 표시한다). 이미 낸 요청이면 고른 구분과 수료 여부만 바꾼다.
+  * 요청 취소는 내 활동에서 빼기(`DELETE /v1/my-activities/{activityId}`)다.
+  * 참여 확인 요청은 선발 단계에 서지 않는다(선발 표시 · 발표의 대상이 아니다, `NOT_AT_STAGE`). 정원을 보지 않고(이미 참여한 사람을 확인한다), 지원서 질문도 묻지 않는다.
+* 탈락 선택지를 단계 기록으로 남기면(`PUT /v1/stage-records/{scheduleId}`, `FAILED`) 참가 확정(`attendedAt`)을 거둔다. 담은 방식을 찜 · 캘린더에만으로 바꿔도 거둔다.
+
+`DELETE /v1/my-activities/{activityId}/attendance`: 수집한 활동에서 참가 확정과 수료 본인 기록을 지운다. 지원함과 단계 기록은 남는다(단계 결과로 다시 계산한다). 호스트가 연 활동이면 409 `APP_JOIN_ACTIVITY`, 담지 않았으면 404 `MY_ACTIVITY_NOT_FOUND`.
+
+**호스트 쪽**:
+
+* `GET /v1/activities/{id}/confirmation-requests?status=`: 참여 확인 요청만 신청 순으로. `status`(`PENDING` · `APPROVED` · `REJECTED`)를 빼면 `PENDING`. 줄은 신청자 목록의 줄과 같다. 참여 확인 요청은 신청자 목록(`GET …/participants`)에도 섞여 나온다: 줄마다 `confirmationRequest`(참여 확인 요청인지)와 `requestedCompletion`(수료했다고 했는지)을 더했다(신청자 한 사람 응답도 같다).
+* `PUT /v1/activities/{id}/confirmation-requests/{userId}` `{"status": "APPROVED" | "REJECTED", "completed": true | false}`: 확인하면 확정된 참가자가 되고, `completed`(빼면 요청한 `requestedCompletion` 그대로)가 true이고 이벤트가 아니면 호스트 수료 표시(`recordedBy: HOST`)를 붙인다. 거절하면 수료 표시를 지운다. 확인 ↔ 거절은 오갈 수 있다. 참여 확인 요청이 아니거나 그 사람이 탈퇴했으면 404 `CONFIRMATION_REQUEST_NOT_FOUND`, `PENDING`은 400.
+* 기존 승인 · 거절(`PUT …/participants/{userId}/approval`)로 결정해도 같은 신청이 바뀐다(정원을 보지 않는다). 다만 수료는 붙이지 않고, 선발 결과 알림(`SELECTION_RESULT`)도 보내지 않는다.
+* 알림은 아직 없다(요청이 들어왔을 때 호스트에게, 결정했을 때 회원에게). 계약에 없어 두지 않았다.
+
+### 등록 요청과 개인 기록
+
+`POST /v1/past-activity-requests`
+
+```json
+{"name": "코드잇 해커톤 2024", "organizationId": null, "organizationName": "코드잇", "kind": "HACKATHON",
+ "from": "2024-03", "to": "2024-04", "url": "https://example.com/hackathon", "completed": false}
+```
+
+| 칸 | 규칙 |
+| --- | --- |
+| `name` | 필수, 한 줄 100자 |
+| `organizationId` · `organizationName` | 조직(주최). 이미 있는 조직을 고르면 `organizationId`(확인된 조직, 없으면 404, 그때 이름을 함께 저장한다), 아니면 자유 글 `organizationName`(한 줄 100자). 둘 다 없으면 400 `organizationName` |
+| `kind` | 프로그램 종류(`BOOTCAMP` · `CLUB` · `CONTEST` · `HACKATHON` · `STUDY` · `OTHER` · `CONFERENCE` · `MEETUP` · `LECTURE` · `WORKSHOP`) |
+| `from` · `to` | 기간의 시작 · 끝 달(`yyyy-MM`). 시작은 1970-01부터 이번 달까지, 끝은 시작 이후 2년 뒤까지이고 빼면 아직 하는 중이다(끝나지 않는다) |
+| `url` | 선택, https 500자 |
+| `completed` | 수료했는지(빼면 false). 이벤트 종류에 true면 400 `completed` |
+
+* 응답은 201과 **개인 기록**이다: 내 활동 한 줄과 같은 모양에 `kind: "PERSONAL"`(아래 "내 활동"의 칸). 저장하자마자 내 활동 목록 · 프로필의 활동 섹션 · 명함의 활동 기록에 섞여 나온다(본인과 명함을 받은 사람에게만, 공개 프로필 · 참가자 목록에는 없다).
+* 고치기(`PUT …/{id}`, 같은 본문)는 활동에 이어지지 않은 내 요청만이다(이어졌으면 409 `PAST_ACTIVITY_LINKED`, 남의 요청 · 없는 요청은 404 `PAST_ACTIVITY_NOT_FOUND`). 상태는 그대로다(반려된 요청을 고쳐도 반려로 남는다). 지우기는 204(없어도 204)이고 이어진 요청을 지워도 그 활동의 참가 기록은 남는다.
+* 내 요청 목록(`GET …/me`)은 이어진 것 · 반려된 것까지 최근에 적은 순으로 준다(요청 상태를 보이는 화면용).
+
+요청(목록 · 운영자 응답의 항목):
+
+```json
+{"id": "9b1f…", "name": "코드잇 해커톤 2024", "organization": null, "organizationName": "코드잇", "kind": "HACKATHON",
+ "from": "2024-03", "to": "2024-04", "url": "https://example.com/hackathon", "completed": false,
+ "status": "PENDING", "activityId": null, "activity": null, "reason": null,
+ "createdAt": "2026-11-17T05:12:00Z", "decidedAt": null,
+ "requester": {"id": "94ea…", "handle": "doyun", "name": "도윤"}}
+```
+
+* `status`: `PENDING`(운영자가 보기 전) · `LINKED`(활동에 이어짐) · `REJECTED`(반려). `PENDING` · `REJECTED`인 요청이 개인 기록이다. `LINKED`는 개인 기록으로 나오지 않고 그 활동의 참가 기록이 대신한다.
+* `organization`: 고른 조직 `{id, name}`(지금 이름, 지워졌으면 null). `activity`: 이은 활동의 요약(이어졌고 활동이 남아 있을 때). `requester`: 운영자 응답에만(요청한 회원의 계정 id와 지금 프로필의 핸들 · 닉네임, 프로필이 없으면 `null`).
+
+**운영자**:
+
+* 목록 `GET /v1/past-activity-requests?status=PENDING&page=0&size=20`: **먼저 적은 순**(대기 순)이다. `status`를 빼면 모두. 탈퇴한 회원의 요청은 빠진다. `page` 0부터, `size` 1~100(기본 20), 범위 밖은 400.
+* 잇기 `POST /v1/past-activity-requests/links` `{"requestIds": ["…", "…"], "activityId": "…"}`: 같은 활동에 대한 여러 회원의 요청을 한 번에(100개까지) 잇는다. 요청마다 그 회원이 "참여했어요"를 누른 것과 같다: 수집한 활동이면 참가 확정 + (요청이 `completed`면) 수료 본인 기록, 호스트가 연 활동이면 호스트에게 참여 확인 요청(모집 중이어도 낸다). 이벤트에는 수료를 붙이지 않는다. 반려한 요청도 이을 수 있다. 하나라도 걸리면(없는 요청 404 `PAST_ACTIVITY_NOT_FOUND`, 이미 이어짐 409 `PAST_ACTIVITY_LINKED`, 그 회원의 기록이 이을 수 없는 상태 409 `APPLICATION_EXISTS` · `APPLICATION_REJECTED`) 아무것도 잇지 않는다. 없는 활동은 404.
+* 새 활동을 만들어 잇기 `POST /v1/past-activity-requests/activities`:
+
+```json
+{"requestIds": ["9b1f…"], "programId": null, "organizationId": "6f1c…", "programName": "코드잇 해커톤",
+ "name": "코드잇 해커톤 2024", "kind": "HACKATHON", "from": "2024-03", "to": "2024-04", "url": "https://example.com/hackathon"}
+```
+
+  `requestIds` 말고는 모두 선택이고 비우면 첫 요청의 값이다. `programId`(시리즈)를 주면 그 프로그램에 활동을 더하고, 아니면 `organizationId`(없으면 첫 요청이 고른 조직, 그것도 없으면 400 `organizationId`)가 여는 공개 프로그램(이름 `programName`, 없으면 활동 이름)을 함께 만든다. 활동은 바깥 신청(`EXTERNAL`), 기간은 시작 달 1일 ~ 끝 달 말일, `url`은 활동의 공식 링크(`officialUrl`)다. 만든 뒤 위 "잇기"와 같이 요청들을 잇는다. 응답은 201 `{"activity": 활동 요약, "requests": [요청]}`. 요청을 먼저 모두 확인하고 만든다(이미 이어진 요청이 있으면 만들지 않고 409). 활동 · 프로그램 규칙에 걸리면 그 오류(400, 409 `ACTIVITY_NAME_TAKEN`)다.
+* 반려 `PUT /v1/past-activity-requests/{id}/rejection` `{"reason": "…"}`(500자, 생략 가능): 대기 중인 요청만(아니면 409 `PAST_ACTIVITY_DECIDED`). 그 회원의 개인 기록으로 남는다.
+* 요청한 회원에게 알림은 아직 없다(잇기 · 반려). 계약에 없어 두지 않았다.
+
+**개인 기록의 상태**(`PersonalRecordState`, 저장하지 않는다): 참가 확정이라 `selectionStatus: DONE`이고 선발 단계가 없다. 기간(시작 달 1일 00:00 ~ 끝 달 말일 23:59)으로 `status`를 정한다: 끝났으면 `ENDED`(`endReason: PERIOD_OVER`), 시작했으면 `PARTICIPATING`, 아니면 `WAITING`. 끝 달을 모르면 끝나지 않는다. `date`는 시작 달 1일, `next`는 지나지 않은 활동 시작(`PERIOD_START`) · 끝(`PERIOD_END`)이다. 그래서 프로필의 활동 섹션에서 끝난 개인 기록은 "지난 활동", 아니면 "참여 중"에 든다.
+
+### 어디에 쓰이나
+
+| 곳 | 본인 기록 참가 확정("참여했어요") | 참여 확인 요청(대기) | 개인 기록 |
+| --- | --- | --- | --- |
+| 내 활동 목록 · 한 건 | 나온다(참가자) | 나온다(`SELECTING`, 기간이 끝났으면 `ENDED`) | 목록에 섞여 나온다(`kind: PERSONAL`) |
+| 프로필의 활동 섹션(주인) | 나온다 | 나온다("확인 기다리는 중") | 나온다 |
+| 명함의 활동 기록 | 나온다(`selfRecorded: true`) | 나오지 않는다 | 나온다(`kind: PERSONAL`) |
+| 맞춤 대기열의 기록([맞춤 대기열 API](recommendation.md) "기록의 가중치") | 확정 1.0 | 확정 1.0 | 활동이 없어 쓰지 않는다 |
+| 동아리 소속 · 동아리 등록 자격([소속 API](affiliation.md)) | 쓴다("본인이 기록함") | 쓰지 않는다 | 쓰지 않는다 |
+| 신청 자격의 "수료자" | 호스트가 표시한 수료만(계약). 신청 자격 판정은 아직 서버에 없다 | | |
+| 캘린더 구독 · 시간표 · 참가자 목록 공유 | 지금처럼 참가자로 쓴다 | 쓰지 않는다 | 쓰지 않는다 |
+
+### 저장(V81)
+
+* `activity_participations`에 칸 셋: `attended_at`(참여했어요를 누른 때, 지원함이고 신청이 아닌 기록에만), `confirmation_request`(참여 확인 요청, 신청이 있는 기록에만 true), `requested_completion`(요청한 수료 여부, 참여 확인 요청에만). 기존 행은 null · false다.
+* `past_activity_requests`: 등록 요청과 결정. `user_id`(계정을 지우면 함께), `organization_id`(조직을 지우면 null, 이름은 `organization_name`에 남는다), `program_kind`, `start_month` · `end_month`(그 달 1일), `url`, `completed`, `status`(`PENDING` · `LINKED` · `REJECTED`), `activity_id`(활동을 지우면 null), `reason`, `decided_by` · `decided_at`, 색인 `(user_id)` · `(status, created_at)` · `(activity_id)`. 탈퇴 30일 뒤 하루 한 번 파기 작업이 참가 기록과 함께 지운다.
+* 배포 메모: 칸을 더하기만 하고 기존 행을 바꾸지 않으므로 V80까지 아는 서버를 다시 띄워도 뜬다. 다만 이전 서버는 새 칸을 모르므로 참여 확인 요청을 보통 대기 신청으로, 참가 확정(`attended_at`)을 단계 결과로만 본다.
+
 ## 앱 참여 신청
 
 2026-11-11 도메인 결정(#117): 앱에서 참여하는 활동(`joinMode` `INSTANT` · `APPROVAL`, [활동 API](activity.md) "참여 방식")도 같은 참가 기록을 쓴다. 신청은 지원함 기록에 승인 상태(`approvalStatus`)를 더한 것이다. 승인 상태가 없는 기록은 지금까지와 같은 본인 기록이다.
@@ -609,6 +727,16 @@
 | PUT · DELETE /v1/activities/{activityId}/participants/{userId}/completion | 없음 | 200 신청자(아래 "수료") |
 | POST /v1/activities/{activityId}/completions | `{userIds?}` | 200 `{items: [신청자], totalCount}` |
 | PUT · DELETE /v1/my-activities/{activityId}/completion | 없음 | 200 내 활동 |
+| PUT · DELETE /v1/my-activities/{activityId}/attendance | PUT은 `{completed?, trackIds?}`(생략 가능) | 200 내 활동(위 "지난 활동 추가") |
+| GET /v1/activities/{activityId}/confirmation-requests?status= | 없음 | 200 `{items: [신청자], totalCount}` |
+| PUT /v1/activities/{activityId}/confirmation-requests/{userId} | `{status, completed?}` | 200 신청자 |
+| POST /v1/past-activity-requests | 등록 요청 | 201 내 활동(개인 기록) |
+| GET /v1/past-activity-requests/me | 없음 | 200 `{items: [요청], totalCount}` |
+| PUT · DELETE /v1/past-activity-requests/{id} | PUT은 등록 요청 | 200 내 활동(개인 기록) · 204 |
+| GET /v1/past-activity-requests?status=&page=&size= | 없음(운영자) | 200 `{items: [요청], totalCount}` |
+| POST /v1/past-activity-requests/links | `{requestIds, activityId}`(운영자) | 200 `{items: [요청], totalCount}` |
+| POST /v1/past-activity-requests/activities | `{requestIds, programId?, organizationId?, programName?, name?, kind?, from?, to?, url?}`(운영자) | 201 `{activity, requests}` |
+| PUT /v1/past-activity-requests/{id}/rejection | `{reason?}`(운영자) | 200 요청 |
 | POST /v1/activities/{activityId}/selection-announcements | `{stageId?, trackIds?}` | 200 `{advanced, confirmed, rejected}` |
 | GET /v1/activities/{activityId}/selection-announcement-preview?stageId=&trackIds= | 없음 | 200 `{advanced, confirmed, rejected, overCapacity, capacity, approvedAfter}` |
 
@@ -655,8 +783,14 @@
 | `status` · `selectionStatus` · `endReason` · `currentStageId` · `next` · `date` | 위 "계산하는 것". 저장한 값이 아니라 응답을 만든 시각의 값이다 |
 | `resolved` | 고른 구분으로 해석한 값: `place` · `eligibility`(필수) · `preferredEligibility`(우대, #138) · `fee` · `benefits` · `period` · `schedules`. 칸의 모양은 활동과 같다 |
 | `resolved.schedules[].record` | 그 일정에 내가 남긴 기록(없으면 null). 지원함일 때만 실린다. `kind` · `label`은 그 선택지의 지금 값이다 |
-| `activity` | 그 활동의 요약. [활동 API](activity.md) 공개 목록의 항목과 같은 모양이다: 기본 `period` · `place`, 구분의 요약(`trackGroups`), `recruitment`, `recruitmentStatus`, `program` |
+| `activity` | 그 활동의 요약. [활동 API](activity.md) 공개 목록의 항목과 같은 모양이다: 기본 `period` · `place`, 구분의 요약(`trackGroups`), `recruitment`, `recruitmentStatus`, `program`. 개인 기록이면 null |
+| `kind` | `ACTIVITY`(담은 활동) · `PERSONAL`(목록에 없는 지난 활동의 개인 기록, 위 "지난 활동 추가"). 2026-11-17 더함 |
+| `selfRecorded` | 본인 기록인지(화면의 "본인이 기록함"): 앱 참여 신청이 아닌 기록과 개인 기록. 명함의 `selfRecorded`와 같은 뜻 |
+| `attendedAt` | 수집한 활동에 "참여했어요"를 누른 때(본인 기록의 참가 확정). 없으면 null |
+| `confirmationRequest` · `requestedCompletion` | 호스트가 연 활동에 "참여했어요"로 낸 참여 확인 요청인지와 수료했다고 했는지. 상태는 `approvalStatus`(`PENDING`이면 "확인 기다리는 중") |
+| `personal` | 개인 기록의 값(`kind: PERSONAL`일 때만): `{id, name, organization: {id, name} \| null, organizationName, kind, from, to, url, completed, requestStatus, reason}`. `id`는 요청 id(고치기 · 지우기), `from` · `to`는 `yyyy-MM`, `requestStatus`는 `PENDING` · `REJECTED` |
 
+* **개인 기록**(`kind: PERSONAL`)은 같은 모양으로 온다: `activityId` · `activity`가 null, `saveType: APPLIED`, `trackIds` 빈 목록, `savedAt`은 적은 때, `selectionStatus: DONE`, `approvalStatus` null, `resolved`는 `period`(시작 달 1일 ~ 끝 달 말일)만 있고 나머지는 비어 있다, `selection.stages`는 빈 목록, `completion`은 수료했다고 적었으면 `{completedAt: 적은 때, recordedBy: SELF}`, `selfRecorded: true`. 화면은 `activity` 대신 `personal`의 이름 · 조직 · 종류로 행을 그린다.
 * 화면의 행(시안 ① "행은 하나")은 이것 하나로 그린다: 종류 · 썸네일 · 조직 줄은 `activity.program`, 제목은 `activity.name`, 상태 글리프는 `status`(선발 중의 라벨은 `currentStageId`의 일정 제목), 달력 줄은 `next`, 장소 줄은 `resolved.place.short`, 진행 트랙은 `resolved.schedules`의 선발 과정 일정과 `record`. 지도(⑩)의 마커는 `resolved.place`의 `lat` · `lng`다.
 * 고르지 않고 담은 활동의 "캠퍼스별로 달라요" 같은 안내는 화면이 `activity.trackGroups`로 만든다([활동 API](activity.md) "표시 규칙"). 고른 묶음은 `trackIds`로 안다.
 * 탈락으로 끝난 행의 "서류 발표 · 탈락"(㉖-d2)은 `record.kind`가 `FAILED`인 일정으로 그린다.
@@ -664,7 +798,7 @@
 
 ### GET /v1/my-activities
 
-내 활동(지원함 · 찜) 목록이다. 홈의 내 활동 묶음(①)과 참여 이력(⑧-0), 지도(⑩), 공개 목록 행의 상태 라벨이 이것을 쓴다.
+내 활동(지원함 · 찜) 목록이다. 홈의 내 활동 묶음(①)과 참여 이력(⑧-0), 지도(⑩), 공개 목록 행의 상태 라벨이 이것을 쓴다. 개인 기록(위 "지난 활동 추가")도 같은 거르기 · 순서로 섞여 나온다(`kind: PERSONAL`, 상태는 `PARTICIPATING` · `WAITING` · `ENDED`). 활동 행에 맞추는 화면은 `activityId`가 null인 줄을 건너뛴다.
 
 * `status`: 그 상태만. 여럿은 쉼표로 잇거나 되풀이한다(`status=PARTICIPATING,WAITING`). 빼거나 빈 값이면 모두. 모르는 값(소문자 포함)은 400.
 * `from` · `to`: `date`가 그 안인 것만(`yyyy-MM-dd`, 둘 다 포함, 한쪽만 줘도 된다). 모양이 틀린 날짜와 `to`가 `from`보다 앞선 것은 400.
@@ -691,7 +825,7 @@
 
 * 담거나(없으면 만든다) 담은 방식 · 고른 구분을 통째로 바꾼다. 200과 내 활동. 같은 요청을 다시 보내도 결과가 같다.
 * `saveType`은 꼭 넣는다(빠졌거나 모르는 값이면 읽을 수 없는 본문 400). `trackIds`는 빼면 빈 목록이고 null이나 UUID가 아닌 값은 읽을 수 없는 본문 400이다.
-* 없는 활동은 404다. 모집이 끝난 활동, 지난 활동도 담을 수 있다(지난 참여를 남기는 것을 막지 않는다).
+* 없는 활동은 404다. 모집이 끝난 활동, 지난 활동도 담을 수 있다(지난 참여를 남기는 것을 막지 않는다). 지원함으로 담기만 해서는 선발 단계를 통과로 남겨야 참가자가 되므로, 지난 참여는 "참여했어요"(`PUT …/attendance`, 위 "지난 활동 추가")로 한 번에 참가 확정으로 남긴다.
 
 ### DELETE /v1/my-activities/{activityId}
 
@@ -715,6 +849,8 @@
 | --- | --- | --- | --- |
 | `participating` | 참여 중 | 참가자이고 끝나지 않음(`status`가 `PARTICIPATING`이나 `WAITING`) | `next`가 가까운 순(시안 "다음 일정이 가까운 순") |
 | `past` | 지난 활동 | 참가자이고 활동 기간이 끝남(`status: ENDED`, `endReason: PERIOD_OVER`) | 끝난 날(해석된 `period.to`)이 최근인 순 |
+
+* 지난 활동 추가(2026-11-17): 개인 기록이 섞이고(끝났으면 지난 활동, 아니면 참여 중), 주인에게는 호스트의 확인을 기다리는 참여 확인 요청(`confirmationRequest: true`, `approvalStatus: PENDING`, 기간이 끝났으면 지난 활동)도 나온다("확인 기다리는 중"). 명함을 받은 사람에게는 참여 확인 요청이 나오지 않는다.
 
 * 두 섹션 모두 위 "참가자"인 활동만이다. 선발 중인 활동과 찜은 어느 섹션에도 넣지 않는다(시안 ㉗-a의 참여 중 섹션은 참여 중과 대기 중 행뿐이다).
 * 지난 활동에는 탈락으로 남긴 활동, 선발 단계가 남은 채 기간이 끝난 활동, 찜을 넣지 않는다. 참여했다고 사용자가 남긴 적이 없는 활동이다.
@@ -751,6 +887,11 @@
 | 409 | `NOT_PROGRAM` · `NOT_CONFIRMED` · `PROGRAM_NOT_STARTED` · `NOT_PARTICIPANT` | 수료 표시(위 "수료") |
 | 409 | `STAGE_IN_USE` | 결과를 정한 지원자가 있는 선발 단계를 활동 고치기에서 지움 |
 | 403 | | 신청자 목록에 `participant.view`, 결정에 `participant.decide`가 없음 |
+| 404 | `CONFIRMATION_REQUEST_NOT_FOUND` | 호스트가 결정할 참여 확인 요청이 없음(위 "지난 활동 추가") |
+| 404 | `PAST_ACTIVITY_NOT_FOUND` | 없거나 남의 지난 활동 등록 요청 |
+| 409 | `PAST_ACTIVITY_LINKED` | 이미 활동에 이어진 등록 요청 고치기 · 잇기 |
+| 409 | `PAST_ACTIVITY_DECIDED` | 대기 중이 아닌 등록 요청 반려 |
+| 409 | `USE_APPLICATION` · `APPLICATION_EXISTS` · `APPLICATION_REJECTED` · `NOT_PROGRAM` · `APP_JOIN_ACTIVITY` | "참여했어요"와 거두기(위 "지난 활동 추가") |
 | 409 | `HAS_PARTICIPATIONS` | 참가 기록이 있는 활동 지우기(`DELETE /v1/activities/{id}`, [활동 API](activity.md)) |
 | 409 | `SCHEDULE_IN_USE` | 활동 고치기에서 고른 사람이 있는 일정을 뺌(관리자, [활동 API](activity.md)) |
 | 409 | `STATUS_OPTION_IN_USE` | 활동 고치기에서 고른 사람이 있는 선택지를 빼거나 종류를 바꿈(관리자) |

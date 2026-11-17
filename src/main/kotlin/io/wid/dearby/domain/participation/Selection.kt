@@ -69,7 +69,8 @@ fun Participation.position(activity: Activity): SelectionPosition? {
     val reached = stages.firstOrNull { announced[it.key]?.outcome != StageOutcome.PASSED }
     var current = reached?.takeIf { announced[it.key] == null }
     var failed = reached?.takeIf { announced[it.key]?.outcome == StageOutcome.FAILED }
-    if (application.status != ApprovalStatus.PENDING) current = null
+    // 참여 확인 요청(지난 참여)은 선발 단계에 서지 않는다: 표시 · 발표의 대상이 아니다
+    if (application.status != ApprovalStatus.PENDING || application.confirmationRequest) current = null
     if (application.status != ApprovalStatus.REJECTED) failed = null
     val mark = current?.let { stage ->
         application.results.firstOrNull {

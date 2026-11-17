@@ -258,7 +258,9 @@ class DiscoverQueueService(
     ): List<HistoryEvent> {
         val records = participations.filter { it.participation.saveType == SaveType.APPLIED }.mapNotNull { view ->
             val activityFacts = facts[view.participation.activityId] ?: return@mapNotNull null
-            val (weight, relation) = if (view.state.participant) {
+            // 참가자(본인 기록의 "참여했어요" 포함)와 호스트의 확인을 기다리는 참여 확인 요청(지난 활동 추가)은 확정된 신청이다:
+            // 회원이 참여했다고 남긴 기록이라 취향의 근거로는 확정과 같다(docs/api/recommendation.md "기록의 가중치")
+            val (weight, relation) = if (view.state.participant || view.pendingConfirmation) {
                 QueueRules.CONFIRMED to ProgramRelation.CONFIRMED
             } else {
                 QueueRules.APPLIED to ProgramRelation.APPLIED

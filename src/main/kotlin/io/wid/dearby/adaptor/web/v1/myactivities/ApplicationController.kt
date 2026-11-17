@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -106,6 +107,32 @@ class ApplicationController(
         return ApplicantResponse.from(selectionService.decide(user, activityId, userId, request.status))
     }
 
+    // 참여 확인 요청(지난 활동 추가, docs/api/participation.md "지난 활동 추가"): "참여했어요"로 들어온 요청을 신청 순으로.
+    // status(PENDING · APPROVED · REJECTED, 빼면 PENDING)로 거른다. 운영자나 participant.view
+    @GetMapping("/confirmation-requests")
+    fun confirmationRequests(
+        @PathVariable activityId: UUID,
+        @RequestParam("status", required = false) status: ApprovalStatus?,
+        user: User,
+    ): ApplicantListResponse {
+        val items = participationService.confirmationRequests(user, activityId, status).map(ApplicantResponse::from)
+        return ApplicantListResponse(items, items.size)
+    }
+
+    // 참여 확인 요청 확인(APPROVED) · 거절(REJECTED). completed를 빼면 요청한 수료 여부대로. 운영자나 participant.decide. 200과 그 신청자
+    @PutMapping("/confirmation-requests/{userId}")
+    fun decideConfirmation(
+        @PathVariable activityId: UUID,
+        @PathVariable userId: UUID,
+        @RequestBody request: ConfirmationDecisionRequest,
+        user: User,
+    ): ApplicantResponse {
+        if (request.status == ApprovalStatus.PENDING) throw InvalidInputException("요청 값이 올바르지 않습니다: status")
+        return ApplicantResponse.from(
+            participationService.decideConfirmation(user, activityId, userId, request.status, request.completed),
+        )
+    }
+
     // 호스트가 참가자의 구분 항목을 정한다(호스트가 배정하는 구분, 지원할 때 고른 항목 바꾸기). 운영자나 participant.decide.
     // 200과 정한 뒤의 항목. 신청이 없으면 404 APPLICATION_NOT_FOUND, 골라 담기 구분의 항목이면 400
     @PutMapping("/participants/{userId}/tracks")
@@ -140,6 +167,9 @@ data class AnswerRequest(
 
 data class ApprovalRequest(val status: ApprovalStatus)
 
+// 참여 확인 요청의 결정. completed는 확인할 때 수료로 표시할지(빼면 요청한 대로)
+data class ConfirmationDecisionRequest(val status: ApprovalStatus, val completed: Boolean? = null)
+
 data class CompletionsRequest(@field:Size(max = 10000) val userIds: List<UUID> = emptyList())
 
 // 신청자: 기본 프로필(프로필이 없으면 handle · name · imageUrl이 null)과 신청 상태 · 시각, 지금 구분 항목(trackIds),
@@ -158,6 +188,9 @@ data class ApplicantResponse(
     val teamId: UUID?, // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기"). 지원자 목록은 이것으로 팀을 한 줄로 묶는다
     // 지금 든 팀(지원한 팀 · 활동 안에서 꾸린 팀 · 호스트가 나눈 팀, 없으면 null). 활동 안의 팀으로 묶어 볼 때 쓴다(docs/api/team.md "신청자 목록의 팀")
     val currentTeamId: UUID?,
+    // 지난 활동 추가: "참여했어요"로 들어온 참여 확인 요청인지와 요청한 수료 여부(docs/api/participation.md "지난 활동 추가")
+    val confirmationRequest: Boolean = false,
+    val requestedCompletion: Boolean = false,
 ) {
     companion object {
         fun from(view: ApplicantView) = with(view.applicant) {
@@ -174,6 +207,8 @@ data class ApplicantResponse(
                 view.completion?.completedAt,
                 view.teamId,
                 currentTeamId,
+                application.confirmationRequest,
+                application.requestedCompletion,
             )
         }
     }
@@ -222,6 +257,8 @@ data class ApplicantDetailResponse(
     val answers: List<AnswerResponse>,
     val teamId: UUID?, // 목록 한 줄과 같다
     val currentTeamId: UUID?,
+    val confirmationRequest: Boolean = false,
+    val requestedCompletion: Boolean = false,
 ) {
     companion object {
         fun from(detail: ApplicantDetail): ApplicantDetailResponse {
@@ -239,6 +276,8 @@ data class ApplicantDetailResponse(
                 AnswerResponse.of(detail.application),
                 row.teamId,
                 row.currentTeamId,
+                row.confirmationRequest,
+                row.requestedCompletion,
             )
         }
     }

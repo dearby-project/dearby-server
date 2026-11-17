@@ -6,8 +6,10 @@ import io.wid.dearby.adaptor.web.v1.activities.MomentRangeResponse
 import io.wid.dearby.adaptor.web.v1.activities.MomentResponse
 import io.wid.dearby.adaptor.web.v1.activities.ScheduleResponse
 import io.wid.dearby.adaptor.web.v1.activities.SelectionStageResponse
+import io.wid.dearby.application.participation.ActivityRecordView
 import io.wid.dearby.application.participation.ParticipationPage
 import io.wid.dearby.application.participation.ParticipationView
+import io.wid.dearby.application.participation.PersonalRecordView
 import io.wid.dearby.application.participation.ProfileActivities
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
@@ -26,8 +28,11 @@ import io.wid.dearby.domain.participation.SelectionStatus
 import io.wid.dearby.domain.participation.StageDate
 import io.wid.dearby.domain.participation.StageDateKind
 import io.wid.dearby.domain.participation.StageStatus
+import io.wid.dearby.domain.pastactivity.PastActivityRequestStatus
+import io.wid.dearby.domain.program.ProgramKind
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.YearMonth
 import java.util.UUID
 
 // 내 활동 하나(docs/api/participation.md "내 활동"): 참가 기록과 지금 시각으로 계산한 상태, 고른 구분으로 해석한 값, 그 활동의 요약.
@@ -36,8 +41,38 @@ import java.util.UUID
 // 수료: 표시한 시각과 누가 남겼는지(HOST 호스트 · SELF 본인 기록, 화면은 SELF에 "본인이 기록함"을 붙인다)
 data class CompletionResponse(val completedAt: OffsetDateTime, val recordedBy: CompletionSource)
 
+// 활동 기록 한 줄의 종류(지난 활동 추가): ACTIVITY(담은 활동) · PERSONAL(목록에 없는 지난 활동의 개인 기록, 본인이 기록함)
+enum class RecordKind { ACTIVITY, PERSONAL }
+
+// 개인 기록(활동에 이어지지 않은 지난 활동 등록 요청)의 값: 요청 id(고치기 · 지우기에 쓴다), 이름, 고른 조직(지금 이름, 없으면 null)과
+// 조직 이름(자유 글이나 고를 때의 이름), 종류, 기간(yyyy-MM, 끝은 null일 수 있다), 링크, 수료 여부, 요청 상태(PENDING · REJECTED)와 반려 사유
+data class PersonalRecordResponse(
+    val id: UUID,
+    val name: String,
+    val organization: OrganizationRefResponse?,
+    val organizationName: String,
+    val kind: ProgramKind,
+    val from: YearMonth,
+    val to: YearMonth?,
+    val url: String?,
+    val completed: Boolean,
+    val requestStatus: PastActivityRequestStatus,
+    val reason: String?,
+) {
+    companion object {
+        fun from(view: PersonalRecordView) = with(view.request) {
+            PersonalRecordResponse(
+                id, name, view.organization?.let { OrganizationRefResponse(it.id, it.name) }, organizationName, kind,
+                from, to, url, completed, status, reason,
+            )
+        }
+    }
+}
+
+data class OrganizationRefResponse(val id: UUID, val name: String)
+
 data class MyActivityResponse(
-    val activityId: UUID,
+    val activityId: UUID?, // 개인 기록(kind PERSONAL)이면 null
     val saveType: SaveType,
     val trackIds: List<UUID>,
     val savedAt: OffsetDateTime,
@@ -48,13 +83,57 @@ data class MyActivityResponse(
     val next: NextEventResponse?,
     val date: LocalDate,
     val resolved: ResolvedResponse,
-    val activity: ActivitySummaryResponse,
+    val activity: ActivitySummaryResponse?, // 개인 기록이면 null
     val approvalStatus: ApprovalStatus?, // 앱 참여 신청의 상태(#117). 신청이 아닌 본인 기록이면 null
     val selection: SelectionProgressResponse, // 선발 단계와 단계마다 내 상태(진행 막대 · 날짜 목록)
     val completion: CompletionResponse?, // 수료(docs/api/participation.md "수료"). 참가자이고 수료로 표시됐을 때만
     val teamId: UUID? = null, // 팀으로 지원했으면 그 팀(docs/api/team.md "팀으로 지원하기")
+    // 지난 활동 추가(docs/api/participation.md "지난 활동 추가")
+    val kind: RecordKind = RecordKind.ACTIVITY,
+    val selfRecorded: Boolean = false, // 본인 기록인지("본인이 기록함"): 앱 참여 신청이 아닌 기록과 개인 기록
+    val attendedAt: OffsetDateTime? = null, // 수집한 활동에 "참여했어요"를 누른 때(본인 기록의 참가 확정). 없으면 null
+    val confirmationRequest: Boolean = false, // 호스트가 연 활동에 "참여했어요"로 낸 참여 확인 요청(approvalStatus로 대기 · 확인 · 거절)
+    val requestedCompletion: Boolean = false, // 참여 확인 요청에 "수료했어요"를 함께 골랐는지
+    val personal: PersonalRecordResponse? = null, // 개인 기록의 값(kind PERSONAL일 때만)
 ) {
     companion object {
+        // 활동 기록 한 줄(담은 활동이나 개인 기록)
+        fun from(record: ActivityRecordView): MyActivityResponse = when (record) {
+            is ParticipationView -> from(record)
+            is PersonalRecordView -> personal(record)
+        }
+
+        // 개인 기록: 담은 활동과 같은 모양으로, 참가 확정(selectionStatus DONE)이고 기간만 있다
+        private fun personal(view: PersonalRecordView) = MyActivityResponse(
+            activityId = null,
+            saveType = SaveType.APPLIED,
+            trackIds = emptyList(),
+            savedAt = view.request.createdAt,
+            status = view.state.status,
+            selectionStatus = SelectionStatus.DONE,
+            endReason = view.state.endReason,
+            currentStageId = null,
+            next = view.state.next?.let(NextEventResponse::from),
+            date = view.state.date,
+            resolved = ResolvedResponse(
+                place = null,
+                eligibility = emptyList(),
+                preferredEligibility = emptyList(),
+                fee = null,
+                benefits = emptyList(),
+                period = MomentRangeResponse.from(view.state.period),
+                schedules = emptyList(),
+            ),
+            activity = null,
+            approvalStatus = null,
+            selection = SelectionProgressResponse(emptyList(), null, false, null),
+            completion = CompletionResponse(view.request.createdAt, CompletionSource.SELF)
+                .takeIf { view.request.completed },
+            kind = RecordKind.PERSONAL,
+            selfRecorded = true,
+            personal = PersonalRecordResponse.from(view),
+        )
+
         fun from(view: ParticipationView) = with(view.state) {
             MyActivityResponse(
                 activityId = view.participation.activityId,
@@ -75,6 +154,10 @@ data class MyActivityResponse(
                     CompletionResponse(it.completedAt, it.source)
                 },
                 teamId = view.participation.teamId,
+                selfRecorded = view.participation.application == null,
+                attendedAt = view.participation.attendedAt,
+                confirmationRequest = view.participation.application?.confirmationRequest == true,
+                requestedCompletion = view.participation.application?.requestedCompletion == true,
             )
         }
     }
@@ -140,7 +223,7 @@ data class StageRecordResponse(
 data class MyActivityListResponse(val items: List<MyActivityResponse>, val totalCount: Int) {
     companion object {
         fun from(page: ParticipationPage) =
-            MyActivityListResponse(page.participations.map(MyActivityResponse::from), page.totalCount)
+            MyActivityListResponse(page.participations.map { MyActivityResponse.from(it) }, page.totalCount)
     }
 }
 
@@ -148,8 +231,8 @@ data class MyActivityListResponse(val items: List<MyActivityResponse>, val total
 data class ProfileActivitiesResponse(val participating: List<MyActivityResponse>, val past: List<MyActivityResponse>) {
     companion object {
         fun from(activities: ProfileActivities) = ProfileActivitiesResponse(
-            activities.participating.map(MyActivityResponse::from),
-            activities.past.map(MyActivityResponse::from),
+            activities.participating.map { MyActivityResponse.from(it) },
+            activities.past.map { MyActivityResponse.from(it) },
         )
     }
 }

@@ -260,7 +260,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             RecruitmentStatus.CLOSED -> closed
             null -> RecruitmentConditions.open(now).or(RecruitmentConditions.upcoming(now)).or(closed)
             else -> RecruitmentConditions.of(status, now)
-        }.and(filter.query?.let(ACTIVITIES.NAME::containsIgnoreCase) ?: noCondition())
+        }.and(filter.query?.let { query(it, filter.queryProgramName) } ?: noCondition())
         // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만 준다. 프로그램 화면(programId)은
         // 그 프로그램이 부르는 사람에게 열리는지 서비스가 먼저 보므로(ActivityService.browse) 여기서는 거르지 않는다
         return if (programId == null) {
@@ -274,6 +274,19 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         } else {
             byStatus.and(ACTIVITIES.PROGRAM_ID.eq(programId))
         }
+    }
+
+    // 이름 검색: 활동 이름, programName이면 그 활동이 딸린 프로그램(시리즈)의 이름에서도 찾는다(지난 활동 추가의 검색)
+    private fun query(text: String, programName: Boolean): Condition {
+        val byName = ACTIVITIES.NAME.containsIgnoreCase(text)
+        if (!programName) return byName
+        return byName.or(
+            exists(
+                selectOne().from(PROGRAMS)
+                    .where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
+                    .and(PROGRAMS.NAME.containsIgnoreCase(text)),
+            ),
+        )
     }
 
     // 목록 행에 쓰는 활동의 일부: 활동 행, 구분 묶음, 항목(이름과 덮어쓴 장소)만 읽는다. 일정·선택지는 읽지 않는다.

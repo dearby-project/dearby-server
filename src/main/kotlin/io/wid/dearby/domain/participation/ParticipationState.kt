@@ -86,17 +86,38 @@ data class ParticipationState(
             participation: Participation,
             now: LocalDateTime,
         ): Selection {
-            if (participation.saveType != SaveType.APPLIED) return Selection(emptyMap(), emptyList(), null, null)
-            // 앱 참여 신청(#117)은 단계 기록이 아니라 개설자의 결정이 정한다: 대기는 선발 중, 승인은 남은 단계 없음(참가자), 거절은 탈락
-            participation.application?.let { application ->
-                val status = when (application.status) {
-                    ApprovalStatus.PENDING -> SelectionStatus.REMAINING
-                    ApprovalStatus.APPROVED -> SelectionStatus.DONE
-                    ApprovalStatus.REJECTED -> SelectionStatus.FAILED
-                }
-                val rejectedDate = application.decidedAt?.seoulDate()?.takeIf { status == SelectionStatus.FAILED }
-                return Selection(emptyMap(), emptyList(), status, rejectedDate)
+            val application = participation.application
+            return when {
+                participation.saveType != SaveType.APPLIED -> Selection(emptyMap(), emptyList(), null, null)
+
+                application != null -> decided(application)
+
+                // "참여했어요"(지난 활동 추가)는 본인 기록의 참가 확정이다: 남긴 단계 결과와 관계없이 남은 선발 단계가 없다
+                participation.attendedAt != null ->
+                    Selection(records(resolved, participation), emptyList(), SelectionStatus.DONE, null)
+
+                else -> recorded(activity, resolved, participation, now)
             }
+        }
+
+        // 앱 참여 신청(#117)은 단계 기록이 아니라 개설자의 결정이 정한다: 대기는 선발 중, 승인은 남은 단계 없음(참가자), 거절은 탈락
+        private fun decided(application: Application): Selection {
+            val status = when (application.status) {
+                ApprovalStatus.PENDING -> SelectionStatus.REMAINING
+                ApprovalStatus.APPROVED -> SelectionStatus.DONE
+                ApprovalStatus.REJECTED -> SelectionStatus.FAILED
+            }
+            val rejectedDate = application.decidedAt?.seoulDate()?.takeIf { status == SelectionStatus.FAILED }
+            return Selection(emptyMap(), emptyList(), status, rejectedDate)
+        }
+
+        // 본인 기록(바깥 신청)의 지원함: 남긴 단계 기록으로 본 진행
+        private fun recorded(
+            activity: Activity,
+            resolved: ResolvedActivity,
+            participation: Participation,
+            now: LocalDateTime,
+        ): Selection {
             val records = records(resolved, participation)
             val stages = resolved.schedules.filter { it.isSelection() }
             val failed = stages.firstOrNull { records[it.id]?.option?.kind == StatusKind.FAILED }
