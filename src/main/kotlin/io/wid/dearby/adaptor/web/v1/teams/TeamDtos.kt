@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web.v1.teams
 
 import io.wid.dearby.adaptor.web.v1.activities.MomentRangeRequest
 import io.wid.dearby.adaptor.web.v1.activities.MomentRangeResponse
+import io.wid.dearby.adaptor.web.v1.profiles.PublicContactResponse
 import io.wid.dearby.application.team.InvitationView
 import io.wid.dearby.application.team.MyInvitations
 import io.wid.dearby.application.team.TeamPerson
@@ -101,6 +102,9 @@ data class TeamMemberResponse(
     val imageUrl: String?,
     val leader: Boolean,
     val joinedAt: OffsetDateTime,
+    // 내게 보이는 그 팀원의 연락처(지원 전 팀에서 내가 팀원일 때 다른 팀원만, 그 밖은 null): 공개 연락처와 그 팀원이 내게 건넨 명함의 연락처
+    val contacts: List<PublicContactResponse>?,
+    val receivedCardId: UUID?, // 그 팀원이 내게 건넨 명함(GET /v1/received-cards/{id}). 없거나 거뒀으면 null
 )
 
 data class TeamResponse(
@@ -131,7 +135,23 @@ data class TeamResponse(
                 status = status,
                 leaderId = leaderId,
                 members = view.members.map {
-                    TeamMemberResponse(it.member.userId, it.handle, it.name, it.imageUrl, it.leader, it.member.joinedAt)
+                    TeamMemberResponse(
+                        it.member.userId,
+                        it.handle,
+                        it.name,
+                        it.imageUrl,
+                        it.leader,
+                        it.member.joinedAt,
+                        it.contacts?.contacts?.map { contact ->
+                            PublicContactResponse(
+                                contact.type.apiName,
+                                contact.value,
+                                contact.externalId,
+                                contact.isVerified.takeIf { contact.type.verifiable },
+                            )
+                        },
+                        it.contacts?.receivedCardId,
+                    )
                 },
                 invitations = view.invitations.map(InvitationResponse::from),
                 minMembers = view.minMembers,

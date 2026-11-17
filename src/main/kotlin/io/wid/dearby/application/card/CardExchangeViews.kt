@@ -7,6 +7,7 @@ import io.wid.dearby.domain.card.CardGrantId
 import io.wid.dearby.domain.card.CardId
 import io.wid.dearby.domain.card.ExchangeCodeStatus
 import io.wid.dearby.domain.participation.Completion
+import io.wid.dearby.domain.profile.Contact
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.project.Project
 import java.time.OffsetDateTime
@@ -51,7 +52,10 @@ data class ReceivedCardView(
     val given: MyGivenCard? = null,
 )
 
-// 내가 상대에게 지금 건넨 명함: 건넨 기록(id로 바꾸고 거둔다)과 그 명함의 이름. 나에게만 나간다
+// 보는 사람에게 보이는 한 회원의 연락처(공개 + 건넨 명함에 담은 것)와 보는 사람이 받은 명함의 기록 id(없거나 거뒀으면 null)
+data class SeenContacts(val contacts: List<Contact>, val receivedCardId: CardGrantId?)
+
+// 내가 상대에게 지금 건넨 명함:건넨 기록(id로 바꾸고 거둔다)과 그 명함의 이름. 나에게만 나간다
 data class MyGivenCard(val grant: CardGrant, val cardId: CardId, val cardName: String)
 
 // 건넨 기록 하나(건넨 사람이 본다): 받은 사람의 프로필(핸들 · 닉네임 · 사진만 쓴다. 게스트가 받았으면 null)과 건넬 때의 활동
