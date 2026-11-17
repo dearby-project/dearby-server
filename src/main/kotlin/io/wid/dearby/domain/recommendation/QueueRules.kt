@@ -25,6 +25,16 @@ data class ActivityFacts(
     val registeredOrganizationId: OrganizationId?,
     val tags: List<Tag>,
     val recruitEnd: LocalDateTime?,
+    val text: ContentText = ContentText(),
+)
+
+// 내용 유사도(ContentMatch)에 쓰는 활동의 글: 활동 이름 · 소개, 프로그램 소개, 여는 조직 · 등록된 조직의 이름.
+// 프로그램 이름과 분야(태그) 이름은 ActivityFacts의 것을 쓴다
+data class ContentText(
+    val activityName: String = "",
+    val activityDescription: String? = null,
+    val programDescription: String? = null,
+    val organizationNames: List<String> = emptyList(),
 )
 
 // 조직 사슬을 잇는 마디: 이름, 상위 조직, 바로 아래 조직 수(넓은 상위 조직으로는 관심을 올리지 않는다)
@@ -74,7 +84,13 @@ data class QueuePick(val facts: ActivityFacts, val reasons: List<String>)
  * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다.
  * now는 감쇠의 기준(UTC), seoulNow는 마감 임박의 기준(서울 벽시계, 분까지)이다.
  */
-class QueueRules(private val input: QueueInput, private val now: OffsetDateTime, private val seoulNow: LocalDateTime) {
+class QueueRules(
+    private val input: QueueInput,
+    private val now: OffsetDateTime,
+    private val seoulNow: LocalDateTime,
+    // 내용 유사도의 말뭉치(후보 전체). 비면 pick이 받은 후보를 말뭉치로 쓴다
+    private val corpus: List<ActivityFacts> = emptyList(),
+) {
 
     private val fieldHistory = HashMap<TagId, Double>()
     private val kindHistory = HashMap<ProgramKind, Double>()
@@ -103,6 +119,27 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         input.lessFields.forEach { (tagId, at) -> lessField.merge(tagId, decay(at), Double::plus) }
     }
 
+    // 내용 유사도의 질의(낱말마다의 무게): 직무 낱말은 그 무게의 가장 큰 값, 관심 있어요 · 신청 · 확정 기록은 감쇠한 가중치를 더한 값.
+    // 둘을 더한다. 부정 반응(관심 없어요 · 일찍 넘김 · 신청 취소)과 약한 신호(끝까지 봄 · 자세히 봄)는 넣지 않는다
+    private val contentQuery: Map<String, Double> = run {
+        val job = HashMap<String, Double>()
+        input.jobTerms.forEach { term ->
+            ContentTokenizer.tokens(term.text).forEach { job.merge(it.term, term.weight, ::maxOf) }
+        }
+        val history = HashMap<String, Double>()
+        input.history.filter { it.relation != null && it.weight > 0 }.forEach { event ->
+            val weight = event.weight * decay(event.at)
+            ContentTokenizer.tokens(ContentMatch.queryTextOf(event.facts)).map { it.term }.distinct()
+                .forEach { history.merge(it, weight, Double::plus) }
+        }
+        (job.keys + history.keys).associateWith { (job[it] ?: 0.0) + (history[it] ?: 0.0) }
+    }
+
+    private var contentMatch: ContentMatch? = null
+
+    private fun contentMatch(candidates: List<ActivityFacts>): ContentMatch =
+        contentMatch ?: ContentMatch(corpus.ifEmpty { candidates }, contentQuery).also { contentMatch = it }
+
     // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 이미 센 프로그램마다의 수).
     // 프로필과 기록이 비면 마감이 가까운 순이다. deferred의 활동은 점수와 관계없이 맨 뒤로 미룬다(다음 묶음의 방금 본 카드)
     fun pick(
@@ -111,7 +148,8 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         taken: Map<ProgramId, Int> = emptyMap(),
         deferred: Set<ActivityId> = emptySet(),
     ): List<QueuePick> {
-        val scored = candidates.map { score(it) }
+        val match = contentMatch(candidates)
+        val scored = candidates.map { score(it, match) }
         val byPoints = if (input.empty) BY_DEADLINE else compareByDescending<Scored> { it.points }.then(BY_DEADLINE)
         val ordered = scored.sortedWith(compareBy<Scored> { it.facts.activityId in deferred }.then(byPoints))
         val perProgram = HashMap(taken)
@@ -124,22 +162,39 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
 
     private class Scored(val facts: ActivityFacts, val points: Double, val reasons: List<String>)
 
-    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 종류 차례)과 마감 임박 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다
-    private fun score(facts: ActivityFacts): Scored {
+    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례)과 마감 임박 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다.
+    // 내용 관심은 프로필과 기록이 비면 쓰지 않는다
+    private fun score(facts: ActivityFacts, match: ContentMatch): Scored {
         val fields = facts.tags.map { it to fieldInterest(it) }.sortedByDescending { it.second }
         val field = fields.firstOrNull()?.second ?: 0.0
         val kind = squash(kindHistory[facts.kind] ?: 0.0)
         val organization = organization(facts)
-        val interests = listOfNotNull(organization.reason) +
-            fields.filter { it.second >= REASON_THRESHOLD && it.first.id !in lessField }.map { it.first.name } +
+        val content = if (input.empty) 0.0 else match.score(facts.activityId)
+        val fieldReasons =
+            fields.filter { it.second >= REASON_THRESHOLD && it.first.id !in lessField }.map { it.first.name }
+        val interests = listOfNotNull(organization.reason) + fieldReasons +
+            listOfNotNull(contentReason(facts, match, content, fieldReasons)) +
             listOfNotNull(KIND_NAMES.getValue(facts.kind).takeIf { kind >= REASON_THRESHOLD })
         val end = facts.recruitEnd?.takeIf { !it.isBefore(seoulNow) && !it.isAfter(seoulNow.plus(DEADLINE_WINDOW)) }
         val reasons =
             interests.take(MAX_INTEREST_REASONS) + listOfNotNull(end?.let { "${it.monthValue}월 ${it.dayOfMonth}일 마감" })
         val less = facts.tags.sumOf { lessField[it.id] ?: 0.0 }.coerceAtMost(1.0)
         val points = FIELD_POINTS * field + KIND_POINTS * kind + ORGANIZATION_POINTS * organization.score +
-            (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less
+            CONTENT_POINTS * content + (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less
         return Scored(facts, points, reasons)
+    }
+
+    // 내용 관심이 문턱 이상이면 가장 크게 보탠 원래 낱말 둘("백엔드·Spring"). 분야 이유와 같은 낱말은 뺀다
+    private fun contentReason(
+        facts: ActivityFacts,
+        match: ContentMatch,
+        content: Double,
+        fieldReasons: List<String>,
+    ): String? {
+        if (content < CONTENT_REASON_THRESHOLD) return null
+        val shown = fieldReasons.map(::normalized).toSet()
+        return match.topWords(facts.activityId).filter { normalized(it) !in shown }.take(CONTENT_REASON_WORDS)
+            .takeIf { it.isNotEmpty() }?.joinToString("·")
     }
 
     // 분야 하나의 관심(-1~1): 프로필의 직무가 맞는 정도와 기록의 관심을 합친다
@@ -234,6 +289,11 @@ class QueueRules(private val input: QueueInput, private val now: OffsetDateTime,
         const val KIND_POINTS = 30.0
         const val ORGANIZATION_POINTS = 20.0
         const val DEADLINE_POINTS = 5.0
+        const val CONTENT_POINTS = 15.0 // 내용 유사도(BM25, 0~1)
+
+        // 내용 관심이 이 값 이상이면 이유에 낱말 둘을 쓴다
+        private const val CONTENT_REASON_THRESHOLD = 0.5
+        private const val CONTENT_REASON_WORDS = 2
         const val LESS_FIELD_POINTS = 50.0
 
         // 기록의 가중치(계약 02 "맞춤 대기열의 추천"의 재료만). 찜 · 캘린더에만은 쓰지 않는다(2026-11-17 결정)
