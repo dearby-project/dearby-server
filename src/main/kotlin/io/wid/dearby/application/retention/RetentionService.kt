@@ -12,6 +12,7 @@ import io.wid.dearby.application.organization.OrganizationService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.profile.ProfileService
 import io.wid.dearby.application.project.ProjectService
+import io.wid.dearby.application.recommendation.RecommendationSignalService
 import io.wid.dearby.application.recruitmentalert.RecruitmentAlertService
 import io.wid.dearby.application.report.ReportService
 import io.wid.dearby.application.upload.UploadService
@@ -36,6 +37,7 @@ class RetentionService(
     private val projectService: ProjectService,
     private val participationService: ParticipationService,
     private val recruitmentAlertService: RecruitmentAlertService,
+    private val recommendationSignalService: RecommendationSignalService,
     private val verifiedItemService: VerifiedItemService,
     private val notificationService: NotificationService,
     private val reportService: ReportService,
@@ -57,6 +59,7 @@ class RetentionService(
         projectService.destroyDeleted(at)
         participationService.destroyWithdrawn(at)
         recruitmentAlertService.destroyWithdrawn(at)
+        recommendationSignalService.destroyWithdrawn(at)
         verifiedItemService.destroyExpired(at)
         notificationService.destroyExpired(at)
         userService.destroyExpired(at)

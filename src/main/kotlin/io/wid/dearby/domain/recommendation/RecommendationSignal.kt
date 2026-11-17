@@ -1,0 +1,53 @@
+package io.wid.dearby.domain.recommendation
+
+import io.wid.dearby.domain.InvalidInputException
+import io.wid.dearby.domain.UserId
+import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.tag.TagId
+import java.time.OffsetDateTime
+
+// 저장하는 반응 신호의 종류(docs/api/recommendation.md "신호"). (회원, 활동, 종류)마다 한 행이다.
+// REMOVE만 회원이 보내지 않는다: 내 활동에서 지우면 서버가 남기고 다시 담으면 지운다
+enum class SignalKind {
+    LIKE, // 관심 있어요
+    DISMISS, // 관심 없어요(그 활동을 다시 보이지 않는다)
+    LESS_FIELD, // 분야 덜 보기(tagId의 분야)
+    HIDE_PROGRAM, // 시리즈 숨기기(그 활동의 프로그램을 보이지 않는다)
+    INELIGIBLE, // 자격 안 됨(그 활동을 다시 보이지 않는다)
+    COMPLETE, // 끝까지 봄(화면이 저절로 남긴다)
+    SKIP_EARLY, // 일찍 넘김(화면이 저절로 남긴다)
+    OPEN_DETAIL, // 자세히 봄(화면이 저절로 남긴다)
+    REMOVE, // 내 활동에서 지움(서버가 남긴다)
+    ;
+
+    // 회원이 보내고 되돌릴 수 있는 종류인지
+    val sendable: Boolean get() = this != REMOVE
+}
+
+// 회원이 보내는 반응(POST /v1/me/recommendation-signals의 kind). UNLIKE는 저장하지 않고 LIKE를 지운다
+enum class SignalAction(val kind: SignalKind?) {
+    LIKE(SignalKind.LIKE),
+    UNLIKE(null),
+    DISMISS(SignalKind.DISMISS),
+    LESS_FIELD(SignalKind.LESS_FIELD),
+    HIDE_PROGRAM(SignalKind.HIDE_PROGRAM),
+    INELIGIBLE(SignalKind.INELIGIBLE),
+    COMPLETE(SignalKind.COMPLETE),
+    SKIP_EARLY(SignalKind.SKIP_EARLY),
+    OPEN_DETAIL(SignalKind.OPEN_DETAIL),
+}
+
+// 반응 신호 하나. LESS_FIELD만 분야(tagId)가 있고 그 밖에는 없다(DB check도 같다)
+data class RecommendationSignal(
+    val userId: UserId,
+    val activityId: ActivityId,
+    val kind: SignalKind,
+    val tagId: TagId?,
+    val createdAt: OffsetDateTime,
+) {
+    init {
+        if ((kind == SignalKind.LESS_FIELD) != (tagId != null)) {
+            throw InvalidInputException("요청 값이 올바르지 않습니다: tagId")
+        }
+    }
+}
