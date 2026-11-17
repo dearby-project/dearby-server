@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.programs
 
+import io.wid.dearby.application.follow.FollowService
 import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.domain.AuthenticationFailedException
@@ -29,7 +30,7 @@ import java.util.UUID
 // 만들기·고치기는 로그인한 관리자를 받는다: 커버·로고 업로드 id(#130)는 그 사용자가 올린 것이어야 붙는다
 @RestController
 @RequestMapping("/v1")
-class ProgramController(private val programService: ProgramService) {
+class ProgramController(private val programService: ProgramService, private val followService: FollowService) {
 
     // 이름 순 목록. page는 0부터, size는 1~100(기본 20). 범위 밖이면 400.
     // 운영자용 조건(#182) includeHidden · includeLinkOnly · host(ORGANIZATION | USER)는 하나라도 보내면 운영자만 쓴다
@@ -64,10 +65,15 @@ class ProgramController(private val programService: ProgramService) {
     }
 
     // 없으면 404, id가 UUID 모양이 아니면 400
-    // 숨긴 프로그램과 연 사람이 탈퇴한 프로그램은 404(#117). 운영자 토큰이면 보인다
+    // 숨긴 프로그램과 연 사람이 탈퇴한 프로그램은 404(#117). 운영자 토큰이면 보인다.
+    // 시리즈 페이지라 팔로워 수와 내가 팔로우했는지(비로그인이면 null)를 붙인다(docs/api/follow.md)
     @PermitAll
     @GetMapping("/programs/{id}")
-    fun get(@PathVariable("id") id: UUID, user: User?) = ProgramResponse.from(programService.get(id, user))
+    fun get(@PathVariable("id") id: UUID, user: User?): ProgramPageResponse {
+        val program = ProgramResponse.from(programService.get(id, user))
+        val follow = followService.programState(id, user?.id)
+        return ProgramPageResponse(program, follow.followerCount, follow.following)
+    }
 
     // 운영자의 숨기기 · 숨김 풀기(#117). 200과 프로그램. 없는 프로그램 404
     @RolesAllowed(UserRole.Name.ADMIN)

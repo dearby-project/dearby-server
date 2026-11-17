@@ -3,6 +3,7 @@ package io.wid.dearby.application.recommendation
 import io.wid.dearby.application.activity.ActivityService
 import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.affiliation.AffiliationService
+import io.wid.dearby.application.follow.FollowService
 import io.wid.dearby.application.job.JobCategoryService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationView
@@ -39,7 +40,7 @@ import java.time.temporal.ChronoUnit
 // 활동 기록(내 활동, 반응 신호)으로 고른다. 오늘(서울) 고른 묶음은 저장해 하루 동안 같은 순서로 이어 보고(예전 dearby-api의 discovery_queue와 같다),
 // "더 받기"는 오늘 받은 활동을 빼고 남은 후보에서 뒤에 붙인다. 읽을 때마다 그사이 빠질 것(모집이 끝남, 내 활동에 담음, 관심 없어요 · 자격 안 됨 ·
 // 시리즈 숨기기, 자격이 맞지 않게 됨)을 다시 거른다.
-// activity · participation · profile · job · affiliation을 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
+// activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
 // 이 도메인의 저장소가 표를 읽기만 해서 얻는다. 점수와 이유는 domain/recommendation/QueueRules
 @Service
 class DiscoverQueueService(
@@ -49,6 +50,7 @@ class DiscoverQueueService(
     private val profileService: ProfileService,
     private val jobCategoryService: JobCategoryService,
     private val affiliationService: AffiliationService,
+    private val followService: FollowService,
 ) {
 
     /**
@@ -97,6 +99,7 @@ class DiscoverQueueService(
             (participations.map { it.participation.activityId } + signals.map { it.activityId }).distinct(),
         ).associateBy { it.activityId }
         val members = memberOrganizations(user, profile)
+        val followed = followService.followed(user.id)
         val candidates = recommendationRepository.findOpenCandidates(seoulNow)
             .filter { allowed(it, participations, signals, facts, profile) }
         val organizations = recommendationRepository.findOrganizationChains(
@@ -110,6 +113,8 @@ class DiscoverQueueService(
                 .mapNotNull { signal -> signal.tagId?.let { it to signal.createdAt } },
             memberOrganizations = members,
             organizations = organizations,
+            followedOrganizations = followed.organizations,
+            followedPrograms = followed.programs,
         )
         return Context(seoulNow.toLocalDate(), OffsetDateTime.now(ZoneOffset.UTC), seoulNow, signals, candidates, input)
     }
