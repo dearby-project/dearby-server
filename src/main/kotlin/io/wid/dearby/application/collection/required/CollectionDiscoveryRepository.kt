@@ -17,7 +17,9 @@ interface CollectionDiscoveryRepository {
 
     data class Keywords(val keywords: List<String>, val updatedBy: UserId?, val updatedAt: OffsetDateTime)
 
-    // 찾기에 쓰는 조직 정보. 상위 조직 이름 · 하위 조직 이름(30개까지) · 그 조직의 프로그램
+    // 찾기에 쓰는 조직 정보. 상위 조직 이름 · 하위 조직 이름(30개까지) · 이미 있는 시리즈.
+    // programs는 그 조직 가족(그 조직 · 상위 조직 · 하위 조직)의 프로그램이고 숨긴 것도 든다(그 조직의 것이 먼저).
+    // familyHomepageDomains는 가족 조직들의 홈페이지 도메인(그 첫 화면은 시리즈의 공식 사이트로 견주지 않는다)
     data class OrganizationInfo(
         val id: OrganizationId,
         val name: String,
@@ -27,9 +29,23 @@ interface CollectionDiscoveryRepository {
         val parentName: String?,
         val childNames: List<String>,
         val programs: List<KnownProgram>,
-    )
+        val familyHomepageDomains: List<String>,
+    ) {
+        // 그 조직 자신의 프로그램 수(가족의 것은 세지 않는다)
+        val ownProgramCount: Int get() = programs.count { it.organizationId == id }
+    }
 
-    data class KnownProgram(val id: ProgramId, val name: String, val kind: String, val websiteUrl: String?)
+    // 이미 있는 시리즈 하나. roundNames는 그 시리즈의 활동(기수) 이름 몇 개(최근에 만든 것부터), hidden은 운영자가 숨긴 시리즈
+    data class KnownProgram(
+        val id: ProgramId,
+        val name: String,
+        val kind: String,
+        val websiteUrl: String?,
+        val organizationId: OrganizationId,
+        val organizationName: String,
+        val hidden: Boolean,
+        val roundNames: List<String>,
+    )
 
     // 찾기 대상 목록의 한 줄
     data class Target(

@@ -106,7 +106,7 @@
 `PUT /v1/collection/items/{id}/label` `{correct, markedCorrect, comment}` → 200 결과. 결과마다 하나이고 다시 부르면 바꾼다.
 
 * `correct`: 운영자가 정한 정답 **전체**(수집한 활동 모양). 화면은 반영할 값(`effective`, 같은 실수 보정 · 지난 라벨이 들어간 값)으로 채운 편집기를 보여 주고 고친 것을 통째로 보낸다. 빼면 원본 그대로다. 정답도 활동 규칙으로 확인한다(400).
-* 원본과 다른 칸이 고친 칸(`correctedFields`)이다. 판정(`verdict`): 고친 칸이 있으면 `CORRECTED`, 없고 `markedCorrect`면 `CORRECT`("이 결과는 맞음"), 없고 `comment`만 있으면 `COMMENT`(글 피드백). 셋 다 없으면 400. 글은 2000자까지.
+* 원본과 다른 칸이 고친 칸(`correctedFields`)이다. 단 **서버가 채운 값을 운영자가 그대로 둔 칸은 고친 칸이 아니다**(2026-11-24): 정답이 라벨 전의 반영할 값(`effective`)과 같고, 그 값이 같은 실수 보정(`autoCorrectedFields`)이나 이 결과의 지난 라벨에서 온 것이 아닌 칸은 뺀다. 새 기수를 올릴 때 서버가 공식 안내(`officialUrl`, 비어 있으면 출처 주소)와 소개 원문 주소를 채워 두는데, 편집기가 `effective`로 채워지므로 원본(빈 값)과 견주면 손대지 않은 `officialUrl`이 고친 칸으로 들어갔다(실제 검사 루프: 애드컬리지 · 클클콘). 이 목록을 같은 실수 보정 · 방법 알아내기 요청 · 힌트의 틀린 횟수 · 일치율이 모두 쓴다. 판정(`verdict`): 고친 칸이 있으면 `CORRECTED`, 없고 `markedCorrect`면 `CORRECT`("이 결과는 맞음"), 없고 `comment`만 있으면 `COMMENT`(글 피드백). 셋 다 없으면 400. 글은 2000자까지.
 * 라벨은 원본 수집값(`original`)과 출처 주소를 함께 보관한다(무엇이 틀렸는지 비교 · 최적화 데이터).
 * 고친 칸이 있으면 결과의 반영할 값(`effective`)에도 덮어쓴다. 결과가 이미 활동에 반영됐으면(`APPLIED` · `UNCHANGED`) **그 활동도 고친다**(운영자 수정과 같은 `applyCollected` 경로, 고친 칸은 비운 값도 그대로 넣고 일정은 정답 목록으로 맞춘다). 같은 정답을 다시 저장하면 지난 라벨 뒤로 바뀐 칸만 다시 넣는다.
 * 확인 대기(`PENDING`) 결과는 활동이 없으니 반영할 값만 바뀌고, 공개할 때 그 값이 들어간다.
@@ -121,7 +121,7 @@
 
 수집 지침(스킬)은 모든 시리즈에 쓰는 **공통 지침**(`COMMON`)과 시리즈마다의 **시리즈 지침**(`PROGRAM`)으로 나뉜다. 배치는 공통 지침을 시스템 프롬프트로, 시리즈 지침을 요청의 "시리즈 지침" 절로 넣는다.
 
-* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것, V92의 2판 = 첫 실제 수집에서 본 실수를 막는 절을 더한 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦) · `LEARNED`(방법 알아내기가 만들어 바로 적용, 시리즈 지침만, V93). `baseId`는 어느 판을 고친 것인지다.
+* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것, V92의 2판 = 첫 실제 수집에서 본 실수를 막는 절을 더한 것, V99의 3판 = 실제 검사 루프에서 자주 틀린 것을 막는 절을 더하고 수집 범위를 넓힌 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦) · `LEARNED`(방법 알아내기가 만들어 바로 적용, 시리즈 지침만, V93). `baseId`는 어느 판을 고친 것인지다.
 * `GET /v1/collection/instructions?scope=COMMON` 또는 `?scope=PROGRAM&programId=…` → `{versions(새 판 먼저), activations(적용 기록)}`.
 * `POST /v1/collection/instructions {scope, programId, body, note, activate}` → 201 판. 운영자가 직접 쓴 새 판(`activate: true`면 바로 적용). 본문 60000자, 메모 500자까지.
 * `POST /v1/collection/instructions/{id}/activate` → 적용. 지금 적용 중인 판은 `RETIRED`. **되돌리기**는 물러난 판을 다시 적용하는 것이다. 버린 판은 409 `INSTRUCTION_DISCARDED`. 적용 기록(`activations`: 판 · 그때 물러난 판 · 누가 · 언제)이 남는다.
@@ -233,7 +233,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 }
 ```
 
-* 견주기는 **뜻이 같은지 너그럽게** 본다(2026-11-24, `CollectedActivity.sameMeaning`): 소개(`description`) · 참가비(`fee`)는 글자 · 숫자만(공백 · 구두점 · 대소문자 무시), 자격 · 우대 · 혜택은 그렇게 정리한 줄의 모임(순서 무시), 일정(`schedules`)은 항목의 모임으로 견주고 **묶음 · 시작 · 끝(날짜 · 시각)이 같으면 제목이 달라도 같은 항목**이다(시작이 없는 항목은 묶음 · 정리한 제목 · 글자 날짜). 나머지 칸은 위 "견주기"와 같다. 실제 검사 루프에서 정답 라벨의 일정 제목 "교육 기간"과 다시 수집한 "교육 일정"(같은 날짜)이 달라 묶음을 맞게 고쳤는데도 `fixed: false`가 되고, 뜻이 같은 소개 · 자격의 말바꿈이 늘 `changedFields`에 떴기 때문이다. `changedFields` · `fixed`와 힌트의 틀린 횟수가 이 견주기를 쓰고, 운영자가 고친 칸(`correctedFields`) · 같은 실수 보정 · 반영 판정은 지금처럼 엄격하게 본다.
+* 견주기는 **뜻이 같은지 너그럽게** 본다(2026-11-24, `CollectedActivity.sameMeaning`): 소개(`description`) · 참가비(`fee`)는 글자 · 숫자만(공백 · 구두점 · 대소문자 무시), 자격 · 우대 · 혜택은 그렇게 정리한 줄의 모임(순서 무시), 일정(`schedules`)은 항목의 모임으로 견주고 **묶음 · 시작 · 끝(날짜 · 시각)이 같으면 제목이 달라도 같은 항목**이다(시작이 없는 항목은 묶음 · **괄호 설명을 뗀** 제목 · 글자 날짜: "프리 코스 (웹 개발 기초 학습, 5주)"와 "프리 코스 (웹 개발 기초 학습)"는 같은 항목이다. 제목의 머리는 남겨 같은 달의 다른 일정이 합쳐지지 않게 한다. 괄호는 `(…)` · `[…]` · 전각 괄호, 떼고 남는 것이 없으면 제목 전체). 나머지 칸은 위 "견주기"와 같다. 실제 검사 루프에서 정답 라벨의 일정 제목 "교육 기간"과 다시 수집한 "교육 일정"(같은 날짜)이 달라 묶음을 맞게 고쳤는데도 `fixed: false`가 되고, 뜻이 같은 소개 · 자격의 말바꿈이 늘 `changedFields`에 떴기 때문이다. `changedFields` · `fixed`와 힌트의 틀린 횟수가 이 견주기를 쓰고, 운영자가 고친 칸(`correctedFields`) · 같은 실수 보정 · 반영 판정은 지금처럼 엄격하게 본다.
 * `fixed`: 이번 **원본** 수집값이 정답과 같음(스킬로 맞힘). `autoCorrected`: 원본은 틀렸지만 서버의 같은 실수 보정이 반영할 값(`effective`)을 정답으로 바꿔 둠(스킬로는 아직 못 맞힘). 화면은 `fixed`를 "이번에 맞음", `autoCorrected`를 "틀렸지만 지난 정답으로 보정함"으로 보이면 된다.
 
 ### 흐름 상태
@@ -384,28 +384,29 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 
 ### Claude에게 주는 것
 
-* 시스템 프롬프트: `batch/src/main/resources/prompts/discover-system.md`. 조직이 **직접 열거나 주최하는** 것만(후원 · 협찬 · 상금 · 심사 · 장소 제공 · 참가 · 수상 · 강연자 파견 제외, 공동 주최는 주최 · 주관에 이름이 있을 때만), **되풀이되는 시리즈**만(일회성 행사 제외, 확실하지 않으면 `recurring: false`), **공식 사이트를 `fetch_page`로 받아 확인한 것**만, 채용 공고 · 제품 홍보 · 고객 이벤트 · 투자 · 사업 공고 · 뉴스 기사 자체 · 다른 조직의 것 · 버린 후보 제외, 하위 조직(계열사 · 부서)이 여는 것은 그 조직 차례에(단 이 조직의 브랜드를 달고 여는 것은 냄), 상위 조직의 것 제외, 지역 지부 · 트랙은 시리즈 하나로(따로 운영되는 별개 프로그램이면 각각), 이름은 회차 · 연도를 뺀 공식 표기.
-* 요청(`DiscoveryRunner.request`): `조직: <이름>`, 종류, 홈페이지, 상위 조직, 하위 조직(조직 이름이 든 것 먼저, 30개까지), 키워드, 한도(검색 · 페이지 · 차례), "이미 있는 시리즈"(그 조직의 프로그램, 찾으면 그대로 다시 제출: 서버가 이어 기록), "이미 올라온 후보"(확인 대기 · 만듦), "버린 후보"(내지 않는다).
+* 시스템 프롬프트: `batch/src/main/resources/prompts/discover-system.md`. 조직이 **직접 열거나 주최하는** 것만(후원 · 협찬 · 상금 · 심사 · 장소 제공 · 참가 · 수상 · 강연자 파견 제외, 공동 주최는 주최 · 주관에 이름이 있을 때만), **되풀이되는 시리즈**만(일회성 행사 제외, 확실하지 않으면 `recurring: false`), **공식 사이트를 `fetch_page`로 받아 확인한 것**만, 채용 공고 · 제품 홍보 · 고객 이벤트 · 투자 · 사업 공고 · 뉴스 기사 자체 · 다른 조직의 것 · 버린 후보 제외, 하위 조직(계열사 · 부서)이 여는 것은 그 조직 차례에(단 이 조직의 브랜드를 달고 여는 것은 냄), 상위 조직의 것은 새 후보로 내지 않음(이미 있는 시리즈면 가리켜 냄), **이름이 조금 달라도 이미 있는 시리즈와 같으면 `existingProgramId`로 그 시리즈를 가리켜 냄**(약칭 · 영문 이름 · 조직 이름 붙음 · 상위 · 하위 조직에 걸침 · 공식 사이트의 회차 꼬리 · 이미 있는 시리즈의 한 기수 · 과정, 예와 함께), 대상(어린이 · 청소년) · 해외 현지 · 최근에 열리지 않음으로 거르지 않음(2026-11-24, 사용자 결정), 지역 지부 · 트랙은 시리즈 하나로(따로 운영되는 별개 프로그램이면 각각), 이름은 회차 · 연도를 뺀 공식 표기.
+* 요청(`DiscoveryRunner.request`): `조직: <이름>`, 종류, 홈페이지, 상위 조직, 하위 조직(조직 이름이 든 것 먼저, 30개까지), 키워드, 한도(검색 · 페이지 · 차례), "이미 있는 시리즈"(조직 가족 — 그 조직 · 상위 조직 · 하위 조직 — 의 프로그램과 숨긴 프로그램. 줄마다 id, 다른 조직의 것이면 조직 이름, 숨김 표시, 기수(활동) 이름 5개까지. 찾으면 `existingProgramId`로 가리켜 다시 제출: 서버가 이어 기록), "이미 올라온 후보"(확인 대기 · 만듦), "버린 후보"(내지 않는다).
 * 도구: `WebSearch`(내장), `fetch_page`(수집과 같은 규칙 · SSRF 검사 · 렌더링, 페이지 한도 `COLLECTION_DISCOVER_MAX_PAGES`), `submit_candidate`, `finish`.
 
 ### 후보 올리기와 대조
 
-`submit_candidate {name, kind, websiteUrl, description, recurring, evidence: [{url, quote}]}`를 배치(`DiscoveryToolbox`)가 먼저 본다:
+`submit_candidate {name, kind, websiteUrl, description, recurring, evidence: [{url, quote}], existingProgramId}`를 배치(`DiscoveryToolbox`)가 먼저 본다:
 
 1. `name` · `kind` · `websiteUrl` · `evidence`가 없으면 모양 오류.
 2. **공식 사이트 확인**: `websiteUrl`을 이번 실행에서 `fetch_page`로 받지 않았으면(요청 주소 · 리다이렉트 뒤 주소, 끝의 `/` · 조각 무시) 올리지 않고 "받아서 확인한 뒤 다시 제출하라, 받을 수 없으면 내지 않는다"를 돌려준다. 그래서 공식 사이트를 받을 수 없는 후보는 올라오지 않는다(실제 카카오 찾기에서 Claude가 "공식 사이트 주소 접근 불가"로 넷을 내지 않았다).
 3. **근거 구절 대조**: 근거마다 `quote`를 이번 실행에서 받은 페이지 글과 수집의 "근거 구절 대조"와 같은 정리(글자 · 숫자만)로 견준다. 다른 받은 페이지에 있으면 `url`을 그 주소로 고친다. 근거마다 `verified`가 붙는다. 하나라도 맞으면 `evidenceVerified: true`로 올린다. 하나도 맞지 않으면 **처음 한 번은 올리지 않고** 다시 내게 하고, 같은 이름이 또 맞지 않으면 `evidenceVerified: false`(근거 미확인)로 올린다.
-4. 서버(`POST /v1/collector/discoveries/{id}/candidates`)가 값을 확인한다(400 `detail`에 칸 이름: `name` 1~100자, `kind`는 프로그램 종류 값, `websiteUrl` https 500자, `evidence` 1~5개 · 구절 500자로 자름, `description` 200자로 자름). 거절 수는 배치가 세어 닫을 때 올린다.
+4. 서버(`POST /v1/collector/discoveries/{id}/candidates`)가 값을 확인한다(400 `detail`에 칸 이름: `name` 1~100자, `kind`는 프로그램 종류 값, `websiteUrl` https 500자, `evidence` 1~5개 · 구절 500자로 자름, `description` 200자로 자름, `existingProgramId`는 요청의 "이미 있는 시리즈" 가운데 하나). 거절 수는 배치가 세어 닫을 때 올린다.
 
 ### 중복
 
-같은 조직 안에서 견준다(`DiscoveryKeys`):
+그 조직의 **조직 가족**(그 조직 · 상위 조직 · 하위 조직) 안에서 견준다(`DiscoveryKeys`, 2026-11-24에 가족으로 넓힘 — 실제 찾기에서 "삼성 / SSAFY"가 있는데 "삼성전자 / 삼성청년SW·AI아카데미(SSAFY)", "에스케이쉴더스 / SK쉴더스 루키즈"가 있는데 상위 조직 "쉴더스 / SK쉴더스 루키즈"가 새 후보로 올라왔다):
 
 * **이름 열쇠**: 호환 정규화(NFKC) · 소문자, 앞뒤의 회차 · 연도 꼬리("제12회" · "15기" · "3차" · "2026" · "2026년" · "'25" · "시즌 3" · "season 3" · "vol.2" · "3rd", 괄호에 든 것도)를 떼고 글자 · 숫자만. 떼고 남는 것이 없으면 꼬리째. 예: "카카오테크 부트캠프 5기" = "카카오 테크 부트캠프" = "카카오테크부트캠프", "FEConf 2025" = "feconf", "제12회 공개SW 개발자대회" = "공개SW개발자대회".
-* **공식 사이트 열쇠**: 호스트(소문자, 앞의 `www.` 뗌) + 경로(소문자, 끝의 `/` · `index.html|htm|do|php|jsp` 뗌), 질의 · 조각 빼고. 조직 홈페이지 도메인(`homepageDomain`)만 가리키는 열쇠는 견주지 않는다(조직 첫 화면을 공식 사이트로 낸 다른 시리즈가 모두 같아지므로).
+* **다른 이름**(`nameAliases`): 이름 열쇠와 함께 괄호를 뗀 이름의 열쇠, 괄호 속 영문 대문자 약칭(3~10자)도 견준다. 예: "삼성청년SW·AI아카데미(SSAFY)" = "SSAFY". "(온라인)" 같은 설명 괄호는 약칭으로 치지 않는다. 그 밖의 다른 이름("SLASH"와 "TOSS SLASH", "SCPC"와 "Samsung Collegiate Programming Challenge")은 Claude가 `existingProgramId`로 가리킨다.
+* **공식 사이트 열쇠**: 호스트(소문자, 앞의 `www.` 뗌) + 경로(소문자, 끝의 `/` · `index.html|htm|do|php|jsp` 뗌), 질의 · 조각 빼고. 가족 조직의 홈페이지 도메인(`homepageDomain`)만 가리키는 열쇠는 견주지 않는다(조직 첫 화면을 공식 사이트로 낸 다른 시리즈가 모두 같아지므로). 열쇠가 같거나 **줄기**(`websiteStem`: 경로 끝의 숫자 · 연도 꼬리를 뗀 것)가 같으면 같은 사이트다. 꼬리는 글자에 붙은 숫자(`slash-24` · `slash24` · `slash_2024`)와 연도만인 마지막 마디(`/2025`)만 떼고, 숫자만인 다른 마디(`/events/123`, 글 번호일 수 있음)는 두며, 경로가 없는 열쇠는 그대로다. 예: `toss.im/slash` = `toss.im/slash-24`.
 * 판정(먼저 맞는 것):
-    1. 그 조직의 **프로그램**과 이름 열쇠나 공식 사이트 열쇠가 같으면 → `LINKED`: 그 시리즈에 이어 기록한다(찾았다는 사실 · 근거만, 프로그램 · 수집 설정은 건드리지 않음). 그 프로그램을 가리키는 후보 행(만든 후보 `APPROVED`나 이음 `LINKED`)이 있으면 그 행의 `seenCount` · `lastSeenAt` · `lastRunId`를 늘리고, 없으면 `LINKED` 행을 만든다.
-    2. 이미 올라온 **후보**(`LINKED` 밖)와 같으면: 버린 후보(`DISMISSED`)면 → `DISMISSED`(받지 않음, 찾은 수에 세지 않는다, "운영자가 버린 후보와 같다. 다시 내지 않는다"), 아니면 → `KNOWN`(그 후보에 이어 기록, 새 근거는 주소가 다르면 5개까지 더함).
+    1. 배치가 `existingProgramId`로 가리킨 프로그램이 있거나, 가족 조직의 **프로그램**(숨긴 것 포함, 그 조직의 것 먼저)과 이름(다른 이름 포함)이나 공식 사이트가 같으면 → `LINKED`: 그 시리즈에 이어 기록한다(찾았다는 사실 · 근거만, 프로그램 · 수집 설정은 건드리지 않음). 그 프로그램을 가리키는 후보 행(만든 후보 `APPROVED`나 이음 `LINKED`)이 있으면 그 행의 `seenCount` · `lastSeenAt` · `lastRunId`를 늘리고, 없으면 `LINKED` 행을 만든다.
+    2. 그 조직에 이미 올라온 **후보**(`LINKED` 밖)와 이름(다른 이름 포함)이나 공식 사이트가 같으면: 버린 후보(`DISMISSED`)면 → `DISMISSED`(받지 않음, 찾은 수에 세지 않는다, "운영자가 버린 후보와 같다. 다시 내지 않는다"), 아니면 → `KNOWN`(그 후보에 이어 기록, 새 근거는 주소가 다르면 5개까지 더함).
     3. 아니면 → `NEW`: 새 후보(`PENDING`).
 * 그래서 **버린 후보는 다시 올라오지 않는다**. 같은 조직에서 이름 열쇠는 하나뿐이다(`LINKED` 제외, 유일 색인).
 
@@ -521,7 +522,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 | 메서드 · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
 | POST /v1/collector/discoveries/claim?auto= | 없음 | 200 찾기 데이터(아래) · 204. 운영자가 요청한 조직이 먼저, `auto=true`면 그다음 자동 찾기 차례(아직 안 찾은 대상 조직, 또는 실패가 3번보다 적고 6시간 지난 조직). 한 시간 넘게 `RUNNING`인 실행은 먼저 `FAILED` |
-| POST /v1/collector/discoveries/{id}/candidates | `{name, kind, websiteUrl, description, recurring, evidence: [{url, quote, verified}], evidenceVerified}` | 201 `{candidateId, outcome(NEW · LINKED · KNOWN · DISMISSED), status, programId, programName}`. 닫힌 실행 409 `DISCOVERY_FINISHED`, 값이 틀리면 400 |
+| POST /v1/collector/discoveries/{id}/candidates | `{name, kind, websiteUrl, description, recurring, evidence: [{url, quote, verified}], evidenceVerified, existingProgramId}` | 201 `{candidateId, outcome(NEW · LINKED · KNOWN · DISMISSED), status, programId, programName}`. 닫힌 실행 409 `DISCOVERY_FINISHED`, 값이 틀리면 400 |
 | POST /v1/collector/discoveries/{id}/finish | `{status(SUCCEEDED · FAILED), rejectedCount, error, model, stats}` | 200 찾기 실행. 이미 닫혔으면 그대로 |
 
 ```json
@@ -530,7 +531,9 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
   "organization": {"id": "…", "name": "카카오", "kind": "COMPANY", "homepageDomain": null, "parentName": null,
                    "childNames": ["카카오게임즈", "카카오뱅크", "…"]},
   "keywords": ["대회", "…"],
-  "knownPrograms": [{"id": "…", "name": "카카오테크 부트캠프", "kind": "BOOTCAMP", "websiteUrl": "https://kakaotechbootcamp.com/"}],
+  "knownPrograms": [{"id": "…", "name": "카카오테크 부트캠프", "kind": "BOOTCAMP", "websiteUrl": "https://kakaotechbootcamp.com/",
+                     "organizationId": "…", "organizationName": "카카오", "hidden": false,
+                     "roundNames": ["카카오테크 부트캠프 3기", "카카오테크 부트캠프 2기"]}],
   "candidates": [{"name": "카카오 AI 루키 캠프", "status": "PENDING", "websiteUrl": "https://…", "programId": null}]
 }
 ```
@@ -775,6 +778,8 @@ V91(`V91__collected_source_links.sql`, 2026-11-24): `activities.collected_source
 V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판(`SEED`)을 넣는다. 1판 끝에 "꼭 지킬 것(2판)" 절(날짜 없는 새 기수는 제출하지 않음, 신청 링크 · 일정 원문 링크 찾기, 근거 구절 그대로 복사)을 더한 본문이다. **1판이 적용 중이면 2판을 적용**하고(1판은 물러남, 적용 기록 남김), 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다. 되돌리기는 어드민에서 1판을 다시 적용한다.
 
 V94(`V94__collection_discovery.sql`, 2026-11-24, 수집 대상 찾기): 위 "수집 대상 찾기" › "저장".
+
+V99(`V99__collection_common_instruction_v3.sql`, 2026-11-24): 공통 지침 3판(`SEED`)을 넣는다. 2판 본문의 첫 줄 수집 범위("한국에서 열리는 활동")를 "한국에서 열리거나 한국에서 참여할 수 있는 활동과 그 시리즈의 해외 현지 기수"로 넓히고, 끝에 "꼭 지킬 것(3판)" 절(달까지만 있는 날짜를 지어내지 않음, 일정의 시작 · 끝을 활동 기간에도 · 접수 기간이 있으면 모집 기간을 꼭, 곁 프로그램의 마감 · 링크 · 혜택은 넣지 않음, 자리표시 날짜 · 글 올린 날짜는 일정이 아님, 기수 이름은 원문 표기 · 다른 기수와 같은 모양, 지난 기수 · 해외 현지 · 어린이 · 청소년 대상도 수집 — 항목마다 실제 검사 루프의 예)을 더한 본문이다. V92와 같은 방식이다: 판 번호는 그때 가장 큰 COMMON 판 + 1, **2판이 적용 중이면 3판을 적용**하고(2판은 물러남, 적용 기록 남김) 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다(범위마다 ACTIVE 하나인 유일 색인을 지키는 차례). 2판 행이 없는 DB면 아무것도 넣지 않는다. 되돌리기는 어드민에서 2판을 다시 적용한다. 3판에는 "링커리어 · 티켓타코도 참고한다"도 들어 있다(사용자 요청 2026-11-24): 공식 사이트에서 날짜 · 신청 링크 · 자격 · 비용을 다 찾지 못하면 링커리어(linkareer.com)의 그 기수 모집 공고와 티켓타코(ticketa.co)의 예매 페이지를 검색해 받아 읽고, 공식 사이트와 다르면 공식 사이트를 따른다. 찾기 프롬프트(`discover-system.md`)도 두 사이트를 조직 이름으로 한 번씩 검색해 시리즈의 실마리로 쓰며, 공식 사이트가 따로 없는 조직은 그 조직이 직접 올린 공고 · 주최자 페이지를 `websiteUrl`로 쓸 수 있다.
 
 V93(`V93__collection_confirm_loop.sql`, 2026-11-24, 확인하며 되풀이하기 · 힌트):
 

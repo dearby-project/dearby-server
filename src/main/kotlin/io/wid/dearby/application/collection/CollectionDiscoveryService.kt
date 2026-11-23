@@ -54,6 +54,8 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
         val recurring: Boolean?,
         val evidence: List<CandidateEvidence>?,
         val evidenceVerified: Boolean?,
+        // 배치가 "이 시리즈와 같다"고 가리킨 이미 있는 시리즈(요청의 knownPrograms의 id). 이름이 조금 달라도 그 시리즈에 잇는다
+        val existingProgramId: UUID? = null,
     )
 
     data class Overview(
@@ -158,7 +160,8 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
     }
 
     /**
-     * 배치: 후보 하나를 올린다(거절 수는 배치가 세어 finish로 올린다: 거절은 트랜잭션을 되돌리므로). 이미 있는 시리즈(같은 이름 열쇠 · 같은 공식 사이트 열쇠)면 그 시리즈에 잇고(LINKED),
+     * 배치: 후보 하나를 올린다(거절 수는 배치가 세어 finish로 올린다: 거절은 트랜잭션을 되돌리므로). 이미 있는 시리즈(조직 가족의 시리즈 가운데
+     * 배치가 가리킨 것, 같은 이름 · 같은 공식 사이트)면 그 시리즈에 잇고(LINKED),
      * 이미 올라온 후보면 그것에 잇고(KNOWN, 버린 후보면 DISMISSED), 아니면 새 후보(PENDING)를 만든다.
      * @throws NotFoundException 없는 실행일 때
      * @throws ConflictException 실행이 닫혔을 때(DISCOVERY_FINISHED)
@@ -173,8 +176,8 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
         if (run.status != DiscoveryRunStatus.RUNNING) {
             throw ConflictException("끝난 찾기 실행입니다", "Discovery finished: $runId", "DISCOVERY_FINISHED")
         }
-        val input = valid(submission)
         val organization = store.findOrganization(run.organizationId) ?: throw runNotFound(runId)
+        val input = valid(submission, organization)
         val result = place(run, input, organization)
         store.updateRun(
             when (result.outcome) {
@@ -271,7 +274,7 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
             info.name,
             info.kind,
             info.parentName,
-            info.programs.size,
+            info.ownProgramCount,
             store.findOrgDiscovery(id, forUpdate = false),
         )
         val candidates = store.findCandidatesOf(id)
@@ -425,9 +428,10 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
         val recurring: Boolean?,
         val evidence: List<CandidateEvidence>,
         val evidenceVerified: Boolean,
+        val existingProgramId: UUID?,
     )
 
-    private fun valid(submission: Submission): Valid {
+    private fun valid(submission: Submission, organization: OrganizationInfo): Valid {
         val name = submission.name?.let { Normalizer.normalize(it, Normalizer.Form.NFC).trim() }
             ?.takeIf { it.isNotEmpty() && it.length <= NAME_MAX_LENGTH && it.none(Char::isISOControl) }
             ?: throw invalid("name")
@@ -459,21 +463,28 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
             submission.recurring,
             evidence,
             submission.evidenceVerified ?: evidence.all { it.verified == true },
+            submission.existingProgramId?.also { id ->
+                if (organization.programs.none { it.id == id }) {
+                    throw InvalidInputException(
+                        "요청 값이 올바르지 않습니다: existingProgramId (요청의 이미 있는 시리즈 가운데 하나여야 합니다)",
+                    )
+                }
+            },
         )
     }
 
-    // 제출 하나를 이미 있는 시리즈 · 후보와 견주어 잇거나 새 후보로 만든다(docs "중복")
+    // 제출 하나를 이미 있는 시리즈 · 후보와 견주어 잇거나 새 후보로 만든다(docs "중복").
+    // 이미 있는 시리즈는 조직 가족(그 조직 · 상위 · 하위 조직)의 시리즈 모두(숨긴 것 포함)이고, 그 조직의 것을 먼저 본다.
+    // 배치가 가리킨 시리즈(existingProgramId)가 있으면 그것에 잇는다. 아니면 이름(다른 이름 포함) → 공식 사이트(숫자 · 연도 꼬리만 다른 것 포함)
     private fun place(run: DiscoveryRun, input: Valid, organization: OrganizationInfo): Submitted {
         val now = CollectionActors.now()
-        val nameKey = DiscoveryKeys.nameKey(input.name)
-        val websiteKey = DiscoveryKeys.websiteKey(input.websiteUrl)
-        val sameSite = { key: String? ->
-            key != null && key == websiteKey &&
-                !DiscoveryKeys.isOrganizationHome(websiteKey, organization.homepageDomain)
-        }
+        val match = Match(input.name, input.websiteUrl, organization.familyHomepageDomains)
+        val nameKey = match.nameKey
+        val websiteKey = match.websiteKey
         val candidates = store.findCandidatesOf(run.organizationId)
-        val program = organization.programs.firstOrNull { DiscoveryKeys.nameKey(it.name) == nameKey }
-            ?: organization.programs.firstOrNull { sameSite(it.websiteUrl?.let(DiscoveryKeys::websiteKey)) }
+        val program = input.existingProgramId?.let { id -> organization.programs.first { it.id == id } }
+            ?: organization.programs.firstOrNull { match.sameName(it.name) }
+            ?: organization.programs.firstOrNull { match.sameSite(it.websiteUrl?.let(DiscoveryKeys::websiteKey)) }
         if (program != null) {
             val linked = candidates.firstOrNull { it.programId == program.id }
             val saved = linked?.let { seen(it, input, run.id, now).also(store::updateCandidate) }
@@ -483,7 +494,8 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
             return Submitted(Outcome.LINKED, saved, program.name)
         }
         val open = candidates.filter { it.status != CandidateStatus.LINKED }
-        val known = open.firstOrNull { it.nameKey == nameKey } ?: open.firstOrNull { sameSite(it.websiteKey) }
+        val known = open.firstOrNull { it.nameKey == nameKey || match.sameName(it.name) }
+            ?: open.firstOrNull { match.sameSite(it.websiteKey) }
         return when {
             known == null -> Submitted(
                 Outcome.NEW,
@@ -500,6 +512,23 @@ class CollectionDiscoveryService(private val store: CollectionDiscoveryRepositor
 
             else -> Submitted(Outcome.KNOWN, seen(known, input, run.id, now).also(store::updateCandidate), null)
         }
+    }
+
+    // 제출 하나와 견주는 법(docs "중복"): 이름(괄호 속 약칭 등 다른 이름 포함), 공식 사이트(열쇠나 숫자 · 연도 꼬리를 뗀 줄기가 같음).
+    // 가족 조직의 첫 화면만 가리키는 주소는 견주지 않는다
+    private class Match(name: String, websiteUrl: String, private val homeDomains: List<String>) {
+        val nameKey = DiscoveryKeys.nameKey(name)
+        val websiteKey = DiscoveryKeys.websiteKey(websiteUrl)
+        private val aliases = DiscoveryKeys.nameAliases(name)
+        private val home = isHome(websiteKey)
+        private val stem = DiscoveryKeys.websiteStem(websiteKey).takeUnless(::isHome)
+
+        fun sameName(other: String) = DiscoveryKeys.nameAliases(other).any(aliases::contains)
+
+        fun sameSite(key: String?) = key != null && !home &&
+            (key == websiteKey || (stem != null && DiscoveryKeys.websiteStem(key) == stem))
+
+        private fun isHome(key: String) = homeDomains.any { DiscoveryKeys.isOrganizationHome(key, it) }
     }
 
     private fun newCandidate(
