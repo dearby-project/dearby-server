@@ -727,8 +727,11 @@ class ParticipationService(
     @Transactional
     fun record(userId: UserId, scheduleId: ScheduleId, statusOptionId: StatusOptionId): ParticipationView {
         val (activity, participation) = locked(userId, scheduleId)
-        val recorded = participation.record(activity, scheduleId, statusOptionId, now())
+        val at = now()
+        val recorded = participation.record(activity, scheduleId, statusOptionId, at)
         participationRepository.saveRecord(userId, activity.id, recorded.records.single { it.scheduleId == scheduleId })
+        // 탈락을 남겨 "참여했어요"(참가 확정)를 거뒀으면 그 칸도 저장한다(단계 기록만 쓰면 attended_at이 남아 계속 참가자로 읽힌다)
+        if (recorded.attendedAt != participation.attendedAt) participationRepository.save(recorded, at)
         return view(userId, activity.id)
     }
 
