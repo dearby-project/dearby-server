@@ -359,5 +359,11 @@ data class TodayCardResponse(
 
 data class TodayResponse(val date: LocalDate, val cards: List<TodayCardResponse>)
 
-// 담은 결과: 담은 항목과, 그 항목과 시간이 겹치는 내 다른 항목(겹친다고 알리되 막지 않는다)
-data class PickResponse(val itemId: UUID, val picked: Boolean, val overlapItemIds: List<UUID>)
+// 담은 결과: 담은 항목, 그 항목과 시간이 겹치는 내 다른 항목(겹친다고 알리되 막지 않는다),
+// 같은 시간대여서 대신 뺀 항목(화면이 "○○ 대신 담았어요 · 되돌리기"를 보이고, 되돌리기는 DELETE ?restore=에 넘긴다)
+data class PickResponse(
+    val itemId: UUID,
+    val picked: Boolean,
+    val overlapItemIds: List<UUID>,
+    val replacedItemIds: List<UUID>,
+)
