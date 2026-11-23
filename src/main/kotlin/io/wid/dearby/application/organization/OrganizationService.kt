@@ -3,6 +3,7 @@ package io.wid.dearby.application.organization
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.organization.required.OrganizationJobTransfer
 import io.wid.dearby.application.organization.required.OrganizationRepository
+import io.wid.dearby.application.place.PlaceLocator
 import io.wid.dearby.application.upload.AttachedFile
 import io.wid.dearby.application.upload.UploadService
 import io.wid.dearby.domain.ConflictException
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.text.Normalizer
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 
 // 조직(docs/api/organization.md): 공개 조회와 관리자의 만들기·고치기·지우기·확인·합치기, 사용자가 이름으로 더하는 미확인 조직(#139).
@@ -47,6 +49,7 @@ class OrganizationService(
     private val organizationJobTransfer: OrganizationJobTransfer,
     private val uploadService: UploadService,
     private val authorityService: AuthorityService,
+    private val placeLocator: PlaceLocator,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -136,8 +139,9 @@ class OrganizationService(
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun create(userId: UserId, organizationDraft: OrganizationDraft): OrganizationDetail =
-        uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
+    fun create(userId: UserId, draft: OrganizationDraft): OrganizationDetail {
+        val organizationDraft = located(draft, creating = true)
+        return uploadService.attachAndSave(userId, uploads(organizationDraft)) { attached ->
             val organization = with(organizationDraft) {
                 Organization.create(UUID.randomUUID(), name, null, logoUrl(attached), brandColor, initial)
                     .moveUnder(parentId, parentPath(parentId))
@@ -147,6 +151,7 @@ class OrganizationService(
             saveRecords(organization.id, organizationDraft)
             withRecords(detail(organization))
         }
+    }
 
     /**
      * 조직의 값을 모두 바꾼다. 조직 행을 잠그고 읽는다. 상위 조직을 고르면 먼저 다른 계층 바꾸기를 기다리게 한 뒤
@@ -171,8 +176,9 @@ class OrganizationService(
         UpstreamFailedException::class,
         ServiceUnavailableException::class,
     )
-    fun update(user: User, id: OrganizationId, organizationDraft: OrganizationDraft): OrganizationDetail {
+    fun update(user: User, id: OrganizationId, draft: OrganizationDraft): OrganizationDetail {
         authorityService.require(user, Permission.ORGANIZATION_EDIT, Scope.organization(id))
+        val organizationDraft = located(draft, creating = false)
         var discarded = emptyList<String>()
         val organizationDetail = uploadService.attachAndSave(user.id, uploads(organizationDraft)) { attached ->
             if (organizationDraft.parentId != null) organizationRepository.lockHierarchy()
@@ -197,6 +203,16 @@ class OrganizationService(
         }
         uploadService.deleteDiscarded(discarded)
         return organizationDetail
+    }
+
+    // 장소 정규화(docs/api/place.md "정규화"): 주소를 보내고 좌표를 비워 보냈으면(만들기는 안 보낸 것도) 주소로 좌표를 찾아 넣는다.
+    // 고치기에서 좌표 칸을 안 보낸 옛 본문은 저장한 좌표를 그대로 두므로 찾지 않는다. 바깥 API를 부르므로 트랜잭션 밖에서 부른다
+    private fun located(draft: OrganizationDraft, creating: Boolean): OrganizationDraft {
+        val address = draft.address?.orElse(null) ?: return draft
+        val cleared = draft.coordinates?.isEmpty ?: creating
+        if (!cleared) return draft
+        val found = placeLocator.coordinatesOf(address.road, address.lot) ?: return draft
+        return draft.copy(coordinates = Optional.of(found))
     }
 
     /**

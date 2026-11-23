@@ -6,6 +6,7 @@ import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.notification.NotificationDraft
 import io.wid.dearby.application.notification.NotificationService
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.application.place.PlaceLocator
 import io.wid.dearby.application.schedulechange.required.ScheduleExceptionRepository
 import io.wid.dearby.domain.ForbiddenException
 import io.wid.dearby.domain.InvalidInputException
@@ -44,6 +45,7 @@ class ScheduleChangeService(
     private val notificationService: NotificationService,
     private val authorityService: AuthorityService,
     private val transactionTemplate: TransactionTemplate,
+    private val placeLocator: PlaceLocator,
 ) {
 
     /**
@@ -104,8 +106,14 @@ class ScheduleChangeService(
      * @throws InvalidInputException 반복 일정의 회차가 아닌 날(date), 시각이 없는 일정의 시각(from · to), 끝이 시작보다 앞섬
      */
     @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class)
-    fun changeOccurrence(user: User, scheduleId: ScheduleId, change: OccurrenceChange): List<OccurrenceChange> {
+    fun changeOccurrence(
+        user: User,
+        scheduleId: ScheduleId,
+        occurrenceChange: OccurrenceChange,
+    ): List<OccurrenceChange> {
         val activityId = editableActivity(user, scheduleId)
+        // 장소 정규화(docs/api/place.md "정규화"): 글자 주소만 있는 회차 장소에 좌표 · 짧은 꼴을 채운다(트랜잭션 밖)
+        val change = occurrenceChange.copy(place = placeLocator.locate(occurrenceChange.place, withRegion = false))
         val view = inTransaction {
             val schedule = scheduleIn(activityService.lockForJoining(activityId), scheduleId)
             schedule.requireChangeable(change)

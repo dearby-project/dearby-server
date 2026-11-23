@@ -5,6 +5,7 @@ import io.wid.dearby.application.activity.ActivityView
 import io.wid.dearby.application.authority.AuthorityService
 import io.wid.dearby.application.participation.ParticipationService
 import io.wid.dearby.application.participation.ParticipationView
+import io.wid.dearby.application.place.PlaceLocator
 import io.wid.dearby.application.timetable.required.TimetableRepository
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.ForbiddenException
@@ -52,6 +53,7 @@ class TimetableService(
     private val participationService: ParticipationService,
     private val authorityService: AuthorityService,
     private val timetableRepository: TimetableRepository,
+    private val placeLocator: PlaceLocator,
 ) {
 
     /**
@@ -78,9 +80,13 @@ class TimetableService(
     @Transactional
     fun replace(user: User, activityId: ActivityId, draft: TimetableDraft): TimetableResult {
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(activityId))
+        // 장소 정규화(docs/api/place.md "정규화"): 글자 주소만 있는 항목 장소에 좌표를 채운다. 바깥 API를 부를 수 있어 활동 행 잠금 앞에서 한다
+        val locatedItems = draft.items.map {
+            it.copy(place = placeLocator.locate(it.place, withShort = false, withRegion = false))
+        }
         val activity = activityService.lockForJoining(activityId)
         val known = timetableRepository.find(listOf(activityId)).getValue(activityId).items.map { it.id }.toSet()
-        val items = draft.items.mapIndexed { index, item ->
+        val items = locatedItems.mapIndexed { index, item ->
             if (item.id != null && item.id !in known) {
                 throw InvalidInputException("요청 값이 올바르지 않습니다: items[$index].id")
             }

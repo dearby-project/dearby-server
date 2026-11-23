@@ -1,9 +1,9 @@
 package io.wid.dearby.application.activity
 
 import io.wid.dearby.application.activity.required.ActivityRepository
-import io.wid.dearby.application.activity.required.PlaceGeocoder
 import io.wid.dearby.application.activity.required.RecordedOptions
 import io.wid.dearby.application.authority.AuthorityService
+import io.wid.dearby.application.place.PlaceLocator
 import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.application.program.ProgramView
@@ -60,7 +60,7 @@ class ActivityService(
     private val programService: ProgramService,
     private val recordedOptions: RecordedOptions,
     private val authorityService: AuthorityService,
-    private val placeGeocoder: PlaceGeocoder,
+    private val placeLocator: PlaceLocator,
 ) {
 
     /**
@@ -413,6 +413,8 @@ class ActivityService(
         replaceSchedules: Boolean,
     ): ActivityView {
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        // 장소 정규화는 바깥 API를 부를 수 있어 활동 행 잠금 앞에서 한다
+        val place = if (CollectedField.PLACE in fields) placeLocator.locate(values.place) else null
         val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
         fun <T> pick(field: CollectedField, value: T, keep: T) = if (field in fields) value else keep
         val activity = current.edit(
@@ -420,7 +422,7 @@ class ActivityService(
             name = pick(CollectedField.NAME, values.name, current.name),
             recruitment = pick(CollectedField.RECRUITMENT, values.recruitment, current.recruitment),
             period = pick(CollectedField.PERIOD, values.period, current.period),
-            place = pick(CollectedField.PLACE, located(values.place), current.place),
+            place = pick(CollectedField.PLACE, place, current.place),
             applyUrl = pick(CollectedField.APPLY_URL, values.applyUrl, current.applyUrl),
             officialUrl = pick(CollectedField.OFFICIAL_URL, values.officialUrl, current.officialUrl),
             eligibility = pick(CollectedField.ELIGIBILITY, values.eligibility, current.eligibility),
@@ -662,28 +664,31 @@ class ActivityService(
         }
     }
 
-    // 활동 장소와 구분 항목이 덮어쓴 장소를 지오코딩한다(#106). 일정의 장소는 지역에 넣지 않아 보지 않는다
+    // 장소 정규화(docs/api/place.md "정규화", D-48): 활동 · 구분 항목 · 일정의 장소 가운데 글자 주소만 있는 것에 좌표 · 짧은 꼴 · 시 · 도를 채운다.
+    // 보낸 값이 먼저라 빈 칸만 채우고, 다 찬 장소(검색해서 고른 장소)는 바깥 API를 부르지 않는다.
+    // 활동 행 잠금 앞에서 부른다(바깥 호출 동안 다른 고치기를 막지 않게)
     private fun located(draft: ActivityDraft) = draft.copy(
-        place = located(draft.place),
+        place = placeLocator.locate(draft.place),
+        schedules = draft.schedules.map(::located),
         trackGroups = draft.trackGroups.map { group ->
             group.copy(
                 tracks = group.tracks.map {
-                    it.copy(overrides = it.overrides.copy(place = located(it.overrides.place)))
+                    it.copy(
+                        overrides = it.overrides.copy(
+                            place = placeLocator.locate(it.overrides.place),
+                            schedules = it.overrides.schedules.map { track ->
+                                track.copy(schedule = located(track.schedule))
+                            },
+                        ),
+                    )
                 },
             )
         },
+        scheduleGroups = draft.scheduleGroups.map { group -> group.copy(schedules = group.schedules.map(::located)) },
     )
 
-    // 관리자가 넣은 좌표가 먼저이고 빈 좌표만 채운다(docs/api/activity.md "장소"). 시 · 도는 찾은 값, 없으면 글 칸에서 읽은 값이다
-    private fun located(place: Place?): Place? {
-        if (place?.address == null) return place
-        val found = placeGeocoder.geocode(place.address) ?: return place
-        return place.copy(
-            lat = place.lat ?: found.lat,
-            lng = if (place.lat == null) found.lng else place.lng,
-            regionCode = found.regionCode ?: place.regionCode,
-        )
-    }
+    private fun located(schedule: ScheduleDraft) =
+        schedule.copy(place = placeLocator.locate(schedule.place, withRegion = false))
 
     // 응답 모양: 프로그램(조직 사슬·활동 개수)과 지금의 모집 상태를 붙인다. 프로그램은 외래 키가 있어 늘 찾는다
     // (만들기·고치기는 방금 쓴 행의 외래 키가 그 프로그램을 잡고 있다)
