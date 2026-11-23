@@ -75,6 +75,9 @@ class EmbeddingIndexService(
         return Report(activities.size, jobs.size, outcome.embedded, outcome.failed)
     }
 
+    // 지금 모델의 이름(벡터는 이 이름으로 저장하고 읽는다)
+    val modelId: String get() = embedder.modelId
+
     // 지금 모델의 활동 벡터 가운데 ids에 든 것(아직 없는 활동은 빠진다)
     fun activityVectors(ids: Collection<ActivityId>): Map<ActivityId, FloatArray> {
         val vectors = cache ?: synchronized(cacheLock) {
