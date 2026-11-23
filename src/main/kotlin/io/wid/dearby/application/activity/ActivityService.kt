@@ -34,6 +34,7 @@ import io.wid.dearby.domain.activity.splitSchedule
 import io.wid.dearby.domain.activity.withTrackSettings
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.collection.CollectedField
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
@@ -393,6 +394,62 @@ class ActivityService(
 
     private fun scheduleNotFound(scheduleId: ScheduleId) =
         NotFoundException("일정을 찾을 수 없습니다", "Schedule not found: $scheduleId", "SCHEDULE_NOT_FOUND")
+
+    /**
+     * 수집한 값을 이미 있는 활동에 반영한다(docs/api/collection.md "반영"). fields의 칸만 바꾸고 나머지(구분 · 선발 단계 · 참여 방식 등)는 그대로다.
+     * 일정은 CollectedScheduleMerge가 기본 일정에 합친다. 고치기와 같은 잠금 · 기록 지키기 규칙을 따른다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     * @throws InvalidInputException 합친 값이 활동 규칙에 맞지 않을 때
+     * @throws ConflictException 같은 이름의 다른 활동이 있을 때, 고른 일정 · 선택지를 지울 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class, InvalidInputException::class, ConflictException::class)
+    @Transactional
+    fun applyCollected(
+        user: User,
+        id: ActivityId,
+        values: CollectedValues,
+        fields: Set<CollectedField>,
+        replaceSchedules: Boolean,
+    ): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        fun <T> pick(field: CollectedField, value: T, keep: T) = if (field in fields) value else keep
+        val activity = current.edit(
+            programId = current.programId,
+            name = pick(CollectedField.NAME, values.name, current.name),
+            recruitment = pick(CollectedField.RECRUITMENT, values.recruitment, current.recruitment),
+            period = pick(CollectedField.PERIOD, values.period, current.period),
+            place = pick(CollectedField.PLACE, located(values.place), current.place),
+            applyUrl = pick(CollectedField.APPLY_URL, values.applyUrl, current.applyUrl),
+            officialUrl = pick(CollectedField.OFFICIAL_URL, values.officialUrl, current.officialUrl),
+            eligibility = pick(CollectedField.ELIGIBILITY, values.eligibility, current.eligibility),
+            preferredEligibility = pick(
+                CollectedField.PREFERRED_ELIGIBILITY,
+                values.preferredEligibility,
+                current.preferredEligibility,
+            ),
+            fee = pick(CollectedField.FEE, values.fee, current.fee),
+            benefits = pick(CollectedField.BENEFITS, values.benefits, current.benefits),
+            scheduleGroups = if (CollectedField.SCHEDULES in fields) {
+                CollectedScheduleMerge.merge(current, values.schedules, replaceSchedules)
+            } else {
+                current.scheduleGroups
+            },
+            trackGroups = current.trackGroups,
+            stages = current.stages,
+            joining = current.joining,
+            description = pick(CollectedField.DESCRIPTION, values.description, current.description),
+            descriptionSourceUrl = pick(
+                CollectedField.DESCRIPTION,
+                values.descriptionSourceUrl,
+                current.descriptionSourceUrl,
+            ),
+        )
+        current.requireKeepsRecorded(activity, recordedOptions.find(current.allSchedules().map { it.id }))
+        activityRepository.update(activity, now())
+        return view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: activity)
+    }
 
     /**
      * 활동을 지운다. 일정과 상태 선택지, 구분도 함께 지워진다. 운영자나 개설자(이 활동이나 위쪽 범위의 개설자 역할)만 지운다(#136).
