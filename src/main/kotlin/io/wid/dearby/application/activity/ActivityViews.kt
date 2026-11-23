@@ -69,7 +69,7 @@ data class ActivitySummaryPage(val activities: List<ActivitySummaryView>, val to
 // 발견 목록(docs/api/discover.md "발견 목록")의 한 줄이 놓이는 자리: 묶음(0 모집 중, 1 모집 예정, 2 지난 시리즈), 그 묶음의 순서를
 // 정하는 값(모집 중은 마감, 모집 예정은 시작 순간, 지난 시리즈는 최근 기수의 기준일을 뒤집은 날이라 오름차순이 최근 순이다), 대표 회차의
 // id. 다음 쪽은 이 자리 뒤부터 읽는다(커서)
-// distanceMeters는 거리 순(sort=distance)일 때만 있다: 그때 순서는 (거리, 묶음, 기준 시각, id)이고 커서에 거리도 넣는다
+// distanceMeters는 거리 순(sort=distance)일 때만 있다: 그때 순서는 (지난 시리즈인지, 거리, 묶음, 기준 시각, id)이고 커서에 거리도 넣는다
 data class DiscoverPosition(
     val bucket: Int,
     val sortAt: LocalDateTime,

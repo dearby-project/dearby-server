@@ -1,6 +1,7 @@
 package io.wid.dearby.application.program.required
 
 import io.wid.dearby.application.program.ActivityCounts
+import io.wid.dearby.application.program.DiscoverFieldCounts
 import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
@@ -53,9 +54,10 @@ interface ProgramRepository {
     // 태그마다 그 태그를 붙인 공개 프로그램 수(ProgramScope.InField와 같은 규칙, #106). 붙인 공개 프로그램이 없는 태그는 빠진다
     fun countByTag(): Map<TagId, Int>
 
-    // 태그마다 그 태그를 붙인 공개 프로그램 가운데 모집 중이거나 모집 예정인 활동이 있는 것의 수(발견의 분야 칩,
-    // docs/api/discover.md "분야"). 그런 프로그램이 없는 태그는 빠진다
-    fun countRecruitingByTag(now: LocalDateTime): Map<TagId, Int>
+    // 태그마다 그 태그를 붙인 공개 프로그램 가운데 공개 목록 창 안의 활동(RecruitmentConditions.listed)이 있는 것의 수와, 그 가운데
+    // 모집 중이거나 모집 예정인 활동이 있는 것의 수(발견의 분야 칩, docs/api/discover.md "분야"). 앞의 수는 그 분야로 거른 발견 목록의
+    // 줄 수와 같다. 그런 프로그램이 없는 태그는 빠진다
+    fun countDiscoverByTag(now: LocalDateTime): Map<TagId, DiscoverFieldCounts>
 
     // 공개 프로그램의 모집 중이거나 모집 예정인 활동이 있는 조직(그 프로그램을 바로 여는 조직)을 그 활동이 많은 순(같으면 이름 순)으로
     // offset번째부터 limit개. tagId가 있으면 그 태그를 붙인 프로그램만 센다(docs/api/discover.md "조직")

@@ -18,8 +18,8 @@ import java.util.UUID
 class FieldController(private val programService: ProgramService) {
 
     // 모든 태그를 공개 프로그램이 많은 순(같으면 이름 순)으로. 필터 구성(#98)이 생기면 그 분야 섹션의 태그로 좁힌다
-    // recruiting=true면 발견의 분야 칩(docs/api/discover.md "분야"): 모집 중이거나 모집 예정인 활동이 있는 공개 프로그램이 붙은 태그만,
-    // programCount도 그런 프로그램의 수다
+    // recruiting=true면 발견의 분야 칩(docs/api/discover.md "분야"): 그 분야로 거른 발견 목록이 비지 않는 태그만(지난 시리즈만 있어도),
+    // programCount는 그 목록의 줄 수, recruitingProgramCount는 그 가운데 모집 중이거나 모집 예정인 프로그램 수. 모집 중 · 예정이 많은 분야가 앞이다
     @PermitAll
     @GetMapping
     fun list(@RequestParam("recruiting", defaultValue = "false") recruiting: Boolean) = FieldListResponse(
@@ -40,10 +40,11 @@ class FieldController(private val programService: ProgramService) {
     ) = ProgramGroupListResponse.from(programService.listByField(id, page, size))
 }
 
-// 분야 하나: 태그 id와 이름, 그 태그를 붙인 공개 프로그램 수
-data class FieldResponse(val id: UUID, val name: String, val programCount: Int) {
+// 분야 하나: 태그 id와 이름, 그 태그를 붙인 공개 프로그램 수. recruitingProgramCount는 recruiting=true일 때만 있고 아니면 null이다
+data class FieldResponse(val id: UUID, val name: String, val programCount: Int, val recruitingProgramCount: Int?) {
     companion object {
-        fun from(field: FieldSummary) = FieldResponse(field.tag.id, field.tag.name, field.programCount)
+        fun from(field: FieldSummary) =
+            FieldResponse(field.tag.id, field.tag.name, field.programCount, field.recruitingProgramCount)
     }
 }
 

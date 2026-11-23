@@ -186,14 +186,16 @@ class ProgramService(
     }
 
     /**
-     * 발견의 분야 칩(docs/api/discover.md "분야"): 모집 중이거나 모집 예정인 활동이 있는 공개 프로그램이 붙은 태그만, 그런 프로그램이
-     * 많은 순(같으면 이름 순)으로. programCount는 그런 프로그램의 수(그 분야로 거른 발견 목록의 줄 수)다
+     * 발견의 분야 칩(docs/api/discover.md "분야"): 그 분야로 거른 발견 목록이 비지 않는 태그만(2026-11-24부터 지난 시리즈만 있는 분야도).
+     * programCount는 그 목록의 줄 수(지난 시리즈 포함), recruitingProgramCount는 그 가운데 모집 중이거나 모집 예정인 프로그램 수다.
+     * 순서는 recruitingProgramCount가 많은 순, 같으면 programCount가 많은 순, 같으면 이름 순(tagService.all()의 순서)
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun recruitingFields(): List<FieldSummary> {
-        val counts = programRepository.countRecruitingByTag(seoulNow())
-        return tagService.all().mapNotNull { tag -> counts[tag.id]?.let { FieldSummary(tag, it) } }
-            .sortedByDescending { it.programCount }
+        val counts = programRepository.countDiscoverByTag(seoulNow())
+        return tagService.all()
+            .mapNotNull { tag -> counts[tag.id]?.let { FieldSummary(tag, it.listed, it.recruiting) } }
+            .sortedWith(BY_RECRUITING_THEN_LISTED)
     }
 
     /**
@@ -492,5 +494,9 @@ class ProgramService(
     private companion object {
         const val MAX_PAGE_SIZE = 100
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
+        // 발견의 분야 칩 순서: 모집 중 · 예정인 프로그램이 많은 순, 같으면 발견 목록 줄 수가 많은 순(정렬이 안정적이라 그다음은 이름 순)
+        val BY_RECRUITING_THEN_LISTED: Comparator<FieldSummary> =
+            compareByDescending<FieldSummary> { it.recruitingProgramCount }.thenByDescending { it.programCount }
     }
 }
