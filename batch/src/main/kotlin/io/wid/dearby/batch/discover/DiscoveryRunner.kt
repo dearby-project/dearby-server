@@ -124,6 +124,7 @@ class DiscoveryRunner(
         val children = org.path("childNames").values().map { it.asString() }
         if (children.isNotEmpty()) append("하위 조직: ${children.joinToString(", ")}\n")
         append("키워드: ${task.path("keywords").values().joinToString(", ") { it.asString() }}\n")
+        if (text(org, "kind") == GOVERNMENT) append(governmentSearch(org.path("name").asString("")))
         append(
             "한도: 검색 ${properties.discoverMaxSearches}번, 페이지 ${properties.discoverMaxPages}쪽, " +
                 "차례 ${properties.discoverMaxTurns}번\n",
@@ -148,6 +149,12 @@ class DiscoveryRunner(
             dismissed.forEach { append("- ${it.path("name").asString("")}${site(it)}\n") }
         }
     }
+
+    // 정부기관 · 공공기관 조직: 산하 · 위탁 기관이 운영하는 인재 양성 사업을 찾는 검색을 한 번 더 하게 한다(계약 "주최와 운영이 다른 시리즈").
+    // 그런 시리즈(예: 과학기술정보통신부의 SW 마에스트로)는 공식 사이트에 운영 기관만 적혀 있어 "조직 이름 + 키워드"로는 잘 나오지 않는다
+    private fun governmentSearch(name: String) = "추가 검색(정부기관 · 공공기관): 산하 · 위탁 기관이 운영하는 인재 양성 사업을 찾는 검색을 한두 번 더 한다. " +
+        "예: \"$name 주최 인재 양성 사업\", \"$name 지원 SW 교육 연수생 모집\". " +
+        "찾은 사업은 이 조직이 주최(주무 부처)임을 보도 자료 · 사업 공고 · 공식 사이트의 다른 페이지에서 확인해 낸다\n"
 
     private fun site(node: JsonNode) = text(node, "websiteUrl")?.let { " $it" }.orEmpty()
 
@@ -188,6 +195,7 @@ class DiscoveryRunner(
 
     private companion object {
         const val UNAUTHORIZED = 401
+        const val GOVERNMENT = "GOVERNMENT"
         const val ERROR_CHARS = 1000
         val ORG_KINDS = mapOf("SCHOOL" to "학교", "COMPANY" to "회사", "GOVERNMENT" to "정부기관", "CLUB" to "연합동아리")
 

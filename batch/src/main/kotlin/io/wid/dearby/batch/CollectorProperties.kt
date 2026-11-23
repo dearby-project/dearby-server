@@ -48,13 +48,15 @@ data class CollectorProperties(
     val browserPath: String = "chrome-headless-shell",
     // 수집 대상 찾기(docs/api/collection.md "수집 대상 찾기"). discoverEnabled는 자동 찾기(아직 안 찾은 조직을 차례로)만 켠다:
     // 꺼져 있어도 운영자가 "다시 찾기"를 누른 조직은 찾는다(enabled가 켜져 있을 때). 정기 확인마다 discoverPerPoll개 조직까지.
-    // 모델이 비면 수집 모델(model). 조직 하나의 한도: 차례 · 페이지 · 검색(프롬프트로 알림, 실제 수는 stats) · 비용 환산 · 시간
+    // 모델이 비면 수집 모델(model). 조직 하나의 한도: 차례 · 페이지 · 검색(프롬프트로 알림, 실제 수는 stats) · 비용 환산 · 시간.
+    // 2026-11-24 키워드가 9개 → 14개, 정부기관은 추가 검색 · 주최 확인 페이지가 늘어 차례 25 → 32, 페이지 12 → 15, 검색 12 → 16으로 올렸다
+    // (실제 찾기 72곳: 차례 평균 약 17 · 많게는 31, 비용 평균 약 0.09 · 많게는 0.17달러라 비용 한도는 그대로)
     val discoverEnabled: Boolean = false,
     val discoverPerPoll: Int = 1,
     val discoverModel: String = "",
-    val discoverMaxTurns: Int = 25,
-    val discoverMaxPages: Int = 12,
-    val discoverMaxSearches: Int = 12,
+    val discoverMaxTurns: Int = 32,
+    val discoverMaxPages: Int = 15,
+    val discoverMaxSearches: Int = 16,
     val discoverMaxBudgetUsd: BigDecimal = BigDecimal("0.50"),
     val discoverTimeout: Duration = Duration.ofMinutes(10),
     // 정기 확인 주기(오늘 돌 정기 수집 · 최적화). COLLECTION_POLL_INTERVAL
