@@ -8,6 +8,7 @@ import io.wid.dearby.domain.tag.Tag
 import io.wid.dearby.domain.tag.TagId
 import java.text.Normalizer
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import kotlin.math.abs
@@ -151,23 +152,28 @@ class QueueRules(
     ).also { contentMatch = it }
 
     // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 이미 센 프로그램마다의 수).
-    // 프로필과 기록이 비면 마감이 가까운 순이다. deferred의 활동은 점수와 관계없이 맨 뒤로 미룬다(다음 묶음의 방금 본 카드)
+    // 프로필과 기록이 비면 마감이 가까운 순이다. shownAt(다음 묶음의 다시 넣기: 활동마다 오늘 마지막으로 넣은 때)이 있으면 점수보다 먼저
+    // 그때가 이른 순이다(없는 활동이 맨 앞, 바로 앞 묶음이 맨 뒤). fill이면 시리즈 한도로 size를 못 채운 자리를 한도에 걸린 후보로 같은 순서대로 채운다
     fun pick(
         candidates: List<ActivityFacts>,
         size: Int,
         taken: Map<ProgramId, Int> = emptyMap(),
-        deferred: Set<ActivityId> = emptySet(),
+        shownAt: Map<ActivityId, OffsetDateTime> = emptyMap(),
+        fill: Boolean = false,
     ): List<QueuePick> {
         val match = contentMatch(candidates)
         val scored = candidates.map { score(it, match) }
         val byPoints = if (input.empty) BY_DEADLINE else compareByDescending<Scored> { it.points }.then(BY_DEADLINE)
-        val ordered = scored.sortedWith(compareBy<Scored> { it.facts.activityId in deferred }.then(byPoints))
+        val byShown = compareBy<Scored, Instant?>(nullsFirst()) { shownAt[it.facts.activityId]?.toInstant() }
+        val ordered = scored.sortedWith(byShown.then(byPoints))
         val perProgram = HashMap(taken)
-        return ordered.asSequence()
-            .filter { perProgram.merge(it.facts.programId, 1, Int::plus)!! <= PER_PROGRAM }
-            .take(size)
-            .map { QueuePick(it.facts, it.reasons) }
-            .toList()
+        val within = ordered.filter { perProgram.merge(it.facts.programId, 1, Int::plus)!! <= PER_PROGRAM }.take(size)
+        val picked = if (fill && within.size < size) {
+            within + ordered.filter { it !in within }.take(size - within.size)
+        } else {
+            within
+        }
+        return picked.map { QueuePick(it.facts, it.reasons) }
     }
 
     private class Scored(val facts: ActivityFacts, val points: Double, val reasons: List<String>)

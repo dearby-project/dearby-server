@@ -41,7 +41,7 @@ class DiscoverController(
     fun queue(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
         DiscoverQueueResponse.from(discoverQueueService.today(user, size))
 
-    // 더 받기: 오늘 받은 활동을 빼고 size개(1~30, 기본 10)를 오늘 묶음 뒤에 붙여 묶음 전체를 준다
+    // 더 받기(다음 묶음): size개(1~30, 기본 10)까지 오늘 묶음 뒤에 붙여 묶음 전체를 준다. 새 후보가 모자라면 받은 활동을 다시 넣는다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/queue/refill")
     fun refill(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
