@@ -51,15 +51,17 @@ class TimetableController(private val timetableService: TimetableService) {
 @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
 class TimetablePickController(private val timetableService: TimetableService) {
 
-    // 담는다. 200과 담은 항목 · 겹치는 내 항목. 이미 담았어도 200이다. 없는 항목 404, 확정된 참가자가 아니면 409, 골라 담는 항목이 아니면 400
+    // 담는다. 200과 담은 항목 · 겹치는 내 항목 · 같은 시간대여서 대신 뺀 항목. 이미 담았어도 200이다.
+    // 없는 항목 404, 확정된 참가자가 아니면 409, 골라 담는 항목이 아니면 400
     @PutMapping
     fun pick(@PathVariable itemId: UUID, user: User) =
-        timetableService.pick(user, itemId).let { PickResponse(it.itemId, true, it.overlaps) }
+        timetableService.pick(user, itemId).let { PickResponse(it.itemId, true, it.overlaps, it.replaced) }
 
-    // 뺀다. 204. 담지 않았어도 204다
+    // 뺀다. 204. 담지 않았어도 204다. restore(쉼표로 이은 항목 id)는 되돌리기: 담기가 대신 뺀 항목을 같이 다시 담는다
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun unpick(@PathVariable itemId: UUID, user: User) = timetableService.unpick(user, itemId)
+    fun unpick(@PathVariable itemId: UUID, @RequestParam(required = false) restore: List<UUID>?, user: User) =
+        timetableService.unpick(user, itemId, restore.orEmpty())
 }
 
 // 내 시간표와 홈의 오늘(계약 "내 시간표" · "홈의 오늘과 내 활동"). 본인만 본다

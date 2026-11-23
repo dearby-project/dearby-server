@@ -111,9 +111,11 @@ class TimetableService(
     }
 
     /**
-     * 항목을 담는다(계약 "항목 담기": 신청이 아니고 정원도 없으며 겹쳐도 막지 않는다). 확정된 참가자가, 자기가 대상인 골라 담는 항목을 담는다.
-     * 이미 담았으면 그대로다. 반복 일정의 항목은 모든 회차에 담긴다(시간표를 묶음에 한 번 적는다).
-     * @return 담은 항목과, 그 항목과 시간이 겹치는 내 다른 항목
+     * 항목을 담는다(계약 "항목 담기": 신청이 아니고 정원도 없다). 확정된 참가자가, 자기가 대상인 골라 담는 항목을 담는다.
+     * 같은 시간대에서는 하나만 담는다(라디오 단추처럼): 같은 전체 시간(같은 일정이나 활동)에서 이미 담은 골라 담는 항목 가운데 시간이
+     * 일부라도 겹치는 것([s1,e1)과 [s2,e2)가 s1 < e2 && s2 < e1)을 같은 트랜잭션에서 빼고 담는다. 공통 · 내 구분의 항목은 담은 것이
+     * 아니므로 빼지 않고 겹친다고만 알린다. 이미 담았으면 그대로다. 반복 일정의 항목은 모든 회차에 담긴다(시간표를 묶음에 한 번 적는다).
+     * @return 담은 항목, 그 항목과 시간이 겹치는 내 다른 항목(뺀 것 제외), 대신 뺀 항목
      * @throws NotFoundException 없는 항목일 때(TIMETABLE_ITEM_NOT_FOUND)
      * @throws ConflictException 그 활동의 확정된 참가자가 아닐 때(NOT_PARTICIPANT)
      * @throws InvalidInputException 골라 담는 항목이 아니거나 내가 대상이 아닌 항목일 때
@@ -130,25 +132,51 @@ class TimetableService(
         if (!item.pickable(activity) || !item.appliesTo(activity, mine)) {
             throw InvalidInputException("골라 담는 항목이 아닙니다", "Not a pickable item: $itemId")
         }
+        val sameWhole = timetable.items.filter { it.scheduleId == item.scheduleId }
+        val before = timetableRepository.findPicks(user.id, listOf(activityId))
+        val replaced = sameWhole
+            .filter { it.id != itemId && it.id in before && it.kind == TimetableItemKind.ITEM }
+            .filter { it.pickable(activity) && it.appliesTo(activity, mine) }
+            .filter { it.start < item.end && item.start < it.end }
+            .map { it.id }
+        replaced.forEach { timetableRepository.unpick(user.id, it) }
         timetableRepository.pick(user.id, itemId, OffsetDateTime.now(ZoneOffset.UTC))
-        val picked = timetableRepository.findPicks(user.id, listOf(activityId))
-        val overlaps = MySchedule.of(
-            activity,
-            timetable.items.filter {
-                it.scheduleId == item.scheduleId
-            },
-            mine,
-            picked,
-        )
+        val overlaps = MySchedule.of(activity, sameWhole, mine, before - replaced.toSet() + itemId)
             .filterIsInstance<MyItem>()
             .filter { it.item.id != itemId && it.item.kind == TimetableItemKind.ITEM }
             .filter { it.start < item.end && item.start < it.end }
-        return PickResult(itemId, overlaps.map { it.item.id })
+        return PickResult(itemId, overlaps.map { it.item.id }, replaced)
     }
 
-    // 담은 항목을 뺀다. 담지 않았거나 없는 항목이어도 그대로 끝난다
+    /**
+     * 담은 항목을 뺀다. 담지 않았거나 없는 항목이어도 그대로 끝난다. restore는 "되돌리기"에 쓴다: 담기가 대신 뺀 항목(replacedItemIds)을
+     * 같은 트랜잭션에서 다시 담는다. 이때는 겹치는 것을 빼지 않는다(되돌리기 전 그대로). 다시 담을 수 없는 것(없는 항목, 같은 활동이
+     * 아닌 항목, 골라 담는 항목이 아니거나 내가 대상이 아닌 항목, 확정된 참가자가 아님)은 말없이 건너뛴다
+     */
     @Transactional
-    fun unpick(user: User, itemId: TimetableItemId) = timetableRepository.unpick(user.id, itemId)
+    fun unpick(user: User, itemId: TimetableItemId, restore: Collection<TimetableItemId> = emptyList()) {
+        timetableRepository.unpick(user.id, itemId)
+        if (restore.isNotEmpty()) {
+            timetableRepository.findActivityId(itemId)?.let {
+                restorePicks(user, it, itemId, restore)
+            }
+        }
+    }
+
+    // 되돌리기: 그 활동에서 restore의 항목을 다시 담는다(겹치는 것을 빼지 않는다). 다시 담을 수 없는 것은 건너뛴다
+    private fun restorePicks(
+        user: User,
+        activityId: ActivityId,
+        itemId: TimetableItemId,
+        restore: Collection<TimetableItemId>,
+    ) {
+        val activity = activityService.lockForRecord(activityId)
+        val mine = participantTracksOrNull(user, activityId) ?: return
+        val now = OffsetDateTime.now(ZoneOffset.UTC)
+        timetableRepository.find(listOf(activityId)).getValue(activityId).items
+            .filter { it.id in restore && it.id != itemId && it.pickable(activity) && it.appliesTo(activity, mine) }
+            .forEach { timetableRepository.pick(user.id, it.id, now) }
+    }
 
     /**
      * 그 활동의 "내 일정"(계약 "활동의 시간표"): 공통 항목, 내가 속한 구분 항목의 항목, 내가 담은 항목과, 고를 것이 남은 시간대.
@@ -296,10 +324,12 @@ class TimetableService(
 
     // 그 활동의 확정된 참가자인 그 사람이 속한 구분 항목
     private fun participantTracks(user: User, activityId: ActivityId): List<TrackId> =
+        participantTracksOrNull(user, activityId) ?: throw notParticipant(activityId)
+
+    private fun participantTracksOrNull(user: User, activityId: ActivityId): List<TrackId>? =
         participationService.find(user.id, activityId)?.state?.takeIf {
             it.participant
         }?.resolved?.tracks?.map { it.id }
-            ?: throw notParticipant(activityId)
 
     private fun itemNotFound(itemId: TimetableItemId) =
         NotFoundException("시간표 항목을 찾을 수 없습니다", "Timetable item not found: $itemId", "TIMETABLE_ITEM_NOT_FOUND")

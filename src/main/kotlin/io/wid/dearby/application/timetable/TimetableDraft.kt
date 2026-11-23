@@ -52,8 +52,13 @@ data class TimetableResult(
     val picked: Set<TimetableItemId> = emptySet(),
 )
 
-// 항목을 담은 결과: 담은 항목과, 그 항목과 시간이 겹치는 내 다른 항목(겹친다고 알리되 막지 않는다)
-data class PickResult(val itemId: TimetableItemId, val overlaps: List<TimetableItemId>)
+// 항목을 담은 결과: 담은 항목, 그 항목과 시간이 겹치는 내 다른 항목(공통 · 내 구분의 항목. 겹친다고 알리되 막지 않는다),
+// 같은 시간대여서 대신 뺀 골라 담는 항목(라디오 단추처럼. 되돌리기에 쓴다)
+data class PickResult(
+    val itemId: TimetableItemId,
+    val overlaps: List<TimetableItemId>,
+    val replaced: List<TimetableItemId>,
+)
 
 // 한 전체 시간(일정의 한 회차나 활동의 기간)과 그 안의 "내 일정". scheduleId가 null이면 활동의 전체 시간이다.
 // from · to는 그 회차의 날짜와 시각(끝이 없는 일정은 to가 null), entries의 시각은 from의 날짜에서 센다
