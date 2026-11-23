@@ -43,11 +43,11 @@ internal fun Activity.requireValidStages() {
     requireValid(once, "schedules.stage")
 }
 
-// 그 일정들(한 사람에게 맞는 일정)의 선발 일정을 단계로 묶는다. 단계를 적지 않은 활동은 순서와 통과 선택지로 묶고(SelectionStage.of),
+// 그 일정들(한 사람에게 맞는 일정)의 선발 일정을 단계로 묶는다. 단계를 적지 않은 활동은 순서와 발표로 읽는 일정으로 묶고(SelectionStage.of),
 // 적은 활동은 일정이 가리키는 단계로 묶는다: 그 사람에게 일정이 없고 다른 그룹에는 있는 단계는 건너뛰고, 어느 그룹에도 일정이 없는
 // 단계는 날짜 없이 이름만 낸다
 internal fun Activity.stagesOf(schedules: List<Schedule>): List<SelectionStage> {
-    if (stages.isEmpty()) return SelectionStage.of(schedules)
+    if (stages.isEmpty()) return SelectionStage.of(schedules, announcesByTitle())
     val dated = allSchedules().mapNotNull { it.stage?.stageId }.toSet()
     return stages.mapNotNull { stage ->
         val mine = schedules.filter { it.stage?.stageId == stage.id }
@@ -60,6 +60,15 @@ internal fun Activity.stagesOf(schedules: List<Schedule>): List<SelectionStage> 
         )
     }
 }
+
+// 단계를 적지 않은 활동에서 단계를 끝맺는 발표를 제목으로 읽는지(SelectionStage.isAnnouncement, docs/api/participation.md "선발 단계 묶기").
+// 바깥에서 지원하는 활동이 선발 일정 어디에도 통과 선택지(PASSED)를 달지 않았으면 제목으로 읽는다: 수집한 활동은 선택지 없이 들어와
+// 통과 선택지로만 묶으면 모든 선발 일정이 한 단계로 몰린다. 하나라도 달았으면 관리자가 발표를 정한 것이므로 통과 선택지로만 읽는다.
+// 앱 참여 활동은 단계를 적지 않으면 단계가 하나라(계약 "단계를 나누지 않은 활동은 단계가 하나") 제목으로 나누지 않는다
+internal fun Activity.announcesByTitle(): Boolean = joining.mode == JoinMode.EXTERNAL &&
+    allSchedules().none { schedule ->
+        schedule.phase == SchedulePhase.SELECTION && schedule.statusOptions.any { it.kind == StatusKind.PASSED }
+    }
 
 // 선발 단계를 적은 활동의 일정은 선발 일정을 단계 순서(진행, 발표)로 세워 앞에 둔다. 적지 않은 활동은 그대로다
 internal fun Activity.inStageOrder(schedules: List<Schedule>): List<Schedule> {
@@ -78,7 +87,10 @@ fun Activity.stageNames(resolved: ResolvedActivity): List<SelectionStage> {
     val chosen = TrackTarget(resolved.tracks.map { it.id })
     val groupOf = groupOfTrack()
     val mine = resolved.schedules.map { it.id }.toSet()
-    return SelectionStage.of(scheduleGroups.filter { it.target.overlaps(chosen, groupOf) }.flatMap { it.schedules })
+    return SelectionStage.of(
+        scheduleGroups.filter { it.target.overlaps(chosen, groupOf) }.flatMap { it.schedules },
+        announcesByTitle(),
+    )
         .filter { stage -> stage.schedules.any { it.id in mine } }
         .map { stage ->
             stage.copy(
