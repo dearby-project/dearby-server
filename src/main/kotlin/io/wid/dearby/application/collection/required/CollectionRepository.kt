@@ -153,4 +153,9 @@ interface CollectionRepository {
     fun updateOptimization(optimization: CollectionOptimization)
 
     fun failStaleOptimizations(startedBefore: OffsetDateTime, now: OffsetDateTime): Int
+
+    // 가져온 실행(V95) 가운데 아직 반영하지 않은 것(applied_at이 null), 등록한 차례로
+    fun findUnappliedImportRuns(): List<UUID>
+
+    fun markImportRunApplied(runId: UUID, at: OffsetDateTime)
 }

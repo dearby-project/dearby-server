@@ -6,6 +6,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionLabelsRec
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionOptimizationsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionRunsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionSettingsRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_IMPORT_RUNS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_INSTRUCTIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_INSTRUCTION_ACTIVATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_ITEMS
@@ -514,6 +515,15 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
         .where(O.STATUS.eq(OptimizationStatus.RUNNING.name), O.STARTED_AT.lt(startedBefore))
         .execute()
 
+    override fun findUnappliedImportRuns(): List<UUID> = dslContext.select(G.RUN_ID).from(G)
+        .where(G.APPLIED_AT.isNull)
+        .orderBy(G.CREATED_AT, G.RUN_ID)
+        .fetch { it.value1()!! }
+
+    override fun markImportRunApplied(runId: UUID, at: OffsetDateTime) {
+        dslContext.update(G).set(G.APPLIED_AT, at).where(G.RUN_ID.eq(runId)).execute()
+    }
+
     // 같은 기수: 이름 키가 같거나, 기수 키가 있으면 기수 키가 같다
     private fun sameRound(nameKey: String, roundKey: String?): Condition =
         I.NAME_KEY.eq(nameKey).or(roundKey?.let { I.ROUND_KEY.eq(it) } ?: DSL.noCondition())
@@ -654,5 +664,6 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
         val N = COLLECTION_INSTRUCTIONS
         val A = COLLECTION_INSTRUCTION_ACTIVATIONS
         val O = COLLECTION_OPTIMIZATIONS
+        val G = COLLECTION_IMPORT_RUNS
     }
 }
