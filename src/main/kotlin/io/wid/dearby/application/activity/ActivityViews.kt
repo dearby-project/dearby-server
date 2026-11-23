@@ -39,6 +39,8 @@ data class ActivitySummary(
     val closedAt: OffsetDateTime?, // 개설자가 닫은 시각(#117)
     val description: String? = null, // 소개 글
     val descriptionSourceUrl: String? = null, // 소개의 원문 주소
+    // 반경 거르기(near · nearOrganizationId)일 때 기준점에서 가장 가까운 활동 위치까지의 거리(m). 아니면 null
+    val distanceMeters: Double? = null,
 ) {
     // 지금의 모집 상태(닫았으면 CLOSED, Activity.recruitmentStatus와 같다)
     fun recruitmentStatus(now: LocalDateTime) = RecruitmentStatus.of(recruitment, now, closedAt != null)
@@ -66,14 +68,21 @@ data class ActivitySummaryPage(val activities: List<ActivitySummaryView>, val to
 
 // 발견 목록(docs/api/discover.md "발견 목록")의 한 줄이 놓이는 자리: 묶음(0 모집 중, 1 모집 예정), 그 묶음의 순서를 정하는 순간
 // (모집 중은 마감, 모집 예정은 시작), 대표 회차의 id. 다음 쪽은 이 자리 뒤부터 읽는다(커서)
-data class DiscoverPosition(val bucket: Int, val sortAt: LocalDateTime, val activityId: ActivityId) {
+// distanceMeters는 거리 순(sort=distance)일 때만 있다: 그때 순서는 (거리, 묶음, 기준 시각, id)이고 커서에 거리도 넣는다
+data class DiscoverPosition(
+    val bucket: Int,
+    val sortAt: LocalDateTime,
+    val activityId: ActivityId,
+    val distanceMeters: Double? = null,
+) {
 
     // 주소에 넣는 글(base64url). 클라이언트는 뜻을 읽지 않고 그대로 돌려보낸다
     fun encode(): String = Base64.getUrlEncoder().withoutPadding()
-        .encodeToString("$bucket|$sortAt|$activityId".toByteArray())
+        .encodeToString(listOfNotNull(bucket, sortAt, activityId, distanceMeters).joinToString("|").toByteArray())
 
     companion object {
         private const val PARTS = 3
+        private const val PARTS_WITH_DISTANCE = 4
         private const val MAX_LENGTH = 200
 
         // 읽을 수 없는 글이면 null
@@ -81,9 +90,10 @@ data class DiscoverPosition(val bucket: Int, val sortAt: LocalDateTime, val acti
         fun decode(cursor: String): DiscoverPosition? = try {
             val parts = String(Base64.getUrlDecoder().decode(cursor.takeIf { it.length <= MAX_LENGTH })).split("|")
             DiscoverPosition(
-                parts[0].toInt().also { require(it in 0..1 && parts.size == PARTS) },
+                parts[0].toInt().also { require(it in 0..1 && parts.size in PARTS..PARTS_WITH_DISTANCE) },
                 LocalDateTime.parse(parts[1]),
                 UUID.fromString(parts[2]),
+                parts.getOrNull(PARTS)?.toDouble()?.also { require(it.isFinite()) },
             )
         } catch (e: RuntimeException) {
             null

@@ -17,7 +17,7 @@
 
 | 메서드와 경로 | 인가 | 응답 |
 | --- | --- | --- |
-| GET /v1/discover/activities?recruitmentStatus=&fieldId=&size=&cursor= | 없음 | 200 `{items: [줄], nextCursor, totalCount}` |
+| GET /v1/discover/activities?recruitmentStatus=&fieldId=&size=&cursor=(&near=&nearOrganizationId=&radiusKm=&region=&online=&sort=) | 없음 | 200 `{items: [줄], nextCursor, totalCount}` |
 | GET /v1/fields?recruiting=true | 없음 | 200 `{items: [분야], totalCount}` |
 | GET /v1/discover/organizations?fieldId=&page=&size= | 없음 | 200 `{items: [조직], totalCount}` |
 | GET /v1/activities?q= · GET /v1/programs?q= · GET /v1/organizations?q= | 없음 | 이름 검색(아래 "검색") |
@@ -43,6 +43,7 @@
 | `fieldId` | 분야(태그 id). 그 태그를 붙인 프로그램만. 없는 태그면 빈 목록이다 |
 | `size` | 1~100(기본 20). 범위 밖이면 400 |
 | `cursor` | 앞 쪽 응답의 `nextCursor`. 빼면 처음부터. 읽을 수 없는 값이면 400 |
+| `near` · `nearOrganizationId` · `radiusKm` · `region` · `online` · `sort` | 위치 거르기 · 거리 순(2026-11-23 지역 색인). 공개 목록과 같은 규칙이다([지역 · 분야 API](region-field.md) "지역 색인"). 대표 회차는 조건에 맞는 회차 가운데서 고른다. `sort=distance`면 대표 회차의 거리 순이고(같으면 기존 순서), 그 커서는 거리 순으로만 이어 받는다(섞으면 400) |
 
 ```json
 {

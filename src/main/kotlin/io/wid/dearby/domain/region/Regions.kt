@@ -73,9 +73,22 @@ object Regions {
     // 활동 장소의 시 · 도 코드(#106): 주소 · 짧은 꼴 · 이름 차례로 첫 낱말(앞의 괄호 메모는 지운다)이 시도 표기(약칭 "전남광주" 포함)인
     // 첫 것. 모두 못 읽으면 null이다("온라인", 시도 없이 쓴 "성남 분당구"). 장소의 기본값이고 저장소 · 채우기 마이그레이션도 같은 값을 쓴다
     fun codeOfPlace(address: String?, short: String?, name: String?): String? =
-        listOfNotNull(address, short, name).firstNotNullOfOrNull {
-            provinceOf(it.replace(LEADING_NOTE, "").trim().split(WHITESPACE).first())
+        regionOfPlace(address, short, name)?.province
+
+    // 활동 장소의 지역(지역 색인, 2026-11-23): codeOfPlace가 시 · 도를 읽은 칸에서 둘째 낱말이 시 · 군 · 구로 끝나면 그 시 · 군 · 구까지
+    // ("서울특별시 관악구 …" → 서울 관악구, 짧은 꼴 "전남광주 북구" → 전남광주 북구). 세종은 시 · 도만, 둘째 낱말이 시 · 군 · 구가 아니면
+    // 시 · 도만이다("경기 판교 캠퍼스" → 경기). 시 · 도를 읽은 칸의 시 · 군 · 구만 쓴다(다른 칸의 것과 섞지 않는다)
+    fun regionOfPlace(address: String?, short: String?, name: String?): Region? =
+        listOfNotNull(address, short, name).firstNotNullOfOrNull { text ->
+            val words = text.replace(LEADING_NOTE, "").trim().split(WHITESPACE)
+            provinceOf(words.first())?.let { province ->
+                val city = words.getOrNull(1)?.takeIf { province != SEJONG && CITY_SUFFIXES.any(it::endsWith) }
+                Region(province, city)
+            }
         }
+
+    // 시 · 군 · 구가 없는 시 · 도(세종)인지. 정규화가 시 · 군 · 구를 찾으러 바깥 API를 부르지 않게 한다
+    fun hasCities(province: String): Boolean = province != SEJONG
 
     // 검색 · 목록 조건이 보는 지역(#228): 주소의 지역이고, 주소가 없는 정부기관은 이름 앞의 시도 표기로 시도만(충청북도교육청 → 충북).
     // 정부기관은 원본에 주소가 없다. 응답의 region은 주소의 지역 그대로다(이름에서 읽은 시도는 싣지 않는다).

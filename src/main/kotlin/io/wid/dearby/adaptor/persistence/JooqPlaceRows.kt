@@ -21,9 +21,12 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
             "${columns.lat} is null",
             columns.short?.let { "$it is null" },
             columns.region?.let { "$it is null" },
+            // 시 · 군 · 구(세종은 없다)
+            columns.city?.let { "($it is null and ${columns.region} is distinct from '$SEJONG')" },
         ).joinToString(" or ")
         val sql = "select ${columns.key} as row_key, ${columns.address} as address, ${columns.lat} as lat, " +
-            "${columns.short ?: "null"} as short, ${columns.region ?: "null"} as region " +
+            "${columns.short ?: "null"} as short, ${columns.region ?: "null"} as region, " +
+            "${columns.city ?: "null"} as city " +
             "from ${columns.table} where ${columns.address} is not null and ($missing)"
         return dslContext.fetch(sql).map(::unlocated)
     }
@@ -47,6 +50,10 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
             sets += "${columns.region} = coalesce(${columns.region}, ?)"
             values += fill.regionCode
         }
+        if (fill.regionCity != null && columns.city != null) {
+            sets += "${columns.city} = coalesce(${columns.city}, ?)"
+            values += fill.regionCity
+        }
         if (sets.isEmpty()) return false
         val (where, keyValues) = whereOf(table, key)
         val sql = "update ${columns.table} set ${sets.joinToString(", ")} where $where"
@@ -59,6 +66,7 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
         lat = record.get("lat", Double::class.javaObjectType),
         short = record.get("short", String::class.java),
         regionCode = record.get("region", String::class.java),
+        regionCity = record.get("city", String::class.java),
     )
 
     private fun whereOf(table: PlaceTable, key: String): Pair<String, List<Any>> = when (table) {
@@ -78,6 +86,7 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
         val lng: String,
         val short: String?,
         val region: String?,
+        val city: String? = null,
     )
 
     private fun columnsOf(table: PlaceTable) = when (table) {
@@ -85,7 +94,7 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
 
         PlaceTable.ACTIVITY_TRACKS -> placeColumns("activity_tracks", "id::text", region = true)
 
-        PlaceTable.ACTIVITY_SCHEDULES -> placeColumns("activity_schedules", "id::text", region = false)
+        PlaceTable.ACTIVITY_SCHEDULES -> placeColumns("activity_schedules", "id::text", region = true)
 
         PlaceTable.SCHEDULE_EXCEPTIONS -> placeColumns(
             "activity_schedule_exceptions",
@@ -123,9 +132,11 @@ class JooqPlaceRows(private val dslContext: DSLContext) : PlaceRows {
         lng = "place_lng",
         short = "place_short",
         region = "place_region_code".takeIf { region },
+        city = "place_region_city".takeIf { region },
     )
 
     private companion object {
         const val KEY_SEPARATOR = "/"
+        const val SEJONG = "세종" // 시 · 군 · 구가 없는 시 · 도(Regions.hasCities)
     }
 }

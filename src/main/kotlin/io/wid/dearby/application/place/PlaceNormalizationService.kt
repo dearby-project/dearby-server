@@ -73,10 +73,11 @@ class PlaceNormalizationService(private val placeRows: PlaceRows, private val pl
         val progress = run.progress.getValue(table)
         progress.scanned.incrementAndGet()
         val read = readFill(table, row)
-        val needsLookup = row.lat == null ||
-            (table.hasShort && row.short == null && read.short == null) ||
-            (table.hasRegion && row.regionCode == null && read.regionCode == null)
-        val found = if (needsLookup) cache.getOrPut(row.address) { placeGeocoder.geocode(row.address) } else null
+        val found = if (needsLookup(table, row, read)) {
+            cache.getOrPut(row.address) { placeGeocoder.geocode(row.address) }
+        } else {
+            null
+        }
         val fill = fillOf(table, row, read, found)
         if (fill == null || !(run.dryRun || placeRows.fill(table, row.key, fill))) {
             progress.notFound.incrementAndGet()
@@ -89,19 +90,36 @@ class PlaceNormalizationService(private val placeRows: PlaceRows, private val pl
         run.sample(table, row.address, fill, source)
     }
 
-    // 주소 글자에서 읽은 짧은 꼴 · 시 · 도(그 표에 칸이 있고 비어 있을 때만)
-    private fun readFill(table: PlaceTable, row: UnlocatedPlace) = PlaceFill(
-        lat = null,
-        lng = null,
-        short = Regions.of(row.address)?.label?.take(Place.SHORT_MAX_LENGTH)?.takeIf {
-            table.hasShort &&
-                row.short == null
-        },
-        regionCode = Regions.codeOfPlace(row.address, null, null)?.takeIf { table.hasRegion && row.regionCode == null },
-    )
+    // 글자로 못 채운 칸이 남았는지: 좌표, 짧은 꼴, 시 · 도, 시 · 군 · 구(세종은 없다)
+    private fun needsLookup(table: PlaceTable, row: UnlocatedPlace, read: PlaceFill): Boolean {
+        val province = row.regionCode ?: read.regionCode
+        val city = row.regionCity ?: read.regionCity
+        return row.lat == null ||
+            (table.hasShort && row.short == null && read.short == null) ||
+            (table.hasRegion && (province == null || (city == null && Regions.hasCities(province))))
+    }
+
+    // 주소 글자에서 읽은 짧은 꼴 · 시 · 도 · 시 · 군 · 구(그 표에 칸이 있고 비어 있을 때만). 시 · 군 · 구는 저장한 시 · 도와 같은 곳일 때만
+    private fun readFill(table: PlaceTable, row: UnlocatedPlace): PlaceFill {
+        val region = Regions.regionOfPlace(row.address, null, null)
+        return PlaceFill(
+            lat = null,
+            lng = null,
+            short = Regions.of(row.address)?.label?.take(Place.SHORT_MAX_LENGTH)?.takeIf {
+                table.hasShort &&
+                    row.short == null
+            },
+            regionCode = region?.province?.takeIf { table.hasRegion && row.regionCode == null },
+            regionCity = region?.city?.takeIf {
+                table.hasRegion && row.regionCity == null && (row.regionCode ?: region.province) == region.province
+            },
+        )
+    }
 
     // 빈 칸에 넣을 값(글자에서 읽은 값이 먼저). 넣을 것이 없으면 null
     private fun fillOf(table: PlaceTable, row: UnlocatedPlace, read: PlaceFill, found: GeocodedPlace?): PlaceFill? {
+        val regionCode = read.regionCode ?: found?.regionCode?.takeIf { table.hasRegion && row.regionCode == null }
+        val province = row.regionCode ?: regionCode
         val fill = PlaceFill(
             lat = found?.lat?.takeIf { row.lat == null },
             lng = found?.lng?.takeIf { row.lat == null },
@@ -109,9 +127,12 @@ class PlaceNormalizationService(private val placeRows: PlaceRows, private val pl
             read.short ?: found?.short?.take(Place.SHORT_MAX_LENGTH)?.takeIf {
                 table.hasShort && row.short == null
             },
-            regionCode = read.regionCode ?: found?.regionCode?.takeIf { table.hasRegion && row.regionCode == null },
+            regionCode = regionCode,
+            regionCity = read.regionCity ?: found?.regionCity?.takeIf {
+                table.hasRegion && row.regionCity == null && found.regionCode == province
+            },
         )
-        return fill.takeIf { it.lat != null || it.short != null || it.regionCode != null }
+        return fill.takeIf { it.lat != null || it.short != null || it.regionCode != null || it.regionCity != null }
     }
 
     private fun now() = OffsetDateTime.now(ZoneOffset.UTC)
@@ -136,8 +157,16 @@ class PlaceNormalizationService(private val placeRows: PlaceRows, private val pl
 
         fun sample(table: PlaceTable, address: String, fill: PlaceFill, source: PlaceSource?) = synchronized(samples) {
             if (samples.size < MAX_SAMPLES) {
-                samples +=
-                    PlaceNormalizationSample(table, address, fill.lat, fill.lng, fill.short, fill.regionCode, source)
+                samples += PlaceNormalizationSample(
+                    table,
+                    address,
+                    fill.lat,
+                    fill.lng,
+                    fill.short,
+                    fill.regionCode,
+                    source,
+                    fill.regionCity,
+                )
             }
         }
 
@@ -194,4 +223,5 @@ data class PlaceNormalizationSample(
     val short: String?,
     val regionCode: String?,
     val source: PlaceSource?, // 좌표를 준 곳. 글자에서 짧은 꼴 · 시 · 도만 읽었으면 null
+    val regionCity: String? = null, // 채운 시 · 군 · 구(지역 색인)
 )

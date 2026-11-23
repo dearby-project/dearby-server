@@ -217,6 +217,8 @@ internal class ActivitySchedules(private val dslContext: DSLContext) {
         ACTIVITY_SCHEDULES.PLACE_SHORT to schedule.place?.short,
         ACTIVITY_SCHEDULES.PLACE_LAT to schedule.place?.lat,
         ACTIVITY_SCHEDULES.PLACE_LNG to schedule.place?.lng,
+        ACTIVITY_SCHEDULES.PLACE_REGION_CODE to schedule.place?.regionCode,
+        ACTIVITY_SCHEDULES.PLACE_REGION_CITY to schedule.place?.regionCity,
         ACTIVITY_SCHEDULES.ONLINE_URL to schedule.onlineUrl,
         ACTIVITY_SCHEDULES.REPEAT_FREQUENCY to schedule.repeat?.frequency?.name,
         ACTIVITY_SCHEDULES.REPEAT_INTERVAL to schedule.repeat?.interval,
@@ -240,7 +242,10 @@ internal class ActivitySchedules(private val dslContext: DSLContext) {
         to = toDate?.let { Moment(it, toTime) },
         dateLabel = dateLabel,
         statusOptions = statusOptions,
-        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng),
+        // 시 · 도 · 시 · 군 · 구는 저장한 값(V88, 정규화가 찾은 값일 수 있다)이 있으면 그것, 없으면 글 칸에서 읽는다
+        place = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.let { place ->
+            placeRegionCode?.let { place.copy(regionCode = it, regionCity = placeRegionCity) } ?: place
+        },
         onlineUrl = onlineUrl,
         repeat = repeatFrequency?.let {
             Repeat(

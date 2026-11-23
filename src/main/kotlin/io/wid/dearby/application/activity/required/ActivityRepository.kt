@@ -1,9 +1,11 @@
 package io.wid.dearby.application.activity.required
 
 import io.wid.dearby.application.activity.ActivityBrowseFilter
+import io.wid.dearby.application.activity.ActivityLocationFilter
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.application.activity.DiscoverPosition
 import io.wid.dearby.application.activity.DiscoverRow
+import io.wid.dearby.application.activity.RegionActivityCounts
 import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
@@ -61,16 +63,27 @@ interface ActivityRepository {
 
     // 발견 목록(docs/api/discover.md): 공개 프로그램마다 대표 회차 하나(모집 중인 회차 가운데 마감이 가장 가까운 것, 없으면 모집 예정인
     // 회차 가운데 시작이 가장 가까운 것). 모집 중인 줄을 마감이 가까운 순으로, 이어서 모집 예정인 줄을 시작이 가까운 순으로 낸다.
-    // status는 OPEN이나 UPCOMING(null이면 둘 다), tagId가 있으면 그 태그를 붙인 프로그램만, after가 있으면 그 자리 뒤부터 limit개
+    // status는 OPEN이나 UPCOMING(null이면 둘 다), tagId가 있으면 그 태그를 붙인 프로그램만, after가 있으면 그 자리 뒤부터 limit개.
+    // location이 있으면 대표 회차를 그 조건에 맞는 활동 가운데서 고르고, 거리 순이면 대표 회차의 거리 순이다(지역 색인)
     fun findDiscoverRows(
         status: RecruitmentStatus?,
         tagId: UUID?,
         now: LocalDateTime,
         after: DiscoverPosition?,
         limit: Int,
+        location: ActivityLocationFilter = ActivityLocationFilter.NONE,
     ): List<DiscoverRow>
 
-    fun countDiscoverRows(status: RecruitmentStatus?, tagId: UUID?, now: LocalDateTime): Int
+    fun countDiscoverRows(
+        status: RecruitmentStatus?,
+        tagId: UUID?,
+        now: LocalDateTime,
+        location: ActivityLocationFilter = ActivityLocationFilter.NONE,
+    ): Int
+
+    // 지역 목록의 활동 수(지역 색인): 공개 목록(findSummaries의 기본 조건)에 나오는 활동을 위치(activity_locations)의 시 · 도마다,
+    // 시 · 도 + 시 · 군 · 구마다, 온라인으로 센다. 한 활동이 여러 곳에 있으면 모두에 하나씩 센다
+    fun countByRegion(now: LocalDateTime): RegionActivityCounts
 
     /**
      * 활동과 일정·상태 선택지를 저장한다. 시각은 application이 정해 넘긴다.

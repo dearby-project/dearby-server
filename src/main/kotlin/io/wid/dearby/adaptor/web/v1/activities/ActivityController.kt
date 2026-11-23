@@ -38,6 +38,7 @@ class ActivityController(
     private val activityService: ActivityService,
     private val relatedActivityService: RelatedActivityService,
     private val participationService: ParticipationService,
+    private val activityLocationParams: ActivityLocationParams,
 ) {
 
     // 운영자용 조건(#182) includeHiddenPrograms · includeLinkOnlyPrograms · programHost · includeClosed는 하나라도 보내면 운영자만 쓴다
@@ -57,15 +58,23 @@ class ActivityController(
         @RequestParam("includeClosed", required = false) includeClosed: Boolean?,
         @RequestParam("q", required = false) query: String?,
         @RequestParam("includeEnded", required = false) includeEnded: Boolean?,
+        @RequestParam("near", required = false) near: String?,
+        @RequestParam("nearOrganizationId", required = false) nearOrganizationId: UUID?,
+        @RequestParam("radiusKm", required = false) radiusKm: Double?,
+        @RequestParam("region", required = false) region: List<String>?,
+        @RequestParam("online", required = false) online: Boolean?,
+        @RequestParam("sort", required = false) sort: String?,
         user: User?,
     ): ActivitySummaryListResponse {
+        // 위치 거르기 · 거리 순(지역 색인, docs/api/region-field.md "지역 색인"): 누구나 쓰고 공개 · 운영자용 조건 모두에 더한다
+        val location = activityLocationParams.filter(near, nearOrganizationId, radiusKm, region, online, sort)
         // 이름 검색(q)만 보내면 누구나 쓴다(docs/api/discover.md "검색"): 공개 목록을 활동 이름으로 거른다.
         // includeEnded=true(지난 활동 추가, 누구나)면 지난 3년 한도를 풀고 q를 프로그램(시리즈) 이름에서도 찾는다
         if (listOf(includeHiddenPrograms, includeLinkOnlyPrograms, programHost, includeClosed).all { it == null }) {
             val filter = when {
                 includeEnded == true -> activityService.endedSearchFilter(query)
                 else -> query?.let(activityService::searchFilter) ?: ActivityBrowseFilter.PUBLIC
-            }
+            }.copy(location = location)
             return ActivitySummaryListResponse.from(
                 activityService.browse(recruitmentStatus, programId, page, size, user, filter),
             )
@@ -80,7 +89,7 @@ class ActivityController(
             programHost,
             includeClosed ?: (includeEnded == true),
             query,
-        ).copy(queryProgramName = includeEnded == true)
+        ).copy(queryProgramName = includeEnded == true, location = location)
         return ActivitySummaryListResponse.from(
             activityService.browse(recruitmentStatus, programId, page, size, user, filter),
         )
