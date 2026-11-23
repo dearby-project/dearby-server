@@ -56,7 +56,8 @@ class DiscoverController(
         recruitmentAlertService.alerted(user.id, queue.items.map { it.activity.activity.id }),
     )
 
-    // 공개 프로그램마다 대표 회차 한 줄. 모집 중(마감이 가까운 순)에 이어 모집 예정(시작이 가까운 순). recruitmentStatus로 한 묶음만,
+    // 공개 프로그램마다 대표 회차 한 줄. 모집 중(마감이 가까운 순)에 이어 모집 예정(시작이 가까운 순), 이어서 지난 시리즈(가장 최근 기수가
+    // 최근인 순, 줄의 recruitmentStatus가 CLOSED, 2026-11-24). recruitmentStatus(OPEN · UPCOMING · CLOSED)로 한 묶음만,
     // fieldId로 그 분야만. cursor는 앞 쪽의 nextCursor. size는 1~100(기본 20).
     // 위치 거르기 · 거리 순(near · nearOrganizationId · radiusKm · region · online · sort, 지역 색인)은 공개 목록과 같다
     @PermitAll

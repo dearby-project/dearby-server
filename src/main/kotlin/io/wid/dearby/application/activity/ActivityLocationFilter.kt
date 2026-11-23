@@ -99,8 +99,15 @@ data class ActivityLocationFilter(
 }
 
 // 지역 목록의 활동 수(지역 색인). provinces는 시 · 도 약칭마다, cities는 시 · 도 + 시 · 군 · 구(Region.city가 있는 것)마다, online은 온라인 활동 수다.
-// 활동이 없는 곳은 싣지 않는다
-data class RegionActivityCounts(val provinces: Map<String, Int>, val cities: Map<Region, Int>, val online: Int) {
+// cityPrograms · onlinePrograms는 같은 활동이 딸린 프로그램(시리즈) 수로, 같은 region을 준 발견 목록의 줄 수(totalCount)와 같다(2026-11-24).
+// 시 · 도의 프로그램 수는 ProgramService가 센다(RegionSummary.programCount). 활동이 없는 곳은 싣지 않는다
+data class RegionActivityCounts(
+    val provinces: Map<String, Int>,
+    val cities: Map<Region, Int>,
+    val online: Int,
+    val cityPrograms: Map<Region, Int> = emptyMap(),
+    val onlinePrograms: Int = 0,
+) {
     companion object {
         val EMPTY = RegionActivityCounts(emptyMap(), emptyMap(), 0)
     }

@@ -177,9 +177,10 @@ class ActivityService(
 
     /**
      * 발견 목록(docs/api/discover.md "발견 목록")의 한 쪽: 공개 프로그램마다 대표 회차 한 줄. 모집 중인 줄(마감이 가까운 순)에 이어
-     * 모집 예정인 줄(시작이 가까운 순)이다. status는 OPEN이나 UPCOMING으로 한 묶음만 고른다. tagId는 분야(태그)다.
+     * 모집 예정인 줄(시작이 가까운 순), 이어서 지난 시리즈의 줄(가장 최근 기수가 최근인 순, 2026-11-24)이다. status는 OPEN · UPCOMING ·
+     * CLOSED로 한 묶음만 고른다. tagId는 분야(태그)다.
      * cursor는 앞 쪽이 준 nextCursor이고 없으면 처음부터다. location은 위치 거르기 · 거리 순(지역 색인)이다.
-     * @throws InvalidInputException size가 1~100 밖일 때, status가 CLOSED일 때, 읽을 수 없는 cursor(거리 순과 아닌 것의 커서를 섞은 것 포함)
+     * @throws InvalidInputException size가 1~100 밖일 때, 읽을 수 없는 cursor(거리 순과 아닌 것의 커서를 섞은 것 포함)
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -191,7 +192,6 @@ class ActivityService(
         location: ActivityLocationFilter = ActivityLocationFilter.NONE,
     ): DiscoverPage {
         if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
-        if (status == RecruitmentStatus.CLOSED) throw InvalidInputException("요청 값이 올바르지 않습니다: recruitmentStatus")
         val after = cursor?.let {
             DiscoverPosition.decode(it)?.takeIf { position ->
                 (position.distanceMeters != null) == location.sortByDistance

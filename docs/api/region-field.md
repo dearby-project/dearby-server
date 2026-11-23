@@ -126,7 +126,7 @@
 
 * 반경 안: 활동의 위치 가운데 하나라도 기준점에서 반경 안이면 든다(대원 거리). 좌표가 없는 위치(시 · 도만 아는 장소)는 반경 거르기에 걸리지 않는다.
 * 응답 항목에 `distanceKm`(기준점에서 가장 가까운 위치까지, km, 소수 첫째 자리)가 반경 거르기일 때만 실린다. 아니면 칸이 없다. 발견 목록은 대표 회차의 거리다.
-* 발견 목록: 대표 회차는 조건에 맞는 회차 가운데서 고른다(모집 중 · 마감 순 규칙 그대로). `sort=distance`면 줄 순서가 (거리, 묶음, 기준 시각, id)이고 `nextCursor`에 거리가 들어간다. 거리 순 커서를 거리 순이 아닌 요청에 보내거나 그 반대면 400이다.
+* 발견 목록: 대표 회차는 조건에 맞는 회차 가운데서 고른다(모집 중 → 모집 예정 → 가장 최근 기수 규칙 그대로). `sort=distance`면 줄 순서가 (거리, 묶음, 기준 시각, id)이고(묶음은 모집 중 · 모집 예정 · 지난 시리즈, 2026-11-24부터 지난 시리즈도 거리 순에 섞인다) `nextCursor`에 거리가 들어간다. 거리 순 커서를 거리 순이 아닌 요청에 보내거나 그 반대면 400이다.
 * `totalCount`는 조건에 맞는 전체 수다.
 
 예:
@@ -158,10 +158,10 @@ GET /v1/activities?online=true
 {
   "items": [
     {"code": "서울", "programCount": 2, "activityCount": 2,
-     "cities": [{"code": "서울 강남구", "name": "강남구", "activityCount": 1}, {"code": "서울 관악구", "name": "관악구", "activityCount": 1}]},
+     "cities": [{"code": "서울 강남구", "name": "강남구", "activityCount": 1, "programCount": 1}, {"code": "서울 관악구", "name": "관악구", "activityCount": 1, "programCount": 1}]},
     {"code": "세종", "programCount": 1, "activityCount": 1, "cities": []}
   ],
-  "online": {"code": "온라인", "activityCount": 2},
+  "online": {"code": "온라인", "activityCount": 2, "programCount": 1},
   "totalCount": 16
 }
 ```
@@ -169,6 +169,8 @@ GET /v1/activities?online=true
 * `activityCount`: 공개 목록(`GET /v1/activities`, 모집 중 · 모집 예정 · 지난 3년)에 나오는 활동 가운데 그 시 · 도에 위치가 있는 것의 수. 같은 `region`을 준 공개 목록의 `totalCount`와 같다. 한 활동이 여러 시 · 도에 있으면 모두에 센다.
 * `cities`: 그 시 · 도에서 활동이 있는 시 · 군 · 구만(표를 따로 두지 않고 저장한 값으로 모은다), 활동이 많은 순 · 같으면 이름 순. `code`는 `region`에 넣는 값, `name`은 보일 이름. 시 · 군 · 구를 모르는 활동은 시 · 도의 `activityCount`에만 든다.
 * `online`: 온라인 묶음. `code`("온라인")는 `region`에 넣는 값이다.
+* **칩에 보일 수는 `programCount`다**(2026-11-24). 발견의 "지역으로 찾기" 칩을 누르면 여는 발견 목록(`GET /v1/discover/activities?region=…`, [발견 API](discover.md))은 시리즈(프로그램) 하나가 한 줄이고 지난 시리즈까지 나온다. 시 · 도의 `programCount`(위 "지역의 프로그램"), 시 · 군 · 구와 온라인의 `programCount`(이번에 더함)는 같은 `region`을 준 발견 목록의 `totalCount`와 같다: 셋 다 공개 프로그램 가운데 공개 목록 창 안의 활동(모집 중 · 모집 예정 · 지난 3년)이 그 지역 위치(`activity_locations`)에 있는 것을 센다. `activityCount`는 활동(회차) 수라 한 시리즈에 회차가 여럿이면 줄 수보다 크다. 칩 순서 "활동이 많은 순"은 `activityCount`로 정해 왔고 그대로다.
+* 2026-11-24 전에는 발견 목록이 모집 중 · 예정인 시리즈만 내서 지난 활동만 있는 지역은 칩에 수가 있는데 눌러 보면 빈 목록이었다. 지금은 칩의 수가 0보다 크면 목록이 비지 않는다.
 * `GET /v1/regions/{code}`도 같은 칸을 싣는다. 경로의 `{code}`는 시 · 도만 받는다(시 · 군 · 구는 404).
 
 ### 색인
@@ -197,7 +199,7 @@ GET /v1/activities?online=true
 * "내 주변": 사용자가 켤 때 기기 위치 권한을 묻고, 받은 좌표를 소수 셋째 자리로 줄여 `near`로 보낸다. 반경 고르기(예: 3 · 5 · 10 · 30km)는 `radiusKm`, 가까운 순은 `sort=distance`. 행에 `distanceKm`("1.2km")를 보일 수 있다. 위치를 저장하지 않으므로 화면을 다시 열면 다시 받는다.
 * "이 조직 주변": 조직 화면에서 `nearOrganizationId`. 조직 응답의 `coordinates`가 null이면 단추를 감춘다(보내면 400 `ORGANIZATION_LOCATION_UNKNOWN`).
 * 지역 고르기: `GET /v1/regions`의 시 · 도 → `cities`를 펼쳐 고르고 고른 `code`를 `region`으로 보낸다. "온라인" 칩은 `online.code`. 여러 칩은 `region`을 여러 번.
-* 홈 · 발견의 기존 호출은 그대로다(조건을 안 보내면 지금과 같다). 맞춤 대기열에는 아직 위치 조건이 없다.
+* 홈 · 발견의 기존 호출은 그대로다(조건을 안 보내면 지금과 같다. 2026-11-24부터 발견 목록 자체가 지난 시리즈까지 낸다, [발견 API](discover.md)). 맞춤 대기열에는 아직 위치 조건이 없다.
 * 웹 · iOS · Android가 같은 쿼리를 쓴다.
 
 ## 분야

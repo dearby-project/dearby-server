@@ -67,8 +67,9 @@ interface ActivityRepository {
     ): Int
 
     // 발견 목록(docs/api/discover.md): 공개 프로그램마다 대표 회차 하나(모집 중인 회차 가운데 마감이 가장 가까운 것, 없으면 모집 예정인
-    // 회차 가운데 시작이 가장 가까운 것). 모집 중인 줄을 마감이 가까운 순으로, 이어서 모집 예정인 줄을 시작이 가까운 순으로 낸다.
-    // status는 OPEN이나 UPCOMING(null이면 둘 다), tagId가 있으면 그 태그를 붙인 프로그램만, after가 있으면 그 자리 뒤부터 limit개.
+    // 회차 가운데 시작이 가장 가까운 것, 없으면 가장 최근 기수). 모집 중인 줄을 마감이 가까운 순으로, 이어서 모집 예정인 줄을 시작이
+    // 가까운 순으로, 이어서 지난 시리즈의 줄을 최근 기수 순으로 낸다. status는 OPEN · UPCOMING · CLOSED(null이면 셋 다), tagId가 있으면
+    // 그 태그를 붙인 프로그램만, after가 있으면 그 자리 뒤부터 limit개.
     // location이 있으면 대표 회차를 그 조건에 맞는 활동 가운데서 고르고, 거리 순이면 대표 회차의 거리 순이다(지역 색인)
     fun findDiscoverRows(
         status: RecruitmentStatus?,

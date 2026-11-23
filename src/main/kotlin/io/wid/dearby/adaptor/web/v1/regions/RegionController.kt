@@ -30,7 +30,7 @@ class RegionController(private val programService: ProgramService, private val a
         val counts = activityService.regionCounts()
         return RegionListResponse(
             programService.regions().map { RegionResponse.from(it, counts) },
-            OnlineRegionResponse(counts.online),
+            OnlineRegionResponse(counts.online, counts.onlinePrograms),
         )
     }
 
@@ -67,16 +67,22 @@ data class RegionResponse(
             counts.cities.filterKeys { it.province == region.code }
                 .entries
                 .sortedWith(compareByDescending<Map.Entry<Region, Int>> { it.value }.thenBy(NAME_ORDER) { it.key.city })
-                .map { (city, count) -> CityResponse(city.label, city.city!!, count) },
+                .map { (city, count) -> CityResponse(city.label, city.city!!, count, counts.cityPrograms[city] ?: 0) },
         )
     }
 }
 
-// 시 · 군 · 구 하나. code는 목록 조건 region에 넣는 값("서울 관악구"), name은 시 · 군 · 구 이름("관악구")
-data class CityResponse(val code: String, val name: String, val activityCount: Int)
+// 시 · 군 · 구 하나. code는 목록 조건 region에 넣는 값("서울 관악구"), name은 시 · 군 · 구 이름("관악구"). programCount는 그 활동이
+// 딸린 프로그램(시리즈) 수로 같은 region의 발견 목록 줄 수다(2026-11-24, 시 · 도의 programCount와 같은 뜻)
+data class CityResponse(val code: String, val name: String, val activityCount: Int, val programCount: Int)
 
-// 온라인 묶음(계약: 온라인 활동은 지역 거르기에서 따로 "온라인" 묶음). code는 목록 조건 region에 넣는 값
-data class OnlineRegionResponse(val activityCount: Int, val code: String = ActivityLocationFilter.ONLINE)
+// 온라인 묶음(계약: 온라인 활동은 지역 거르기에서 따로 "온라인" 묶음). code는 목록 조건 region에 넣는 값. programCount는 온라인 활동이
+// 딸린 프로그램(시리즈) 수로 발견 목록(region=온라인 · online=true)의 줄 수다
+data class OnlineRegionResponse(
+    val activityCount: Int,
+    val programCount: Int,
+    val code: String = ActivityLocationFilter.ONLINE,
+)
 
 // 쪽이 없는 전체 목록이라 totalCount는 items의 수다(목록 응답의 모양을 맞춘다). online은 시 · 도에 넣지 않는 온라인 묶음이다
 data class RegionListResponse(
