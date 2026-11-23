@@ -1,0 +1,200 @@
+# 자동 수집 API
+
+운영자가 수집을 켠 시리즈(프로그램)마다 수집 배치(`batch/`)가 정해진 주기로 공개 출처를 Claude(명령줄 도구)로 수집하고, 그 결과를 이 API로 올린다. 배치는 DB에 직접 쓰지 않는다. 서버가 권한 · 검증 · 같은 실수 보정 · 중복 판정을 맡고, 새 기수는 운영자가 어드민에서 확인한 뒤 공개하는 것이 기본이다. 운영자의 정답 라벨은 다음 수집의 지침 · 예시로 넘어가고, 라벨이 쌓이면 지침(스킬)을 고친 새 판을 만들어 전후 일치율을 비교한 뒤 적용한다.
+
+근거: dearby-contracts `product/02-states-policies.md` "외부에서 수집한 활동" › "자동 수집", "수집한 정보", `DECISIONS.md` 2026-11-23 두 줄. 1세대(dearby `apps/dearby-api/batch`)를 옮긴 것이고 달라진 점은 아래 "1세대와 달라진 점"에 있다.
+
+## 흐름
+
+```
+배치(정기 · 5분마다 확인)
+  → GET  /v1/collector/due                         오늘 돌 시리즈
+  → GET  /v1/collector/programs/{id}/context       지침(공통 + 시리즈) · 지난 피드백 · 이미 있는 기수
+  → POST /v1/collector/runs                        실행 열기(같은 시리즈는 하루에 한 번)
+  → Claude CLI(fetch_page · submit_activity · finish, WebSearch)
+       submit_activity 한 번 = POST /v1/collector/runs/{id}/items (거절 이유가 Claude에게 돌아간다)
+  → POST /v1/collector/runs/{id}/finish            찾은 수 · 거절 수 · 실패 이유 · 비용
+
+어드민
+  → 결과 확인: 공개하기(POST …/items/{id}/publish) · 버리기 · 정답 라벨(PUT …/items/{id}/label)
+  → 최적화 요청(POST /v1/collection/optimizations) → 배치가 claim → 다시 수집해 일치율 → 나아진 판만 후보
+  → 후보 비교 · 적용(POST /v1/collection/instructions/{id}/activate) · 되돌리기(물러난 판을 다시 적용)
+```
+
+## 서비스 토큰
+
+배치는 사람 로그인 없이 서비스 토큰으로 부른다.
+
+* 운영자가 어드민에서 발급한다(`POST /v1/collector-tokens {name}`). 응답의 `token`(`dct_`로 시작)은 이때 한 번만 보인다. DB에는 SHA-256 해시와 앞 8자(`hint`)만 남는다.
+* 배치는 `X-Collector-Token: dct_…` 머리로 부른다. 받는 곳은 `/v1/collector/**`뿐이다(운영자 API · 다른 API에는 쓸 수 없다). 없거나 틀리거나 거둔 토큰이면 401.
+* 거두기는 `DELETE /v1/collector-tokens/{id}`. 목록은 `GET /v1/collector-tokens`(마지막으로 쓴 시각, 5분 단위로 고친다).
+* 토큰 값은 코드 · 저장소 · 운영 서버 `.env.production`에 넣지 않는다. 배치 컨테이너의 환경 변수(`COLLECTOR_TOKEN`, 배포 폴더의 `.env.collector`)에만 둔다.
+* 서버는 배치 행위자(`CollectionActors.COLLECTOR`, users 행이 없는 운영자 역할)로 활동 서비스를 부른다. 기록의 사람 칸(`decidedBy` 등)에는 넣지 않는다(null).
+
+## 수집한 활동
+
+수집 결과 하나 = 기수 하나. 활동 본문(`POST /v1/activities`, [활동 API](activity.md))의 칸 가운데 수집이 채우는 것만 같은 모양으로 받는다.
+
+```json
+{
+  "name": "SSAFY 15기",
+  "recruitment": {"from": {"date": "2026-11-01", "time": "09:00"}, "to": {"date": "2026-11-20", "time": "17:00"}},
+  "period": {"from": {"date": "2027-01-05", "time": null}, "to": null},
+  "place": {"name": null, "address": null, "short": "서울"},
+  "applyUrl": "https://…", "officialUrl": "https://…",
+  "description": "…", "descriptionSourceUrl": "https://…",
+  "eligibility": ["만 29세 이하"], "preferredEligibility": [], "fee": "무료", "benefits": ["월 지원금"],
+  "schedules": [
+    {"phase": "SELECTION", "title": "서류 마감", "from": {"date": "2026-11-20", "time": "17:00"}, "to": null, "dateLabel": null, "sourceUrl": "https://…"}
+  ]
+}
+```
+
+* 날짜 · 시각 · 길이 · 주소 · 일정 모양 규칙은 활동과 같다(서버가 활동 도메인 생성자로 확인한다). 틀리면 400 `detail` "요청 값이 올바르지 않습니다: recruitment.from.date"처럼 칸 이름이 붙는다.
+* `schedules[].sourceUrl`은 그 항목의 원문 링크(계약 "일정과 시간표 항목마다 원문 링크")다. 지금은 수집 결과에만 보관하고 활동의 일정에는 아직 칸이 없다(뒤 이슈).
+* 칸 이름(라벨 · 일치율 · 반영의 단위): `name` `recruitment` `period` `place` `applyUrl` `officialUrl` `description`(+`descriptionSourceUrl`) `eligibility` `preferredEligibility` `fee` `benefits` `schedules`.
+* 견주기(같은지): 글은 조합형 · 연속 공백 하나 · 앞뒤 공백 없음으로 정리하고, 빈 글 · 빈 목록 · 두 끝이 모두 빈 기간은 "없음"이다. 일정은 원문 링크를 빼고 (묶음, 제목, 시작, 끝, 글자 날짜) 목록으로 견준다.
+
+## 결과 올리기와 중복
+
+`POST /v1/collector/runs/{runId}/items` 본문 `{roundKey, sourceUrl, evidenceQuote, collectedAt, activity}`.
+
+1. 실행이 열려 있어야 한다(닫혔으면 409 `RUN_FINISHED`). `sourceUrl`은 https 500자까지.
+2. 값을 활동 규칙으로 확인한다(400).
+3. **같은 실수 보정**: 같은 기수(아래 키)의 결과에 단 정답 라벨이 있고, 지난번과 같은 틀린 값이 다시 온 칸은 정답으로 바꾼다(`autoCorrectedFields`). 운영자가 고친 값이 다음 수집에 되돌아가지 않게 한다.
+4. **중복 판정**: 같은 시리즈에서 같은 기수를 찾는다.
+    * 키: 이름 키(이름을 견주기 규칙으로 정리 · 소문자)와 기수 키(`roundKey`, 같은 기수면 다른 날에도 같아야 하는 "15기" · "2026")
+    * 이 시리즈의 이전 결과 가운데 이름 키나 기수 키가 같고 활동에 이어진 것이 있으면 그 활동, 없으면 시리즈의 활동 가운데 이름이 같은(정리해 견줌) 활동 → `kind: UPDATE`. 없으면 `NEW`.
+    * 같은 기수의 확인 대기 결과는 물러난다(`SUPERSEDED`). 확인 대기는 기수마다 하나다.
+5. `UPDATE`이고 값이 있는 칸이 모두 활동과 같으며 수집한 일정이 모두 활동에 있으면 `UNCHANGED`(할 일 없음).
+6. 시리즈 설정 `autoPublish`(확인 없이 공개)가 켜져 있으면 바로 반영해 `APPLIED`. 반영이 실패하면 `PENDING`으로 남기고 `error`에 이유를 적는다. 꺼져 있으면 `PENDING`(운영자 확인 대기).
+
+응답 201 `{itemId, kind, status, activityId, autoCorrectedFields, error}`.
+
+## 반영
+
+결과를 활동에 넣는 일(공개하기 · 확인 없이 공개 · 정답 라벨).
+
+* 새 기수(`NEW`): 활동을 만든다. 바깥 신청(`EXTERNAL`), 구분 · 선발 단계 없음, 일정은 모두 기본 일정. 공식 안내가 없으면 출처(`sourceUrl`)를, 소개의 원문 주소가 없으면 출처를 넣는다(활동 페이지의 출처 링크).
+* 이미 있는 활동(`UPDATE`): **값이 있는 칸만** 바꾼다(수집이 비운 칸으로 운영자가 넣은 값을 지우지 않는다). 구분 · 선발 단계 · 참여 방식 · 정원 · 닫힘은 그대로다.
+* 일정은 기본 일정에 합친다(`ActivityService.applyCollected`, `CollectedScheduleMerge`): 같은 묶음 · 같은 제목(정리해 견줌)의 일정이 있으면 날짜만 바꾸고 id · 상태 선택지 · 단계 · 장소를 지킨다(참가자의 단계 기록이 남는다). 없으면 첫 기본 그룹 끝에 더한다. 수집에 없는 일정은 지우지 않는다. 반복 일정은 손대지 않는다.
+* 활동 고치기와 같은 잠금 · 규칙(이름 중복 409, 고른 일정을 지움 409 등)을 따른다.
+* 지금 "공개"는 활동을 만드는 것이다. 확인 대기 중인 새 기수는 아직 활동이 아니어서 어디에도 보이지 않는다(활동마다의 숨김 칸을 두지 않았다).
+
+## 정답 라벨
+
+`PUT /v1/collection/items/{id}/label` `{correct, markedCorrect, comment}` → 200 결과. 결과마다 하나이고 다시 부르면 바꾼다.
+
+* `correct`: 운영자가 정한 정답 **전체**(수집한 활동 모양). 화면은 반영할 값(`effective`, 같은 실수 보정 · 지난 라벨이 들어간 값)으로 채운 편집기를 보여 주고 고친 것을 통째로 보낸다. 빼면 원본 그대로다. 정답도 활동 규칙으로 확인한다(400).
+* 원본과 다른 칸이 고친 칸(`correctedFields`)이다. 판정(`verdict`): 고친 칸이 있으면 `CORRECTED`, 없고 `markedCorrect`면 `CORRECT`("이 결과는 맞음"), 없고 `comment`만 있으면 `COMMENT`(글 피드백). 셋 다 없으면 400. 글은 2000자까지.
+* 라벨은 원본 수집값(`original`)과 출처 주소를 함께 보관한다(무엇이 틀렸는지 비교 · 최적화 데이터).
+* 고친 칸이 있으면 결과의 반영할 값(`effective`)에도 덮어쓴다. 결과가 이미 활동에 반영됐으면(`APPLIED` · `UNCHANGED`) **그 활동도 고친다**(운영자 수정과 같은 `applyCollected` 경로, 고친 칸은 비운 값도 그대로 넣고 일정은 정답 목록으로 맞춘다). 같은 정답을 다시 저장하면 지난 라벨 뒤로 바뀐 칸만 다시 넣는다.
+* 확인 대기(`PENDING`) 결과는 활동이 없으니 반영할 값만 바뀌고, 공개할 때 그 값이 들어간다.
+* `DELETE /v1/collection/items/{id}/label` → 204(활동에 넣은 값은 그대로).
+
+## 다음 수집에 반영
+
+`GET /v1/collector/programs/{id}/context?feedbackLimit=10`(1~30)의 `feedback`이 그 시리즈의 최근 라벨이다: `{itemId, activityName, sourceUrl, verdict, comment, corrections: [{field, collected, correct}], labelledAt}`. 배치는 이것을 프롬프트의 "지난 수집의 실수와 정답" 절로 넣는다(분량 상한 `COLLECTION_FEEDBACK_MAX_CHARS`, 기본 6000자). 같은 실수 보정(위)은 서버가 한 번 더 지킨다.
+
+## 지침과 판
+
+수집 지침(스킬)은 모든 시리즈에 쓰는 **공통 지침**(`COMMON`)과 시리즈마다의 **시리즈 지침**(`PROGRAM`)으로 나뉜다. 배치는 공통 지침을 시스템 프롬프트로, 시리즈 지침을 요청의 "시리즈 지침" 절로 넣는다.
+
+* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦). `baseId`는 어느 판을 고친 것인지다.
+* `GET /v1/collection/instructions?scope=COMMON` 또는 `?scope=PROGRAM&programId=…` → `{versions(새 판 먼저), activations(적용 기록)}`.
+* `POST /v1/collection/instructions {scope, programId, body, note, activate}` → 201 판. 운영자가 직접 쓴 새 판(`activate: true`면 바로 적용). 본문 60000자, 메모 500자까지.
+* `POST /v1/collection/instructions/{id}/activate` → 적용. 지금 적용 중인 판은 `RETIRED`. **되돌리기**는 물러난 판을 다시 적용하는 것이다. 버린 판은 409 `INSTRUCTION_DISCARDED`. 적용 기록(`activations`: 판 · 그때 물러난 판 · 누가 · 언제)이 남는다.
+* `POST /v1/collection/instructions/{id}/discard` → 후보를 버린다(후보가 아니면 409 `INSTRUCTION_NOT_CANDIDATE`).
+* 실행 기록은 그때 쓴 판(`commonInstructionId` · `programInstructionId`)을 남긴다.
+
+## 지침 최적화
+
+1. 운영자가 요청한다: `POST /v1/collection/optimizations {programId}`(빼면 공통 지침을 모든 시리즈의 라벨로). 정답 라벨(`CORRECT` · `CORRECTED`)이 없으면 409 `NO_LABELS`, 같은 범위가 기다리거나 돌면 409 `OPTIMIZATION_IN_PROGRESS`.
+2. 배치가 가져간다: `POST /v1/collector/optimizations/claim` → 200 데이터 또는 204. 데이터: 고칠 범위의 지금 판(`base`), 함께 쓰는 판(`common`, `programInstructions`), 라벨 최근 40개(`original` · `truth`(정답) · 출처 · 시리즈 출처들). 라벨이 6개보다 적으면 `fewLabels: true`.
+3. 배치가 잰다(실제 Claude 호출, 올리지 않는 시험 수집):
+    * 라벨을 학습용 · 확인용으로 나눈다(라벨 id 해시로 고정, 확인용 약 30%). 라벨이 6개 미만이면 나누지 않고 모두 학습용(`fewLabels`, 화면에 "라벨이 적음"을 보인다).
+    * (a) 라벨 단 출처를 지금 판으로 다시 수집해 정답과 칸별로 견준다. 날짜는 날짜 · 시각을 정리해 같아야 맞고, 목록은 줄마다 정리해 같은 모임이면, 글은 정리 뒤 같거나 비슷하면(문자 2-gram Dice 0.85 이상) 맞다. 다시 수집한 결과 가운데 이름이 가장 비슷한 것과 견주고, 못 찾으면 모든 칸이 틀린 것이다.
+    * (b) 학습용에서 틀린 칸 목록(원본 · 정답 · 이번 값)을 Claude에 주어 지침 수정안(새 판 본문)을 받는다.
+    * (c) 새 판으로 다시 잰다.
+4. 배치가 결과를 올린다: `POST /v1/collector/optimizations/{id}/result {status, baseline, candidate, candidateBody, trainCount, holdoutCount, note, error}`. 일치율 모양 `{train: {overall, fields: {name: 0.8, …}, count}, holdout: {…} | null}`.
+5. 서버가 조건을 다시 본다(`CollectionOptimization.improved`): 학습용 전체 일치율이 나아지고, 확인용이 있으면 확인용도 나아져야 후보다. 그때만 후보 판(`CANDIDATE`, `OPTIMIZER`)을 만들고 최적화는 `CANDIDATE`, 아니면 `NO_IMPROVEMENT`.
+6. 운영자가 어드민에서 전후 칸별 일치율과 바뀐 지침(줄 단위 비교)을 보고 적용하거나 버린다.
+
+* `GET /v1/collection/optimizations?programId=`(빼면 공통 지침의 것) · `GET /v1/collection/optimizations/{id}`.
+* 3시간 넘게 `RUNNING`이면 다음 claim 때 `FAILED`로 닫는다.
+
+## 일치율 추이
+
+`GET /v1/collection/accuracy?programId=` → `{runs, optimizations}`.
+
+* `runs`: 그 시리즈의 최근 실행 30개 가운데 라벨(글 피드백 제외)이 있는 실행마다 `{runId, runDate, labelled, compared, correct, accuracy, commonVersion, programVersion}`. 칸별로 원본이나 정답에 값이 있는 칸을 견준 수(`compared`)와 고치지 않은 칸 수(`correct`). 오래된 것부터.
+* `optimizations`: 최적화 실행들(잰 일치율 전후). `programId`를 빼면 공통 지침 최적화만.
+
+## 설정 · 실행 기록
+
+| 메서드 · 경로 | 인가 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| GET /v1/collection/programs | ADMIN | 없음 | 200 설정이 있는 시리즈들 `[{programId, programName, settings, lastRun, pendingCount}]` |
+| GET /v1/programs/{id}/collection | ADMIN | 없음 | 200 설정(행이 없으면 꺼짐 · 7일) |
+| PUT /v1/programs/{id}/collection | ADMIN | `{enabled, intervalDays, sourceUrls, autoPublish}` | 200 설정 |
+| POST /v1/programs/{id}/collection/requests | ADMIN | 없음 | 200 설정(`requestedAt`). 지금 수집하기 |
+| GET /v1/collection/runs?programId=&page=&size= | ADMIN | 없음 | 200 `{items: [실행], totalCount}` 최신순 |
+| GET /v1/collection/runs/{id} | ADMIN | 없음 | 200 실행 |
+| GET /v1/collection/items?programId=&status=&runId=&page=&size= | ADMIN | 없음 | 200 `{items: [결과], totalCount}` 최신순(`runId`면 올린 순) |
+| GET /v1/collection/items/{id} | ADMIN | 없음 | 200 결과(라벨 포함) |
+| POST /v1/collection/items/{id}/publish | ADMIN | 없음 | 200 결과(`APPLIED`). 확인 대기가 아니면 409 `ITEM_NOT_PENDING`, 반영 실패는 그 오류(이유는 결과 `error`에도) |
+| POST /v1/collection/items/{id}/dismiss | ADMIN | 없음 | 200 결과(`DISMISSED`) |
+| PUT · DELETE /v1/collection/items/{id}/label | ADMIN | 위 "정답 라벨" | 200 결과 · 204 |
+| GET · POST /v1/collection/instructions, GET /v1/collection/instructions/{id}, POST …/{id}/activate · …/{id}/discard | ADMIN | 위 "지침과 판" | |
+| GET · POST /v1/collection/optimizations, GET …/{id} | ADMIN | 위 "지침 최적화" | |
+| GET /v1/collection/accuracy?programId= | ADMIN | 없음 | 위 "일치율 추이" |
+| GET · POST /v1/collector-tokens, DELETE …/{id} | ADMIN | `{name}`(50자) | 201 `{id, name, hint, createdAt, lastUsedAt, revokedAt, token}`(`token`은 발급 응답에만) |
+
+* 설정: `intervalDays` 1~90(기본 7), `sourceUrls` https 500자 10개까지(같은 주소는 하나로), 틀리면 400. 없는 프로그램 404(숨긴 프로그램도 된다).
+* 지금 수집하기: 켜지 않은 시리즈도 한 번 돈다. 오늘 이미 실패하지 않은 실행이 있으면 409 `ALREADY_COLLECTED_TODAY`. 배치가 다음 확인(기본 5분) 때 가져가며 `requestedAt`을 지운다.
+* 실행: `{id, programId, programName, runDate, trigger(SCHEDULE · MANUAL), status(RUNNING · SUCCEEDED · FAILED), startedAt, finishedAt, foundCount(Claude가 제출한 수), rejectedCount(서버가 거절한 수), uploadedCount(받은 결과 수), itemCounts(상태별), error, model, commonInstructionId, programInstructionId, stats(차례 수 · 비용 · 끝난 까닭)}`.
+* 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label}`.
+
+## 배치 API
+
+| 메서드 · 경로 | 요청 | 성공 응답 |
+| --- | --- | --- |
+| GET /v1/collector/due | 없음 | 200 `[{programId, name, trigger}]` |
+| GET /v1/collector/programs/{id}/context?feedbackLimit= | 없음 | 200 `{program: {id, name, kind, description, websiteUrl, organizationName}, sourceUrls, commonInstruction, programInstruction, feedback, knownActivities: [{id, activity}]}` |
+| POST /v1/collector/runs | `{programId, trigger, model, commonInstructionId, programInstructionId}` | 201 실행. 오늘 실패하지 않은 실행이 있으면 409 `ALREADY_COLLECTED_TODAY` |
+| POST /v1/collector/runs/{id}/items | 위 "결과 올리기" | 201 |
+| POST /v1/collector/runs/{id}/finish | `{status(SUCCEEDED · FAILED), foundCount, rejectedCount, error, stats}` | 200 실행. 이미 닫혔으면 그대로 |
+| POST /v1/collector/optimizations/claim | 없음 | 200 데이터 · 204 |
+| POST /v1/collector/optimizations/{id}/result | 위 "지침 최적화" 4 | 200 최적화. 도는 중이 아니면 409 `OPTIMIZATION_NOT_RUNNING` |
+
+* 모두 `X-Collector-Token`. 없거나 틀리면 401.
+* 오늘 돌 시리즈: 지금 수집하기를 눌렀고 오늘 실패하지 않은 실행이 없는 것(`MANUAL`), 또는 켰고 오늘 실행이 아예 없으며(실패한 날은 다음 날 다시) 마지막 성공 실행 날짜 + 주기 ≤ 오늘(서울)인 것(`SCHEDULE`). 3시간 넘게 `RUNNING`인 실행은 먼저 `FAILED`로 닫는다.
+* "같은 시리즈는 하루에 한 번"은 유일 색인 `collection_runs_once_a_day`(`(program_id, run_date)`, 실패 제외)가 지킨다.
+
+## 저장
+
+V84(`V84__activity_collection.sql`).
+
+* `collector_tokens`: 해시(유일) · 앞 8자 · 거둔 시각.
+* `collection_settings`: 시리즈마다 한 행(프로그램을 지우면 함께).
+* `collection_runs`: 실행. `stats`는 jsonb.
+* `collection_items`: 결과. `collected` · `effective`는 수집한 활동 jsonb, `activity_id`는 활동을 지우면 null.
+* `collection_labels`: 결과마다 하나(`item_id` 기본 키). `original` · `correct` jsonb, `corrected_fields` 글 배열.
+* `collection_instructions`: 판. 범위 · 판 번호 유일, 범위마다 `ACTIVE` 하나(부분 유일 색인). V84가 공통 지침 1판을 `ACTIVE`로 넣는다.
+* `collection_instruction_activations`: 적용 기록.
+* `collection_optimizations`: 최적화. `baseline` · `candidate`는 일치율 jsonb.
+* 배포 메모: 표만 더한다. 이전 서버로 되돌려도 뜬다(새 표를 모른다).
+
+## 1세대와 달라진 점
+
+* DB 직접 쓰기 → 업로드 API(서비스 토큰). 검증 · 중복 · 공개는 서버가 한다.
+* Spring Batch(잡 저장소 표 V9) → 스케줄러(`@Scheduled`)만. 실행 기록의 기준은 서버의 `collection_runs`이고 배치는 DB가 없다.
+* 저장 즉시 게시 · 초안 → 결과(`collection_items`)를 두고 운영자가 공개(새 기수는 그때 활동이 된다). 시리즈마다 "확인 없이 공개".
+* 운영자 피드백(`search_feedback` 도구 · 피드백 종류) → 결과마다의 칸별 정답 라벨 · 맞음 · 글. 다음 수집 프롬프트에 원본 → 정답 쌍으로 넘기고 서버가 같은 실수를 보정한다.
+* 작업 절차 파일(`COLLECTION_WORKFLOW_PATH`) → 서버에 판으로 저장한 공통 · 시리즈 지침, 최적화 · 적용 · 되돌리기.
+* 모델은 설정값(`COLLECTION_MODEL`, 기본 `claude-haiku-4-5`)이다. 근거 구절 대조(ActivityVerifier) · 브라우저 렌더링(Playwright) · 지오코딩 · 임베딩 · 시간표 하위 세션은 옮기지 않았다(뒤 이슈).
+
+## 뒤 이슈가 알아야 할 것
+
+* 활동 페이지의 "Dearby가 수집한 정보" 표시 · 수집한 날짜 · 일정 항목의 원문 보기: 결과에는 출처 · 수집 시각 · 항목 원문 링크가 있고, 활동 응답 · 일정 칸에 싣는 일은 아직이다.
+* 활동마다의 비공개(검토 대기) 칸을 두지 않고 결과 단계에서 막았다. 이미 공개된 활동의 수집 변경도 기본은 확인 대기다.
