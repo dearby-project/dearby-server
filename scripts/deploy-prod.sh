@@ -71,3 +71,5 @@ docker logs dearby-server-prod-app-1 2>&1 |
 check /v1/organizations 200
 check /v1/users/me 401
 check /v1/profiles/no-such-handle 404
+# 수집 배치(collector)는 .env.collector가 없거나 꺼져 있으면 기다리기만 한다. 지금 상태 한 줄(준비됨 · 대기 까닭)을 남긴다
+docker logs dearby-server-prod-collector-1 2>&1 | grep -E "수집 (배치 준비됨|대기)" | tail -1 || true

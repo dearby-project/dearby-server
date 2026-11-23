@@ -1,0 +1,3 @@
+# 수집 배치 이미지에는 실행 jar 하나만 담는다
+*
+!build/libs/collector.jar

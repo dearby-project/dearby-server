@@ -171,6 +171,42 @@
 * 오늘 돌 시리즈: 지금 수집하기를 눌렀고 오늘 실패하지 않은 실행이 없는 것(`MANUAL`), 또는 켰고 오늘 실행이 아예 없으며(실패한 날은 다음 날 다시) 마지막 성공 실행 날짜 + 주기 ≤ 오늘(서울)인 것(`SCHEDULE`). 3시간 넘게 `RUNNING`인 실행은 먼저 `FAILED`로 닫는다.
 * "같은 시리즈는 하루에 한 번"은 유일 색인 `collection_runs_once_a_day`(`(program_id, run_date)`, 실패 제외)가 지킨다.
 
+## 배치
+
+`batch/`(Gradle 하위 모듈, Spring Boot, 웹 서버 없음). 서버 코드를 참조하지 않고 위 배치 API로만 말한다. DB가 없어 코드 생성 DB 없이 빌드된다.
+
+### 구조
+
+* `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_POLL_INTERVAL`, 기본 5분). 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
+* `CollectionRunner`(시리즈 하나): `context` → 실행 열기(쓴 지침 판 · 모델) → Claude → 실행 닫기(찾은 수 = 모양이 맞아 넘긴 제출, 거절 수 = 서버가 거절한 것, `stats`: 차례 수 · 비용 · 토큰 · 받은 페이지 수 · 걸린 시간 · 끝난 까닭 · 도구 호출 80개까지). 실행을 연 뒤의 실패는 `FAILED`와 이유로 닫는다. 오늘 이미 돈 시리즈(409 `ALREADY_COLLECTED_TODAY`)는 건너뛴다.
+* 프롬프트: 공통 지침 본문이 시스템 프롬프트(`--system-prompt-file`)이고, 요청(표준 입력)은 시리즈 · 주최 기관 · 시작 주소(설정의 출처 + 공식 사이트) · 한도, "시리즈 지침", "이미 있는 기수"(20개까지), "지난 수집의 실수와 정답"(칸마다 수집한 값 → 정답, 운영자 글; `COLLECTION_FEEDBACK_MAX_CHARS`까지)이다.
+* `ClaudeCliAgent`: Claude Code CLI를 하위 프로세스로(`-p --output-format json --model … --max-turns … --max-budget-usd … --strict-mcp-config --setting-sources "" --no-session-persistence`, 내장 도구는 `WebSearch`만). 빈 임시 폴더에서 돌고, 하위 프로세스에는 `HOME` · `PATH` · `LANG` · `LC_ALL` · `TMPDIR` · `USER`와 Claude 인증 변수만 넘긴다(서비스 토큰은 넘기지 않는다). 도구 서버 주소는 소유자만 읽는 `mcp.json`으로 넘긴다.
+* `McpToolServer` + `AgentToolbox`: 실행마다 127.0.0.1 임의 포트 · 비밀 경로로 여는 최소 MCP 서버(streamable HTTP). 도구는 `fetch_page {url}`(https만, 사설 · 내부 주소 금지, HTML 3MB까지, 본문 4만 자 · 링크 200개, 시리즈마다 `COLLECTION_MAX_PAGES`쪽), `submit_activity {roundKey, sourceUrl, evidenceQuote, activity}`(한 번 = 업로드 API 한 번. 받으면 "받음: 새 기수 · 운영자 확인 대기"와 같은 실수로 고친 칸을, 거절이면 서버의 `detail`을 오류 결과로 Claude에게 돌려준다), `finish {reason}`.
+* `OptimizationRunner`: 위 "지침 최적화" 3 · 4. 라벨은 라벨 id 해시 순으로 `COLLECTION_OPTIMIZE_MAX_LABELS`(기본 12)개까지 잰다(라벨마다 Claude 실행이 판마다 한 번). 시험 수집은 같은 도구를 쓰되 `submit_activity`가 올리지 않고 모아 두기만 하고, 요청에 정답 · 지난 피드백을 넣지 않는다(재는 것이 지침이라서. 라벨의 기수 키는 "찾을 기수"로 준다). 공통 지침 최적화는 시스템 프롬프트를, 시리즈 지침 최적화는 "시리즈 지침"을 바꿔 끼운다. 수정안은 도구 없이 한 번 묻고(`COLLECTION_OPTIMIZER_MODEL`) `<instruction>` 안의 글을 새 판으로 쓴다. 학습용이 모두 맞거나 쓸 만한 수정안이 없으면 `NO_IMPROVEMENT`, 측정 · 수정안 실패는 `FAILED`와 이유.
+* `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다.
+
+### 설정(환경 변수)
+
+| 변수 | 기본 | 뜻 |
+| --- | --- | --- |
+| `COLLECTION_ENABLED` | `false` | 켜기. 아니면 기다리기만 한다 |
+| `COLLECTOR_TOKEN` | 없음 | 어드민에서 발급한 서비스 토큰(`dct_…`) |
+| `CLAUDE_CODE_OAUTH_TOKEN` 또는 `ANTHROPIC_API_KEY` | 없음 | Claude 인증(`claude setup-token`으로 만든 구독 토큰 또는 API 키). macOS에서 직접 띄우면 키체인 로그인도 된다 |
+| `COLLECTOR_API_URL` | `http://localhost:8080` | API 서버(운영 compose는 `http://app:8080`) |
+| `COLLECTION_MODEL` · `COLLECTION_OPTIMIZER_MODEL` | `claude-haiku-5-5` · `claude-sonnet-5-5` | 수집 모델 · 지침 수정안 모델 |
+| `COLLECTION_MAX_TURNS` · `COLLECTION_MAX_PAGES` · `COLLECTION_MAX_BUDGET_USD` · `COLLECTION_CLI_TIMEOUT` | 15 · 15 · 1.00 · 15m | 실행 한 번의 차례 · 페이지 · 비용 환산 · 시간 한도 |
+| `COLLECTION_FEEDBACK_LIMIT` · `COLLECTION_FEEDBACK_MAX_CHARS` | 10 · 6000 | 받을 지난 피드백 수 · 프롬프트 분량 |
+| `COLLECTION_OPTIMIZE_ENABLED` · `COLLECTION_OPTIMIZE_MAX_LABELS` | `true` · 12 | 최적화 가져가기 · 잴 라벨 수 |
+| `COLLECTION_POLL_INTERVAL` · `COLLECTION_INITIAL_DELAY` | `PT5M` · `PT30S` | 확인 주기 · 뜬 뒤 첫 확인 |
+| `COLLECTION_AGENT` · `COLLECTION_FIXTURE_PATH` · `CLAUDE_CLI_PATH` | `claude` · 없음 · `claude` | 로컬 확인용 |
+
+### 운영
+
+* 이미지: `batch/Dockerfile`(Temurin 25 JRE + Node.js + Claude Code CLI 고정 판). jar는 루트 Dockerfile처럼 호스트의 `./gradlew bootJar`가 만든다(`batch/build/libs/collector.jar`).
+* `compose.prod.yaml`의 `collector`: 같은 네트워크의 `app`에 올리고 DB에는 닿지 않는다. 설정은 배포 폴더의 `.env.collector`(`.env.collector.example`, Git 제외)에서만 읽고, 파일이 없어도 뜬다(기다리기만). 배포(`scripts/deploy-prod.sh`)가 함께 다시 띄우고 상태 한 줄을 남긴다.
+* 켜는 순서: 어드민 "서비스 토큰"에서 발급 → 배포 폴더에 `.env.collector`(`COLLECTOR_TOKEN`, Claude 인증, 마지막에 `COLLECTION_ENABLED=true`) → `docker compose -f compose.prod.yaml --env-file .env.production up -d collector` → 로그의 "수집 배치 준비됨" 확인 → 어드민에서 시리즈의 수집을 켜거나 "지금 수집하기".
+* 끄기: `.env.collector`의 `COLLECTION_ENABLED=false` 뒤 같은 명령(또는 토큰을 거두면 401로 멈춘다).
+
 ## 저장
 
 V84(`V84__activity_collection.sql`).
@@ -192,7 +228,7 @@ V84(`V84__activity_collection.sql`).
 * 저장 즉시 게시 · 초안 → 결과(`collection_items`)를 두고 운영자가 공개(새 기수는 그때 활동이 된다). 시리즈마다 "확인 없이 공개".
 * 운영자 피드백(`search_feedback` 도구 · 피드백 종류) → 결과마다의 칸별 정답 라벨 · 맞음 · 글. 다음 수집 프롬프트에 원본 → 정답 쌍으로 넘기고 서버가 같은 실수를 보정한다.
 * 작업 절차 파일(`COLLECTION_WORKFLOW_PATH`) → 서버에 판으로 저장한 공통 · 시리즈 지침, 최적화 · 적용 · 되돌리기.
-* 모델은 설정값(`COLLECTION_MODEL`, 기본 `claude-haiku-4-5`)이다. 근거 구절 대조(ActivityVerifier) · 브라우저 렌더링(Playwright) · 지오코딩 · 임베딩 · 시간표 하위 세션은 옮기지 않았다(뒤 이슈).
+* 모델은 설정값(`COLLECTION_MODEL`, 기본 `claude-haiku-5-5`)이다. 근거 구절 대조(ActivityVerifier) · 브라우저 렌더링(Playwright) · 지오코딩 · 임베딩 · 시간표 하위 세션은 옮기지 않았다(뒤 이슈).
 
 ## 뒤 이슈가 알아야 할 것
 

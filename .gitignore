@@ -47,6 +47,7 @@ out/
 .env.*
 !.env.local.example
 !.env.production.example
+!.env.collector.example
 /secrets/
 *.pem
 *.key

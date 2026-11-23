@@ -1,0 +1,41 @@
+package io.wid.dearby.batch
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+import java.math.BigDecimal
+import java.time.Duration
+
+@Suppress("MagicNumber") // 기본값
+// 수집 배치 설정. 값은 모두 환경 변수로 받는다(application.yaml이 이름을 잇는다, docs/api/collection.md "배치")
+@ConfigurationProperties("dearby.collection")
+data class CollectorProperties(
+    // 꺼져 있으면(기본) 아무것도 부르지 않는다. COLLECTION_ENABLED
+    val enabled: Boolean = false,
+    // API 서버 주소. 운영 compose에서는 같은 네트워크의 app. COLLECTOR_API_URL
+    val apiUrl: String = "http://localhost:8080",
+    // 어드민에서 발급한 서비스 토큰(dct_…). COLLECTOR_TOKEN
+    val token: String? = null,
+    // claude(실제 수집) 또는 fixture(로컬 확인용 고정 결과, Claude를 부르지 않는다). COLLECTION_AGENT
+    val agent: AgentKind = AgentKind.CLAUDE,
+    // fixture 에이전트의 고정 결과 파일. COLLECTION_FIXTURE_PATH
+    val fixturePath: String? = null,
+    // 수집 모델. COLLECTION_MODEL
+    val model: String = "claude-haiku-5-5",
+    // 지침 수정안을 쓰는 모델(최적화마다 한 번). COLLECTION_OPTIMIZER_MODEL
+    val optimizerModel: String = "claude-sonnet-5-5",
+    val cliPath: String = "claude",
+    // 시리즈 하나의 수집(Claude 실행 한 번) 전체 시간 한도
+    val cliTimeout: Duration = Duration.ofMinutes(15),
+    val maxTurns: Int = 15,
+    // 시리즈 하나에서 fetch_page로 받을 수 있는 페이지 수(도구 서버가 지킨다)
+    val maxPages: Int = 15,
+    // Claude CLI --max-budget-usd(실행 한 번의 비용 환산 상한)
+    val maxBudgetUsd: BigDecimal = BigDecimal("1.00"),
+    // context로 받을 지난 피드백 수와 프롬프트에 넣는 분량 상한
+    val feedbackLimit: Int = 10,
+    val feedbackMaxChars: Int = 6000,
+    // 최적화(라벨 출처 다시 수집 → 일치율 → 수정안 → 다시 재기). 한 번에 잴 라벨 수 상한(라벨마다 Claude 실행이 두 번)
+    val optimizeEnabled: Boolean = true,
+    val optimizeMaxLabels: Int = 12,
+) {
+    enum class AgentKind { CLAUDE, FIXTURE }
+}
