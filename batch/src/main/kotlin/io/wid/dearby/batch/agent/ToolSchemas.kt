@@ -44,6 +44,45 @@ object ToolSchemas {
         "required" to listOf("phase", "title"),
     )
 
+    // 시각까지 있는 순간(시간표 항목의 시작 · 끝)
+    private val TIMED_MOMENT: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "date" to string("yyyy-MM-dd(한국 날짜)"),
+            "time" to string("HH:mm"),
+        ),
+        "required" to listOf("date", "time"),
+    )
+
+    // 시간표 항목 하나(docs/api/collection.md "수집한 시간표"). 블록 · 시각 · 겹침 규칙은 서버가 보고 거절 이유를 돌려준다
+    private val TIMETABLE_ITEM: Map<String, Any> = mapOf(
+        "type" to "object",
+        "properties" to mapOf(
+            "schedule" to nullableString("딸린 블록의 schedules[].title 그대로. 활동 기간 전체에 딸리면 null"),
+            "title" to string(),
+            "kind" to mapOf(
+                "type" to "string",
+                "enum" to listOf("ITEM", "BREAK"),
+                "description" to "점심 · 쉬는 시간은 BREAK",
+            ),
+            "start" to TIMED_MOMENT,
+            "end" to TIMED_MOMENT,
+            "place" to nullableString("홀 · 방 이름"),
+            "track" to nullableString("같은 시간에 따로 열리는 갈래 이름. 모든 트랙에 걸친 항목은 null"),
+            "speakers" to mapOf(
+                "type" to "array",
+                "items" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf("name" to string(), "affiliation" to nullableString("소속 · 직함")),
+                    "required" to listOf("name"),
+                ),
+            ),
+            "description" to nullableString(),
+            "sourceUrl" to nullableString("그 항목만의 원문 페이지(세션 상세)"),
+        ),
+        "required" to listOf("title", "start", "end"),
+    )
+
     private val ACTIVITY: Map<String, Any> = mapOf(
         "type" to "object",
         "properties" to mapOf(
@@ -67,6 +106,11 @@ object ToolSchemas {
             "fee" to nullableString(),
             "benefits" to strings("혜택 낱말"),
             "schedules" to mapOf("type" to "array", "items" to SCHEDULE),
+            "timetable" to mapOf(
+                "type" to "array",
+                "items" to TIMETABLE_ITEM,
+                "description" to "블록 안의 세부 순서. 원문에 시각이 붙은 세부 순서가 없으면 빈 목록",
+            ),
         ),
         "required" to listOf("name"),
     )

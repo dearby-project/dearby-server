@@ -201,6 +201,7 @@ data class TimetableItemResponse(
     val speakers: List<Speaker>,
     val parts: List<TimetablePart>,
     val sourceUrl: String?,
+    val collected: Boolean, // 자동 수집이 넣은 항목인지(docs/api/timetable.md "수집으로 들어온 항목")
 ) {
     companion object {
         // anchor는 전체 시간의 시작 날짜(모르면 null)
@@ -227,6 +228,7 @@ data class TimetableItemResponse(
                     speakers = speakers,
                     parts = parts,
                     sourceUrl = sourceUrl,
+                    collected = collected,
                 )
             }
     }

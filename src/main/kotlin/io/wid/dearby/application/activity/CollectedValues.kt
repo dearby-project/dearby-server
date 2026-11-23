@@ -10,6 +10,8 @@ import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.collection.CollectedActivity
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.UUID
 
 // 수집한 값을 이미 있는 활동에 반영할 때의 값(docs/api/collection.md "반영"). 활동 규칙으로 확인한 도메인 값이다.
@@ -45,7 +47,13 @@ data class CollectedScheduleValue(
 // 반복 일정은 날짜를 옮기면 규칙이 어긋날 수 있어 손대지 않는다
 internal object CollectedScheduleMerge {
 
-    fun merge(current: Activity, collected: List<CollectedScheduleValue>, replace: Boolean): List<ScheduleGroup> {
+    // drop: 수집한 블록이 대신하는 옛 조각 일정(blockReplacements). 합친 뒤 기본 일정에서 뺀다
+    fun merge(
+        current: Activity,
+        collected: List<CollectedScheduleValue>,
+        replace: Boolean,
+        drop: Set<ScheduleId> = emptySet(),
+    ): List<ScheduleGroup> {
         val byKey = current.schedules.groupBy { key(it.phase, it.title) }
         val matched = mutableSetOf<ScheduleId>()
         val updated = mutableMapOf<ScheduleId, Schedule>()
@@ -76,10 +84,14 @@ internal object CollectedScheduleMerge {
             } else {
                 group.copy(
                     schedules = group.schedules.mapNotNull { schedule ->
-                        updated[schedule.id] ?: schedule.takeUnless { replace && it.id !in matched }
+                        updated[schedule.id]
+                            ?: schedule.takeUnless { (replace && it.id !in matched) || it.id in drop }
                     },
                 )
             }
+        }.filterIndexed { index, group ->
+            // 옛 조각 일정을 빼서 빈 기본 그룹은 지운다(일정마다 그룹이 하나인 옛 가져오기 활동)
+            group.schedules.isNotEmpty() || current.scheduleGroups[index].schedules.none { it.id in drop }
         }
         val first = groups.indexOfFirst { it.target.everyone }
         return when {
@@ -124,5 +136,50 @@ internal object CollectedScheduleMerge {
         return links
     }
 
+    /**
+     * 수집한 블록이 대신하는 옛 조각 일정(docs/api/collection.md "블록이 대신하는 옛 일정", 계약 "한 블록의 단위"). 하루의 진행을 여러 일정
+     * (오프닝 키노트 · 오전 세션 · 쉬는 시간 · 오후 세션)으로 나눠 둔 활동을 다시 수집해 블록 하나(+ 시간표)가 오면, 그 블록의 시간 안에 완전히
+     * 들어가는 옛 일정을 지우고 그 내용을 시간표 항목으로 옮긴다. 옛 일정이 되는 것은 모두 맞을 때만이다:
+     * 기본 일정(항목을 붙이지 않은 그룹)의 활동 일정(ACTIVITY)이고, 시작 · 끝 시각이 모두 있으며(시간표 항목으로 옮길 수 있는 것. 날짜만 있는 일정은
+     * 옮길 수 없어 지우지 않는다: FEConf 2025의 "Open Networking" · "Private After Party"), 반복이 아니며, 선발 단계 · 상태 선택지가 없고, 참가자가 고른 기록이
+     * 없으며(recorded), 수집한 일정과 짝이 지어지지 않는다(같은 묶음 · 같은 제목이면 합치기가 날짜를 고치므로 옛 일정이 아니다).
+     * 블록은 시작과 끝이 모두 있는 수집 일정(ACTIVITY)이다. 블록의 날짜만 있는 시각은 그날 00:00 ~ 다음 날 00:00으로 본다. 한 옛 일정은 처음 맞는 블록 하나에만 든다.
+     * 블록이 대신하는 일정이 없으면 목록에 넣지 않는다
+     */
+    fun blockReplacements(
+        current: Activity,
+        collected: List<CollectedScheduleValue>,
+        recorded: Set<ScheduleId>,
+    ): List<BlockReplacement> {
+        val collectedKeys = collected.map { key(it.phase, it.title) }.toSet()
+        val candidates = current.scheduleGroups.filter { it.target.everyone }.flatMap { it.schedules }.filter {
+            it.phase == SchedulePhase.ACTIVITY && it.from?.time != null && it.to?.time != null &&
+                it.repeat == null && it.stage == null &&
+                it.statusOptions.isEmpty() && it.id !in recorded && key(it.phase, it.title) !in collectedKeys
+        }
+        val taken = mutableSetOf<ScheduleId>()
+        return collected.filter { it.phase == SchedulePhase.ACTIVITY && it.from != null && it.to != null }
+            .mapNotNull { block ->
+                val (opens, closes) = span(block.from!!, block.to)
+                val inside = candidates.filter { it.id !in taken }.filter { schedule ->
+                    val (from, to) = span(schedule.from!!, schedule.to)
+                    from >= opens && to <= closes
+                }
+                taken += inside.map { it.id }
+                inside.takeIf { it.isNotEmpty() }?.let { BlockReplacement(block, it) }
+            }
+    }
+
+    // 일정의 시작과 끝 순간. 시각을 모르면 그날 00:00부터 끝 날짜의 다음 날 00:00까지, 끝이 없으면 시작한 날 하루다
+    private fun span(from: Moment, to: Moment?): Pair<LocalDateTime, LocalDateTime> {
+        val end = to ?: from
+        val opens = from.date.atTime(from.time ?: LocalTime.MIN)
+        val closes = end.time?.let { end.date.atTime(it) } ?: end.date.plusDays(1).atStartOfDay()
+        return opens to closes
+    }
+
     private fun key(phase: SchedulePhase, title: String) = "${phase.name}:${CollectedActivity.key(title)}"
 }
+
+// 수집한 블록 하나와 그 블록이 대신하는 옛 조각 일정(CollectedScheduleMerge.blockReplacements)
+data class BlockReplacement(val block: CollectedScheduleValue, val schedules: List<Schedule>)

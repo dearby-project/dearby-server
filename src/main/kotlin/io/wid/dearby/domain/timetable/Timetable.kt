@@ -105,6 +105,9 @@ data class TimetableItem(
     val speakers: List<Speaker>,
     val parts: List<TimetablePart>,
     val sourceUrl: String?,
+    // 자동 수집이 넣은 항목인지(docs/api/timetable.md "수집으로 들어온 항목"). 다시 수집해 반영하면 수집 항목만 수집값으로 맞추고 손으로 넣은 항목은 그대로 둔다.
+    // 호스트가 시간표를 통째로 바꿔도 그대로 이어진다(TimetableService.replace)
+    val collected: Boolean = false,
 ) {
     init {
         requireValid(isOneLine(title, TITLE_MAX_LENGTH), "items.title")
@@ -182,6 +185,7 @@ data class TimetableItem(
             speakers: List<Speaker>,
             parts: List<TimetablePart>,
             sourceUrl: String?,
+            collected: Boolean = false,
         ): TimetableItem {
             val item = kind == TimetableItemKind.ITEM
             return TimetableItem(
@@ -201,6 +205,7 @@ data class TimetableItem(
                 speakers = if (item) speakers else emptyList(),
                 parts = if (item) parts else emptyList(),
                 sourceUrl = sourceUrl.takeIf { item },
+                collected = collected,
             )
         }
     }

@@ -35,6 +35,7 @@ class CollectionReviewService(
         val label: CollectionLabel?,
         val programName: String?,
         val comparison: Comparison? = null,
+        val preview: CollectionApplier.ApplyPreview? = null,
     )
 
     // 앞 결과(previousItemId)와 원본 수집값이 다른 칸(changedFields), 앞서 정답을 남긴 칸이 이번에 맞았는지(corrections)
@@ -246,7 +247,9 @@ class CollectionReviewService(
     fun views(items: List<CollectionItem>): List<ItemView> {
         val labels = repository.findLabels(items.map { it.id })
         val programs = programService.find(items.map { it.programId }.distinct(), CollectionActors.seoulNow())
-        return items.map { ItemView(it, labels[it.id], programs[it.programId]?.program?.name, comparison(it)) }
+        return items.map {
+            ItemView(it, labels[it.id], programs[it.programId]?.program?.name, comparison(it), applier.preview(it))
+        }
     }
 
     private fun comparison(item: CollectionItem): Comparison? {

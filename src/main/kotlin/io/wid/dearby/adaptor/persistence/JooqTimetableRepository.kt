@@ -147,6 +147,7 @@ class JooqTimetableRepository(private val dslContext: DSLContext, private val js
         TIMETABLE_ITEMS.LABEL to item.label,
         TIMETABLE_ITEMS.AUDIENCE to item.audience,
         TIMETABLE_ITEMS.SOURCE_URL to item.sourceUrl,
+        TIMETABLE_ITEMS.COLLECTED to item.collected,
         TIMETABLE_ITEMS.TAGS to item.tags.toTypedArray(),
         TIMETABLE_ITEMS.SPEAKERS to JSONB.valueOf(jsonMapper.writeValueAsString(item.speakers.map(::StoredSpeaker))),
         TIMETABLE_ITEMS.PARTS to JSONB.valueOf(
@@ -176,6 +177,7 @@ class JooqTimetableRepository(private val dslContext: DSLContext, private val js
             TimetablePart(part.title, part.description, part.speakers.map { it.toSpeaker() })
         },
         sourceUrl = sourceUrl,
+        collected = collected!!,
     )
 
     // JSON 칸에 적는 모양(도메인 타입의 칸 이름이 바뀌어도 저장된 글이 읽히게 따로 둔다)
