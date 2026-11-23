@@ -10,7 +10,8 @@ data class ContentToken(val term: String, val word: String)
 
 /**
  * 내용 관심의 낱말 나누기(docs/api/recommendation.md "내용 관심").
- * NFC로 맞추고, 글자 · 숫자가 아닌 것을 모두 띄어 쓴 뒤 공백으로 나눈 낱말(소문자)을 쓴다. 한 글자 낱말과 불용어는 버린다.
+ * NFC로 맞추고, 글자 · 숫자가 아닌 것을 모두 띄어 쓴 뒤 공백으로 나눈 낱말(소문자)을 쓴다. 한 글자 낱말, 숫자만인 낱말(연도 · 기수 번호, 2026-11-24)과
+ * 불용어는 버린다.
  * 세 글자 이상의 낱말에 든 한글은 이어진 두 글자 조각(bigram)도 더한다("데이터분석" → 데이 · 이터 · 터분 · 분석). 조각도 불용어면 버린다.
  */
 object ContentTokenizer {
@@ -28,13 +29,16 @@ object ContentTokenizer {
 
     fun tokens(text: String): List<ContentToken> {
         val normalized = Normalizer.normalize(text, Normalizer.Form.NFC)
-        return normalized.split(SEPARATOR).filter { it.length >= MIN_WORD_LENGTH }.flatMap { word ->
+        return normalized.split(SEPARATOR).filter(::kept).flatMap { word ->
             val lower = word.lowercase()
             val whole = listOf(ContentToken(lower, word)).filter { it.term !in STOP_WORDS }
             if (lower in STOP_WORDS || lower.length < BIGRAM_FROM_LENGTH) return@flatMap whole
             whole + bigrams(lower).filter { it !in STOP_WORDS }.map { ContentToken(it, word) }
         }
     }
+
+    // 두 글자 이상이고 숫자만이 아닌 낱말(연도 · 기수 번호는 버린다)
+    private fun kept(word: String) = word.length >= MIN_WORD_LENGTH && !word.all(Char::isDigit)
 
     // 이어진 한글 두 글자 조각
     private fun bigrams(word: String): List<String> = word.windowed(2).filter { pair -> pair.all(::isHangul) }
@@ -43,7 +47,7 @@ object ContentTokenizer {
 }
 
 /**
- * 내용 관심(docs/api/recommendation.md "내용 관심"). 말뭉치는 그 요청의 후보와 기록에 쓰인 활동 전체다.
+ * 내용 관심(docs/api/recommendation.md "내용 관심"), 취향 유사도의 낱말 쪽. 말뭉치는 그 요청의 후보와 기록에 쓰인 활동 전체다.
  * 문서마다 낱말 무게 `IDF × tf(k1+1) / (tf + k1(1 − b + b·|d|/평균 |d|))`를 L2로 정규화한 벡터 d를 만들고,
  * 사용자 벡터 u(기록 문서 벡터의 감쇠 가중 합 − γ × 부정 기록 + 프로필 낱말 벡터, L2 정규화)와의 코사인을 0 아래에서 자른다.
  * IDF는 `ln(1 + (N − df + 0.5)/(df + 0.5))`
@@ -144,7 +148,7 @@ class ContentMatch(
         const val K1 = 1.2
         const val B = 0.75
 
-        // 부정 기록(관심 없어요 · 일찍 넘김 · 신청 취소)에 곱하는 γ. 그 가중치(−0.3 · −0.05 · −0.2)가 이미 작다
+        // 부정 기록(관심 없어요 · 신청 취소)에 곱하는 γ. 그 가중치(−0.3 · −0.2)가 이미 작다
         const val NEGATIVE_SCALE = 1.0
 
         // L2로 정규화한 프로필 낱말 벡터의 무게(기록 문서 벡터 하나와 같은 크기)
