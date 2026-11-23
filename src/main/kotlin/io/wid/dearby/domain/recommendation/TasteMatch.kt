@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 class JobVector(val source: JobSource, val vector: FloatArray, val weight: Double)
 
 // 취향 유사도의 재료(docs/api/recommendation.md "취향 유사도"): 후보 · 기록 활동의 임베딩(지금 모델의 것만, 아직 없는 활동은 빠진다)과
-// 희망 직무 · 현직업의 직무 분류 임베딩. 비어 있으면 내용 관심(BM25)으로 내려가고 MMR은 순서를 바꾸지 않는다
+// 희망 직무 · 현직업의 직무 분류 임베딩. 비어 있으면 취향 유사도는 낱말(BM25)만으로 보고 MMR은 순서를 바꾸지 않는다
 class EmbeddingInput(val activities: Map<ActivityId, FloatArray>, val jobs: List<JobVector>) {
     companion object {
         val NONE = EmbeddingInput(emptyMap(), emptyList())
@@ -43,7 +43,7 @@ class TasteMatch(
     val taste: FloatArray? =
         fromHistory ?: Vectors.weightedMean(jobs.map { it.vector to it.weight })?.let(Vectors::normalize)
 
-    // 취향 유사도 cos(취향, 활동). 취향이 없거나 그 활동의 벡터가 없으면 null(그 활동은 내용 관심 BM25로 내려간다)
+    // 취향 유사도 cos(취향, 활동). 취향이 없거나 그 활동의 벡터가 없으면 null(그 활동은 낱말 BM25만으로 본다)
     fun score(activityId: ActivityId): Double? {
         val vector = vectors[activityId] ?: return null
         return taste?.let { Vectors.cosine(it, vector) }

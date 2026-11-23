@@ -81,7 +81,7 @@ data class JobTerm(val text: String, val weight: Double, val source: JobSource? 
 
 // 한 회원의 추천 재료. lessFields는 "분야 덜 보기"의 (분야, 시각), memberOrganizations는 소속(인증한 소속 · 동아리 · 현직업의 조직),
 // organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디, followedOrganizations · followedPrograms는 팔로우한 조직 · 시리즈,
-// embeddings는 취향 유사도 · MMR의 임베딩(없으면 내용 관심 BM25로 내려가고 MMR은 순서를 바꾸지 않는다)
+// embeddings는 취향 유사도 · MMR의 임베딩(없으면 취향 유사도는 낱말 BM25만으로 보고 MMR은 순서를 바꾸지 않는다)
 data class QueueInput(
     val jobTerms: List<JobTerm>,
     val history: List<HistoryEvent>,
@@ -106,7 +106,8 @@ data class QueuePick(val facts: ActivityFacts, val reasons: List<String>, val ac
 
 /**
  * 맞춤 대기열의 점수와 이유(docs/api/recommendation.md "점수"). 예전 dearby-api의 RecommendationRules · 대기열 점수를 옮겼고
- * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다. 취향 유사도(임베딩)와 MMR은 TasteMatch의 계산을 쓴다.
+ * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다. 취향 유사도는 임베딩(TasteMatch)과 낱말 BM25(ContentMatch)를
+ * 합친 값이고(taste), MMR은 TasteMatch의 임베딩 코사인을 쓴다.
  * now는 감쇠의 기준(UTC), seoulNow는 모집 상태 · 마감 임박의 기준(서울 벽시계, 분까지)이다.
  */
 class QueueRules(
@@ -174,12 +175,25 @@ class QueueRules(
 
     private var contentMatch: ContentMatch? = null
 
-    // 말뭉치는 후보(생성자가 받은 것, 비면 pick이 받은 것)와 기록에 쓰인 활동(모집이 끝난 것 포함). 기록은 모두(부정 포함) 감쇠해 넘긴다
+    // 말뭉치는 후보(생성자가 받은 것, 비면 pick이 받은 것)와 기록에 쓰인 활동(모집이 끝난 것 포함). 사용자 벡터에는 취향 벡터와 같은 기록
+    // (HistoryEvent.taste: 찜 · 신청 · 확정과 관심 없어요 · 신청 취소)만 감쇠해 넘긴다. 낱말 쪽도 취향 유사도의 한 몫이라 임베딩 쪽과 같은 기록을 본다
     private fun contentMatch(candidates: List<ActivityFacts>): ContentMatch = contentMatch ?: ContentMatch(
         corpus.ifEmpty { candidates } + input.history.map { it.facts },
-        input.history.map { it.facts.activityId to it.weight * decay(it.at) },
+        input.history.filter { it.taste }.map { it.facts.activityId to it.weight * decay(it.at) },
         profileTerms,
     ).also { contentMatch = it }
+
+    // 취향 유사도 한 값과 그 두 몫. embedding은 cos(취향, 활동)(그 활동의 벡터나 취향 벡터가 없으면 null), lexical은 낱말 BM25 내용 관심(0~1)
+    private class Taste(val value: Double, val embedding: Double?, val lexical: Double)
+
+    // 취향 유사도(2026-11-24 "임베딩과 낱말을 함께"): 임베딩이 있으면 (1 − β) × 임베딩 코사인 + β × 낱말 코사인, 없으면(그 활동이 아직 색인되지 않음,
+    // 모델이 없음, 취향 벡터를 만들지 못함) 낱말만. 두 코사인을 정규화 없이 그대로 섞는다(docs/api/recommendation.md "취향 유사도" › "합치기")
+    private fun taste(activityId: ActivityId, match: ContentMatch): Taste {
+        val embedding = tasteMatch.score(activityId)
+        val lexical = match.score(activityId)
+        val value = embedding?.let { (1 - LEXICAL_SHARE) * it + LEXICAL_SHARE * lexical } ?: lexical
+        return Taste(value, embedding, lexical)
+    }
 
     // 후보 활동을 시리즈(프로그램)로 묶어 점수 순으로 size개(시리즈)까지 고른다(2026-11-23 "카드 하나는 시리즈 하나입니다").
     // 시리즈의 점수는 그 시리즈 후보 활동의 점수 가운데 가장 큰 값이고 관심 이유는 그 활동의 것이다(같은 점수면 대표에 가까운 활동).
@@ -301,14 +315,13 @@ class QueueRules(
         val field = fields.firstOrNull()?.value ?: 0.0
         val kind = squash(kindHistory[facts.kind] ?: 0.0)
         val organization = organization(facts, shown)
-        // 취향 유사도(임베딩)가 있으면 25 × 코사인, 그 활동의 임베딩이 아직 없거나 취향을 만들지 못하면 내용 관심(BM25) 15 × 코사인
-        val taste = if (input.empty) null else tasteMatch.score(facts.activityId)
-        val content = if (input.empty || taste != null) 0.0 else match.score(facts.activityId)
+        // 취향 유사도(임베딩 + 낱말, taste). 프로필과 기록이 비면 쓰지 않는다
+        val taste = if (input.empty) null else taste(facts.activityId, match)
         val shownFields = fields.filter { it.value >= REASON_THRESHOLD && it.tag.id !in lessField }
-        val similar = if (taste != null) {
-            tasteReason(facts, taste)
-        } else {
-            contentReason(facts, match, content, shownFields.map { it.tag.name })
+        // 취향의 근거(합친 취향 유사도가 문턱 이상일 때): 임베딩의 근거가 있으면 그것, 아니면 낱말의 근거(낱말이 문턱 이상일 때)
+        val similar = taste?.takeIf { it.value >= TASTE_REASON_THRESHOLD }?.let {
+            (if (it.embedding != null) tasteReason(facts) else null)
+                ?: contentReason(facts, match, it.lexical, shownFields.map { field -> field.tag.name })
         }
         val interests = (
             listOfNotNull(organization.reason) + shownFields.map { fieldReason(facts, it) } + listOfNotNull(similar) +
@@ -318,15 +331,14 @@ class QueueRules(
         val end = deadline(facts, status)
         val less = facts.tags.sumOf { lessField[it.id] ?: 0.0 }.coerceAtMost(1.0)
         val points = FIELD_POINTS * field + KIND_POINTS * kind + ORGANIZATION_POINTS * organization.score +
-            TASTE_POINTS * (taste ?: 0.0) + CONTENT_POINTS * content +
+            TASTE_POINTS * (taste?.value ?: 0.0) +
             (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less + STATUS_POINTS.getValue(status)
         return Scored(facts, points, interests.take(MAX_INTEREST_REASONS))
     }
 
-    // 취향 유사도의 근거(문턱 이상일 때): 기록으로 만든 취향이면 기록한 활동(찜 · 신청 · 확정) 가운데 감쇠한 가중치 × cos(그 활동, 후보)가 가장 큰 것
+    // 취향 유사도의 임베딩 근거: 기록으로 만든 취향이면 기록한 활동(찜 · 신청 · 확정) 가운데 감쇠한 가중치 × cos(그 활동, 후보)가 가장 큰 것
     // ("찜한 ○○와 비슷해요", 그 코사인이 문턱 이상일 때만). 직무로 만든 취향이면 cos(직무, 후보)가 가장 큰 직무(문턱 이상)("희망 직무 '데이터'와 맞아요")
-    private fun tasteReason(facts: ActivityFacts, taste: Double): String? {
-        if (taste < TASTE_REASON_THRESHOLD) return null
+    private fun tasteReason(facts: ActivityFacts): String? {
         if (!tasteMatch.historyBased) {
             return tasteMatch.jobShares(facts.activityId).filter { it.second >= JOB_REASON_THRESHOLD }
                 .maxByOrNull { it.second }?.first?.let(::jobReason)
@@ -494,11 +506,12 @@ class QueueRules(
         const val ORGANIZATION_POINTS = 20.0
         const val DEADLINE_POINTS = 5.0
 
-        // 취향 유사도(임베딩 취향 벡터와 활동 벡터의 코사인, 포스터 RECOMMENDATION ③의 0.25 × 규칙 100점). 예전 내용 관심 15점을 바꿨다
+        // 취향 유사도(포스터 RECOMMENDATION ③의 0.25 × 규칙 100점). 임베딩 코사인과 낱말 BM25 코사인을 합친 한 값이다(taste)
         const val TASTE_POINTS = 25.0
 
-        // 내용 관심(낱말 BM25 사용자 벡터와 문서 벡터의 코사인, 0~1). 임베딩이 없는 활동만 이것으로 내려간다
-        const val CONTENT_POINTS = 15.0
+        // 취향 유사도에서 낱말(BM25 내용 관심)의 몫 β. 나머지 1 − β가 임베딩 코사인이다. 운영 공개 활동 복사본으로 0.2 · 0.35 · 0.5를 견주어 정한
+        // 시작값이다(임베딩을 주로 두되 낱말이 이름 · 기술 이름 일치로 순서를 바꿀 수 있는 크기, 한글 두 글자 조각의 우연한 일치는 1점 안팎)
+        const val LEXICAL_SHARE = 0.3
 
         // MMR(포스터 RECOMMENDATION ④): λ × 점수/100 − (1 − λ) × 이미 고른 카드와의 최대 유사도
         const val MMR_LAMBDA = 0.7
@@ -528,7 +541,7 @@ class QueueRules(
         const val CLOSED_REASON = "지난 기수 · 다음 기수는 팔로우로 알림"
         const val CLOSED_FOLLOWED_REASON = "지난 기수 · 다음 기수가 열리면 알림"
 
-        // 내용 관심이 이 값 이상이면 이유에 낱말 둘을 쓴다
+        // 낱말 쪽(내용 관심)이 이 값 이상이면 낱말의 근거(기록한 활동 · 직무, 못 정하면 낱말 둘)를 쓴다(임베딩의 근거가 없을 때)
         private const val CONTENT_REASON_THRESHOLD = 0.3
         private const val CONTENT_REASON_WORDS = 2
         const val LESS_FIELD_POINTS = 50.0
