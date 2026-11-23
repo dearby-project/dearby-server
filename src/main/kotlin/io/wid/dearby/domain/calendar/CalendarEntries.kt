@@ -2,6 +2,9 @@ package io.wid.dearby.domain.calendar
 
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Moment
+import io.wid.dearby.domain.activity.MomentRange
+import io.wid.dearby.domain.activity.Place
+import io.wid.dearby.domain.activity.ResolvedActivity
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
@@ -19,10 +22,11 @@ import io.wid.dearby.domain.timetable.MyItem
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 // 참가 기록 하나가 구독 주소에 넣는 캘린더 항목(docs/api/calendar-feed.md "무엇이 들어가나", 계약 "캘린더로 내보내기"의 상태별 표).
 // 계약의 이름을 지금 서버의 자료로 옮긴 것이다:
-// - 확정(참가자, ParticipationState.participant): 활동 일정(ACTIVITY)을 바쁨으로. 일정이 하나도 없는 이벤트는 활동 기간 하나를 낸다
+// - 확정(참가자, ParticipationState.participant): 활동 일정(ACTIVITY)을 바쁨으로. 일정이 하나도 없는 이벤트(와 기간이 14일 안인 활동)는 활동 기간 하나를 낸다
 // - 승인 대기(지원함이고 선발 단계가 남음): 지금 단계만. 서버의 선발 일정에는 진행 일시와 발표 예정일이 따로 없어, 결과를 묻지 않는
 //   일정(시험 날 · 면접)을 진행 일시(바쁨)로, 결과를 묻는 일정(통과 선택지가 있다)을 발표 예정일(종일, 한가함)로 본다.
 //   지금 단계는 남은 첫 일정부터 처음 만나는 결과를 묻는 일정까지다. 활동 일정은 넣지 않는다
@@ -87,7 +91,9 @@ object CalendarEntries {
         // 확정된 참가자의 일정은 바쁨이고 접속 링크를 싣는다(계약 "장소와 온라인": 접속 링크는 확정된 참가자에게 보인다)
         fun activityEvents(event: Boolean): List<IcsEvent> {
             val schedules = state.resolved.schedules.filter { it.phase == SchedulePhase.ACTIVITY }
-            if (schedules.isEmpty() && event) return listOfNotNull(wholeEvent())
+            if (schedules.isEmpty() && (event || shortPeriod(state.resolved.period))) {
+                return listOfNotNull(wholeEvent())
+            }
             return schedules.flatMap { schedule ->
                 val start = schedule.from ?: return@flatMap emptyList()
                 // 일정에 장소도 접속 링크도 없으면 활동의 장소를 물려받는다(계약 "장소와 온라인": 비우면 위의 것)
@@ -109,22 +115,8 @@ object CalendarEntries {
             }
         }
 
-        // 일정이 없는 이벤트의 전체 시간: 활동 기간. 시작을 모르면 놓을 수 없다. 한쪽에만 시각이 있으면 종일로 낸다
-        private fun wholeEvent(): IcsEvent? {
-            val period = state.resolved.period
-            val start = period.from ?: return null
-            val timed = start.time != null && period.to?.time != null
-            return IcsEvent(
-                uid = uid("activity", activity.id.toString()),
-                summary = activity.name,
-                start = if (timed || period.to == null) start else start.copy(time = null),
-                end = period.to?.let { if (timed) it else it.copy(time = null) },
-                busy = true,
-                place = state.resolved.place,
-                pageUrl = pageUrl,
-                agenda = agenda(null),
-            )
-        }
+        // 일정이 없는 활동의 전체 시간: 활동 기간(periodEvent)
+        private fun wholeEvent(): IcsEvent? = periodEvent(activity, state.resolved, true, pageUrl, agenda(null))
 
         // 그 전체 시간의 내 일정을 설명에 적을 줄로: "10:00 기조연설 · 그랜드볼룸". 여러 날에 걸친 시간표는 "2일차 10:00 …"처럼 날을 붙인다.
         // 고를 것이 남은 시간대는 제목 없이 "13:00 고를 항목 2개"다(고르는 화면이 아닌 곳에는 고를 항목의 제목을 내지 않는다)
@@ -134,7 +126,9 @@ object CalendarEntries {
             return entries.map { entry ->
                 val at = (if (days) "${entry.start.day + 1}일차 " else "") + entry.start.time.format(AGENDA_TIME)
                 when (entry) {
-                    is MyItem -> listOfNotNull("$at ${entry.item.title}", entry.item.place?.name).joinToString(" · ")
+                    is MyItem ->
+                        listOfNotNull("$at ${entry.item.title}", entry.item.place?.displayName()).joinToString(" · ")
+
                     is MyChoice -> "$at 고를 항목 ${entry.count}개"
                 }
             }
@@ -198,6 +192,38 @@ object CalendarEntries {
         private fun Moment.end(): LocalDateTime = date.atTime(time ?: LocalTime.MAX)
     }
 
+    // 일정이 없는 활동의 전체 시간: 활동 기간 하나. 시작을 모르면 놓을 수 없다. 한쪽에만 시각이 있으면 종일로 낸다.
+    // 장소는 해석한 활동의 장소(구분 항목이 바꿨으면 그것)다. 구독 주소와 파일로 받기가 같이 쓴다
+    internal fun periodEvent(
+        activity: Activity,
+        resolved: ResolvedActivity,
+        busy: Boolean,
+        pageUrl: String?,
+        agenda: List<String> = emptyList(),
+    ): IcsEvent? {
+        val period = resolved.period
+        val start = period.from ?: return null
+        val timed = start.time != null && period.to?.time != null
+        return IcsEvent(
+            uid = uid("activity", activity.id.toString()),
+            summary = activity.name,
+            start = if (timed || period.to == null) start else start.copy(time = null),
+            end = period.to?.let { if (timed) it else it.copy(time = null) },
+            busy = busy,
+            place = resolved.place,
+            pageUrl = pageUrl,
+            agenda = agenda,
+        )
+    }
+
+    // 구독 주소에서 일정이 없는 이벤트가 아닌 활동(프로그램 종류)의 활동 기간을 낼지: 며칠짜리(공모전 · 전시처럼 기간이 곧 일정)만.
+    // 몇 달짜리 활동 기간이 캘린더를 덮지 않게 한다
+    internal fun shortPeriod(period: MomentRange): Boolean {
+        val from = period.from ?: return false
+        val to = period.to ?: return true
+        return ChronoUnit.DAYS.between(from.date, to.date) < SHORT_PERIOD_DAYS
+    }
+
     // "이 일정만" 고치거나 취소한 회차: 같은 UID에 그 회차의 원래 시작(RECURRENCE-ID)으로 적은 예외 항목(계약 "캘린더로 내보내기"의 반복 표).
     // 취소는 STATUS:CANCELLED다. 쉬는 날이 된 회차는 EXDATE로 빠지므로 예외 항목을 내지 않는다. main은 그 반복 묶음의 항목이다
     internal fun exceptionEvents(
@@ -208,7 +234,7 @@ object CalendarEntries {
     ): List<IcsEvent> {
         if (schedule.repeat == null) return emptyList()
         val start = schedule.from!!
-        val days = schedule.to?.let { java.time.temporal.ChronoUnit.DAYS.between(start.date, it.date) } ?: 0
+        val days = schedule.to?.let { ChronoUnit.DAYS.between(start.date, it.date) } ?: 0
         return schedule.exceptions.changes.values.sortedBy { it.date }
             .filter { schedule.startsOn(it.date) }
             .map { change ->
@@ -230,6 +256,9 @@ object CalendarEntries {
     // 항목의 UID: 같은 일정은 늘 같은 값이라 캘린더 앱이 새 항목이 아니라 바뀐 항목으로 안다. 일정 id는 활동을 고쳐도 그대로다
     internal fun uid(kind: String, id: String) = "$kind-$id@$UID_DOMAIN"
 
+    private fun Place.displayName(): String? = name ?: address ?: short
+
+    private const val SHORT_PERIOD_DAYS = 14
     private const val UID_DOMAIN = "dearby.wid.io.kr"
     private val AGENDA_TIME = DateTimeFormatter.ofPattern("HH:mm")
 }
