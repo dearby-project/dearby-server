@@ -22,6 +22,7 @@ import io.wid.dearby.domain.recommendation.JobSource
 import io.wid.dearby.domain.recommendation.JobTerm
 import io.wid.dearby.domain.recommendation.ProgramRelation
 import io.wid.dearby.domain.recommendation.QueueInput
+import io.wid.dearby.domain.recommendation.QueuePick
 import io.wid.dearby.domain.recommendation.QueueRules
 import io.wid.dearby.domain.recommendation.RecommendationSignal
 import io.wid.dearby.domain.recommendation.SignalKind
@@ -39,7 +40,7 @@ import java.time.temporal.ChronoUnit
 
 // 맞춤 대기열(docs/api/recommendation.md, 계약 02 "맞춤 대기열의 추천"). 따로 묻는 설정 없이 프로필(희망 직무 · 현직업 · 지금 상태 · 소속)과
 // 활동 기록(내 활동, 찜, 반응 신호)으로 고른다. 오늘(서울) 고른 묶음은 저장해 하루 동안 같은 순서로 이어 보고(예전 dearby-api의 discovery_queue와 같다),
-// "더 받기"는 오늘 받은 활동을 빼고 남은 후보에서 뒤에 붙인다. 읽을 때마다 그사이 빠질 것(모집이 끝남, 내 활동에 담음, 관심 없어요 · 자격 안 됨 ·
+// "더 받기"는 새 후보를 먼저, 모자라면 이미 받은 활동을 다시 넣어 뒤에 붙인다. 읽을 때마다 그사이 빠질 것(모집이 끝남, 내 활동에 담음, 관심 없어요 · 자격 안 됨 ·
 // 시리즈 숨기기, 자격이 맞지 않게 됨)을 다시 거른다.
 // activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
 // 이 도메인의 저장소가 표를 읽기만 해서 얻는다. 점수와 이유는 domain/recommendation/QueueRules
@@ -70,7 +71,8 @@ class DiscoverQueueService(
     }
 
     /**
-     * 더 받기: 오늘 받은 활동을 빼고 남은 후보에서 size개를 오늘 묶음 뒤에 붙인다(남은 후보가 없으면 그대로).
+     * 더 받기(다음 묶음): size개까지 오늘 묶음 뒤에 붙인다. 새 후보를 먼저, 모자라면 남은 후보를 다시 넣는다(append · reinsert).
+     * 붙일 것이 없으면 그대로다.
      * @throws InvalidInputException size가 1~30 밖일 때
      */
     @Throws(InvalidInputException::class)
@@ -133,8 +135,7 @@ class DiscoverQueueService(
 
     // 오늘 묶음 뒤에 고른 것을 붙인다(docs/api/recommendation.md "다음 묶음").
     // 1. 오늘 아직 받지 않은 후보를 점수 순으로. 같은 시리즈 둘까지는 오늘 묶음 전체에서 센다.
-    // 2. 그것으로 size를 못 채우면 남은 후보(오늘 이미 받은 활동, 시리즈 한도에 걸린 새 후보)를 지금 신호로 다시 점수 매겨 채운다.
-    //    같은 시리즈 둘까지는 이번 묶음 안에서 센다. 바로 앞 묶음에 든 활동은 맨 뒤로 미룬다(방금 본 카드가 곧바로 다시 오지 않게).
+    // 2. 그것으로 size를 못 채우면 남은 후보(오늘 이미 받은 활동, 시리즈 한도에 걸린 새 후보)를 다시 넣는다(reinsert).
     // 후보가 하나도 없으면 아무것도 붙이지 않는다. 이유는 고를 때 새로 짓는다
     private fun append(user: User, context: Context, size: Int) {
         recommendationRepository.deleteQueuesBefore(user.id, context.date)
@@ -144,19 +145,7 @@ class DiscoverQueueService(
         val taken = stored.mapNotNull { programs[it.activityId] }.groupingBy { it }.eachCount()
         val rules = QueueRules(context.input, context.now, context.seoulNow, context.candidates)
         val fresh = rules.pick(context.candidates.filter { it.activityId !in received }, size, taken)
-        val picks = if (fresh.size >= size || stored.isEmpty()) {
-            fresh
-        } else {
-            val picked = fresh.mapTo(HashSet()) { it.facts.activityId }
-            val lastBatch = stored.maxOf { it.createdAt }
-            val deferred = stored.filter { it.createdAt == lastBatch }.mapTo(HashSet()) { it.activityId }
-            fresh + rules.pick(
-                context.candidates.filter { it.activityId !in picked },
-                size - fresh.size,
-                fresh.groupingBy { it.facts.programId }.eachCount(),
-                deferred,
-            )
-        }
+        val picks = if (fresh.size >= size || stored.isEmpty()) fresh else reinsert(context, rules, stored, fresh, size)
         val start = (stored.maxOfOrNull { it.position } ?: -1) + 1
         recommendationRepository.appendQueue(
             user.id,
@@ -166,6 +155,35 @@ class DiscoverQueueService(
             },
             context.now,
         )
+    }
+
+    // 다시 넣기: 새 후보(fresh) 뒤를 남은 후보로 채워 이번 묶음을 돌려준다. 지금 신호로 다시 점수 매기고, 오늘 마지막으로 넣은 때가 이른 것부터
+    // 고른다(시리즈 한도에 걸려 아직 넣지 않은 새 후보가 맨 앞, 바로 앞 묶음이 맨 뒤. 같은 때끼리는 점수 순). 그래서 후보가 size보다 많으면 묶음마다
+    // 돌아가며 나오고, 적으면 남은 후보가 모두 든다. 같은 시리즈 둘까지는 이번 묶음 안에서 세고, 그래도 못 채우면 한도에 걸린 후보로 채운다.
+    // 방금 마지막으로 본 카드(지금 목록의 마지막 카드)는 첫 자리에 두지 않고 둘째로 미룬다. 그 카드 하나뿐이면 다시 넣지 않는다(같은 카드 한 장이 되풀이되지 않게)
+    private fun reinsert(
+        context: Context,
+        rules: QueueRules,
+        stored: List<QueueEntry>,
+        fresh: List<QueuePick>,
+        size: Int,
+    ): List<QueuePick> {
+        val picked = fresh.mapTo(HashSet()) { it.facts.activityId }
+        val shownAt = stored.groupBy { it.activityId }.mapValues { (_, entries) -> entries.maxOf { it.createdAt } }
+        val batch = fresh + rules.pick(
+            context.candidates.filter { it.activityId !in picked },
+            size - fresh.size,
+            fresh.groupingBy { it.facts.programId }.eachCount(),
+            shownAt,
+            fill = true,
+        )
+        val open = context.candidates.mapTo(HashSet()) { it.activityId }
+        val lastCard = stored.lastOrNull { it.activityId in open }?.activityId
+        return when {
+            lastCard == null || batch.firstOrNull()?.facts?.activityId != lastCard -> batch
+            batch.size == 1 -> emptyList()
+            else -> listOf(batch[1], batch[0]) + batch.drop(2)
+        }
     }
 
     // 오늘 묶음을 순서대로 읽고 지금 후보가 아닌 항목은 뺀다. 같은 활동이 여러 자리에 있으면 마지막 자리 하나만 둔다.
