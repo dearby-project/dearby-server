@@ -9,6 +9,7 @@ import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.application.recommendation.DiscoverQueue
 import io.wid.dearby.application.recommendation.DiscoverQueueService
 import io.wid.dearby.application.recruitmentalert.RecruitmentAlertService
+import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.user.User
 import io.wid.dearby.domain.user.UserRole
@@ -39,13 +40,19 @@ class DiscoverController(
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/queue")
     fun queue(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
-        DiscoverQueueResponse.from(discoverQueueService.today(user, size))
+        queueResponse(user, discoverQueueService.today(user, size))
 
     // 더 받기(다음 묶음): size개(1~30, 기본 10)까지 오늘 묶음 뒤에 붙여 묶음 전체를 준다. 새 후보가 모자라면 받은 활동을 다시 넣는다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/queue/refill")
     fun refill(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
-        DiscoverQueueResponse.from(discoverQueueService.refill(user, size))
+        queueResponse(user, discoverQueueService.refill(user, size))
+
+    // 카드마다 내가 "열리면 알림"을 걸었는지를 함께 준다(모집 예정 카드의 단추)
+    private fun queueResponse(user: User, queue: DiscoverQueue) = DiscoverQueueResponse.from(
+        queue,
+        recruitmentAlertService.alerted(user.id, queue.items.map { it.activity.activity.id }),
+    )
 
     // 공개 프로그램마다 대표 회차 한 줄. 모집 중(마감이 가까운 순)에 이어 모집 예정(시작이 가까운 순). recruitmentStatus로 한 묶음만,
     // fieldId로 그 분야만. cursor는 앞 쪽의 nextCursor. size는 1~100(기본 20)
@@ -110,7 +117,8 @@ data class DiscoverOrganizationResponse(
 data class DiscoverOrganizationListResponse(val items: List<DiscoverOrganizationResponse>, val totalCount: Int)
 
 // 맞춤 대기열의 한 장: 활동(공개 목록의 항목과 같은 칸), 그 시리즈(프로그램) 요약(activity.program과 같은 값), 분야 덜 보기에 보낼 분야,
-// 고른 이유, 내가 찜했는지(bookmarked. liked는 옛 길로 남긴 같은 값), 이 자리에 넣은 뒤 반응을 남겼는지(이어 보기는 처음 seen이 false인 카드부터)
+// 고른 이유, 내가 찜했는지(bookmarked. liked는 옛 길로 남긴 같은 값), 이 자리에 넣은 뒤 반응을 남겼는지(이어 보기는 처음 seen이 false인 카드부터),
+// 내가 "열리면 알림"을 걸었는지(recruitmentAlert), 그 시리즈를 팔로우했는지(programFollowed). 모집 상태는 activity.recruitmentStatus
 data class DiscoverQueueItemResponse(
     val activity: ActivitySummaryResponse,
     val program: ProgramResponse,
@@ -119,11 +127,13 @@ data class DiscoverQueueItemResponse(
     val bookmarked: Boolean,
     val liked: Boolean,
     val seen: Boolean,
+    val recruitmentAlert: Boolean,
+    val programFollowed: Boolean,
 )
 
 data class DiscoverQueueFieldResponse(val id: UUID, val name: String)
 
-// 오늘(서울)의 묶음. totalCount는 items의 수, seen은 그 가운데 오늘 반응한 수. personalized가 false면 프로필과 기록이 비어 마감이 가까운 순이다
+// 오늘(서울)의 묶음. totalCount는 items의 수, seen은 그 가운데 오늘 반응한 수. personalized가 false면 프로필과 기록이 비어 모집 상태 순이다
 data class DiscoverQueueResponse(
     val date: LocalDate,
     val items: List<DiscoverQueueItemResponse>,
@@ -132,7 +142,7 @@ data class DiscoverQueueResponse(
     val personalized: Boolean,
 ) {
     companion object {
-        fun from(queue: DiscoverQueue) = DiscoverQueueResponse(
+        fun from(queue: DiscoverQueue, alerted: Set<ActivityId>) = DiscoverQueueResponse(
             queue.date,
             queue.items.map { item ->
                 DiscoverQueueItemResponse(
@@ -143,6 +153,8 @@ data class DiscoverQueueResponse(
                     item.bookmarked,
                     item.bookmarked,
                     item.seen,
+                    item.activity.activity.id in alerted,
+                    item.programFollowed,
                 )
             },
             queue.items.size,

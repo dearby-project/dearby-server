@@ -44,8 +44,9 @@ interface RecommendationRepository {
     // 그 날짜 전의 대기열을 지운다
     fun deleteQueuesBefore(userId: UserId, date: LocalDate)
 
-    // 모집 중인 공개 활동(발견에 나오는 프로그램의 활동)의 사실. now는 서울 벽시계 시각(분까지)
-    fun findOpenCandidates(now: LocalDateTime): List<ActivityFacts>
+    // 공개 활동(발견에 나오는 프로그램의 활동) 모두의 사실: 모집 중 · 모집 예정 · 모집 마감 · 끝남(공개 목록의 지난 활동 묶음과 같이 기준일이
+    // 3년 안이거나 날짜가 없는 것). now는 서울 벽시계 시각(분까지)
+    fun findCandidates(now: LocalDateTime): List<ActivityFacts>
 
     // ids 가운데 있는 활동의 사실(기록 · 신호의 활동). 없는 id는 빠진다
     fun findFacts(ids: Collection<ActivityId>): List<ActivityFacts>

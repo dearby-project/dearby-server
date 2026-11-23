@@ -40,8 +40,8 @@ import java.time.temporal.ChronoUnit
 
 // 맞춤 대기열(docs/api/recommendation.md, 계약 02 "맞춤 대기열의 추천"). 따로 묻는 설정 없이 프로필(희망 직무 · 현직업 · 지금 상태 · 소속)과
 // 활동 기록(내 활동, 찜, 반응 신호)으로 고른다. 오늘(서울) 고른 묶음은 저장해 하루 동안 같은 순서로 이어 보고(예전 dearby-api의 discovery_queue와 같다),
-// "더 받기"는 새 후보를 먼저, 모자라면 이미 받은 활동을 다시 넣어 뒤에 붙인다. 읽을 때마다 그사이 빠질 것(모집이 끝남, 내 활동에 담음, 관심 없어요 · 자격 안 됨 ·
-// 시리즈 숨기기, 자격이 맞지 않게 됨)을 다시 거른다.
+// "더 받기"는 새 후보를 먼저, 모자라면 이미 받은 활동을 다시 넣어 뒤에 붙인다. 후보는 모든 공개 활동(모집 중 · 모집 예정 · 모집 마감 · 끝남, 2026-11-23)이다.
+// 읽을 때마다 그사이 빠질 것(공개에서 빠짐, 내 활동에 신청함, 관심 없어요 · 자격 안 됨 · 시리즈 숨기기)을 다시 거른다.
 // activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
 // 이 도메인의 저장소가 표를 읽기만 해서 얻는다. 점수와 이유는 domain/recommendation/QueueRules
 @Service
@@ -58,7 +58,7 @@ class DiscoverQueueService(
 
     /**
      * 오늘의 맞춤 대기열. 오늘 묶음이 없으면 size개(같은 시리즈는 둘까지)를 골라 만든다(지난 날짜의 묶음은 지운다).
-     * 후보는 모집 중인 공개 활동에서 내 활동에 있는 것 · 관심 없어요 · 자격 안 됨 · 숨긴 시리즈 · 자격이 맞지 않는 것을 뺀 것이다.
+     * 후보는 모든 공개 활동(모집 중 · 모집 예정 · 모집 마감 · 끝남)에서 신청한 것 · 관심 없어요 · 자격 안 됨 · 숨긴 시리즈를 뺀 것이다.
      * @throws InvalidInputException size가 1~30 밖일 때
      */
     @Throws(InvalidInputException::class)
@@ -106,7 +106,7 @@ class DiscoverQueueService(
         ).associateBy { it.activityId }
         val members = memberOrganizations(user, profile)
         val followed = followService.followed(user.id)
-        val candidates = recommendationRepository.findOpenCandidates(seoulNow)
+        val candidates = recommendationRepository.findCandidates(seoulNow)
             .filter { allowed(it, participations, signals, facts) }
         val organizations = recommendationRepository.findOrganizationChains(
             (candidates + facts.values).flatMap { listOfNotNull(it.organizationId, it.registeredOrganizationId) } +
@@ -177,8 +177,8 @@ class DiscoverQueueService(
             shownAt,
             fill = true,
         )
-        val open = context.candidates.mapTo(HashSet()) { it.activityId }
-        val lastCard = stored.lastOrNull { it.activityId in open }?.activityId
+        val candidateIds = context.candidates.mapTo(HashSet()) { it.activityId }
+        val lastCard = stored.lastOrNull { it.activityId in candidateIds }?.activityId
         return when {
             lastCard == null || batch.firstOrNull()?.facts?.activityId != lastCard -> batch
             batch.size == 1 -> emptyList()
@@ -189,8 +189,8 @@ class DiscoverQueueService(
     // 오늘 묶음을 순서대로 읽고 지금 후보가 아닌 항목은 뺀다. 같은 활동이 여러 자리에 있으면 마지막 자리 하나만 둔다.
     // seen은 항목마다 그 자리에 넣은 뒤 반응(본 것으로 세는 종류)을 남겼는지다(다시 넣은 카드는 다시 보지 않은 것이 된다)
     private fun read(user: User, context: Context): DiscoverQueue {
-        val open = context.candidates.associateBy { it.activityId }
-        val stored = recommendationRepository.findQueue(user.id, context.date).filter { it.activityId in open }
+        val candidates = context.candidates.associateBy { it.activityId }
+        val stored = recommendationRepository.findQueue(user.id, context.date).filter { it.activityId in candidates }
         val latest = stored.associateBy { it.activityId }
         val entries = stored.filter { latest[it.activityId] === it }
         val views = activityService.find(entries.map { it.activityId }, context.seoulNow)
@@ -204,12 +204,14 @@ class DiscoverQueueService(
         val items = entries.mapNotNull { entry ->
             views[entry.activityId]?.takeIf { it.program.viewable }?.let {
                 val seen = reactedAt[entry.activityId]?.let { at -> !at.isBefore(entry.createdAt) } == true
+                val facts = candidates.getValue(entry.activityId)
                 DiscoverQueueItem(
                     it,
-                    open.getValue(entry.activityId).tags,
+                    facts.tags,
                     entry.reasons,
                     entry.activityId in context.bookmarks,
                     seen,
+                    facts.programId in context.input.followedPrograms,
                 )
             }
         }
@@ -321,17 +323,19 @@ class DiscoverQueueService(
     }
 }
 
-// 맞춤 대기열의 한 장: 활동(프로그램 요약 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 찜했는지,
-// 이 자리에 넣은 뒤 반응(찜 포함)을 남겼는지
+// 맞춤 대기열의 한 장: 활동(프로그램 요약 · 모집 상태 포함), 그 시리즈의 분야(분야 덜 보기에 보낼 태그), 고른 이유, 내가 찜했는지,
+// 이 자리에 넣은 뒤 반응(찜 포함)을 남겼는지, 그 시리즈를 팔로우했는지(모집 마감 · 끝난 카드의 시리즈 팔로우 단추)
 data class DiscoverQueueItem(
     val activity: ActivityView,
     val fields: List<Tag>,
     val reasons: List<String>,
     val bookmarked: Boolean,
     val seen: Boolean,
+    val programFollowed: Boolean = false,
 )
 
-// 오늘(서울)의 묶음. seen은 남은 항목 가운데 넣은 뒤 반응한 수, personalized는 프로필이나 기록을 썼는지(false면 마감이 가까운 순)
+// 오늘(서울)의 묶음. seen은 남은 항목 가운데 넣은 뒤 반응한 수, personalized는 프로필이나 기록을 썼는지(false면 모집 상태 순:
+// 모집 중 마감 순 → 모집 예정 시작 순 → 모집 마감 · 끝남 최근 순)
 data class DiscoverQueue(
     val date: LocalDate,
     val items: List<DiscoverQueueItem>,
