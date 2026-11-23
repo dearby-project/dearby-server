@@ -249,10 +249,10 @@ class CollectionReviewService(
         return Comparison(
             previousItemId = previous?.id,
             previousRunId = previous?.runId,
-            changedFields = previous?.collected?.differingFields(item.collected).orEmpty(),
+            changedFields = previous?.collected?.looselyDifferingFields(item.collected).orEmpty(),
             correctionLabelItemId = label?.itemId,
             corrections = label?.correctedFields.orEmpty().map { field ->
-                val fixed = item.collected.normalized(field) == label!!.correct.normalized(field)
+                val fixed = item.collected.sameMeaning(field, label!!.correct)
                 CorrectionCheck(
                     field = field,
                     fixed = fixed,

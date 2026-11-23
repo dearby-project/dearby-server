@@ -4,7 +4,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
 // 수집 요청(사용자 메시지) 글. 바뀌지 않는 작업 절차는 서버에 판으로 둔 공통 지침(시스템 프롬프트)이고,
-// 여기서는 실행마다 바뀌는 것만 쓴다: 시리즈 · 시작 주소 · 한도, 시리즈 지침, 운영자 힌트(칸별), 이미 있는 기수, 지난 수집의 실수와 정답
+// 여기서는 실행마다 바뀌는 것만 쓴다: 시리즈 · 시작 주소 · 한도, 시리즈 지침, 운영자 힌트(칸별), 이미 있는 기수, 앞 수집 결과의 글 칸, 지난 수집의 실수와 정답
 class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int, private val maxTurns: Int) {
 
     // 정기 · 지금 수집하기: GET /v1/collector/programs/{id}/context 응답으로 만든다
@@ -30,6 +30,14 @@ class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int,
             append("\n\n## 이미 있는 기수\n")
             append("같은 기수를 다시 만나면 그 이름을 name으로 쓰고, 바뀐 값만 다르게 제출한다.")
             known.take(MAX_KNOWN).forEach { append("\n- ").append(knownLine(it)) }
+        }
+        previous(context.path("previousResults").values().toList())?.let {
+            append("\n\n## 앞 수집 결과의 글 칸\n")
+            append(
+                "바로 앞 수집이 낸 값이다(운영자 정답이 들어가 있다). 같은 기수를 다시 낼 때 소개 · 자격 · 우대 · 참가비 · 혜택은 " +
+                    "페이지의 뜻이 바뀌지 않았으면 아래 표현을 그대로 쓴다(말만 바꿔 쓰지 않는다). 페이지에서 내용이 바뀐 칸만 새로 쓴다.",
+            )
+            append(it)
         }
         feedback(context.path("feedback").values().toList(), feedbackMaxChars)?.let {
             append("\n\n## 지난 수집의 실수와 정답\n")
@@ -88,6 +96,29 @@ class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int,
     private fun moment(moment: JsonNode): String? =
         text(moment, "date")?.let { date -> text(moment, "time")?.let { "$date $it" } ?: date }
 
+    // 기수마다 글 칸(값이 있는 것만), 분량 상한 PREVIOUS_MAX_CHARS까지
+    private fun previous(rows: List<JsonNode>): String? {
+        val out = StringBuilder()
+        val entries = rows.mapNotNull { row ->
+            val fields = PREVIOUS_FIELDS.mapNotNull { key ->
+                row.path(key).takeIf { (it.isString && it.asString().isNotBlank()) || (it.isArray && !it.isEmpty) }
+                    ?.let { "\n    - $key: ${if (it.isString) it.asString() else compact(it)}" }
+            }
+            fields.takeIf { it.isNotEmpty() }?.let {
+                buildString {
+                    append("\n- \"${row.path("name").asString("")}\"")
+                    text(row, "roundKey")?.let { key -> append(" (기수 키 $key)") }
+                    it.forEach(::append)
+                }
+            }
+        }
+        for (entry in entries) {
+            if (out.length + entry.length > PREVIOUS_MAX_CHARS) break
+            out.append(entry)
+        }
+        return out.toString().ifEmpty { null }
+    }
+
     // 최근 것부터 분량 상한(COLLECTION_FEEDBACK_MAX_CHARS)까지. 고친 칸은 "수집한 값 → 정답" 쌍으로
     private fun feedback(rows: List<JsonNode>, maxChars: Int): String? {
         val out = StringBuilder()
@@ -117,6 +148,8 @@ class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int,
         private const val MAX_KNOWN = 20
         private const val MAX_DESCRIPTION = 500
         private const val MAX_VALUE = 600
+        private const val PREVIOUS_MAX_CHARS = 4000
+        private val PREVIOUS_FIELDS = listOf("description", "eligibility", "preferredEligibility", "fee", "benefits")
 
         // 서버에 공통 지침이 없을 때만 쓰는 짧은 시스템 프롬프트(V84가 공통 지침 1판을 넣으므로 보통 쓰지 않는다)
         const val FALLBACK_SYSTEM =

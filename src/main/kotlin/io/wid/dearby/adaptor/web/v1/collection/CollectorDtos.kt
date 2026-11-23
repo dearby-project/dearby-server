@@ -62,6 +62,18 @@ object CollectorDtos {
     // 운영자 힌트(칸별)
     data class HintBrief(val field: String, val body: String)
 
+    // 바로 앞 수집 결과의 글 칸(반영할 값 effective: 정답 · 같은 실수 보정이 들어간 값)
+    data class PreviousResult(
+        val itemId: UUID,
+        val name: String,
+        val roundKey: String?,
+        val description: String?,
+        val eligibility: List<String>,
+        val preferredEligibility: List<String>,
+        val fee: String?,
+        val benefits: List<String>,
+    )
+
     data class ContextResponse(
         val program: ProgramBrief,
         val sourceUrls: List<String>,
@@ -70,6 +82,7 @@ object CollectorDtos {
         val feedback: List<FeedbackResponse>,
         val knownActivities: List<KnownActivity>,
         val hints: List<HintBrief>,
+        val previousResults: List<PreviousResult>,
     ) {
         companion object {
             fun from(context: CollectionService.Context): ContextResponse {
@@ -103,6 +116,20 @@ object CollectorDtos {
                         KnownActivity(it.id, CollectedConversion.of(it))
                     },
                     hints = context.hints.map { HintBrief(it.field.key, it.body!!) },
+                    previousResults = context.previousItems.map { item ->
+                        with(item.effective) {
+                            PreviousResult(
+                                item.id,
+                                name,
+                                item.roundKey,
+                                description,
+                                eligibility,
+                                preferredEligibility,
+                                fee,
+                                benefits,
+                            )
+                        }
+                    },
                 )
             }
         }

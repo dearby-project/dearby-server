@@ -46,6 +46,17 @@ data class CollectorProperties(
     // 이미지에는 빌드 인자 INSTALL_BROWSER=true일 때만 브라우저가 들어간다. COLLECTION_RENDER_ENABLED · COLLECTION_BROWSER_PATH
     val renderEnabled: Boolean = false,
     val browserPath: String = "chrome-headless-shell",
+    // 수집 대상 찾기(docs/api/collection.md "수집 대상 찾기"). discoverEnabled는 자동 찾기(아직 안 찾은 조직을 차례로)만 켠다:
+    // 꺼져 있어도 운영자가 "다시 찾기"를 누른 조직은 찾는다(enabled가 켜져 있을 때). 정기 확인마다 discoverPerPoll개 조직까지.
+    // 모델이 비면 수집 모델(model). 조직 하나의 한도: 차례 · 페이지 · 검색(프롬프트로 알림, 실제 수는 stats) · 비용 환산 · 시간
+    val discoverEnabled: Boolean = false,
+    val discoverPerPoll: Int = 1,
+    val discoverModel: String = "",
+    val discoverMaxTurns: Int = 25,
+    val discoverMaxPages: Int = 12,
+    val discoverMaxSearches: Int = 12,
+    val discoverMaxBudgetUsd: BigDecimal = BigDecimal("0.50"),
+    val discoverTimeout: Duration = Duration.ofMinutes(10),
     // 정기 확인 주기(오늘 돌 정기 수집 · 최적화). COLLECTION_POLL_INTERVAL
     val pollInterval: Duration = Duration.ofMinutes(5),
     // 짧은 확인 주기(운영자가 누른 다시 수집 · 방법 알아내기만). COLLECTION_ACTIVE_POLL_INTERVAL

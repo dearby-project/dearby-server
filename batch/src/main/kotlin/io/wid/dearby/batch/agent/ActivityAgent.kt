@@ -20,6 +20,13 @@ interface ActivityAgent {
 
     // 방법 알아내기에 쓰는 모델(실행 기록용)
     val learnModel: String
+
+    // 수집 대상 찾기 한 번: 조직 하나를 웹 검색 · fetch_page로 살펴 시리즈 후보를 submit_candidate로 낸다.
+    // 한도는 찾기 설정(COLLECTION_DISCOVER_MODEL · _MAX_TURNS · _MAX_BUDGET_USD · _TIMEOUT)
+    fun discover(systemPrompt: String, request: String, toolbox: DiscoveryToolbox): AgentRun
+
+    // 찾기에 쓰는 모델(실행 기록용)
+    val discoverModel: String
 }
 
 // Claude 인증이 안 됨(로그인 안 됨 · 토큰 만료 · 틀린 토큰). 스케줄러가 그 확인의 나머지 시리즈를 열지 않고, 에이전트는 한동안 준비 안 됨으로 본다

@@ -59,6 +59,25 @@ data class CollectedActivity(
     fun differingFields(other: CollectedActivity): List<CollectedField> =
         CollectedField.entries.filter { normalized(it) != other.normalized(it) }
 
+    // 뜻이 같은지 너그럽게 견준다(docs/api/collection.md "앞 결과와 견줌"): 다시 수집의 "바뀐 칸" · 정답을 이번에 맞혔는지 · 힌트의 틀린 횟수에 쓴다.
+    // 글 칸(소개 · 참가비)은 글자 · 숫자만(공백 · 구두점 · 대소문자 무시), 목록 칸(자격 · 우대 · 혜택)은 그렇게 정리한 줄의 모임(순서 무시),
+    // 일정은 항목의 모임으로 견주고 묶음 · 시작 · 끝이 같으면 제목이 달라도 같은 항목이다(시작이 없는 항목은 묶음 · 정리한 제목 · 글자 날짜).
+    // 나머지 칸은 normalized와 같다. 운영자가 고친 칸(correctedFields) · 반영 판정은 지금처럼 normalized로 엄격하게 본다
+    fun sameMeaning(field: CollectedField, other: CollectedActivity): Boolean = loose(field) == other.loose(field)
+
+    fun looselyDifferingFields(other: CollectedActivity): List<CollectedField> =
+        CollectedField.entries.filterNot { sameMeaning(it, other) }
+
+    private fun loose(field: CollectedField): Any? = when (field) {
+        CollectedField.DESCRIPTION -> letters(description)
+        CollectedField.FEE -> letters(fee)
+        CollectedField.ELIGIBILITY -> letterSet(eligibility)
+        CollectedField.PREFERRED_ELIGIBILITY -> letterSet(preferredEligibility)
+        CollectedField.BENEFITS -> letterSet(benefits)
+        CollectedField.SCHEDULES -> schedules.map { it.looseKey() }.toSet().ifEmpty { null }
+        else -> normalized(field)
+    }
+
     // fields의 칸만 source의 값으로 바꾼 것. 소개를 바꾸면 소개의 원문 주소도 함께 바꾼다
     fun overlay(source: CollectedActivity, fields: Collection<CollectedField>): CollectedActivity {
         var result = this
@@ -102,6 +121,14 @@ data class CollectedActivity(
 
         private fun lines(values: List<String>): List<String>? = values.mapNotNull(::text).ifEmpty { null }
 
+        // 글자 · 숫자만(호환 정규화 · 소문자). 비면 null
+        fun letters(value: String?): String? = value?.let { Normalizer.normalize(it, Normalizer.Form.NFKC) }
+            ?.lowercase()?.filter(Char::isLetterOrDigit)?.ifEmpty { null }
+
+        private fun letterSet(values: List<String>): Set<String>? = values.mapNotNull(::letters).toSet().ifEmpty {
+            null
+        }
+
         private val WHITESPACE = Regex("\\s+")
     }
 }
@@ -128,6 +155,13 @@ data class CollectedSchedule(
     val dateLabel: String? = null,
     val sourceUrl: String? = null,
 ) {
+    // 너그러운 견주기의 열쇠: 시작이 있으면 (묶음, 시작, 끝), 없으면 (묶음, 정리한 제목, 정리한 글자 날짜)
+    fun looseKey(): List<String?> = if (from != null) {
+        listOf(phase.name, from.normalized(), to?.normalized())
+    } else {
+        listOf(phase.name, CollectedActivity.letters(title), CollectedActivity.letters(dateLabel))
+    }
+
     fun normalized(): List<String?> = listOf(
         phase.name,
         CollectedActivity.text(title),

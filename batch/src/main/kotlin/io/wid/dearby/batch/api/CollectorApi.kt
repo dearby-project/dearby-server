@@ -13,6 +13,7 @@ import java.time.Duration
 // API 서버의 배치 API(docs/api/collection.md "배치 API")를 서비스 토큰(X-Collector-Token)으로 부른다. 배치는 DB에 쓰지 않고 이것으로만 올린다.
 // 본문은 JsonNode로 주고받는다(서버가 칸 규칙을 확인하고, 배치는 Claude가 낸 값을 그대로 넘긴다)
 @Component
+@Suppress("TooManyFunctions") // 배치 API 하나마다 하나다
 class CollectorApi(private val properties: CollectorProperties, private val json: JsonMapper) {
 
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(TIMEOUT).build()
@@ -55,6 +56,16 @@ class CollectorApi(private val properties: CollectorProperties, private val json
 
     fun optimizationResult(id: String, body: Map<String, Any?>): JsonNode =
         post("/v1/collector/optimizations/$id/result", body).body!!
+
+    // 찾을 조직 하나를 가져간다(운영자 요청이 먼저, auto면 자동 찾기 차례의 조직도). 없으면(204) null
+    fun claimDiscovery(auto: Boolean): JsonNode? = post("/v1/collector/discoveries/claim?auto=$auto", null).body
+
+    // 후보 하나 올리기. 거절(4xx)도 던지지 않고 돌려준다(이유를 Claude에게 돌려주기 위해서다)
+    fun submitCandidate(discoveryId: String, body: Any): ApiResponse =
+        send("POST", "/v1/collector/discoveries/$discoveryId/candidates", body)
+
+    fun finishDiscovery(discoveryId: String, body: Map<String, Any?>): JsonNode =
+        post("/v1/collector/discoveries/$discoveryId/finish", body).body!!
 
     private fun get(path: String) = send("GET", path, null).orThrow()
 

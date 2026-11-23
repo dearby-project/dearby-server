@@ -23,6 +23,8 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
 
     override val learnModel: String get() = properties.optimizerModel
 
+    override val discoverModel: String get() = properties.discoverModel.ifBlank { properties.model }
+
     // 준비 확인(claude --version) 결과를 잠시 기억한다(짧은 확인 주기마다 하위 프로세스를 띄우지 않게)
     @Volatile private var setupChecked: Pair<Long, String?>? = null
 
@@ -63,11 +65,34 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         }
     }
 
-    override fun collect(systemPrompt: String, request: String, toolbox: AgentToolbox): AgentRun {
+    override fun collect(systemPrompt: String, request: String, toolbox: AgentToolbox): AgentRun = withTools(
+        Limits(properties.model, properties.maxTurns, properties.maxBudgetUsd.toPlainString(), properties.cliTimeout),
+        systemPrompt,
+        request,
+        toolbox,
+    )
+
+    override fun discover(systemPrompt: String, request: String, toolbox: DiscoveryToolbox): AgentRun = withTools(
+        Limits(
+            discoverModel,
+            properties.discoverMaxTurns,
+            properties.discoverMaxBudgetUsd.toPlainString(),
+            properties.discoverTimeout,
+        ),
+        systemPrompt,
+        request,
+        toolbox,
+    )
+
+    private data class Limits(val model: String, val maxTurns: Int, val budget: String, val timeout: java.time.Duration)
+
+    // 도구(MCP 서버 + 내장 WebSearch)를 쓰는 실행 한 번
+    private fun withTools(limits: Limits, systemPrompt: String, request: String, toolbox: McpTools): AgentRun {
         val result = McpToolServer(toolbox, json).use { server ->
             withWorkDir { workDir ->
                 val system = Files.writeString(workDir.resolve("SYSTEM.md"), systemPrompt)
-                execute(collectCommand(system, mcpConfig(workDir, server.url)), request, workDir)
+                val command = toolCommand(limits, system, mcpConfig(workDir, server.url), toolbox.allowedToolNames)
+                execute(command, request, workDir, limits.timeout)
             }
         }
         val subtype = result.path("subtype").asString("")
@@ -104,7 +129,7 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
                 "--setting-sources", "",
                 "--no-session-persistence",
             ) + (budget?.let { listOf("--max-budget-usd", it) } ?: emptyList())
-            execute(command, prompt, workDir)
+            execute(command, prompt, workDir, properties.cliTimeout)
         }
         if (result.path("is_error").asBoolean(false)) {
             val text = result.path("result").asString("")
@@ -114,18 +139,18 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         return AgentReply(result.path("result").asString(""), cost(result), usage(result.path("usage")))
     }
 
-    private fun collectCommand(systemPrompt: Path, mcpConfig: Path) = listOf(
+    private fun toolCommand(limits: Limits, systemPrompt: Path, mcpConfig: Path, agentTools: List<String>) = listOf(
         properties.cliPath, "-p",
-        "--model", properties.model,
+        "--model", limits.model,
         "--output-format", "json",
         "--system-prompt-file", systemPrompt.toString(),
-        "--max-turns", properties.maxTurns.toString(),
-        "--max-budget-usd", properties.maxBudgetUsd.toPlainString(),
+        "--max-turns", limits.maxTurns.toString(),
+        "--max-budget-usd", limits.budget,
         "--mcp-config", mcpConfig.toString(),
         "--strict-mcp-config",
-        // 내장 도구는 웹 검색만(시작 주소가 없거나 모자랄 때 공식 공지 찾기). WebFetch · Bash 등은 없다
+        // 내장 도구는 웹 검색만(시작 주소가 없거나 모자랄 때 공식 공지 찾기, 수집 대상 찾기의 키워드 검색). WebFetch · Bash 등은 없다
         "--tools", BUILT_IN_TOOLS.joinToString(","),
-        "--allowedTools", (BUILT_IN_TOOLS + AGENT_TOOLS).joinToString(","),
+        "--allowedTools", (BUILT_IN_TOOLS + agentTools).joinToString(","),
         "--setting-sources", "",
         "--no-session-persistence",
     )
@@ -140,7 +165,7 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
     }
 
     // 요청은 표준 입력으로 넘긴다(명령 인자 길이 제한). 출력은 파일로 받는다(파이프를 읽으며 기다리면 CLI가 멈췄을 때 시간 제한이 걸리지 않는다)
-    private fun execute(command: List<String>, prompt: String, workDir: Path): JsonNode {
+    private fun execute(command: List<String>, prompt: String, workDir: Path, timeout: java.time.Duration): JsonNode {
         val stdout = workDir.resolve("stdout.json").toFile()
         val stderr = workDir.resolve("stderr.txt").toFile()
         val builder = ProcessBuilder(command).directory(workDir.toFile()).redirectOutput(stdout).redirectError(stderr)
@@ -149,9 +174,9 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         builder.environment()["MAX_MCP_OUTPUT_TOKENS"] = MAX_MCP_OUTPUT_TOKENS
         val process = builder.start()
         process.outputStream.bufferedWriter().use { it.write(prompt) }
-        if (!process.waitFor(properties.cliTimeout.toSeconds(), TimeUnit.SECONDS)) {
+        if (!process.waitFor(timeout.toSeconds(), TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            error("claude CLI가 ${properties.cliTimeout} 안에 끝나지 않음")
+            error("claude CLI가 $timeout 안에 끝나지 않음")
         }
         return runCatching { json.readTree(stdout.readText()) }.getOrNull()
             ?: error("claude CLI 종료 ${process.exitValue()}: ${stderr.readText().take(ERROR_CHARS)}")
@@ -204,8 +229,6 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
             "Invalid bearer token",
         )
         val BUILT_IN_TOOLS = listOf("WebSearch")
-        val AGENT_TOOLS = listOf(AgentToolbox.FETCH, AgentToolbox.SUBMIT, AgentToolbox.FINISH)
-            .map { "mcp__${AgentToolbox.SERVER}__$it" }
         val PASSED_ENV = setOf("HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER") + AUTH_ENV
     }
 }
