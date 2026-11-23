@@ -14,7 +14,10 @@ data class SelectionStage(val id: UUID, val name: String, val steps: List<Schedu
     companion object {
         // 선발 단계를 따로 적지 않은 활동의 묶기: 발표로 읽는 일정(isAnnouncement)이 단계를 끝맺고, 그 밖의 일정은 진행(시험 날 · 면접 기간)이다.
         // 진행 일정들을 차례로 모으다가 발표를 만나면 거기까지가 한 단계다(서류처럼 진행 없이 발표만 있어도 한 단계).
-        // 끝에 발표 없이 남은 진행 일정들은 발표가 없는 한 단계다. byTitle은 발표를 제목으로 읽는지다(Activity.announcesByTitle)
+        // 끝에 발표 없이 남은 진행 일정들은 발표가 없는 한 단계다. byTitle은 발표를 제목으로 읽는지다(Activity.announcesByTitle).
+        // 제목으로 읽을 때는 진행 일정을 단계마다 하나까지만 둔다: 진행이 이어지면 앞 진행은 발표 없는 한 단계다("HRD-Net 수강신청",
+        // "인성검사"가 이어지면 두 단계). 화면은 단계 줄의 제목으로 단계 이름(첫 진행 일정의 제목)만 쓰므로 둘째 진행부터는 제목 없이
+        // 날짜만 붙는다. 단계를 적은 활동처럼(단계마다 진행 하나) 일정마다 제목이 있는 줄이 되게 한다
         fun of(schedules: List<Schedule>, byTitle: Boolean = false): List<SelectionStage> {
             val stages = mutableListOf<SelectionStage>()
             var steps = mutableListOf<Schedule>()
@@ -23,6 +26,10 @@ data class SelectionStage(val id: UUID, val name: String, val steps: List<Schedu
                     stages += stage(steps, schedule)
                     steps = mutableListOf()
                 } else {
+                    if (byTitle && steps.isNotEmpty()) {
+                        stages += stage(steps, null)
+                        steps = mutableListOf()
+                    }
                     steps += schedule
                 }
             }
