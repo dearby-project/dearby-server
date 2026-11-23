@@ -226,7 +226,7 @@
 | --- | --- | --- |
 | `COLLECTION_ENABLED` | `false` | 켜기. 아니면 기다리기만 한다 |
 | `COLLECTOR_TOKEN` | 없음 | 어드민에서 발급한 서비스 토큰(`dct_…`) |
-| `CLAUDE_CODE_OAUTH_TOKEN` 또는 `ANTHROPIC_API_KEY` | 없음 | Claude 인증(`claude setup-token`으로 만든 구독 토큰 또는 API 키). macOS에서 직접 띄우면 키체인 로그인도 된다 |
+| `CLAUDE_CODE_OAUTH_TOKEN` | 없음 | Claude 인증: `claude setup-token`으로 만든 구독 토큰. API 키(`ANTHROPIC_API_KEY`)는 쓰지 않는다(환경에 있어도 CLI에 넘기지 않아 API 요금으로 돌지 않는다, 2026-11-23). macOS에서 직접 띄우면 키체인 로그인도 된다 |
 | `COLLECTOR_API_URL` | `http://localhost:8080` | API 서버(운영 compose는 `http://app:8080`) |
 | `COLLECTION_MODEL` · `COLLECTION_OPTIMIZER_MODEL` | `claude-haiku-5-5` · `claude-sonnet-5-5` | 수집 모델 · 지침 수정안 모델 |
 | `COLLECTION_MAX_TURNS` · `COLLECTION_MAX_PAGES` · `COLLECTION_MAX_BUDGET_USD` · `COLLECTION_CLI_TIMEOUT` | 15 · 15 · 1.00 · 15m | 실행 한 번의 차례 · 페이지 · 비용 환산 · 시간 한도 |
