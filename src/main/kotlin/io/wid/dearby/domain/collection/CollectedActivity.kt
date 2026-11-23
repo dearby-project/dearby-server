@@ -61,7 +61,7 @@ data class CollectedActivity(
 
     // 뜻이 같은지 너그럽게 견준다(docs/api/collection.md "앞 결과와 견줌"): 다시 수집의 "바뀐 칸" · 정답을 이번에 맞혔는지 · 힌트의 틀린 횟수에 쓴다.
     // 글 칸(소개 · 참가비)은 글자 · 숫자만(공백 · 구두점 · 대소문자 무시), 목록 칸(자격 · 우대 · 혜택)은 그렇게 정리한 줄의 모임(순서 무시),
-    // 일정은 항목의 모임으로 견주고 묶음 · 시작 · 끝이 같으면 제목이 달라도 같은 항목이다(시작이 없는 항목은 묶음 · 정리한 제목 · 글자 날짜).
+    // 일정은 항목의 모임으로 견주고 묶음 · 시작 · 끝이 같으면 제목이 달라도 같은 항목이다(시작이 없는 항목은 묶음 · 괄호 설명을 뗀 제목 · 글자 날짜).
     // 나머지 칸은 normalized와 같다. 운영자가 고친 칸(correctedFields) · 반영 판정은 지금처럼 normalized로 엄격하게 본다
     fun sameMeaning(field: CollectedField, other: CollectedActivity): Boolean = loose(field) == other.loose(field)
 
@@ -155,11 +155,13 @@ data class CollectedSchedule(
     val dateLabel: String? = null,
     val sourceUrl: String? = null,
 ) {
-    // 너그러운 견주기의 열쇠: 시작이 있으면 (묶음, 시작, 끝), 없으면 (묶음, 정리한 제목, 정리한 글자 날짜)
+    // 너그러운 견주기의 열쇠: 시작이 있으면 (묶음, 시작, 끝), 없으면 (묶음, 괄호 설명을 뗀 제목, 정리한 글자 날짜).
+    // 날짜 없는 일정은 제목의 괄호 설명만 달라도("프리 코스 (웹 개발 기초 학습, 5주)" · "프리 코스 (웹 개발 기초 학습)") 같은 항목이다.
+    // 제목의 머리는 남긴다(묶음 · 글자 날짜만으로 견주면 같은 달의 다른 일정이 하나로 합쳐진다)
     fun looseKey(): List<String?> = if (from != null) {
         listOf(phase.name, from.normalized(), to?.normalized())
     } else {
-        listOf(phase.name, CollectedActivity.letters(title), CollectedActivity.letters(dateLabel))
+        listOf(phase.name, titleHead(), CollectedActivity.letters(dateLabel))
     }
 
     fun normalized(): List<String?> = listOf(
@@ -169,6 +171,14 @@ data class CollectedSchedule(
         to?.normalized(),
         CollectedActivity.text(dateLabel),
     )
+
+    // 괄호((…) · […] · 전각 괄호) 속 설명을 뗀 제목의 글자 · 숫자. 떼고 남는 것이 없으면 제목 전체
+    private fun titleHead(): String? =
+        CollectedActivity.letters(title.replace(BRACKETED, " ")) ?: CollectedActivity.letters(title)
+
+    private companion object {
+        val BRACKETED = Regex("[(\\[（［][^)\\]）］]*[)\\]）］]")
+    }
 }
 
 // 라벨 · 일치율 · 반영의 칸 단위. key는 API의 칸 이름이다

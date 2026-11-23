@@ -88,6 +88,7 @@ class DiscoveryRunner(
             "recurring" to input.path("recurring").takeIf { it.isBoolean }?.asBoolean(),
             "evidence" to evidence,
             "evidenceVerified" to verified,
+            "existingProgramId" to text(input, "existingProgramId"),
         )
         val response = api.submitCandidate(id, body)
         if (response.status ==
@@ -129,8 +130,11 @@ class DiscoveryRunner(
         )
         val known = task.path("knownPrograms").values().toList()
         if (known.isNotEmpty()) {
-            append("\n## 이미 있는 시리즈(찾으면 그대로 다시 제출: 서버가 이어 기록)\n")
-            known.forEach { append("- ${it.path("name").asString("")} (${it.path("kind").asString("")})${site(it)}\n") }
+            append(
+                "\n## 이미 있는 시리즈(이 조직 · 상위 · 하위 조직의 시리즈와 숨긴 시리즈. 찾으면, 이름이 조금 달라도 같은 시리즈면 " +
+                    "existingProgramId에 그 id를 넣어 다시 제출: 서버가 이어 기록)\n",
+            )
+            known.forEach { append(knownLine(it, org.path("id").asString(""))) }
         }
         val candidates = task.path("candidates").values().toList()
         val open = candidates.filter { it.path("status").asString("") != "DISMISSED" }
@@ -146,6 +150,19 @@ class DiscoveryRunner(
     }
 
     private fun site(node: JsonNode) = text(node, "websiteUrl")?.let { " $it" }.orEmpty()
+
+    // "- SSAFY (BOOTCAMP) https://… [id …] · 조직: 삼성 · 숨김 · 기수: SSAFY 14기, SSAFY 13기"(그 조직의 시리즈면 조직을 적지 않는다)
+    private fun knownLine(node: JsonNode, organizationId: String): String = buildString {
+        append("- ${node.path("name").asString("")} (${node.path("kind").asString("")})${site(node)}")
+        append(" [id ${node.path("id").asString("")}]")
+        if (node.path("organizationId").asString("") != organizationId) {
+            text(node, "organizationName")?.let { append(" · 조직: $it") }
+        }
+        if (node.path("hidden").asBoolean(false)) append(" · 숨김")
+        val rounds = node.path("roundNames").values().map { it.asString() }
+        if (rounds.isNotEmpty()) append(" · 기수: ${rounds.joinToString(", ")}")
+        append("\n")
+    }
 
     private fun stats(pages: AgentToolbox, toolbox: DiscoveryToolbox, run: AgentRun?, started: Long) =
         buildMap<String, Any?> {

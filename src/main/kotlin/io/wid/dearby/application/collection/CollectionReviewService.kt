@@ -118,8 +118,8 @@ class CollectionReviewService(
     }
 
     /**
-     * 정답 라벨을 남긴다(다시 부르면 바꾼다). correct는 운영자가 정한 정답 전체이고(없으면 원본 그대로), 원본과 다른 칸이 고친 칸이다.
-     * 고친 칸이 있으면 CORRECTED이고 결과의 반영할 값에도 덮어쓴다. 이미 활동에 반영된 결과면 그 활동도 고친다.
+     * 정답 라벨을 남긴다(다시 부르면 바꾼다). correct는 운영자가 정한 정답 전체이고(없으면 원본 그대로), 원본과 다른 칸이 고친 칸이다
+     * (서버가 채운 값을 그대로 둔 칸은 뺀다, correctedFields). 고친 칸이 있으면 CORRECTED이고 결과의 반영할 값에도 덮어쓴다. 이미 활동에 반영된 결과면 그 활동도 고친다.
      * 고친 칸이 없으면 markedCorrect일 때 CORRECT, 아니면 글 피드백(COMMENT, comment가 있어야 한다)이다.
      * @throws NotFoundException 없는 결과일 때
      * @throws InvalidInputException 정답이 활동 규칙에 맞지 않을 때, 아무것도 남기지 않을 때, 글이 2000자를 넘을 때
@@ -136,10 +136,10 @@ class CollectionReviewService(
         val item = repository.findItem(id) ?: throw itemNotFound(id)
         val text = commentOf(comment)
         val answer = correct?.also { CollectedConversion.values(it, item.programId) } ?: item.collected
-        val fields = item.collected.differingFields(answer)
+        val previous = repository.findLabel(id)
+        val fields = correctedFields(item, answer, previous)
         val verdict = verdictOf(fields.isNotEmpty(), markedCorrect, text != null)
         // 이미 반영된 활동은 지난 라벨 뒤로 바뀐 칸만 다시 넣는다(같은 정답을 다시 저장해도 활동을 건드리지 않게)
-        val previous = repository.findLabel(id)
         val changed = fields.filter { previous == null || previous.correct.normalized(it) != answer.normalized(it) }
         if (item.status == ItemStatus.APPLIED || item.status == ItemStatus.UNCHANGED) {
             applier.applyCorrections(item, answer, changed, operator)
@@ -164,6 +164,19 @@ class CollectionReviewService(
         // 새로 고친 칸은 방법 알아내기로(배치가 가져가 그 칸을 찾는 방법을 시리즈 지침에 넣는다)
         learningService.requestFromLabel(item, changed, operator.id)
         return item(id)
+    }
+
+    // 고친 칸: 원본 수집값과 정답이 다른 칸. 단 서버가 채운 값(새 기수의 공식 안내를 출처로 채운 것 등)을 운영자가 그대로 둔 칸은 뺀다:
+    // 정답이 라벨 전 반영할 값(effective)과 같고, 그 값이 같은 실수 보정이나 이 결과의 지난 라벨에서 온 것이 아닌 칸.
+    // 이 목록을 같은 실수 보정 · 방법 알아내기 요청 · 힌트의 틀린 횟수 · 일치율이 쓴다(docs "고친 칸")
+    private fun correctedFields(
+        item: CollectionItem,
+        answer: CollectedActivity,
+        previous: CollectionLabel?,
+    ): List<CollectedField> = item.collected.differingFields(answer).filterNot { field ->
+        answer.normalized(field) == item.effective.normalized(field) &&
+            field !in item.autoCorrectedFields &&
+            field !in previous?.correctedFields.orEmpty()
     }
 
     /**

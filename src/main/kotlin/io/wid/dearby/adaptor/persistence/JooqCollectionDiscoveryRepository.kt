@@ -3,6 +3,7 @@ package io.wid.dearby.adaptor.persistence
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionCandidatesRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionDiscoveryRunsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.CollectionOrgDiscoveriesRecord
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_CANDIDATES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_DISCOVERY_RUNS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_DISCOVERY_SETTINGS
@@ -70,7 +71,7 @@ class JooqCollectionDiscoveryRepository(private val dslContext: DSLContext, priv
 
     override fun findOrganization(id: OrganizationId): OrganizationInfo? {
         val parent = ORGANIZATIONS.`as`("parent")
-        val row = dslContext.select(O.ID, O.NAME, O.KIND, O.HOMEPAGE_DOMAIN, O.VERIFIED, parent.NAME)
+        val row = dslContext.select(O.ID, O.NAME, O.KIND, O.HOMEPAGE_DOMAIN, O.VERIFIED, O.PARENT_ID, parent.NAME)
             .from(O)
             .leftJoin(parent).on(parent.ID.eq(O.PARENT_ID))
             .where(O.ID.eq(id))
@@ -82,10 +83,20 @@ class JooqCollectionDiscoveryRepository(private val dslContext: DSLContext, priv
             .limit(MAX_CHILDREN)
             .fetch(O.NAME)
             .filterNotNull()
-        val programs = dslContext.select(P.ID, P.NAME, P.KIND, P.WEBSITE_URL).from(P)
-            .where(P.ORGANIZATION_ID.eq(id))
-            .orderBy(P.NAME)
-            .fetch { KnownProgram(it[P.ID]!!, it[P.NAME]!!, it[P.KIND]!!, it[P.WEBSITE_URL]) }
+        // 조직 가족: 그 조직 · 상위 조직 · 하위 조직(확인 여부와 관계없이). 같은 시리즈가 상위 · 하위 조직에 걸쳐 잡혀 있을 수 있다
+        val family = O.ID.eq(id).or(O.PARENT_ID.eq(id)).let { c -> row[O.PARENT_ID]?.let { c.or(O.ID.eq(it)) } ?: c }
+        val programs = dslContext.select(P.ID, P.NAME, P.KIND, P.WEBSITE_URL, P.HIDDEN_AT, O.ID, O.NAME)
+            .from(P)
+            .join(O).on(O.ID.eq(P.ORGANIZATION_ID))
+            .where(family)
+            .orderBy(DSL.`when`(O.ID.eq(id), 0).otherwise(1), O.NAME, P.NAME)
+            .limit(MAX_KNOWN_PROGRAMS)
+            .fetch()
+        val rounds = roundNames(programs.map { it[P.ID]!! })
+        val domains = dslContext.select(O.HOMEPAGE_DOMAIN).from(O)
+            .where(family, O.HOMEPAGE_DOMAIN.isNotNull)
+            .fetch(O.HOMEPAGE_DOMAIN)
+            .filterNotNull()
         return OrganizationInfo(
             id = row[O.ID]!!,
             name = row[O.NAME]!!,
@@ -94,8 +105,36 @@ class JooqCollectionDiscoveryRepository(private val dslContext: DSLContext, priv
             verified = row[O.VERIFIED] == true,
             parentName = row[parent.NAME],
             childNames = children,
-            programs = programs,
+            programs = programs.map {
+                KnownProgram(
+                    id = it[P.ID]!!,
+                    name = it[P.NAME]!!,
+                    kind = it[P.KIND]!!,
+                    websiteUrl = it[P.WEBSITE_URL],
+                    organizationId = it[O.ID]!!,
+                    organizationName = it[O.NAME]!!,
+                    hidden = it[P.HIDDEN_AT] != null,
+                    roundNames = rounds[it[P.ID]].orEmpty(),
+                )
+            },
+            familyHomepageDomains = domains,
         )
+    }
+
+    // 프로그램마다 활동(기수) 이름 몇 개(최근에 만든 것부터)
+    private fun roundNames(programIds: List<ProgramId>): Map<ProgramId, List<String>> {
+        if (programIds.isEmpty()) return emptyMap()
+        val ranked = DSL.rowNumber().over(DSL.partitionBy(A.PROGRAM_ID).orderBy(A.CREATED_AT.desc())).`as`("rn")
+        val inner = dslContext.select(A.PROGRAM_ID, A.NAME, A.CREATED_AT, ranked)
+            .from(A)
+            .where(A.PROGRAM_ID.`in`(programIds))
+            .asTable("ranked")
+        return dslContext.select(inner.field(A.PROGRAM_ID), inner.field(A.NAME))
+            .from(inner)
+            .where(inner.field(ranked)!!.le(MAX_ROUND_NAMES))
+            .orderBy(inner.field(A.CREATED_AT)!!.desc())
+            .fetch()
+            .groupBy({ it.value1()!! }, { it.value2()!! })
     }
 
     override fun findOrgDiscovery(organizationId: OrganizationId, forUpdate: Boolean): OrgDiscovery? {
@@ -471,6 +510,8 @@ class JooqCollectionDiscoveryRepository(private val dslContext: DSLContext, priv
     private companion object {
         const val SETTINGS_ID: Short = 1
         const val MAX_CHILDREN = 30
+        const val MAX_KNOWN_PROGRAMS = 200
+        const val MAX_ROUND_NAMES = 5
         const val CLUB = "CLUB"
         val EVIDENCE = object : TypeReference<List<CandidateEvidence>>() {}
         val ST = COLLECTION_DISCOVERY_SETTINGS
@@ -479,5 +520,6 @@ class JooqCollectionDiscoveryRepository(private val dslContext: DSLContext, priv
         val C = COLLECTION_CANDIDATES
         val O = ORGANIZATIONS
         val P = PROGRAMS
+        val A = ACTIVITIES
     }
 }

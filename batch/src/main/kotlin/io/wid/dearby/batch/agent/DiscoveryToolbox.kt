@@ -32,7 +32,8 @@ class DiscoveryToolbox(private val pages: AgentToolbox, private val submitter: S
             "name" to SUBMIT,
             "description" to "찾은 시리즈 후보 하나를 제출한다. websiteUrl은 fetch_page로 받아 확인한 공식 사이트여야 하고, " +
                 "evidence의 quote는 받은 페이지 본문에서 그대로 복사한 구절이어야 한다(배치가 대조한다). " +
-                "서버가 이미 있는 시리즈 · 후보와 같은지 판정해 결과를 돌려준다.",
+                "서버가 이미 있는 시리즈 · 후보와 같은지 판정해 결과를 돌려준다. 요청의 '이미 있는 시리즈'와 같은 시리즈면 " +
+                "existingProgramId에 그 id를 넣는다.",
             "inputSchema" to SCHEMA,
         ),
         AgentToolbox.DEFINITIONS.first { it["name"] == AgentToolbox.FINISH },
@@ -131,6 +132,10 @@ class DiscoveryToolbox(private val pages: AgentToolbox, private val submitter: S
                 "websiteUrl" to mapOf("type" to "string", "description" to "공식 사이트(https, fetch_page로 받은 주소)"),
                 "description" to mapOf("type" to "string", "description" to "한 줄 설명(200자까지)"),
                 "recurring" to mapOf("type" to "boolean", "description" to "해마다 · 기수마다 되풀이되는 시리즈인지"),
+                "existingProgramId" to mapOf(
+                    "type" to "string",
+                    "description" to "요청의 '이미 있는 시리즈'와 같은 시리즈면(이름이 조금 달라도) 그 시리즈의 id. 아니면 넣지 않는다",
+                ),
                 "evidence" to mapOf(
                     "type" to "array",
                     "items" to mapOf(

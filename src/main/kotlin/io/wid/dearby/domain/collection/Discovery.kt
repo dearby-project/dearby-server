@@ -111,6 +111,31 @@ object DiscoveryKeys {
     fun isOrganizationHome(websiteKey: String, homepageDomain: String?): Boolean =
         homepageDomain != null && websiteKey == homepageDomain.lowercase().removePrefix("www.")
 
+    // 공식 사이트 열쇠의 줄기: 경로 끝의 숫자 · 연도 꼬리를 뗀다("toss.im/slash-24" → "toss.im/slash", "conf.kr/2025" → "conf.kr").
+    // 글자에 붙은 숫자("slash24" · "slash-24" · "slash_2024")와 연도만인 마지막 마디("/2025")만 떼고, 숫자만인 다른 마디("/events/123")는
+    // 글 번호일 수 있어 그대로 둔다. 경로가 없는 열쇠(호스트만)는 그대로다. 같은 호스트에서 이 꼬리만 다른 주소는 같은 시리즈로 본다
+    fun websiteStem(websiteKey: String): String = generateSequence(websiteKey) { stem ->
+        stem.takeIf { '/' in it }
+            ?.replace(ATTACHED_NUMBER, "$1")?.replace(YEAR_SEGMENT, "")?.trimEnd('/', '-', '_')
+            ?.takeIf { it != stem }
+    }.take(MAX_STRIPS + 1).last()
+
+    // 이름의 다른 이름들: 이름 열쇠, 괄호를 뗀 이름의 열쇠, 괄호 속 영문 약칭("삼성청년SW·AI아카데미(SSAFY)"의 "ssafy").
+    // 약칭은 영문 대문자(숫자 섞임) 3~10자만 쓴다("(온라인)" 같은 설명 괄호로 다른 시리즈가 같아지지 않게)
+    fun nameAliases(name: String): Set<String> {
+        val normalized = Normalizer.normalize(name, Normalizer.Form.NFKC)
+        val acronyms = PARENTHESIZED.findAll(normalized)
+            .map { match -> match.groupValues[1].filter(Char::isLetterOrDigit) }
+            .filter { ACRONYM.matches(it) }
+            .map { it.lowercase() }
+        val bare = normalized.replace(PARENTHESIZED, " ").trim()
+        return buildSet {
+            add(nameKey(name))
+            if (bare.isNotEmpty()) add(nameKey(bare))
+            addAll(acronyms)
+        }
+    }
+
     private fun comparable(text: String) = text.filter(Char::isLetterOrDigit)
 
     private const val MAX_STRIPS = 3
@@ -119,4 +144,8 @@ object DiscoveryKeys {
         "\\s*[(\\[]?\\s*(제?\\s*\\d+\\s*(회|기|차|th|st|nd|rd)|\\d{4}\\s*년?|'\\d{2}|시즌\\s*\\d+|season\\s*\\d+|vol\\.?\\s*\\d+)\\s*[)\\]]?$",
     )
     private val INDEX_FILE = Regex("/index\\.(html?|do|php|jsp)$")
+    private val ATTACHED_NUMBER = Regex("(\\p{L})[-_]?\\d{1,4}$")
+    private val YEAR_SEGMENT = Regex("/(19|20)\\d{2}$")
+    private val PARENTHESIZED = Regex("[(\\[]([^)\\]]*)[)\\]]")
+    private val ACRONYM = Regex("^[A-Z][A-Z0-9]{2,9}$")
 }

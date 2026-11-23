@@ -235,7 +235,17 @@ data class DiscoveryTaskResponse(
         val childNames: List<String>,
     )
 
-    data class Known(val id: UUID, val name: String, val kind: String, val websiteUrl: String?)
+    // 이미 있는 시리즈: 그 조직 가족(그 조직 · 상위 · 하위 조직)의 시리즈와 숨긴 시리즈. roundNames는 그 시리즈의 활동(기수) 이름 몇 개
+    data class Known(
+        val id: UUID,
+        val name: String,
+        val kind: String,
+        val websiteUrl: String?,
+        val organizationId: UUID,
+        val organizationName: String,
+        val hidden: Boolean,
+        val roundNames: List<String>,
+    )
 
     data class KnownCandidate(
         val name: String,
@@ -251,7 +261,18 @@ data class DiscoveryTaskResponse(
                 trigger = task.run.trigger,
                 organization = Organization(id, name, kind, homepageDomain, parentName, childNames),
                 keywords = task.run.keywords,
-                knownPrograms = programs.map { Known(it.id, it.name, it.kind, it.websiteUrl) },
+                knownPrograms = programs.map {
+                    Known(
+                        it.id,
+                        it.name,
+                        it.kind,
+                        it.websiteUrl,
+                        it.organizationId,
+                        it.organizationName,
+                        it.hidden,
+                        it.roundNames,
+                    )
+                },
                 candidates = task.candidates.filter { it.status != CandidateStatus.LINKED }
                     .map { KnownCandidate(it.name, it.status, it.websiteUrl, it.programId) },
             )
@@ -267,6 +288,7 @@ data class SubmitCandidateRequest(
     val recurring: Boolean? = null,
     val evidence: List<EvidenceRequest>? = null,
     val evidenceVerified: Boolean? = null,
+    val existingProgramId: UUID? = null,
 ) {
     data class EvidenceRequest(val url: String = "", val quote: String = "", val verified: Boolean? = null)
 
@@ -278,6 +300,7 @@ data class SubmitCandidateRequest(
         recurring,
         evidence?.map { CandidateEvidence(it.url, it.quote, it.verified) },
         evidenceVerified,
+        existingProgramId,
     )
 }
 
