@@ -112,5 +112,6 @@ class CollectorController(
             request.note,
             request.error,
         ),
+        People(), // 배치 응답에는 사람 이름을 채우지 않는다
     )
 }

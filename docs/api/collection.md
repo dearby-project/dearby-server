@@ -134,7 +134,7 @@
 
 | 메서드 · 경로 | 인가 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
-| GET /v1/collection/programs | ADMIN | 없음 | 200 설정이 있는 시리즈들 `[{programId, programName, settings, lastRun, pendingCount}]` |
+| GET /v1/collection/programs | ADMIN | 없음 | 200 설정이 있는 시리즈들 `[{programId, programName, settings, lastRun, pendingCount}]`. `lastRun`은 실행과 같은 모양이고 `uploadedCount` · `itemCounts`가 채워져 있다 |
 | GET /v1/programs/{id}/collection | ADMIN | 없음 | 200 설정(행이 없으면 꺼짐 · 7일) |
 | PUT /v1/programs/{id}/collection | ADMIN | `{enabled, intervalDays, sourceUrls, autoPublish}` | 200 설정 |
 | POST /v1/programs/{id}/collection/requests | ADMIN | 없음 | 200 설정(`requestedAt`). 지금 수집하기 |
@@ -152,7 +152,42 @@
 
 * 설정: `intervalDays` 1~90(기본 7), `sourceUrls` https 500자 10개까지(같은 주소는 하나로), 틀리면 400. 없는 프로그램 404(숨긴 프로그램도 된다).
 * 지금 수집하기: 켜지 않은 시리즈도 한 번 돈다. 오늘 이미 실패하지 않은 실행이 있으면 409 `ALREADY_COLLECTED_TODAY`. 배치가 다음 확인(기본 5분) 때 가져가며 `requestedAt`을 지운다.
-* 실행: `{id, programId, programName, runDate, trigger(SCHEDULE · MANUAL), status(RUNNING · SUCCEEDED · FAILED), startedAt, finishedAt, foundCount(Claude가 제출한 수), rejectedCount(서버가 거절한 수), uploadedCount(받은 결과 수), itemCounts(상태별), error, model, commonInstructionId, programInstructionId, stats(차례 수 · 비용 · 끝난 까닭)}`.
+* 실행: `{id, programId, programName, runDate, trigger(SCHEDULE · MANUAL), status(RUNNING · SUCCEEDED · FAILED), startedAt, finishedAt, foundCount(Claude가 제출한 수), rejectedCount(서버가 거절한 수), uploadedCount(받은 결과 수), itemCounts(상태별), error, model, commonInstructionId, programInstructionId, stats}`.
+    * `itemCounts`: 그 실행이 올린 결과의 상태별 수 `{PENDING: 2, APPLIED: 1, UNCHANGED: 3, …}`. 수가 0인 상태는 키가 없다. `uploadedCount`는 그 합이다. 어느 목록(`GET /v1/collection/programs`의 `lastRun` 포함)에서나 같은 값이다(2026-11-23 고침: 시리즈 목록의 `lastRun`은 비어 왔다).
+    * `stats`: 아래 "실행 `stats`". 실행이 열려 있는 동안 · 옛 실행은 null이다.
+
+### 실행 `stats`
+
+배치(`CollectionRunner`)가 실행을 닫을 때(`POST /v1/collector/runs/{id}/finish`의 `stats`) 올리는 값이고 서버는 모양을 가리지 않고 그대로 보관한다. 키는 아래와 같다.
+
+| 키 | 모양 | 뜻 | 없을 때 |
+| --- | --- | --- | --- |
+| `durationMs` | 정수(밀리초) | 요청 만들기부터 Claude가 끝날 때까지 걸린 시간 | 항상 있다 |
+| `pages` | 정수 | 받은 페이지 수(`fetch_page` 성공, 한도 `COLLECTION_MAX_PAGES`) | 항상 있다 |
+| `stopReason` | 글 | 끝난 까닭: `finish: <Claude가 적은 이유>` · `finish 없이 끝남` · `차례 한도(<COLLECTION_MAX_TURNS>)` | 항상 있다 |
+| `calls` | 목록 | 도구 호출 기록, 80개까지(아래) | 항상 있다(빈 목록일 수 있다) |
+| `turns` | 정수 | Claude의 차례 수(`num_turns`) | Claude 실행이 실패하면 없다 |
+| `costUsd` | 소수(달러) | 비용 환산(`total_cost_usd`) | Claude 실행이 실패하거나 CLI가 주지 않으면 없다(null) |
+| `maxTurnsHit` | 참 · 거짓 | 차례 한도에 닿아 멈췄는지 | Claude 실행이 실패하면 없다 |
+| `usage` | 객체 | 토큰 · 검색 수(아래) | Claude 실행이 실패하면 없다 |
+
+* `calls[]`: `{name, url, result}`. `name`은 `fetch_page` · `submit_activity` · `finish`(내장 `WebSearch`는 배치가 보지 못해 기록되지 않는다), `url`은 받은 주소나 제출의 `sourceUrl`(없으면 null), `result`는 도구 결과 글 300자까지(받은 페이지는 "받음", 제출은 "받음: 새 기수 · 운영자 확인 대기"나 "거절됨 (코드): 이유").
+* `usage`: `{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, webSearchRequests}`(모두 정수). 로컬 확인용 `fixture` 에이전트는 빈 객체와 비용 0을 준다.
+* 화면은 키가 없을 수 있다고 보고 그리면 된다. 실행의 찾은 수 · 거절 수 · 오류는 `stats`가 아니라 실행 본문(`foundCount` · `rejectedCount` · `error`)에 있다.
+
+### 사람 칸(이름 함께 주기)
+
+기록에 남은 운영자 id 칸마다 같은 이름 · 모양의 짝 객체 `…User`가 함께 온다(2026-11-23 더함): `{id, handle, name}`. `id`는 계정 id, `handle` · `name`은 지금 프로필의 핸들 · 닉네임이다. 프로필이 없거나 탈퇴했으면 `handle` · `name`이 null이고, 계정이 지워져 id 칸이 null이면 짝 객체도 null이다. 배치 API 응답에는 채우지 않는다(`handle` · `name`이 null).
+
+| 응답 | id 칸 | 짝 객체 |
+| --- | --- | --- |
+| 결과 | `decidedBy` | `decidedByUser` |
+| 결과의 `label` | `labelledBy` | `labelledByUser` |
+| 지침 판 | `createdBy` | `createdByUser` |
+| 지침 적용 기록(`activations[]`) | `activatedBy` | `activatedByUser` |
+| 최적화(일치율 추이 안의 것 포함) | `requestedBy` | `requestedByUser` |
+
+배치가 올리는 결과 · 자동 반영의 `decidedBy`는 null이라 `decidedByUser`도 null이다. 서비스 토큰 응답에는 만든 사람 칸이 없다.
 * 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label}`.
 
 ## 배치 API

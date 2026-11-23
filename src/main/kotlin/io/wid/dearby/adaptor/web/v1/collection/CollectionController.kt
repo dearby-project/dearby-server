@@ -4,6 +4,8 @@ import io.wid.dearby.application.collection.CollectionInstructionService
 import io.wid.dearby.application.collection.CollectionReviewService
 import io.wid.dearby.application.collection.CollectionService
 import io.wid.dearby.application.collection.CollectorTokenService
+import io.wid.dearby.domain.collection.CollectionInstruction
+import io.wid.dearby.domain.collection.CollectionOptimization
 import io.wid.dearby.domain.collection.InstructionScope
 import io.wid.dearby.domain.collection.ItemStatus
 import io.wid.dearby.domain.user.User
@@ -33,6 +35,7 @@ class CollectionController(
     private val reviewService: CollectionReviewService,
     private val instructionService: CollectionInstructionService,
     private val tokenService: CollectorTokenService,
+    private val people: CollectionPeople,
 ) {
 
     @GetMapping("/collection/programs")
@@ -78,21 +81,22 @@ class CollectionController(
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
     ) = reviewService.items(programId, status, runId, page, size).let { result ->
-        ItemListResponse(result.items.map(ItemResponse::from), result.totalCount)
+        val names = people.of(result.items.flatMap { listOf(it.item.decidedBy, it.label?.labelledBy) })
+        ItemListResponse(result.items.map { ItemResponse.from(it, names) }, result.totalCount)
     }
 
     @GetMapping("/collection/items/{id}")
-    fun item(@PathVariable("id") id: UUID) = ItemResponse.from(reviewService.item(id))
+    fun item(@PathVariable("id") id: UUID) = itemResponse(reviewService.item(id))
 
     @PostMapping("/collection/items/{id}/publish")
-    fun publish(@PathVariable("id") id: UUID, user: User) = ItemResponse.from(reviewService.publish(id, user))
+    fun publish(@PathVariable("id") id: UUID, user: User) = itemResponse(reviewService.publish(id, user))
 
     @PostMapping("/collection/items/{id}/dismiss")
-    fun dismiss(@PathVariable("id") id: UUID, user: User) = ItemResponse.from(reviewService.dismiss(id, user))
+    fun dismiss(@PathVariable("id") id: UUID, user: User) = itemResponse(reviewService.dismiss(id, user))
 
     @PutMapping("/collection/items/{id}/label")
     fun label(@PathVariable("id") id: UUID, @RequestBody request: LabelRequest, user: User) =
-        ItemResponse.from(reviewService.label(id, request.correct, request.markedCorrect, request.comment, user))
+        itemResponse(reviewService.label(id, request.correct, request.markedCorrect, request.comment, user))
 
     @DeleteMapping("/collection/items/{id}/label")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -102,11 +106,16 @@ class CollectionController(
     fun instructions(
         @RequestParam("scope") scope: InstructionScope,
         @RequestParam("programId", required = false) programId: UUID?,
-    ) = InstructionHistoryResponse.from(instructionService.history(scope, programId))
+    ) = instructionService.history(scope, programId).let { history ->
+        InstructionHistoryResponse.from(
+            history,
+            people.of(history.versions.map { it.createdBy } + history.activations.map { it.activatedBy }),
+        )
+    }
 
     @PostMapping("/collection/instructions")
     @ResponseStatus(HttpStatus.CREATED)
-    fun createInstruction(@RequestBody request: InstructionRequest, user: User) = InstructionResponse.from(
+    fun createInstruction(@RequestBody request: InstructionRequest, user: User) = instructionResponse(
         instructionService.create(
             request.scope,
             request.programId,
@@ -118,30 +127,35 @@ class CollectionController(
     )
 
     @GetMapping("/collection/instructions/{id}")
-    fun instruction(@PathVariable("id") id: UUID) = InstructionResponse.from(instructionService.instruction(id))
+    fun instruction(@PathVariable("id") id: UUID) = instructionResponse(instructionService.instruction(id))
 
     @PostMapping("/collection/instructions/{id}/activate")
     fun activate(@PathVariable("id") id: UUID, user: User) =
-        InstructionResponse.from(instructionService.activate(id, user.id))
+        instructionResponse(instructionService.activate(id, user.id))
 
     @PostMapping("/collection/instructions/{id}/discard")
-    fun discard(@PathVariable("id") id: UUID) = InstructionResponse.from(instructionService.discard(id))
+    fun discard(@PathVariable("id") id: UUID) = instructionResponse(instructionService.discard(id))
 
     @GetMapping("/collection/optimizations")
     fun optimizations(@RequestParam("programId", required = false) programId: UUID?) =
-        instructionService.optimizations(programId).map(OptimizationResponse::from)
+        instructionService.optimizations(programId).let { list ->
+            val names = people.of(list.map { it.requestedBy })
+            list.map { OptimizationResponse.from(it, names) }
+        }
 
     @PostMapping("/collection/optimizations")
     @ResponseStatus(HttpStatus.CREATED)
     fun requestOptimization(@RequestBody request: OptimizationRequest, user: User) =
-        OptimizationResponse.from(instructionService.requestOptimization(request.programId, user.id))
+        optimizationResponse(instructionService.requestOptimization(request.programId, user.id))
 
     @GetMapping("/collection/optimizations/{id}")
-    fun optimization(@PathVariable("id") id: UUID) = OptimizationResponse.from(instructionService.optimization(id))
+    fun optimization(@PathVariable("id") id: UUID) = optimizationResponse(instructionService.optimization(id))
 
     @GetMapping("/collection/accuracy")
     fun accuracy(@RequestParam("programId", required = false) programId: UUID?) =
-        AccuracyResponse.from(reviewService.accuracy(programId))
+        reviewService.accuracy(programId).let { accuracy ->
+            AccuracyResponse.from(accuracy, people.of(accuracy.optimizations.map { it.requestedBy }))
+        }
 
     @GetMapping("/collector-tokens")
     fun tokens() = tokenService.list().map { TokenResponse.from(it) }
@@ -154,4 +168,13 @@ class CollectionController(
     @DeleteMapping("/collector-tokens/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun revokeToken(@PathVariable("id") id: UUID) = tokenService.revoke(id)
+
+    private fun itemResponse(view: CollectionReviewService.ItemView) =
+        ItemResponse.from(view, people.of(listOf(view.item.decidedBy, view.label?.labelledBy)))
+
+    private fun instructionResponse(instruction: CollectionInstruction) =
+        InstructionResponse.from(instruction, people.of(listOf(instruction.createdBy)))
+
+    private fun optimizationResponse(optimization: CollectionOptimization) =
+        OptimizationResponse.from(optimization, people.of(listOf(optimization.requestedBy)))
 }

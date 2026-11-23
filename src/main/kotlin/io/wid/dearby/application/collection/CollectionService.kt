@@ -54,6 +54,7 @@ class CollectionService(
         val settings: CollectionSettings,
         val program: ProgramView?,
         val lastRun: CollectionRun?,
+        val lastRunItemCounts: Map<ItemStatus, Int>,
         val pending: Int,
     )
 
@@ -131,7 +132,17 @@ class CollectionService(
         val programs = programService.find(ids, CollectionActors.seoulNow())
         val runs = repository.findLatestRuns(ids)
         val pending = repository.countPendingByProgram(ids)
-        return settings.map { Overview(it, programs[it.programId], runs[it.programId], pending[it.programId] ?: 0) }
+        val itemCounts = repository.countItemsByRun(runs.values.map { it.id })
+        return settings.map {
+            val lastRun = runs[it.programId]
+            Overview(
+                it,
+                programs[it.programId],
+                lastRun,
+                lastRun?.let { run -> itemCounts[run.id] }.orEmpty(),
+                pending[it.programId] ?: 0,
+            )
+        }
             .sortedWith(compareByDescending<Overview> { it.settings.enabled }.thenBy { it.program?.program?.name })
     }
 
