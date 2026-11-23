@@ -10,6 +10,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
 import io.wid.dearby.application.activity.ActivityLocationFilter
 import io.wid.dearby.application.program.ActivityCounts
+import io.wid.dearby.application.program.DiscoverFieldCounts
 import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
 import io.wid.dearby.application.program.ProgramOpener
@@ -148,15 +149,25 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         .fetch()
         .associate { it.value1()!! to it.value2() }
 
-    override fun countRecruitingByTag(now: LocalDateTime): Map<TagId, Int> =
-        dslContext.select(PROGRAM_TAGS.TAG_ID, count())
+    // 발견 목록의 대표 회차와 같은 창(RecruitmentConditions.listed)의 활동이 있는 프로그램을 세고, 그 가운데 모집 중 · 예정인 것을 따로 센다
+    override fun countDiscoverByTag(now: LocalDateTime): Map<TagId, DiscoverFieldCounts> {
+        val recruitingProgram =
+            exists(selectOne().from(ACTIVITIES).where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID)).and(recruiting(now)))
+        return dslContext.select(PROGRAM_TAGS.TAG_ID, count(), count().filterWhere(recruitingProgram))
             .from(PROGRAM_TAGS)
             .join(PROGRAMS).on(PROGRAMS.ID.eq(PROGRAM_TAGS.PROGRAM_ID))
             .where(ProgramListing.listed())
-            .and(exists(selectOne().from(ACTIVITIES).where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID)).and(recruiting(now))))
+            .and(
+                exists(
+                    selectOne().from(ACTIVITIES)
+                        .where(ACTIVITIES.PROGRAM_ID.eq(PROGRAMS.ID))
+                        .and(RecruitmentConditions.listed(now)),
+                ),
+            )
             .groupBy(PROGRAM_TAGS.TAG_ID)
             .fetch()
-            .associate { it.value1()!! to it.value2() }
+            .associate { it.value1()!! to DiscoverFieldCounts(it.value2(), it.value3()) }
+    }
 
     override fun findRecruitingOrganizations(
         tagId: TagId?,

@@ -188,23 +188,37 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         location: ActivityLocationFilter,
     ): List<DiscoverRow> {
         val representatives = representatives(tagId, now, location)
-        // 거리 순이면 (거리, 묶음, 기준 시각, id), 아니면 (묶음, 기준 시각, id). 커서도 같은 칸을 견준다
+        // 거리 순이면 (지난 시리즈인지, 거리, 묶음, 기준 시각, id), 아니면 (묶음, 기준 시각, id). 커서도 같은 칸을 견준다.
+        // 거리 순에서도 모집 중 · 예정을 한데 묶어 거리 순으로 먼저 내고 지난 시리즈는 그 뒤에 거리 순으로 둔다(2026-11-24, 계약 순서
+        // "모집 중 → 모집 예정 → 지난 시리즈". 지난 줄이 나오면 그 뒤는 모두 지난 줄이다)
         val byDistance = location.sortByDistance
+        val past = case_().`when`(BUCKET.eq(PAST_BUCKET), inline(1)).otherwise(inline(0))
         val positions = dslContext.select(REPRESENTATIVE_ID, BUCKET, SORT_AT, DISTANCE)
             .from(representatives)
             .where(discoverCondition(status))
             .and(
                 after?.let {
                     if (byDistance) {
-                        row(DISTANCE, BUCKET, SORT_AT, REPRESENTATIVE_ID)
-                            .gt(checkNotNull(it.distanceMeters), it.bucket, it.sortAt, it.activityId)
+                        row(past, DISTANCE, BUCKET, SORT_AT, REPRESENTATIVE_ID).gt(
+                            if (it.bucket == PAST_BUCKET) 1 else 0,
+                            checkNotNull(it.distanceMeters),
+                            it.bucket,
+                            it.sortAt,
+                            it.activityId,
+                        )
                     } else {
                         row(BUCKET, SORT_AT, REPRESENTATIVE_ID).gt(it.bucket, it.sortAt, it.activityId)
                     }
                 }
                     ?: noCondition(),
             )
-            .orderBy(listOfNotNull(DISTANCE.takeIf { byDistance }, BUCKET, SORT_AT, REPRESENTATIVE_ID))
+            .orderBy(
+                if (byDistance) {
+                    listOf(past, DISTANCE, BUCKET, SORT_AT, REPRESENTATIVE_ID)
+                } else {
+                    listOf(BUCKET, SORT_AT, REPRESENTATIVE_ID)
+                },
+            )
             .limit(limit)
             .fetch { DiscoverPosition(it.value2()!!, it.value3()!!, it.value1()!!, it.value4()) }
         val records = dslContext.selectFrom(ACTIVITIES).where(
@@ -280,7 +294,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun representatives(tagId: UUID?, now: LocalDateTime, location: ActivityLocationFilter): Table<*> {
         val open = RecruitmentConditions.open(now)
         val upcoming = RecruitmentConditions.upcoming(now)
-        val bucket = case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2))
+        val bucket = case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(PAST_BUCKET))
         val sortAt = case_().`when`(open, RecruitmentConditions.end)
             .`when`(upcoming, RecruitmentConditions.start)
             .otherwise(PAST_SORT_AT)
@@ -323,7 +337,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun discoverCondition(status: RecruitmentStatus?): Condition = when (status) {
         RecruitmentStatus.OPEN -> BUCKET.eq(0)
         RecruitmentStatus.UPCOMING -> BUCKET.eq(1)
-        RecruitmentStatus.CLOSED -> BUCKET.eq(2)
+        RecruitmentStatus.CLOSED -> BUCKET.eq(PAST_BUCKET)
         null -> noCondition()
     }
 
@@ -737,6 +751,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         // 발견 목록의 파생 표(representatives)가 내는 칸
         val REPRESENTATIVE_ID: Field<UUID> = field(name("representative_id"), SQLDataType.UUID)
         val BUCKET: Field<Int> = field(name("bucket"), SQLDataType.INTEGER)
+
+        // 지난 시리즈의 묶음 번호(0 모집 중, 1 모집 예정)
+        const val PAST_BUCKET = 2
         val SORT_AT: Field<LocalDateTime> = field(name("sort_at"), SQLDataType.LOCALDATETIME)
 
         // 지난 시리즈 묶음의 정렬 값: 기준일(RecruitmentConditions.referenceDate)을 2000-01-01을 축으로 뒤집은 날이다. 그래서 오름차순이

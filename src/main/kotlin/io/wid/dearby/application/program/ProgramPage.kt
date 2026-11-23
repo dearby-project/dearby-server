@@ -14,8 +14,13 @@ data class ProgramGroupPage(val page: ProgramPage, val activityCounts: ActivityC
 // 지역 목록 · 머리의 한 줄(#106): 시 · 도 코드(Regions.CODES)와 그 지역의 공개 프로그램 수
 data class RegionSummary(val code: String, val programCount: Int)
 
-// 분야 목록 · 머리의 한 줄(#106): 분야인 태그와 그 태그를 붙인 공개 프로그램 수
-data class FieldSummary(val tag: Tag, val programCount: Int)
+// 분야 목록 · 머리의 한 줄(#106): 분야인 태그와 그 태그를 붙인 공개 프로그램 수. recruitingProgramCount는 발견의 분야 칩에서만
+// 있다(모집 중이거나 모집 예정인 활동이 있는 프로그램 수, 2026-11-24)
+data class FieldSummary(val tag: Tag, val programCount: Int, val recruitingProgramCount: Int? = null)
+
+// 발견의 분야 칩 하나의 수(docs/api/discover.md "분야"): listed는 그 분야로 거른 발견 목록의 줄 수(지난 시리즈 포함),
+// recruiting은 그 가운데 모집 중이거나 모집 예정인 활동이 있는 프로그램 수
+data class DiscoverFieldCounts(val listed: Int, val recruiting: Int)
 
 // 발견의 조직 한 줄(docs/api/discover.md "조직"): 공개 프로그램의 모집 중이거나 모집 예정인 활동이 있는 조직과 그 활동 · 프로그램 수
 data class RecruitingOrganization(val organizationId: OrganizationId, val activityCount: Int, val programCount: Int)

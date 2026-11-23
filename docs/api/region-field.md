@@ -126,7 +126,7 @@
 
 * 반경 안: 활동의 위치 가운데 하나라도 기준점에서 반경 안이면 든다(대원 거리). 좌표가 없는 위치(시 · 도만 아는 장소)는 반경 거르기에 걸리지 않는다.
 * 응답 항목에 `distanceKm`(기준점에서 가장 가까운 위치까지, km, 소수 첫째 자리)가 반경 거르기일 때만 실린다. 아니면 칸이 없다. 발견 목록은 대표 회차의 거리다.
-* 발견 목록: 대표 회차는 조건에 맞는 회차 가운데서 고른다(모집 중 → 모집 예정 → 가장 최근 기수 규칙 그대로). `sort=distance`면 줄 순서가 (거리, 묶음, 기준 시각, id)이고(묶음은 모집 중 · 모집 예정 · 지난 시리즈, 2026-11-24부터 지난 시리즈도 거리 순에 섞인다) `nextCursor`에 거리가 들어간다. 거리 순 커서를 거리 순이 아닌 요청에 보내거나 그 반대면 400이다.
+* 발견 목록: 대표 회차는 조건에 맞는 회차 가운데서 고른다(모집 중 → 모집 예정 → 가장 최근 기수 규칙 그대로). `sort=distance`면 줄 순서가 (지난 시리즈인지, 거리, 묶음, 기준 시각, id)이고(모집 중 · 모집 예정을 한데 묶어 거리 순, 그 뒤에 지난 시리즈를 거리 순. 2026-11-24) `nextCursor`에 거리가 들어간다. 거리 순 커서를 거리 순이 아닌 요청에 보내거나 그 반대면 400이다.
 * `totalCount`는 조건에 맞는 전체 수다.
 
 예:
@@ -225,7 +225,7 @@ GET /v1/activities?online=true
 | GET /v1/regions | 없음 | 200 `{items: [지역], online, totalCount}` 16개 고정 순서(아래 "지역 색인"의 `activityCount` · `cities` · `online`) |
 | GET /v1/regions/{code} | 없음 | 200 지역 |
 | GET /v1/regions/{code}/programs?page=&size= | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
-| GET /v1/fields | 없음 | 200 `{items: [분야], totalCount}`. `?recruiting=true`면 모집 중이거나 모집 예정인 활동이 있는 분야만([발견 API](discover.md) "분야") |
+| GET /v1/fields | 없음 | 200 `{items: [분야], totalCount}`. `?recruiting=true`면 발견의 분야 칩: 그 분야의 발견 목록이 비지 않는 분야만(지난 시리즈만 있어도), 칸 `recruitingProgramCount`가 더 실린다([발견 API](discover.md) "분야", 2026-11-24) |
 | GET /v1/fields/{id} | 없음 | 200 분야 |
 | GET /v1/fields/{id}/programs?page=&size= | 없음 | 200 `{items: [프로그램], totalCount, activityCounts}` |
 
