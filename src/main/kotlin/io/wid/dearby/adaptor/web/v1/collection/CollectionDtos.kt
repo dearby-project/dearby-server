@@ -23,6 +23,15 @@ import java.util.UUID
 
 // 자동 수집 API의 요청 · 응답 모양(docs/api/collection.md). 수집한 값(CollectedActivity)은 올라온 모양 그대로 싣는다
 
+// 기록에 남은 사람(운영자). id는 계정 id, handle · name은 지금 프로필의 핸들 · 닉네임이다. 프로필이 없거나 탈퇴했으면 handle · name이 null이다.
+// 계정 자체가 없으면(id 칸이 null이면) 이 객체도 null이다
+data class PersonResponse(val id: UUID, val handle: String?, val name: String?)
+
+// 응답 하나에 나오는 사람들의 프로필(id → 사람). 없는 id는 handle · name이 null인 사람으로 돌려준다
+class People(private val profiles: Map<UUID, PersonResponse> = emptyMap()) {
+    fun of(id: UUID?): PersonResponse? = id?.let { profiles[it] ?: PersonResponse(it, null, null) }
+}
+
 data class SettingsRequest(
     val enabled: Boolean,
     val intervalDays: Int = CollectionSettings.DEFAULT_INTERVAL_DAYS,
@@ -65,7 +74,8 @@ data class OverviewResponse(
             overview.program?.program?.name,
             SettingsResponse.from(overview.settings),
             overview.lastRun?.let {
-                RunResponse.from(CollectionService.RunSummary(it, overview.program?.program?.name, emptyMap()))
+                val programName = overview.program?.program?.name
+                RunResponse.from(CollectionService.RunSummary(it, programName, overview.lastRunItemCounts))
             },
             overview.pending,
         )
@@ -111,16 +121,18 @@ data class LabelResponse(
     val correct: CollectedActivity,
     val comment: String?,
     val labelledBy: UUID?,
+    val labelledByUser: PersonResponse?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 ) {
     companion object {
-        fun from(label: CollectionLabel) = LabelResponse(
+        fun from(label: CollectionLabel, people: People) = LabelResponse(
             label.verdict.name,
             label.correctedFields.map { it.key },
             label.correct,
             label.comment,
             label.labelledBy,
+            people.of(label.labelledBy),
             label.createdAt,
             label.updatedAt,
         )
@@ -147,14 +159,15 @@ data class ItemResponse(
     val createdAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
     val decidedBy: UUID?,
+    val decidedByUser: PersonResponse?,
     val label: LabelResponse?,
 ) {
     companion object {
-        fun from(view: CollectionReviewService.ItemView) = with(view.item) {
+        fun from(view: CollectionReviewService.ItemView, people: People) = with(view.item) {
             ItemResponse(
                 id, runId, programId, view.programName, activityId, kind.name, status, roundKey, name, sourceUrl,
                 evidenceQuote, collected, effective, autoCorrectedFields.map { it.key }, error, collectedAt, createdAt,
-                decidedAt, decidedBy, view.label?.let(LabelResponse::from),
+                decidedAt, decidedBy, people.of(decidedBy), view.label?.let { LabelResponse.from(it, people) },
             )
         }
     }
@@ -181,14 +194,15 @@ data class InstructionResponse(
     val optimizationId: UUID?,
     val note: String?,
     val createdBy: UUID?,
+    val createdByUser: PersonResponse?,
     val createdAt: OffsetDateTime,
     val activatedAt: OffsetDateTime?,
 ) {
     companion object {
-        fun from(instruction: CollectionInstruction) = with(instruction) {
+        fun from(instruction: CollectionInstruction, people: People) = with(instruction) {
             InstructionResponse(
                 id, scope, programId, version, body, status.name, source.name, baseId, optimizationId, note, createdBy,
-                createdAt, activatedAt,
+                people.of(createdBy), createdAt, activatedAt,
             )
         }
     }
@@ -199,11 +213,12 @@ data class ActivationResponse(
     val instructionId: UUID,
     val previousId: UUID?,
     val activatedBy: UUID?,
+    val activatedByUser: PersonResponse?,
     val activatedAt: OffsetDateTime,
 ) {
     companion object {
-        fun from(activation: InstructionActivation) = with(activation) {
-            ActivationResponse(id, instructionId, previousId, activatedBy, activatedAt)
+        fun from(activation: InstructionActivation, people: People) = with(activation) {
+            ActivationResponse(id, instructionId, previousId, activatedBy, people.of(activatedBy), activatedAt)
         }
     }
 }
@@ -213,9 +228,9 @@ data class InstructionHistoryResponse(
     val activations: List<ActivationResponse>,
 ) {
     companion object {
-        fun from(history: CollectionInstructionService.History) = InstructionHistoryResponse(
-            history.versions.map(InstructionResponse::from),
-            history.activations.map(ActivationResponse::from),
+        fun from(history: CollectionInstructionService.History, people: People) = InstructionHistoryResponse(
+            history.versions.map { InstructionResponse.from(it, people) },
+            history.activations.map { ActivationResponse.from(it, people) },
         )
     }
 }
@@ -245,15 +260,17 @@ data class OptimizationResponse(
     val note: String?,
     val error: String?,
     val requestedBy: UUID?,
+    val requestedByUser: PersonResponse?,
     val requestedAt: OffsetDateTime,
     val startedAt: OffsetDateTime?,
     val finishedAt: OffsetDateTime?,
 ) {
     companion object {
-        fun from(optimization: CollectionOptimization) = with(optimization) {
+        fun from(optimization: CollectionOptimization, people: People) = with(optimization) {
             OptimizationResponse(
                 id, programId, status, baseInstructionId, candidateInstructionId, labelCount, trainCount, holdoutCount,
-                fewLabels, baseline, candidate, note, error, requestedBy, requestedAt, startedAt, finishedAt,
+                fewLabels, baseline, candidate, note, error, requestedBy, people.of(requestedBy), requestedAt,
+                startedAt, finishedAt,
             )
         }
     }
@@ -272,7 +289,7 @@ data class RunAccuracyResponse(
 
 data class AccuracyResponse(val runs: List<RunAccuracyResponse>, val optimizations: List<OptimizationResponse>) {
     companion object {
-        fun from(accuracy: CollectionReviewService.Accuracy) = AccuracyResponse(
+        fun from(accuracy: CollectionReviewService.Accuracy, people: People) = AccuracyResponse(
             accuracy.runs.map {
                 RunAccuracyResponse(
                     it.runId,
@@ -285,7 +302,7 @@ data class AccuracyResponse(val runs: List<RunAccuracyResponse>, val optimizatio
                     it.programVersion,
                 )
             },
-            accuracy.optimizations.map(OptimizationResponse::from),
+            accuracy.optimizations.map { OptimizationResponse.from(it, people) },
         )
     }
 }
