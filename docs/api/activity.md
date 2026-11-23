@@ -97,6 +97,43 @@
 * 지난 활동 묶음의 순서는 기준일(활동 기간 끝 등) 내림차순 그대로라, 모집 예정이나 기간이 앞으로인 활동을 닫으면 `CLOSED` 묶음의 맨 앞에 온다. 프로그램의 `activityCounts.closed`에도 든다(화면의 "지난 활동"은 이 묶음의 이름일 뿐이다).
 * 내 활동의 다음 일정(`next`, [참가 기록 API](participation.md))은 닫은 활동의 모집 시작 · 마감을 내지 않는다.
 
+## 접속 링크 공개
+
+계약 "장소와 온라인"(dearby-contracts product/02-states-policies.md): 접속 링크는 기본적으로 확정된 참가자에게만 보이고, 다른 방문자에게는 "온라인"이라고만 보인다. 호스트는 활동 단위로 "모두에게 공개"로 바꿀 수 있다.
+
+**누가 보나**: 일정(`schedules` · 항목 일정 · 일정그룹의 일정)의 `onlineUrl`, 회차(`occurrences[]`)와 회차 예외(`exceptions[]`)의 `onlineUrl`, 시간표 항목의 `onlineUrl`([시간표 API](timetable.md) "접속 링크")이 같은 규칙이다(`domain/activity/LinkViewer.kt`).
+
+| 받는 사람 | 보는 링크 |
+| --- | --- |
+| 고칠 수 있는 사람(운영자, 그 활동의 `activity.edit`: 호스트) | 모두 |
+| "모두에게 공개"(`onlineLinksPublic: true`)인 활동의 누구나(토큰 없어도) | 모두 |
+| 확정된 참가자([참가 기록 API](participation.md) "참가자") | 대상이 없는 일정 · 항목, 그리고 대상(일정그룹 · 항목의 `trackIds`)에 내가 드는 것. 대상이 여럿이면 모두에 들어야 한다(위 "일정그룹"의 읽는 법). 골라 담기(`PICK`) 구분의 항목은 대상에서 빼고 본다(확정된 참가자 모두). 호스트가 배정하는 구분에서 아직 배정받지 않았으면 그 구분의 항목을 붙인 것은 보지 못한다 |
+| 선발이 남은 지원자(`selectionStatus: REMAINING`) | 선발 일정(`phase: SELECTION`, 온라인 시험 · 화상 면접)만, 위와 같은 대상 규칙으로(캘린더 구독 주소가 지원자의 선발 일정에 링크를 싣는 것과 같다) |
+| 그 밖의 방문자(토큰 없음, 찜 · 캘린더에만, 탈락 · 거절) | 없음 |
+
+**응답 모양**: 링크를 볼 수 없는 사람에게는 `onlineUrl`이 null이고, 링크가 있는지는 새 칸 `online`(true)으로 알린다. 화면은 `online`이 참이고 `onlineUrl`이 null이면 "온라인"이라고만 보이고, 링크는 `onlineUrl`이 있을 때만 보인다.
+
+* 일정: `online`(늘 있음, 일정에 링크가 있는지)과 `onlineUrl`.
+* 회차(`occurrences[]`) · 회차 예외(`exceptions[]`): `online`(이 회차만 링크를 바꿨는지)과 `onlineUrl`. 바꾸지 않았으면 `online` false, `onlineUrl` null이고 일정의 값을 쓴다.
+* 시간표 항목: 전부터 있던 `online` · `onlineUrl`(같은 뜻).
+* 활동에 `onlineLinksPublic`(늘 있음)을 더했다.
+
+**싣는 응답**: 활동 한 건(`GET /v1/activities/{id}`)과 프로그램별 목록(`GET /v1/programs/{id}/activities`)은 받는 사람으로 판정한다. 타임라인(`GET /v1/activities/{id}/timeline`)은 `trackIds`로 고른 구분과 상관없이 내 구분으로 판정한다(남의 트랙을 골라 링크를 볼 수 없다). 내 활동의 `resolved.schedules`는 그 기록의 주인으로 판정한다. 만들기 · 고치기 · 닫기 · 소개 · 트랙 설정 · 공개 바꾸기 응답과 회차 예외 응답은 고칠 수 있는 사람만 받으므로 모두 싣는다.
+
+**다시 저장해도 지워지지 않는다**: 활동 고치기(`PUT`)는 통째로 바꾸기라 본문에서 빠진 `onlineUrl`은 지워진다. 고칠 수 있는 사람은 늘 링크를 모두 받으므로(편집용 조회는 따로 없고 편집 화면도 `GET /v1/activities/{id}`를 쓴다) 받은 응답을 그대로 다시 보내도 링크가 남는다. 고칠 수 없는 사람은 저장할 수 없다(403).
+
+**모두에게 공개**:
+
+* `PUT /v1/activities/{id}/online-links-public`: 켠다. 200과 활동(`onlineLinksPublic: true`).
+* `DELETE /v1/activities/{id}/online-links-public`: 끈다(확정된 참가자에게만). 200과 활동.
+* 운영자이거나 그 활동에서 `activity.edit`이 있어야 한다(없으면 403). 없는 활동 404, 토큰이 없으면 401. 이미 그 값이면 그대로다.
+* 고치기(PUT 본문)는 이 칸을 바꾸지 않는다(본문에 없다). 만들 때는 꺼져 있다. 수집한 활동(자동 수집)은 원문에 공개된 링크만 적으므로 켜서 만든다.
+* V87: `activities.online_links_public`(기본 false). 그 전에 있던 바깥 지원(`EXTERNAL`: 수집 · 옛 Dearby에서 가져온) 활동은 지금처럼 모두에게 보이게 켜 두었다(호스트가 끌 수 있다).
+
+**다른 내보내기**: 캘린더 파일로 받기([캘린더 API](calendar-feed.md) "파일로 받기")는 확정된 참가자와, "모두에게 공개"인 활동이면 누구에게나 링크를 싣는다. 구독 주소는 확정된 참가자의 내 일정과 지원자의 지금 선발 단계에만 싣는다(전과 같다). 알림 · 검색 · 추천 · 공개 목록의 요약은 링크를 싣지 않는다.
+
+**없는 것**: 접속 안내(회의 ID · 비밀번호 등)는 아직 칸이 없다. 활동 자체와 트랙(구분 항목)의 장소에는 접속 링크 칸이 없다(링크는 일정 · 회차 예외 · 시간표 항목에만 적는다).
+
 ## 활동 기간 자동 계산
 
 사용자가 직접 연 활동은 활동 일정만 넣으면 활동 기간이 정해진다(2026-11-12 사용자 요청, #118).
@@ -203,7 +240,8 @@
 | `dateLabel` | 글자 날짜 | 날짜가 정해지지 않은 일정에 넣는다("12월 중"). 한 줄 30자까지. 있으면 화면은 날짜 자리에 이 글자를 보인다 |
 | `statusOptions` | 상태 선택지 | 선발 과정의 일정에만 넣는다. 10개까지. 아래 "상태 선택지" |
 | `place` | 장소 | 오프라인 장소. null이거나 활동의 장소와 같은 모양(아래 "장소"). 없으면 null |
-| `onlineUrl` | 온라인 링크 | 온라인 모임 주소. 활동의 링크(`applyUrl`)와 같은 규칙(https, 500자까지). 없으면 null |
+| `onlineUrl` | 온라인 링크 | 온라인 모임 주소. 활동의 링크(`applyUrl`)와 같은 규칙(https, 500자까지). 없으면 null. 응답에는 볼 수 있는 사람에게만 실린다(위 "접속 링크 공개") |
+| `online` | 접속 링크가 있는지 | 응답만. 링크를 볼 수 없는 사람에게도 true다(화면은 "온라인"이라고만 보인다). 요청에 넣으면 무시한다 |
 | `repeat` | 반복 규칙 | 반복하는 활동 일정에만 넣는다. 없으면 null(한 번). 아래 "반복"(#118) |
 | `occurrences` | 펼친 회차 | 응답만. 반복 일정이면 가까운 회차 목록, 아니면 null. 요청에 넣으면 무시한다. 아래 "펼친 회차" |
 | `stage` | 가리키는 선발 단계 | 선발 단계를 적은 활동(`selectionStages`)의 선발 일정에 넣는다. `{index, role}`. 그 밖에는 null. 아래 "선발 단계" |
@@ -291,7 +329,7 @@
 
 **보강**: 반복이 아닌 일정에 "보강" 표시(`makeup: true`)를 붙인다(반복 일정은 400 `repeat`). 일정 응답의 `makeup`으로 보인다. 캘린더에는 보통 일정 하나다.
 
-일정 응답에 더한 칸(더하기만, 요청에서는 무시): `makeup`(늘 있음), `exceptions`(반복 일정의 회차 예외, 없으면 빈 목록). `occurrences`의 항목에 `changed` · `title` · `place` · `onlineUrl`.
+일정 응답에 더한 칸(더하기만, 요청에서는 무시): `makeup`(늘 있음), `exceptions`(반복 일정의 회차 예외, 없으면 빈 목록). `occurrences`의 항목에 `changed` · `title` · `place` · `online` · `onlineUrl`. 회차 · 회차 예외의 `onlineUrl`은 볼 수 있는 사람에게만 실리고 `online`이 링크를 바꿨는지다(위 "접속 링크 공개").
 
 저장(V66): `activity_holidays`, `activity_schedule_exceptions`(`(schedule_id, occurrence_date)`), `activity_schedule_makeups`. 활동 · 일정을 지우면 함께 지워진다. 활동을 읽을 때 일정마다 붙인다(활동 고치기는 이 표들을 건드리지 않는다).
 
@@ -726,6 +764,8 @@
 | DELETE /v1/activities/{id}/closed | ADMIN 또는 `activity.edit` | 없음 | 200 활동 |
 | PUT /v1/activities/{id}/track-settings | ADMIN 또는 `activity.edit` | 트랙 설정 | 200 활동. 위 "트랙 설정" |
 | PUT /v1/activities/{id}/description | ADMIN 또는 `activity.edit` | `{description, descriptionSourceUrl}` | 200 활동. 위 "소개" |
+| PUT /v1/activities/{id}/online-links-public | ADMIN 또는 `activity.edit` | 없음 | 200 활동. 위 "접속 링크 공개" |
+| DELETE /v1/activities/{id}/online-links-public | ADMIN 또는 `activity.edit` | 없음 | 200 활동 |
 
 ### 활동(조회·만들기·고치기 응답, 목록의 항목)
 
@@ -768,10 +808,12 @@
   "joinMode": "EXTERNAL",
   "capacity": null,
   "minParticipants": null,
-  "closedAt": null
+  "closedAt": null,
+  "onlineLinksPublic": false
 }
 ```
 
+* 일정의 `onlineUrl` · 회차의 `onlineUrl`은 받는 사람이 볼 수 있을 때만 실리고, `online`이 링크가 있는지다(위 "접속 링크 공개"). `onlineLinksPublic`은 "모두에게 공개"인지다.
 * 한 건, 만들기·고치기 응답, 관리 목록(`GET /v1/programs/{id}/activities`)의 항목이 같은 모양이다. 구분이 있는 활동의 `trackGroups`·`trackConflicts`는 위 "구분"의 예.
 * `recruitmentStatus`(#97)는 응답을 만든 시각의 모집 상태다(위 "모집 상태").
 * `joinMode` · `capacity` · `minParticipants` · `closedAt`(#117)은 `program` 뒤에 더했다(위 "참여 방식" · "닫기"). 활동 요약(공개 목록 · 같은 요약을 쓰는 다른 목록)에는 `joinMode` · `capacity` · `closedAt`을 싣는다(#195, 상세에서 이미 공개하는 값이라 조건 없이 더했다). `minParticipants`는 싣지 않는다.

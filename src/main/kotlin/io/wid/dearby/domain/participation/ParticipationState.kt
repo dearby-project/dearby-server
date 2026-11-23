@@ -1,6 +1,7 @@
 package io.wid.dearby.domain.participation
 
 import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.domain.activity.LinkViewer
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Occurrence
@@ -34,6 +35,18 @@ data class ParticipationState(
     // 앱 참여 활동(#117)은 개설자가 승인한 사람이다(승인은 주최 측 확인이다).
     // 찜·캘린더에만·선발 중·탈락은 아니다. 참여 확정은 사용자가 남긴 단계 결과에서 나온 것이고 주최 측 확인이 아니다
     val participant: Boolean get() = selectionStatus == SelectionStatus.DONE
+
+    // 이 기록의 주인이 그 활동의 접속 링크를 어디까지 보는지(고칠 권한은 보지 않는다, ParticipationService.linkViewer):
+    // 확정된 참가자는 자기 구분 항목이 대상인 일정, 선발이 남은 지원자는 그 가운데 선발 일정만
+    fun linkViewer(activity: Activity): LinkViewer {
+        val tracks = resolved.tracks.map { it.id }
+        return LinkViewer.of(
+            activity,
+            editor = false,
+            participantTracks = tracks.takeIf { participant },
+            applicantTracks = tracks.takeIf { selectionStatus == SelectionStatus.REMAINING },
+        )
+    }
 
     companion object {
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")

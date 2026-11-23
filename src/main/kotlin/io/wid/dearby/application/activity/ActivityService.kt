@@ -302,6 +302,7 @@ class ActivityService(
                 joining = joining,
                 description = description,
                 descriptionSourceUrl = descriptionSourceUrl,
+                onlineLinksPublic = onlineLinksPublic,
             )
         }
         activityRepository.create(activity, now())
@@ -480,6 +481,22 @@ class ActivityService(
         val activity = if (closed) current.close(now()) else current.reopen()
         if (activity != current) activityRepository.update(activity, now())
         return view(activity)
+    }
+
+    /**
+     * 접속 링크를 모두에게 공개하거나(public) 확정된 참가자에게만 보이게 한다(docs/api/activity.md "접속 링크 공개", 계약 "장소와 온라인").
+     * 운영자이거나 activity.edit이 있어야 한다. 이미 그 값이면 그대로다.
+     * @throws NotFoundException 없는 활동일 때
+     * @throws ForbiddenException activity.edit이 없을 때
+     */
+    @Throws(NotFoundException::class, ForbiddenException::class)
+    @Transactional
+    fun setOnlineLinksPublic(user: User, id: ActivityId, public: Boolean): ActivityView {
+        authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
+        val current = activityRepository.findForUpdate(id) ?: throw notFound(id)
+        val activity = current.copy(onlineLinksPublic = public)
+        if (activity != current) activityRepository.update(activity, now())
+        return view(activityRepository.findByIds(listOf(id)).singleOrNull() ?: activity)
     }
 
     /**

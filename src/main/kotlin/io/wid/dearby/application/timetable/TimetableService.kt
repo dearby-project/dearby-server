@@ -23,6 +23,7 @@ import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.activity.hidingOtherTracks
+import io.wid.dearby.domain.activity.showsLink
 import io.wid.dearby.domain.activity.showsTo
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
@@ -343,7 +344,8 @@ class TimetableService(
     private fun notParticipant(activityId: ActivityId) =
         ConflictException("참가가 확정된 활동이 아닙니다", "Not a participant: $activityId", "NOT_PARTICIPANT")
 
-    // 접속 링크는 호스트(activity.edit)에게 모두, 확정된 참가자에게는 자기가 대상인 항목의 것만 보인다
+    // 접속 링크는 호스트(activity.edit)와 "모두에게 공개"인 활동의 누구나에게 모두, 확정된 참가자에게는 자기가 대상인 항목의 것만 보인다
+    // (ParticipationService.linkViewer, 일정의 링크와 같은 규칙)
     // 다른 트랙의 일정 가리기(docs/api/activity.md "트랙 설정"): 확정된 참가자에게는 가린 구분에서 내 트랙의 항목과 일정만 싣는다
     private fun result(shown: ActivityView, all: Timetable, viewer: User?): TimetableResult {
         val hiding = participationService.hidingFor(viewer, shown.activity)
@@ -352,16 +354,11 @@ class TimetableService(
             all.copy(items = all.items.filter { shown.activity.showsTo(TrackTarget(it.trackIds), mine) })
         } ?: all
         val online = timetable.items.filter { it.onlineUrl != null }
-        val visible = when {
-            viewer == null || online.isEmpty() -> emptyList()
-
-            authorityService.allows(viewer, Permission.ACTIVITY_EDIT, Scope.activity(activity.activity.id)) -> online
-
-            else -> {
-                val mine = participationService.find(viewer.id, activity.activity.id)?.state
-                    ?.takeIf { it.participant }?.resolved?.tracks?.map { it.id }
-                online.filter { mine != null && it.appliesTo(activity.activity, mine) }
-            }
+        val visible = if (online.isEmpty()) {
+            emptyList()
+        } else {
+            val links = participationService.linkViewer(viewer, activity.activity)
+            online.filter { activity.activity.showsLink(TrackTarget(it.trackIds), links) }
         }
         val participant =
             viewer?.let { participationService.find(it.id, activity.activity.id) }?.state?.participant == true

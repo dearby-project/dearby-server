@@ -7,6 +7,7 @@ import io.wid.dearby.application.program.ProgramHostType
 import io.wid.dearby.application.relatedactivity.RelatedActivityService
 import io.wid.dearby.domain.AuthenticationFailedException
 import io.wid.dearby.domain.ForbiddenException
+import io.wid.dearby.domain.activity.LinkViewer
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.hidingOtherTracks
 import io.wid.dearby.domain.user.User
@@ -97,7 +98,10 @@ class ActivityController(
                 ?: view
         }
         val related = relatedActivityService.of(view, user)
-        return ActivityResponse.from(view, participationService.fullTracks(view.activity))
+        // 접속 링크는 볼 수 있는 사람에게만 싣는다(docs/api/activity.md "접속 링크 공개"). 고칠 수 있는 사람은 모두 받는다:
+        // 편집 화면이 이 응답을 그대로 다시 저장해도 링크가 지워지지 않는다
+        val links = participationService.linkViewer(user, view.activity)
+        return ActivityResponse.from(view, links, participationService.fullTracks(view.activity))
             .copy(related = related?.let(RelatedActivityResponse::from))
     }
 
@@ -109,7 +113,9 @@ class ActivityController(
         @RequestParam("page", defaultValue = "0") page: Int,
         @RequestParam("size", defaultValue = "20") size: Int,
         user: User?,
-    ) = ActivityListResponse.from(activityService.listByProgram(programId, page, size, user))
+    ) = ActivityListResponse.from(activityService.listByProgram(programId, page, size, user)) {
+        participationService.linkViewer(user, it.activity)
+    }
 
     // 201과 만든 활동. 없는 프로그램 400, 그 프로그램에 같은 이름의 활동이 있으면 409 ACTIVITY_NAME_TAKEN
     // 운영자이거나 그 프로그램에서 activity.create가 있어야 한다(#136, 없으면 403). 운영자가 아닌 사람은 개설자 역할을 받는다
@@ -117,41 +123,61 @@ class ActivityController(
     @PostMapping("/activities")
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@Valid @RequestBody request: ActivityRequest, user: User) =
-        ActivityResponse.from(activityService.create(user, request.toDraft()))
+        ActivityResponse.from(activityService.create(user, request.toDraft()), LinkViewer.EDITOR)
 
     // 전체 바꾸기. 만들기의 오류에 더해 없는 활동 404, 이 활동에 없는 일정·선택지 id 400.
     // 운영자이거나 activity.edit이 있어야 하고(#136) 프로그램 옮기기는 운영자만
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}")
     fun update(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityRequest, user: User) =
-        ActivityResponse.from(activityService.update(user, id, request.toDraft()))
+        ActivityResponse.from(activityService.update(user, id, request.toDraft()), LinkViewer.EDITOR)
 
     // 모집 닫기 · 다시 열기(#117). 200과 활동. 운영자이거나 activity.edit이 있어야 한다. 없는 활동 404
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}/closed")
     fun close(@PathVariable("id") id: UUID, user: User) =
-        ActivityResponse.from(activityService.setClosed(user, id, closed = true))
+        ActivityResponse.from(activityService.setClosed(user, id, closed = true), LinkViewer.EDITOR)
 
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/activities/{id}/closed")
     fun reopen(@PathVariable("id") id: UUID, user: User) =
-        ActivityResponse.from(activityService.setClosed(user, id, closed = false))
+        ActivityResponse.from(activityService.setClosed(user, id, closed = false), LinkViewer.EDITOR)
 
     // 소개 글만 바꾸기(docs/api/activity.md "소개"). 통째로 바꾸기라 빠진 칸은 지운다. 200과 활동. 운영자이거나 activity.edit
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}/description")
     fun describe(@PathVariable("id") id: UUID, @Valid @RequestBody request: ActivityDescriptionRequest, user: User) =
-        ActivityResponse.from(activityService.describe(user, id, request.description, request.descriptionSourceUrl))
+        ActivityResponse.from(
+            activityService.describe(user, id, request.description, request.descriptionSourceUrl),
+            LinkViewer.EDITOR,
+        )
 
     // 트랙 설정(가리기 · 트랙별 정원, docs/api/activity.md "트랙 설정"). 통째로 바꾸기. 200과 활동. 운영자이거나 activity.edit
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @PutMapping("/activities/{id}/track-settings")
     fun setTrackSettings(@PathVariable("id") id: UUID, @Valid @RequestBody request: TrackSettingsRequest, user: User) =
-        ActivityResponse.from(activityService.setTrackSettings(user, id, request.toSettings()))
+        ActivityResponse.from(activityService.setTrackSettings(user, id, request.toSettings()), LinkViewer.EDITOR)
 
     // 없는 활동 404. 운영자나 개설자만(#136)
     @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
     @DeleteMapping("/activities/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun delete(@PathVariable("id") id: UUID, user: User) = activityService.delete(user, id)
+}
+
+// 접속 링크 "모두에게 공개"(docs/api/activity.md "접속 링크 공개"). 활동 컨트롤러와 같은 주소 아래에 둔다
+@RestController
+@RequestMapping("/v1")
+class ActivityOnlineLinksController(private val activityService: ActivityService) {
+
+    // 접속 링크 "모두에게 공개" 켜기 · 끄기(docs/api/activity.md "접속 링크 공개"). 200과 활동. 운영자이거나 activity.edit. 없는 활동 404
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @PutMapping("/activities/{id}/online-links-public")
+    fun publishOnlineLinks(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setOnlineLinksPublic(user, id, public = true), LinkViewer.EDITOR)
+
+    @RolesAllowed(UserRole.Name.USER, UserRole.Name.ADMIN)
+    @DeleteMapping("/activities/{id}/online-links-public")
+    fun unpublishOnlineLinks(@PathVariable("id") id: UUID, user: User) =
+        ActivityResponse.from(activityService.setOnlineLinksPublic(user, id, public = false), LinkViewer.EDITOR)
 }

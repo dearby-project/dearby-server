@@ -6,12 +6,14 @@ import io.wid.dearby.adaptor.web.v1.activities.ScheduleResponse
 import io.wid.dearby.adaptor.web.v1.activities.SelectionStageResponse
 import io.wid.dearby.application.participation.ActivityTimeline
 import io.wid.dearby.application.participation.ParticipationService
+import io.wid.dearby.domain.activity.LinkViewer
 import io.wid.dearby.domain.activity.SchedulePhase
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackMode
+import io.wid.dearby.domain.activity.linkVisibleSchedules
 import io.wid.dearby.domain.participation.StageStatus
 import io.wid.dearby.domain.user.User
 import jakarta.annotation.security.PermitAll
@@ -36,7 +38,14 @@ class ActivityTimelineController(private val participationService: Participation
         @PathVariable activityId: UUID,
         @RequestParam("trackIds", required = false) trackIds: List<UUID>?,
         user: User?,
-    ) = ActivityTimelineResponse.from(participationService.timeline(activityId, trackIds, user))
+    ): ActivityTimelineResponse {
+        val timeline = participationService.timeline(activityId, trackIds, user)
+        // 접속 링크는 내 구분 기준으로 볼 수 있는 것만(trackIds로 고른 구분과 상관없다, docs/api/activity.md "접속 링크 공개")
+        return ActivityTimelineResponse.from(
+            timeline,
+            participationService.linkViewer(user, timeline.activity.activity),
+        )
+    }
 }
 
 data class ActivityTimelineResponse(
@@ -48,7 +57,8 @@ data class ActivityTimelineResponse(
     val schedules: List<ScheduleResponse>,
 ) {
     companion object {
-        fun from(timeline: ActivityTimeline) = with(timeline) {
+        fun from(timeline: ActivityTimeline, links: LinkViewer) = with(timeline) {
+            val visible = activity.activity.linkVisibleSchedules(links)
             val statuses = progress?.stages?.associate { it.stage.id to it.status }
             ActivityTimelineResponse(
                 activityId = activity.activity.id,
@@ -71,7 +81,7 @@ data class ActivityTimelineResponse(
                 period = MomentRangeResponse.from(resolved.period).takeUnless { datesHidden },
                 schedules = resolved.schedules
                     .filter { it.phase == SchedulePhase.ACTIVITY && !datesHidden }
-                    .map { ScheduleResponse.from(it) },
+                    .map { ScheduleResponse.from(it, it.id in visible) },
             )
         }
     }

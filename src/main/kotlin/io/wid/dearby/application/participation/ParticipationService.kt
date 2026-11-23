@@ -16,6 +16,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.LinkViewer
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.StatusOptionId
@@ -173,6 +174,21 @@ class ParticipationService(
             return null
         }
         return state.resolved.tracks.map { it.id }
+    }
+
+    /**
+     * 그 활동의 접속 링크를 viewer가 어디까지 보는지(계약 "장소와 온라인", docs/api/activity.md "접속 링크 공개"): 고칠 수 있는 사람
+     * (activity.edit, 운영자)과 "모두에게 공개"인 활동의 누구나는 모두, 확정된 참가자는 자기 구분 항목이 대상인 것만, 선발이 남은 지원자는
+     * 자기 구분 항목이 대상인 선발 일정만, 그 밖에는 보지 못한다
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun linkViewer(viewer: User?, activity: Activity): LinkViewer {
+        if (viewer == null || activity.onlineLinksPublic) return LinkViewer.of(activity, false, null)
+        val scope = Scope.activity(activity.id)
+        if (authorityService.allows(viewer, Permission.ACTIVITY_EDIT, scope)) return LinkViewer.EDITOR
+        val participation = participationRepository.find(viewer.id, activity.id)
+            ?: return LinkViewer.of(activity, false, null)
+        return ParticipationState.of(activity, participation, seoulNow()).linkViewer(activity)
     }
 
     // 그 활동에 대한 그 사용자의 기록과 지금 시각으로 계산한 상태. 담지 않았으면 null(시간표가 내 구분과 확정 여부를 읽는다)

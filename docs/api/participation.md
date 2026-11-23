@@ -280,7 +280,7 @@
 | `datesHidden` | `groups`의 구분을 다 고르지 않았다. 날짜를 주지 않는다 |
 | `selection` | 선발 단계. `mine`이 true이고 지원함으로 담았을 때만 `status` · `currentStageId` · `awaitingResult` · `next`가 채워진다(다른 구분을 둘러볼 때는 내 진행 상태를 주지 않는다) |
 | `period` | 고른 구분으로 해석한 활동 기간(개강 · 수료). `datesHidden`이면 null |
-| `schedules` | 고른 구분으로 해석한 활동 일정. `datesHidden`이면 빈 목록 |
+| `schedules` | 고른 구분으로 해석한 활동 일정. `datesHidden`이면 빈 목록. 접속 링크(`onlineUrl`)는 고른 구분과 상관없이 내 참가 기록으로 볼 수 있을 때만 실리고, 링크가 있는지는 `online`이다([활동 API](activity.md) "접속 링크 공개") |
 
 * `datesHidden`이 true면 `selection.stages`는 단계의 이름만 준다. 선발 단계를 적은 활동은 적은 단계 모두이고 `steps`는 빈 목록, `announcement`는 null이다. 적지 않은 활동은 지금까지 고른 항목으로 묶은 단계이고 `steps` · `announcement`의 `from` · `to` · `dateLabel`이 모두 null이다. 화면은 "트랙을 고르면 일정을 볼 수 있어요"와 고르기를 보이고, 고른 뒤 `trackIds`를 붙여 다시 받는다.
 * 호스트가 배정하는 구분의 일정은 배정받은 사람의 내 구분으로 계산할 때(`mine`) 더해진다. 배정받기 전에는 공통 일정만이다(계약 "아직 배정받지 않은 참가자는 공통 항목만"). `trackIds`에 그 구분의 항목을 넣어 미리 볼 수는 있다.
@@ -810,6 +810,7 @@
 | `saveType` · `trackIds` · `savedAt` | 위 "저장하는 것". `trackIds`는 지금 그 활동에 있는 고른 항목(묶음 순서) |
 | `status` · `selectionStatus` · `endReason` · `currentStageId` · `next` · `date` | 위 "계산하는 것". 저장한 값이 아니라 응답을 만든 시각의 값이다 |
 | `resolved` | 고른 구분으로 해석한 값: `place` · `eligibility`(필수) · `preferredEligibility`(우대, #138) · `fee` · `benefits` · `period` · `schedules`. 칸의 모양은 활동과 같다 |
+| `resolved.schedules[].onlineUrl` | 접속 링크. 확정된 참가자이고 대상인 일정(선발이 남은 지원자는 선발 일정)에만 실린다. 아니면 null이고 `online`이 링크가 있는지다([활동 API](activity.md) "접속 링크 공개") |
 | `resolved.schedules[].record` | 그 일정에 내가 남긴 기록(없으면 null). 지원함일 때만 실린다. `kind` · `label`은 그 선택지의 지금 값이다 |
 | `activity` | 그 활동의 요약. [활동 API](activity.md) 공개 목록의 항목과 같은 모양이다: 기본 `period` · `place`, 구분의 요약(`trackGroups`), `recruitment`, `recruitmentStatus`, `program`. 개인 기록이면 null |
 | `kind` | `ACTIVITY`(담은 활동) · `PERSONAL`(목록에 없는 지난 활동의 개인 기록, 위 "지난 활동 추가"). 2026-11-17 더함 |
