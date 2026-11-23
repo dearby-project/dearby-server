@@ -483,6 +483,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.CAPACITY to activity.joining.capacity,
         ACTIVITIES.MIN_PARTICIPANTS to activity.joining.minParticipants,
         ACTIVITIES.CLOSED_AT to activity.closedAt,
+        ACTIVITIES.ONLINE_LINKS_PUBLIC to activity.onlineLinksPublic,
     )
 
     // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 여섯 칸, 활동 기간은 네 칸이 모두 null)
@@ -567,6 +568,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
         description = description,
         descriptionSourceUrl = descriptionSourceUrl,
+        onlineLinksPublic = onlineLinksPublic!!,
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(

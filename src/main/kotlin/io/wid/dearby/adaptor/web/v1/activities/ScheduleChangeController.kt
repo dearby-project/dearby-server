@@ -72,7 +72,7 @@ class ScheduleChangeController(private val scheduleChangeService: ScheduleChange
     fun change(@PathVariable scheduleId: UUID, @Valid @RequestBody request: OccurrenceChangeRequest, user: User) =
         OccurrenceChangeListResponse(
             scheduleChangeService.changeOccurrence(user, scheduleId, request.toChange())
-                .map(OccurrenceChangeResponse::from),
+                .map { OccurrenceChangeResponse.from(it, linkVisible = true) }, // 고칠 수 있는 사람만 받는다
         )
 
     // 회차 예외 지우기(규칙대로 되돌리기)
@@ -83,7 +83,8 @@ class ScheduleChangeController(private val scheduleChangeService: ScheduleChange
         @RequestParam("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) date: LocalDate,
         user: User,
     ) = OccurrenceChangeListResponse(
-        scheduleChangeService.restoreOccurrence(user, scheduleId, date).map(OccurrenceChangeResponse::from),
+        scheduleChangeService.restoreOccurrence(user, scheduleId, date)
+            .map { OccurrenceChangeResponse.from(it, linkVisible = true) },
     )
 
     // "이 일정부터": date에서 둘로 나눈다. 200과 새 일정의 id

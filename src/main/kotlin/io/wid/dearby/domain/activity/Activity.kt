@@ -33,6 +33,8 @@ data class Activity(
     val closedAt: OffsetDateTime? = null, // 개설자가 모집을 닫은 시각(#117). 닫으면 모집 상태가 CLOSED다
     val description: String? = null, // 소개 글(여러 줄). 없으면 null
     val descriptionSourceUrl: String? = null, // 소개를 원문에서 요약했을 때 그 원문 주소
+    // 접속 링크 "모두에게 공개"(계약 "장소와 온라인"). 끄면(기본) 링크는 확정된 참가자에게만 보인다(LinkViewer.kt)
+    val onlineLinksPublic: Boolean = false,
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
@@ -193,7 +195,7 @@ data class Activity(
         joining,
         description,
         descriptionSourceUrl,
-    ).copy(closedAt = closedAt)
+    ).copy(closedAt = closedAt, onlineLinksPublic = onlineLinksPublic)
 
     // 소개만 바꾼 활동(PUT /v1/activities/{id}/description). 비우면 소개와 출처를 모두 지운다
     fun describe(description: String?, descriptionSourceUrl: String?): Activity = copy(
@@ -248,6 +250,7 @@ data class Activity(
             joining: Joining = Joining.EXTERNAL,
             description: String? = null,
             descriptionSourceUrl: String? = null,
+            onlineLinksPublic: Boolean = false,
         ) = Activity(
             id = id,
             programId = programId,
@@ -267,6 +270,7 @@ data class Activity(
             joining = joining,
             description = description?.let(::cleanedDescription),
             descriptionSourceUrl = descriptionSourceUrl?.trim()?.ifEmpty { null },
+            onlineLinksPublic = onlineLinksPublic,
         )
 
         // 소개 글의 정리: 줄바꿈을 \n으로 맞추고 한글을 조합형으로, 앞뒤 공백을 지운다. 비면 없는 것(null)이다

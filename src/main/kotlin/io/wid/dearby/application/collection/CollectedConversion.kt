@@ -82,6 +82,8 @@ internal object CollectedConversion {
         joining = Joining.EXTERNAL,
         description = values.description,
         descriptionSourceUrl = values.descriptionSourceUrl,
+        // 수집한 활동에는 원문에 공개된 접속 링크만 적는다(계약 "장소와 온라인")
+        onlineLinksPublic = true,
     )
 
     // 활동을 수집한 값의 모양으로(기본 일정만). 할 일 없음(UNCHANGED) 판정과 배치가 받는 "이미 있는 기수"에 쓴다

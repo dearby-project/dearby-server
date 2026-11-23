@@ -21,6 +21,8 @@ object CalendarFile {
         pageUrl: String?,
         scheduleId: ScheduleId? = null,
     ): List<IcsEvent> {
+        // "모두에게 공개"인 활동의 링크는 누구에게나 보이므로 방문자 파일에도 싣는다(계약 "장소와 온라인")
+        val links = confirmed || activity.onlineLinksPublic
         val resolved = activity.resolve(trackIds)
         val schedules = resolved.schedules
             .filter { it.phase == SchedulePhase.ACTIVITY && it.from != null }
@@ -37,12 +39,12 @@ object CalendarFile {
                 end = schedule.to,
                 busy = confirmed,
                 place = schedule.place ?: resolved.place.takeIf { schedule.onlineUrl == null },
-                onlineUrl = schedule.onlineUrl?.takeIf { confirmed },
+                onlineUrl = schedule.onlineUrl?.takeIf { links },
                 pageUrl = pageUrl,
                 repeat = schedule.repeat,
                 exdates = schedule.holidayDates(),
             )
-            listOf(main) + CalendarEntries.exceptionEvents(schedule, main, activity.name, links = confirmed)
+            listOf(main) + CalendarEntries.exceptionEvents(schedule, main, activity.name, links = links)
         }
     }
 }

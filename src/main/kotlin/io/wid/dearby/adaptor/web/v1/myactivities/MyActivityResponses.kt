@@ -11,9 +11,11 @@ import io.wid.dearby.application.participation.ParticipationPage
 import io.wid.dearby.application.participation.ParticipationView
 import io.wid.dearby.application.participation.PersonalRecordView
 import io.wid.dearby.application.participation.ProfileActivities
+import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.Place
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.StatusKind
+import io.wid.dearby.domain.activity.linkVisibleSchedules
 import io.wid.dearby.domain.participation.ApprovalStatus
 import io.wid.dearby.domain.participation.CompletionSource
 import io.wid.dearby.domain.participation.EndReason
@@ -146,7 +148,7 @@ data class MyActivityResponse(
                 currentStageId = currentStageId,
                 next = next?.let(NextEventResponse::from),
                 date = date,
-                resolved = ResolvedResponse.from(this),
+                resolved = ResolvedResponse.from(this, view.activity.activity),
                 activity = ActivitySummaryResponse.from(view.activity),
                 approvalStatus = view.participation.application?.status,
                 selection = SelectionProgressResponse.from(selection),
@@ -170,7 +172,9 @@ data class NextEventResponse(val type: NextEventType, val scheduleId: UUID?, val
     }
 }
 
-// 고른 구분으로 해석한 값(docs/api/activity.md "해석 규칙"을 서버가 계산한 것). 고르지 않았으면 활동의 기본값 그대로다
+// 고른 구분으로 해석한 값(docs/api/activity.md "해석 규칙"을 서버가 계산한 것). 고르지 않았으면 활동의 기본값 그대로다.
+// 일정의 접속 링크는 확정된 참가자이고 대상인 일정(선발이 남은 지원자는 선발 일정, "모두에게 공개"인 활동은 모두)에만 싣는다
+// (docs/api/activity.md "접속 링크 공개")
 data class ResolvedResponse(
     val place: Place?,
     val eligibility: List<String>,
@@ -181,7 +185,8 @@ data class ResolvedResponse(
     val schedules: List<ResolvedScheduleResponse>,
 ) {
     companion object {
-        fun from(state: ParticipationState) = with(state.resolved) {
+        fun from(state: ParticipationState, activity: Activity) = with(state.resolved) {
+            val visible = activity.linkVisibleSchedules(state.linkViewer(activity))
             ResolvedResponse(
                 place = place,
                 eligibility = eligibility,
@@ -189,7 +194,7 @@ data class ResolvedResponse(
                 fee = fee,
                 benefits = benefits,
                 period = MomentRangeResponse.from(period),
-                schedules = schedules.map { ResolvedScheduleResponse.from(it, state.records[it.id]) },
+                schedules = schedules.map { ResolvedScheduleResponse.from(it, it.id in visible, state.records[it.id]) },
             )
         }
     }
@@ -201,8 +206,10 @@ data class ResolvedScheduleResponse(
     val record: StageRecordResponse?,
 ) {
     companion object {
-        fun from(schedule: Schedule, record: RecordedStatus?) =
-            ResolvedScheduleResponse(ScheduleResponse.from(schedule), record?.let(StageRecordResponse::from))
+        fun from(schedule: Schedule, linkVisible: Boolean, record: RecordedStatus?) = ResolvedScheduleResponse(
+            ScheduleResponse.from(schedule, linkVisible),
+            record?.let(StageRecordResponse::from),
+        )
     }
 }
 
