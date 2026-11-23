@@ -5,7 +5,7 @@
 - 도메인은 `recommendation`이다(`domain/recommendation`, `application/recommendation`, adaptor의 저장소 · 컨트롤러). activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(프로그램의 종류 · 태그 · 여는 조직 · 등록된 조직, 조직 사슬)은 이 도메인의 저장소가 표를 읽기만 해서 얻는다.
 - 신청을 취소하거나(내 활동에서 지원함을 지움) 다시 담을 때 신호를 남기는 일은 `MyActivityController`가 참가 기록을 바꾼 뒤 이 도메인을 부른다(participation은 이 도메인을 모른다).
 - **찜과 관심 있어요는 하나다**(2026-11-17 사용자 결정 "북마크로 바꾸자", dearby-contracts `DECISIONS.md` · 02 "팔로우"). 찜의 진실의 원천은 참가 기록의 담은 방식 `BOOKMARKED`이고 찜하기 · 찜 취소 · 찜한 활동은 [참가 기록 API](participation.md) "찜"(`PUT` · `DELETE /v1/bookmarks/{activityId}`, `GET /v1/bookmarks/me`)이다. 이 도메인은 찜을 관심 신호(+0.4, 예전 `LIKE`와 같은 무게)로 읽기만 한다. 예전 `LIKE` 신호는 V80이 찜으로 옮겼고 더는 저장하지 않는다. 옛 길(`kind=LIKE` · `UNLIKE`, `GET /v1/me/liked-activities`)은 찜으로 이어 두었다(아래 "옛 길").
-- 점수와 이유는 `domain/recommendation/QueueRules` 한 곳이다. 가중치를 바꿀 때는 그 파일과 이 문서를 함께 바꾼다. 취향 유사도의 임베딩 쪽과 MMR의 벡터 계산은 `TasteMatch`, 낱말 쪽은 `ContentMatch`, 임베딩 글은 `EmbeddingText`, 색인은 `application/recommendation/EmbeddingIndexService`다.
+- 점수와 이유는 `domain/recommendation/QueueRules` 한 곳이고 가중치는 `QueueWeights`(기본값이 곧 실제 대기열의 값)다. 가중치를 바꿀 때는 그 파일과 이 문서를 함께 바꾼다. 후보 거르기 · 기록의 가중치 · 직무 낱말 · 묶음 고르기(처음 묶음 · 다음 묶음)는 `application/recommendation/QueueMaterials`이고, 대기열(`DiscoverQueueService`)과 추천 실험실(`RecommendationLabService`, 아래 "추천 시뮬레이션")이 이 한 벌을 함께 쓴다. 취향 유사도의 임베딩 쪽과 MMR의 벡터 계산은 `TasteMatch`, 낱말 쪽은 `ContentMatch`, 임베딩 글은 `EmbeddingText`, 색인은 `application/recommendation/EmbeddingIndexService`다.
 - **취향 유사도와 MMR**(2026-11-23 사용자 결정, 졸업작품 포스터 RECOMMENDATION의 1세대 설계, dearby-contracts 02 "맞춤 대기열의 추천" › "취향 유사도" · MMR, `DECISIONS.md`). 활동 글을 문장 임베딩(KURE-v1)으로 바꿔 pgvector에 두고, 낱말 BM25 내용 관심(15점) 대신 임베딩 취향 유사도(25점)를 쓴다. 고른 시리즈는 MMR로 다시 줄 세운다. 응답 모양은 바뀌지 않았다.
 - **임베딩과 낱말을 함께**(2026-11-24 사용자 결정 "임베딩 + BM25 함께", dearby-contracts 02 "취향 유사도" › "임베딩과 낱말을 함께"). 취향 유사도 25점은 임베딩 코사인(0.7)과 낱말 BM25 내용 관심(0.3)을 합친 한 값이다. 전에는 임베딩이 있으면 임베딩만, 없을 때만 BM25 15점으로 내려갔다. 임베딩이 없는 활동은 낱말만으로 본다(아래 "취향 유사도" › "합치기"). 응답 모양은 그대로다.
 - **카드 하나는 시리즈(프로그램) 하나다**(2026-11-23 사용자 결정 "시리즈 단위로 바꾸기", dearby-contracts 02 "맞춤 대기열의 추천" › "카드 하나는 시리즈 하나입니다"). 끝난 활동까지 후보가 되면서 같은 시리즈의 여러 기수가 따로 뜨던 것을 묶었다. 점수는 활동마다 매기고(아래 "점수"는 그대로) 시리즈로 묶어 고른다(아래 "시리즈로 묶기").
@@ -20,6 +20,9 @@
 | DELETE /v1/me/recommendation-signals?activityId=&kind= | 로그인 | 204 (`kind=LIKE`는 옛 길: 찜 취소) |
 | GET /v1/me/liked-activities?size=&cursor= | 로그인 | 200 찜한 활동 한 쪽(옛 길, 예전 모양) |
 | PUT · DELETE /v1/bookmarks/{activityId}, GET /v1/bookmarks/me | 로그인 | 찜([참가 기록 API](participation.md) "찜") |
+| GET /v1/lab/recommendation/defaults | 없음 | 200 기본 가중치 · 규칙 판 · 임베딩 · 한도(아래 "추천 시뮬레이션") |
+| GET /v1/lab/recommendation/candidates | 없음 | 200 가상 프로필의 선택지: 후보가 되는 공개 활동(시리즈로 묶음)과 그 조직 |
+| POST /v1/lab/recommendation/simulate | 없음 | 200 가상 프로필 · 가중치로 고른 묶음과 계산 내역(읽기 전용) |
 
 - 대기열 주소는 발견의 다른 주소(`/v1/discover/activities` · `/v1/discover/organizations`) 아래에 두었다. 비로그인은 401이다(계약 "로그인한 회원에게만 보입니다").
 - 신호 주소는 예전 `dearby-api`의 주소를 그대로 두었다. 이 서버의 다른 자기 자원(`/{리소스}/me`, README "주소")과 모양이 다르다. 옛 관심 표시한 활동도 같은 `/v1/me` 아래에 있다. 새 찜 주소는 팔로우와 같은 모양이다(`/v1/bookmarks/{activityId}`, `/v1/bookmarks/me`).
@@ -137,7 +140,7 @@
 
 - 포스터의 식 `최종 점수 = 규칙 점수/100 + 0.25 × 취향 유사도 + 0.15 × 관심 조직 가중치 − 0.5 × 분야 덜 보기`와 같은 비율이다: 규칙(분야 40 · 종류 30 · 마감 5 · 모집 상태)을 100으로 보면 취향 유사도 25 = 0.25, 분야 덜 보기 50 = 0.5다. 관심 조직은 이 서버에서 조직 · 시리즈 20(0.2, 소속 · 팔로우 · 기록)으로 이미 들어 있어 따로 더하지 않는다. MMR이 쓰는 "최종 점수"는 이 점수 / 100이다.
 
-- 모집 상태(2026-11-23, `OPEN_POINTS` · `UPCOMING_POINTS` · `CLOSED_POINTS`): 계약 "점수가 비슷하면 모집 중, 모집 예정, 모집 마감 · 끝남 순으로 앞에". 지원할 수 있는 활동이 먼저 보이게 하려는 가산이고, 관심이 크게 맞는 끝난 활동(예: 분야 관심 1.0 = 40점)은 관심이 없는 모집 중 활동(15점)보다 앞에 온다. 마감 임박 +5는 모집 중에만 붙는다.
+- 모집 상태(2026-11-23, `QueueWeights.Points`의 `open` · `upcoming` · `closed`): 계약 "점수가 비슷하면 모집 중, 모집 예정, 모집 마감 · 끝남 순으로 앞에". 지원할 수 있는 활동이 먼저 보이게 하려는 가산이고, 관심이 크게 맞는 끝난 활동(예: 분야 관심 1.0 = 40점)은 관심이 없는 모집 중 활동(15점)보다 앞에 온다. 마감 임박 +5는 모집 중에만 붙는다.
 - 순서: 활동 점수를 시리즈로 묶어(위 "시리즈로 묶기") 시리즈 점수 내림차순 → 대표의 모집 상태 순(아래) → 대표의 활동 id. 카드 하나가 시리즈 하나다(2026-11-23 전에는 활동마다 한 장, 같은 시리즈 둘까지).
 - 모집 상태 순: 모집 중(마감이 가까운 순) → 모집 예정(모집 시작이 가까운 순) → 모집 마감 · 끝남(기준일이 늦은 순, 모르면 끝. 공개 목록의 지난 활동 묶음과 같은 기준일이라 활동 기간이 아직 남은 모집 마감 활동이 앞에 온다).
 - 프로필과 기록이 모두 비면(직무 · 소속 · 신청한 활동 · 찜 · 신호 · 팔로우가 없음) 점수 없이 대표의 모집 상태 순이고 이유는 모집 상태의 날짜만 붙는다(`personalized: false`). 캘린더에만만 있는 회원과 지금 상태만 넣은 회원도 여기에 든다. 찜이 하나라도 있으면 기록이 있는 것이다(V80 전에는 찜을 쓰지 않았다).
@@ -244,9 +247,9 @@ w_a      = Σ 그 활동 기록의 가중치 × 0.5^(지난 날 / 90)        (�
 - 넣는 기록: 긍정은 확정된 신청 +1.0 · 신청 +0.7 · 찜 +0.4, 부정은 관심 없어요 −0.3 · 신청 취소 −0.2(위 "기록의 가중치" 표의 값, 포스터 S 기준표의 이 서버 값. 포스터의 담기 +0.5 · 관심 +0.4는 찜 하나로 합쳐 +0.4, 프로그램 ♥ +0.6은 시리즈 팔로우로 조직 · 시리즈 칸이 맡는다). 끝까지 봄 · 자세히 봄 · 일찍 넘김은 계약대로 넣지 않는다(카드를 본 것만으로 취향 방향이 움직이지 않게). 같은 활동에 찜과 관심 없어요가 함께 있으면 w_a에서 서로 깎인다.
 - 활동 기록이 없거나 그 활동들의 벡터가 아직 없으면 희망 직무 · 현직업의 직무 분류 벡터를 쓴다(포스터의 "퍼널의 분야 · 성격 태그 벡터 평균" 대신. 이 서버에는 퍼널이 없다). 직무도 없으면 취향이 없다.
 - 요청마다 메모리에서 계산하고 취향은 저장하지 않는다(예전 `user_taste` 표 없음). 활동 벡터는 서버 메모리에 한 번 읽어 두고 색인이 저장할 때 함께 고친다.
-- 이 코사인이 취향 유사도의 임베딩 쪽이다. 낱말 쪽과 합쳐(아래 "합치기") 점수에 `25 × 취향 유사도`(`TASTE_POINTS`)를 더한다. 부정 기록이 있으면 음수가 될 수 있다(비슷한 활동을 내린다). 프로필과 기록이 비어 있으면(`personalized: false`) 쓰지 않는다.
+- 이 코사인이 취향 유사도의 임베딩 쪽이다. 낱말 쪽과 합쳐(아래 "합치기") 점수에 `25 × 취향 유사도`(`QueueWeights.Points.taste`)를 더한다. 부정 기록이 있으면 음수가 될 수 있다(비슷한 활동을 내린다). 프로필과 기록이 비어 있으면(`personalized: false`) 쓰지 않는다.
 
-**합치기**(2026-11-24 사용자 결정 "임베딩 + BM25 함께", 계약 02 "임베딩과 낱말을 함께", `QueueRules.taste` · `LEXICAL_SHARE`):
+**합치기**(2026-11-24 사용자 결정 "임베딩 + BM25 함께", 계약 02 "임베딩과 낱말을 함께", `QueueRules.taste` · `QueueWeights.Points.lexicalShare`):
 
 ```
 e(d) = cos(취향, v_d)            임베딩 쪽(위, −1~1). 그 활동의 벡터나 취향 벡터가 없으면 없음
@@ -456,6 +459,181 @@ decay = 0.5^(지난 날 / 90)
 
 - `REMOVE`(신청 취소): 지원함으로 담은 활동을 내 활동에서 지우면(`DELETE /v1/my-activities/{activityId}`, 팀 지원에서 나가기 포함) 남기고, 다시 담으면(`PUT /v1/my-activities/{activityId}`, 찜하기 `PUT /v1/bookmarks/{activityId}` 포함) 지운다. 찜 · 캘린더에만을 지울 때는 남기지 않는다. 회원은 보내지도 되돌리지도 못한다. 이 뜻은 2026-11-17에 바뀌었다: 그 전에 남은 `REMOVE` 행(찜을 지운 것 포함)은 가르지 못해 그대로 신청 취소로 센다(90일 반감기로 약해진다).
 
+## 추천 시뮬레이션
+
+추천 실험실(MMR 시뮬레이터, 정적 웹 페이지)이 브라우저 안의 근사 계산 대신 서버의 실제 계산을 쓰게 하는 API다(2026-11-24 사용자 결정, 계약 02 "맞춤 대기열의 추천" › "추천 실험실의 시뮬레이션"). 데모가 가상 프로필과 바꿔 볼 가중치를 보내면 운영의 실제 공개 활동 · 실제 임베딩 · 실제 규칙으로 고른 묶음과 그 계산 내역을 돌려준다.
+
+- **맞춤 대기열과 같은 코드다.** 회원에게서 재료 원본(`QueueSignals`: 희망 직무 · 현직업의 직무 분류, 신청 기록, 찜, 반응 신호, 소속, 팔로우)을 읽는 일만 `DiscoverQueueService`가 하고, 그 뒤(후보 거르기 · 기록의 가중치 · 직무 낱말 · 임베딩 → `QueueMaterials.assemble`, 처음 묶음 · 다음 묶음과 다시 넣기 → `QueueMaterial.nextBatch`, 점수 · 이유 · MMR → `QueueRules`)는 실험실(`RecommendationLabService`)이 같은 함수를 부른다. 실험실은 요청의 가상 프로필을 `QueueSignals`로 바꿀 뿐이다. 규칙을 두 벌로 두지 않는다.
+- **가중치는 `QueueWeights` 하나다.** 기본값(`QueueWeights()`)이 곧 실제 대기열의 값이고 실제 대기열은 언제나 기본값으로 계산한다. 실험실만 바꾼 값을 넣는다. 점수의 합은 항목을 한 식으로 더한 값이라 실험실의 내역과 실제 대기열의 점수가 같은 값이다.
+- 실험실만 다른 것은 셋이다: 가중치를 바꿀 수 있고, 임베딩을 끌 수 있고(`useEmbeddings: false`: 취향 유사도는 낱말만, MMR은 순서를 바꾸지 않는다), 기록 · 팔로우 · 소속은 공개 활동과 그 조직 안에서만 받는다(아래 "안전"). 직무를 분류 없이 글로 넣는 `jobTerms`도 실험실만의 입력이다(분류의 낱말과 같이 쓰이고 임베딩은 없다).
+- 확인(2026-11-24, 운영 공개 데이터 복사본 68개 활동): 같은 프로필을 실제 회원으로 만들어 부른 `/v1/discover/queue`와 다음 묶음 다섯 번(다시 넣기 포함)이, 이 변경 전 서버와 후 서버에서 같았고(임베딩 없이 · KURE-v1로 둘 다), 같은 가상 프로필의 `simulate`(앞 묶음을 `received`로 넘김)와 시리즈 · 대표 활동 · 이유까지 같았다.
+
+### 요청
+
+`POST /v1/lab/recommendation/simulate` (토큰 없이, 본문 JSON)
+
+```json
+{
+  "profile": {
+    "desiredJobs": ["0cbb0d5c-bea8-499a-b3ec-504a2d1c5df8"],
+    "currentJobs": [],
+    "jobTerms": [{"text": "데이터", "weight": 1.0, "desired": true, "name": "데이터 사이언티스트"}],
+    "memberOrganizations": [],
+    "followedOrganizations": ["17a7eea6-1859-4c8f-9fb1-a0d875dc3797"],
+    "followedPrograms": [],
+    "history": [
+      {"activityId": "04f4f783-73a8-4b7d-b69a-c67496dacc3f", "kind": "BOOKMARKED", "daysAgo": 10},
+      {"activityId": "2df4959c-13f8-4c7c-a781-b91be04755b7", "kind": "DISMISS", "daysAgo": 5}
+    ],
+    "lessFields": [{"tagId": "10898ce6-6bcb-4aab-85a1-488859118750", "daysAgo": 3}]
+  },
+  "weights": {"points": {"mmrLambda": 0.5, "field": 30}},
+  "size": 10,
+  "useEmbeddings": true,
+  "received": [["b2a80e63-1bfb-4fbd-8ac5-3d1a37c9be77", "9b1cc08c-fc94-4f2b-bfcf-21deeccfc141"]],
+  "rankLimit": 200
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `profile.desiredJobs` · `currentJobs` | 희망 직무 · 현직업으로 고른 직무 분류 id(`GET /v1/job-categories`). 실제 대기열처럼 그 분류 · 조상의 이름과 별칭이 직무 낱말이 되고, 기록이 없으면 그 분류의 임베딩이 취향 벡터다 |
+| `profile.jobTerms` | 실험실만: 분류 없이 글로 넣는 직무 낱말. `weight` 0~1(기본 1.0, 실제 값은 희망 1.0 · 조상 0.6 · 현직업 0.7 · 조상 0.4), `desired`(기본 true), `name`(이유 "희망 직무 '…'와 맞아요"에 쓸 이름, 없으면 낱말) |
+| `profile.memberOrganizations` | 소속(인증한 소속 · 동아리 · 현직업의 조직 자리) |
+| `profile.followedOrganizations` · `followedPrograms` | 팔로우한 조직 · 시리즈 |
+| `profile.history` | 기록과 반응. `kind`: `CONFIRMED`(확정된 신청) · `APPLIED`(신청) · `BOOKMARKED`(찜) · `CANCELLED`(신청 취소, 신호 `REMOVE`) · `DISMISS` · `HIDE_PROGRAM` · `INELIGIBLE` · `COMPLETE` · `OPEN_DETAIL` · `SKIP_EARLY`. `daysAgo`는 며칠 전(0~3650, 기본 0, 감쇠에 쓴다). 한 활동에 참가 기록(`CONFIRMED` · `APPLIED` · `BOOKMARKED`)은 하나, 같은 반응은 한 번만이다(실제 기록과 같은 제약) |
+| `profile.lessFields` | 분야 덜 보기(분야 = 태그 id, 며칠 전) |
+| `weights` | `QueueWeights`(아래 "가중치"). 바꿀 칸만 보내면 나머지는 기본값이다 |
+| `size` | 고를 수(시리즈) 1~30, 기본 10 |
+| `useEmbeddings` | 기본 true. false면 임베딩이 없을 때처럼 계산한다 |
+| `received` | 앞에서 받은 묶음(차례대로, 묶음마다 시리즈 id 목록). 비면 오늘의 처음 묶음이고, 있으면 "다음 묶음"이다(아직 받지 않은 시리즈 먼저, 모자라면 받은 때가 이른 시리즈부터 다시 넣기, MMR의 처음 고른 카드는 마지막 묶음의 마지막 카드 — 위 "다음 묶음"과 같은 함수). 실제 대기열이 저장해 두는 오늘 묶음의 자리를 요청이 대신 들고 온다 |
+| `rankLimit` | 응답 `ranking`에 실을 시리즈 수(1~5000, 기본 200) |
+
+빠진 칸은 빈 프로필 · 기본 가중치 · 10장 · 임베딩 씀 · 처음 묶음이다. 빈 프로필이면 실제 대기열처럼 점수 없이 모집 상태 순이다(`personalized: false`).
+
+**가중치**(`GET /v1/lab/recommendation/defaults`의 `weights`가 기본값 전체다. 범위 밖이면 400):
+
+| 묶음 | 칸(기본값) | 범위 |
+| --- | --- | --- |
+| `points` | `field` 40 · `kind` 30 · `organization` 20 · `taste` 25 · `deadline` 5 · `lessField` 50 | 0~200 |
+| | `open` 15 · `upcoming` 8 · `closed` 0(모집 상태의 가산) | −200~200 |
+| | `lexicalShare` 0.3(취향 유사도에서 낱말의 몫 β) · `mmrLambda` 0.7(MMR λ) | 0~1 |
+| | `deadlineDays` 14(마감 임박 기준 일) | 0~3650 |
+| `history` | `confirmed` 1.0 · `applied` 0.7 · `bookmark` 0.4 · `complete` 0.1 · `openDetail` 0.1 · `skipEarly` −0.05 · `dismiss` −0.3 · `cancelled` −0.2 | −2~2 |
+| | `halfLifeDays` 90(반감기) | 1~3650 |
+| `affinity` | `desiredJob` 1.0 · `desiredJobAncestor` 0.6 · `currentJob` 0.7 · `currentJobAncestor` 0.4 · `memberSelf` 1.0 · `memberRelated` 0.6 · `followedProgram` 1.0 · `followedOrganization` 1.0 · `organizationShare` 0.6 · `parentShare` 0.3 | 0~1 |
+| | `broadChildren` 10(넓은 상위 조직 기준) | 0~1000 |
+| `content` | `k1` 1.2(0~10) · `b` 0.75(0~1) · `negativeScale` 1.0(γ, 0~2) · `profileWeight` 1.0(0~2) | |
+| `reasons` | `interest` 0.3 · `content` 0.3(0~1), `taste` 0.1 · `similar` 0.75 · `job` 0.55(−1~1) — 이유의 문턱 | |
+
+### 응답
+
+200. 아래는 위 요청에서 가중치를 기본값으로, `size` 2, `rankLimit` 3으로 부른 결과를 줄인 것이다(목록마다 하나만, 소수는 넷째 자리까지, `weights` · `defaultWeights`는 위 표의 모양).
+
+```json
+{
+  "computedAt": "2026-11-24T05:44:00",
+  "rules": {"version": "2026-11-24 임베딩과 낱말을 함께", "weights": {"points": {"field": 40.0, "…": "…"}}, "defaultWeights": {"points": {"field": 40.0, "…": "…"}}},
+  "embedding": {"model": "nlpai-lab/KURE-v1@8b418a5:int8", "used": true, "activities": 68, "activitiesWithEmbedding": 68, "jobCategories": 78, "jobCategoriesWithEmbedding": 78},
+  "tasteSource": "HISTORY",
+  "personalized": true,
+  "counts": {"listedActivities": 68, "candidateActivities": 67, "candidateSeries": 45, "excludedActivities": 1},
+  "batch": [
+    {
+      "position": 2,
+      "series": {
+        "id": "9b1cc08c-fc94-4f2b-bfcf-21deeccfc141", "name": "삼성휴먼테크논문대상", "kind": "CONTEST",
+        "fields": [{"id": "8a36e223-856d-4ddb-976b-aba6018de283", "name": "데이터·AI"}],
+        "organizationId": "17a7eea6-1859-4c8f-9fb1-a0d875dc3797", "registeredOrganizationId": null, "organizationNames": ["삼성전자"]
+      },
+      "representative": {
+        "id": "5992e46f-e475-488b-baa4-8abf5ccb7af5", "name": "삼성휴먼테크논문대상 2027", "status": "OPEN",
+        "recruitStart": "2026-08-24T00:00:00", "recruitEnd": "2026-11-24T23:59:00", "referenceDate": "2026-11-24"
+      },
+      "activityCount": 2,
+      "reasons": ["팔로우한 삼성전자", "11월 24일 마감"],
+      "reinserted": false,
+      "score": {
+        "total": 39.9023, "field": {"id": "8a36e223-856d-4ddb-976b-aba6018de283", "name": "데이터·AI"},
+        "fieldInterest": 0.0, "fieldPoints": 0.0, "kindInterest": 0.0, "kindPoints": 0.0,
+        "organizationInterest": 1.0, "organizationPoints": 20.0,
+        "taste": -0.0039, "tasteEmbedding": -0.0056, "tasteLexical": 0.0, "tastePoints": -0.0977,
+        "deadline": true, "deadlinePoints": 5.0, "status": "OPEN", "statusPoints": 15.0, "lessField": 0.0, "lessFieldPoints": 0.0
+      },
+      "mmr": {
+        "value": 0.1196, "lambda": 0.7, "scoreTerm": 0.2793, "redundancy": 0.5324,
+        "similarTo": {"id": "b2a80e63-1bfb-4fbd-8ac5-3d1a37c9be77", "name": "스프링캠프"}, "scoreRank": 2
+      }
+    }
+  ],
+  "ranking": [
+    {
+      "rank": 1,
+      "series": {"id": "b2a80e63-1bfb-4fbd-8ac5-3d1a37c9be77", "name": "스프링캠프", "kind": "CONFERENCE", "fields": [{"id": "ffc4385f-f607-4e6b-95c3-a4e8c079d811", "name": "백엔드"}], "organizationId": "d444b8f7-0f5b-4525-994c-e3bc65d90675", "registeredOrganizationId": null, "organizationNames": ["한국 스프링 사용자 모임"]},
+      "representative": {"id": "04f4f783-73a8-4b7d-b69a-c67496dacc3f", "name": "Spring Camp 2026", "status": "CLOSED", "recruitStart": null, "recruitEnd": null, "referenceDate": "2026-06-13"},
+      "score": {"total": 63.632, "fieldPoints": 40.0, "kindPoints": 2.3531, "organizationPoints": 10.1752, "taste": 0.4441, "tasteEmbedding": 0.4313, "tasteLexical": 0.474, "tastePoints": 11.1037, "…": "…"},
+      "reasons": ["희망 직무 '백엔드'와 맞아요"],
+      "activities": [{"activity": {"id": "04f4f783-73a8-4b7d-b69a-c67496dacc3f", "name": "Spring Camp 2026", "status": "CLOSED", "…": "…"}, "points": 63.632}],
+      "position": 1,
+      "received": false
+    }
+  ],
+  "excluded": [
+    {
+      "series": {"id": "c0a3a3eb-f80c-4295-b762-60853b23f898", "name": "TOSS SLASH", "…": "…"},
+      "activity": {"id": "2df4959c-13f8-4c7c-a781-b91be04755b7", "name": "SLASH 24", "status": "CLOSED", "recruitStart": null, "recruitEnd": null, "referenceDate": "2024-09-12"},
+      "reason": "DISMISSED"
+    }
+  ],
+  "ignored": {"activityIds": [], "programIds": [], "organizationIds": [], "jobCategoryIds": [], "tagIds": []}
+}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `computedAt` | 계산한 때(서울, 분까지). 모집 상태 · 마감 임박 · 감쇠의 기준이다 |
+| `rules` | 규칙 판(`QueueRules.VERSION`: 점수 · 이유 규칙을 마지막으로 바꾼 계약 결정), 이번 계산의 가중치, 기본 가중치 |
+| `embedding` | 임베딩 모델 이름, 이번 계산에 썼는지, 공개 활동 수와 그 가운데 지금 모델의 임베딩이 있는 수, 직무 분류 수와 임베딩이 있는 수. 운영 임베딩이 다 채워졌는지 보는 값이기도 하다 |
+| `tasteSource` | 취향 벡터를 무엇으로 만들었는지: `HISTORY`(기록 긍정 − 부정) · `JOB`(기록 벡터가 없어 직무) · `NONE`(취향 유사도는 낱말만) |
+| `personalized` | 프로필이나 기록을 썼는지(false면 점수 없이 모집 상태 순. 실제 대기열의 같은 칸) |
+| `counts` | 공개 활동 수, 거른 뒤의 후보 활동 · 시리즈 수, 거른 활동 수 |
+| `batch[]` | 고른 묶음(자리 순). `reasons`는 카드에 보일 이유 그대로(관심 이유 둘까지 + 대표의 모집 상태 날짜 이유), `reinserted`는 앞 묶음에서 받은 시리즈를 다시 넣었는지, `score`는 그 시리즈의 점수(가장 높은 후보 활동의 것)와 항목별 내역, `mmr`은 그 장을 고를 때의 계산(빈 프로필이면 null) |
+| `score` | `total` = `fieldPoints + kindPoints + organizationPoints + tastePoints + deadlinePoints + lessFieldPoints + statusPoints`. `…Interest`는 −1~1의 관심(`field`는 관심이 가장 큰 분야), `taste`는 합친 취향 유사도(임베딩 코사인 × (1 − β) + 낱말 BM25 × β, 임베딩이 없으면 낱말만), `tasteEmbedding`(그 활동 · 취향 벡터가 없으면 null) · `tasteLexical`, 빈 프로필이면 셋 다 null. `lessField`는 덜 본 분야의 감쇠 합(최대 1) |
+| `mmr` | `value` = `scoreTerm` − (1 − `lambda`) × `redundancy`, `scoreTerm` = λ × 점수/100, `redundancy`는 이미 고른 카드(마지막 받은 카드 포함)와의 최대 코사인, `similarTo`는 그 카드(없으면 null), `scoreRank`는 그 고르기에서 점수 순 몇째였는지. 다시 넣은 카드는 다시 넣기의 고르기 안에서의 순위다 |
+| `ranking[]` | 거른 뒤 모든 후보 시리즈를 점수 순으로(같으면 대표의 모집 상태 순, 빈 프로필이면 모집 상태 순). `reasons`는 관심 이유만(날짜 이유 없음), `activities`는 그 시리즈 후보 활동마다의 점수(대표 순), `position`은 이번 묶음의 자리(고르지 않았으면 null: 고르는 수를 넘었거나 MMR에 밀렸다), `received`는 앞 묶음에서 받았는지(그러면 다시 넣기에서만 나온다) |
+| `excluded[]` | 후보에서 뺀 공개 활동과 까닭: `APPLIED`(신청함) · `INELIGIBLE`(자격 안 됨) · `DISMISSED`(관심 없어요한 시리즈) · `HIDDEN_PROGRAM`(숨긴 시리즈). 시리즈의 후보 활동이 모두 빠지면 그 시리즈는 `ranking`에 없다 |
+| `ignored` | 요청에서 공개 활동 · 시리즈 · 조직, 있는 직무 분류 · 분야가 아니라 쓰지 않은 id |
+
+### 기본값과 선택지
+
+- `GET /v1/lab/recommendation/defaults`: `rulesVersion`, `weights`(기본 가중치 전체), `embedding`(위와 같은 모양, `used`는 true), `limits`(아래 한도의 값), `recordKinds`(`history.kind`의 값).
+- `GET /v1/lab/recommendation/candidates`: `computedAt`, `series[]`(`{series: 위 series 모양, activities: [위 activity 모양]}`, 이름 순: 후보가 되는 모든 공개 활동을 시리즈로 묶은 것), `organizations[]`(`{id, name, parentId}`: 그 활동의 여는 조직 · 등록된 조직과 상위 조직. 소속 · 팔로우 조직의 선택지).
+- 분야는 `GET /v1/fields`(분야 덜 보기의 태그), 직무 분류는 `GET /v1/job-categories`를 그대로 쓴다. 이 둘도 CORS를 연다(아래).
+
+### 안전
+
+- 로그인 없이 부르는 읽기 전용이다. 실제 회원의 정보는 읽지 않는다(회원 id가 없고, 가상 신호에는 nil UUID를 넣는다). 아무것도 저장하지 않는다(읽기 전용 트랜잭션, 신호 · 대기열 표에 쓰지 않는다).
+- 돌려주는 것은 공개 활동(실제 대기열의 후보 조건 `RecruitmentConditions.listed` · `ProgramListing.listed`: 숨긴 시리즈 · 링크 전용 · 3년 지난 활동 제외)의 공개 정보와 계산 내역뿐이다. 기록 · 덜 보기 · 팔로우 · 소속도 공개 활동, 그 활동의 조직(과 상위 조직) 안에서만 받고 나머지는 `ignored`로 돌려준다(이유 글에 공개가 아닌 활동 · 조직의 이름이 실리지 않게).
+
+### 한도
+
+| 한도 | 값 | 넘으면 |
+| --- | --- | --- |
+| 본문 크기 | 64KB(`Content-Length`가 넘으면 읽기 전에, 길이를 알리지 않은 본문은 넘는 순간) | 400 (`code` `RECOMMENDATION_LAB_BODY_TOO_LARGE` 또는 "요청 본문을 읽을 수 없습니다") |
+| 목록 길이 | 직무 분류 각 10, `jobTerms` 30(낱말 · 이름 50자), 조직 각 50, `followedPrograms` 100, `history` 200, `lessFields` 50, `received` 20묶음 × 30 | 400 |
+| 값 범위 | `size` 1~30, `daysAgo` 0~3650, `rankLimit` 1~5000, 가중치는 위 표, 모르는 `kind` · 숫자가 아닌 가중치 | 400 |
+| 횟수 | 요청 주소마다 1분에 시뮬레이션 20번, 모든 요청 주소를 합쳐 120번, 기본값 · 선택지 읽기는 요청 주소마다 60번 | 429 (`code` `RECOMMENDATION_LAB_RATE_LIMITED`, `Retry-After`) |
+
+- 횟수는 서버 메모리의 1분 고정 창이다(게스트 명함 받기와 같은 `RateWindows`). 다시 띄우면 비워지고 인스턴스마다 따로 센다. 요청 주소는 같은 컴퓨터 · 사설망의 프록시(nginx)에서 온 요청이면 `X-Forwarded-For`의 마지막 값, 아니면 연결한 주소다. 프록시가 주소를 넘기지 않으면 모두가 한 주소로 세지므로 합친 한도가 서버를 지킨다.
+- 설정: `dearby.recommendation-lab.rate-per-minute`(`RECOMMENDATION_LAB_RATE_PER_MINUTE`, 20) · `total-rate-per-minute`(`RECOMMENDATION_LAB_TOTAL_RATE_PER_MINUTE`, 120) · `read-rate-per-minute`(`RECOMMENDATION_LAB_READ_RATE_PER_MINUTE`, 60).
+
+### CORS
+
+- 허용 출처는 `dearby.recommendation-lab.allowed-origins`(`RECOMMENDATION_LAB_ALLOWED_ORIGINS`, 쉼표 구분, 기본 `https://fixabley.github.io` — 데모의 GitHub Pages, 저장소 `fixabley/dearby-queue-lab`). 무늬를 받는다: 로컬 개발이면 `https://fixabley.github.io,http://localhost:*`처럼 더한다. 비우면 CORS를 열지 않는다.
+- 여는 경로는 `/v1/lab/recommendation/**`(GET · POST)와 데모가 쓰는 공개 읽기 `/v1/fields` · `/v1/job-categories`(GET만)뿐이다. 다른 경로의 CORS는 그대로다(설정이 없다). 허용 헤더는 `Content-Type`, 노출 헤더는 `Retry-After`, 사전 요청 캐시 600초. 자격 증명(쿠키 · `Authorization`)은 허용하지 않는다(`Access-Control-Allow-Credentials` 없음).
+- 사전 요청(OPTIONS)은 MVC가 핸들러 전에 답한다. 보안 설정은 필터에서 모든 요청을 통과시키고(Bearer가 없으면 토큰 검사도 없다) Spring Security의 CORS는 꺼 둔 그대로다. 허용하지 않은 출처의 `Origin`을 단 요청은 이 경로들에서 403이다(브라우저가 아닌 호출 · `Origin` 없는 같은 출처 GET은 그대로다).
+- 서버에 닿지 못하는 곳(아티팩트 등)에서는 데모가 지금의 브라우저 근사 계산으로 돌고 그 사실을 표시한다(계약). 데모 쪽 일이다.
+
 ## 옛 길
 
 찜과 관심 있어요를 하나로 합치기 전(PR #292까지)의 주소다. 지금 배포된 클라이언트가 바로 죽지 않게 새 찜으로 이어 두었다. 새 화면은 쓰지 않고, 클라이언트가 모두 바뀌면 지운다.
@@ -525,6 +703,7 @@ decay = 0.5^(지난 날 / 90)
 - 모집 상태의 가산(모집 중 15 · 모집 예정 8 · 모집 마감 · 끝남 0), 끝난 활동의 범위를 지난 활동 묶음(기준일 3년)과 같게 둔 것, 끝난 활동의 순서를 기준일로 둔 것, 끝난 카드의 이유 글 둘(팔로우 여부).
 - 신청 취소의 무게 −0.2(예전 "내 활동에서 지움"의 값), 옛 `REMOVE` 행을 그대로 둔 것.
 - 차단(`user_blocks`)한 회원이 연 프로그램을 빼지 않는다(차단은 교환 · 팀 · 공유 범위다).
+- 추천 시뮬레이션(2026-11-24): 한도(본문 64KB, 목록 길이, 요청 주소마다 1분 20번 · 합쳐 120번 · 읽기 60번), 가중치의 범위, 실험실만의 글 직무 낱말, 기록 · 팔로우 · 소속을 공개 활동과 그 조직 안에서만 받는 것, 응답 점수 순위의 기본 200개, 규칙 판을 계약 결정의 날짜와 이름으로 적는 것.
 
 ## 오류
 
@@ -533,6 +712,7 @@ decay = 0.5^(지난 날 / 90)
 | 400 | | `size`가 1~30 밖(옛 관심 표시한 활동은 1~100 밖), 옛 관심 표시한 활동의 읽을 수 없는 `cursor`, 읽을 수 없는 본문(모르는 `kind`, `REMOVE`, 빠진 칸), `LESS_FIELD`의 `tagId`가 없거나 그 시리즈의 분야가 아님, 되돌리기의 `UNLIKE` · `REMOVE` · 모르는 `kind`, UUID가 아닌 `activityId` |
 | 401 | | access token 없음 · 잘못됨 · 만료 |
 | 404 | | 신호: 없는 활동, 그 회원에게 열리지 않는 활동 |
+| 400 · 429 | `RECOMMENDATION_LAB_BODY_TOO_LARGE` · `RECOMMENDATION_LAB_RATE_LIMITED` | 추천 시뮬레이션의 한도(위 "추천 시뮬레이션" › "한도") |
 
 ## 저장
 

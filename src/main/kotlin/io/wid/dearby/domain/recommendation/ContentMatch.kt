@@ -52,12 +52,14 @@ object ContentTokenizer {
  * 사용자 벡터 u(기록 문서 벡터의 감쇠 가중 합 − γ × 부정 기록 + 프로필 낱말 벡터, L2 정규화)와의 코사인을 0 아래에서 자른다.
  * IDF는 `ln(1 + (N − df + 0.5)/(df + 0.5))`
  *
- * history는 기록마다 (활동, 감쇠한 가중치)이고 부정 기록은 음수다. profile은 직무 낱말마다 무게(같은 낱말은 큰 값)다
+ * history는 기록마다 (활동, 감쇠한 가중치)이고 부정 기록은 음수다. profile은 직무 낱말마다 무게(같은 낱말은 큰 값)다.
+ * weights는 k1 · b · γ · 프로필 벡터 무게(QueueWeights.Content, 기본값이 실제 대기열의 값)다
  */
 class ContentMatch(
     corpus: List<ActivityFacts>,
     history: List<Pair<ActivityId, Double>>,
     profile: Map<String, Double>,
+    private val weights: QueueWeights.Content = QueueWeights.Content(),
 ) {
 
     private class Document(val counts: Map<String, Int>, val words: Map<String, Set<String>>)
@@ -81,21 +83,21 @@ class ContentMatch(
 
     // 문서 벡터(L2 정규화)
     private val vectors: Map<ActivityId, Map<String, Double>> = documents.mapValues { (id, document) ->
-        val norm = K1 * (1 - B + B * lengths.getValue(id) / averageLength)
-        normalize(document.counts.mapValues { (term, tf) -> idf(term) * tf * (K1 + 1) / (tf + norm) })
+        val norm = weights.k1 * (1 - weights.b + weights.b * lengths.getValue(id) / averageLength)
+        normalize(document.counts.mapValues { (term, tf) -> idf(term) * tf * (weights.k1 + 1) / (tf + norm) })
     }
 
     // 기록 활동마다 사용자 벡터에 더한 배수(감쇠한 가중치, 부정은 γ를 곱한 음수). 같은 활동의 기록은 더한다
     private val historyScales: Map<ActivityId, Double> = HashMap<ActivityId, Double>().also { scales ->
         history.forEach { (id, weight) ->
-            scales.merge(id, if (weight < 0) NEGATIVE_SCALE * weight else weight, Double::plus)
+            scales.merge(id, if (weight < 0) weights.negativeScale * weight else weight, Double::plus)
         }
     }
 
-    // 프로필 낱말 벡터(직무 무게 × IDF, L2 정규화, PROFILE_WEIGHT를 곱함)
+    // 프로필 낱말 벡터(직무 무게 × IDF, L2 정규화, 프로필 벡터 무게를 곱함)
     private val profileVector: Map<String, Double> =
         normalize(profile.mapValues { (term, weight) -> weight * idf(term) }).mapValues { (_, value) ->
-            PROFILE_WEIGHT * value
+            weights.profileWeight * value
         }
 
     // 사용자 벡터(L2 정규화). 비면 빈 벡터
@@ -145,14 +147,6 @@ class ContentMatch(
     }
 
     companion object {
-        const val K1 = 1.2
-        const val B = 0.75
-
-        // 부정 기록(관심 없어요 · 신청 취소)에 곱하는 γ. 그 가중치(−0.3 · −0.2)가 이미 작다
-        const val NEGATIVE_SCALE = 1.0
-
-        // L2로 정규화한 프로필 낱말 벡터의 무게(기록 문서 벡터 하나와 같은 크기)
-        const val PROFILE_WEIGHT = 1.0
         private const val HALF = 0.5
 
         // 문서: 활동 이름, 시리즈 이름, 분야 이름, 활동 소개, 프로그램 소개, 조직 이름

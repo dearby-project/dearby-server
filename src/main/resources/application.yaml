@@ -95,6 +95,13 @@ dearby:
     threads: ${EMBEDDING_THREADS:4}
     initial-delay: ${EMBEDDING_INITIAL_DELAY:PT1M}
     refresh-interval: ${EMBEDDING_REFRESH_INTERVAL:PT3M}
+  # 추천 실험실(docs/api/recommendation.md "추천 시뮬레이션"). 실험실 경로와 그 선택지의 공개 읽기(분야 · 직무 분류)에만 여는 CORS 출처(쉼표 구분,
+  # http://localhost:* 같은 무늬도 받는다. 기본은 데모의 GitHub Pages 주소)와 1분 한도(요청 주소마다의 시뮬레이션 · 모두 합친 시뮬레이션 · 기본값과 선택지 읽기)
+  recommendation-lab:
+    allowed-origins: ${RECOMMENDATION_LAB_ALLOWED_ORIGINS:https://fixabley.github.io}
+    rate-per-minute: ${RECOMMENDATION_LAB_RATE_PER_MINUTE:20}
+    total-rate-per-minute: ${RECOMMENDATION_LAB_TOTAL_RATE_PER_MINUTE:120}
+    read-rate-per-minute: ${RECOMMENDATION_LAB_READ_RATE_PER_MINUTE:60}
   # 이메일·휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 두 인증만 503 EMAIL_·PHONE_VERIFICATION_DISABLED
   firebase:
     project-id: ${FIREBASE_PROJECT_ID:}
