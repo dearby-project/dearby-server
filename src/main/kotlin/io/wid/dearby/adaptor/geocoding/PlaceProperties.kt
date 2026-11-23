@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class PlaceProperties(
     val jusoSearchKey: String? = null, // 도로명주소 검색 API 승인키(JUSO_SEARCH_KEY)
     val jusoCoordKey: String? = null, // 도로명주소 좌표제공 API 승인키(JUSO_COORD_KEY). 없으면 도로명주소 검색 결과에 좌표가 없다
+    val jusoDetailKey: String? = null, // 도로명주소 상세주소 API 승인키(JUSO_DETAIL_KEY). 없으면 상세주소는 직접 적는 칸만
     val jusoBaseUrl: String = "https://business.juso.go.kr",
     val nominatimEnabled: Boolean = true, // OSM Nominatim으로 대신할지(NOMINATIM_ENABLED)
     val nominatimBaseUrl: String = "https://nominatim.openstreetmap.org",
@@ -16,4 +17,5 @@ data class PlaceProperties(
 ) {
     val jusoSearch: String? get() = jusoSearchKey?.trim()?.ifEmpty { null }
     val jusoCoord: String? get() = jusoCoordKey?.trim()?.ifEmpty { null }
+    val jusoDetail: String? get() = jusoDetailKey?.trim()?.ifEmpty { null }
 }

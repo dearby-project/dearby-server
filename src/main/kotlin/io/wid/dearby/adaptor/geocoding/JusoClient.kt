@@ -7,7 +7,8 @@ import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
-// 행정안전부 도로명주소 개발자센터(business.juso.go.kr)의 검색 API(addrLinkApi)와 좌표제공 API(addrCoordApi). 승인키는 API마다 따로다.
+// 행정안전부 도로명주소 개발자센터(business.juso.go.kr)의 검색 API(addrLinkApi), 좌표제공 API(addrCoordApi), 상세주소 API(addrDetailApi).
+// 승인키는 API마다 따로다.
 // 검색은 도로명 · 지번 · 건물명을 받고 좌표를 주지 않는다. 좌표는 검색 결과의 행정구역코드 · 도로명코드 · 건물번호로 좌표제공 API에서
 // UTM-K(건물 출입구)로 받아 WGS84로 바꾼다(UtmK). 응답이 오류 코드면 검색어 탓(결과 없음)과 키 · 서버 탓(JusoFailedException)을 나눈다
 internal class JusoClient(private val http: RestClient, private val properties: PlaceProperties) {
@@ -46,6 +47,34 @@ internal class JusoClient(private val http: RestClient, private val properties: 
         val x = first.path("entX").asString("").toDoubleOrNull() ?: return null
         val y = first.path("entY").asString("").toDoubleOrNull() ?: return null
         return UtmK.toWgs84(x, y)
+    }
+
+    // 그 건물의 상세주소(https://business.juso.go.kr/jst/jstDetailAddrApiSearch). dong이 null이면 동 목록(searchType=dong),
+    // 아니면 그 동의 층 · 호(searchType=floorho, 동이 없는 건물은 빈 글자). 상세주소 키가 없으면 부르지 않는다(부르는 쪽이 확인)
+    fun details(
+        admCd: String,
+        rnMgtSn: String,
+        udrtYn: String,
+        buldMnnm: String,
+        buldSlno: String,
+        dong: String?,
+    ): List<JusoUnit> {
+        val key = properties.jusoDetail ?: throw JusoFailedException("no detail key")
+        val results = call("/addrlink/addrDetailApi.do") {
+            it.queryParam("confmKey", key)
+                .queryParam("admCd", admCd)
+                .queryParam("rnMgtSn", rnMgtSn)
+                .queryParam("udrtYn", udrtYn)
+                .queryParam("buldMnnm", buldMnnm)
+                .queryParam("buldSlno", buldSlno)
+                .queryParam("searchType", if (dong == null) "dong" else "floorho")
+                .apply { if (!dong.isNullOrEmpty()) queryParam("dongNm", dong) }
+                .queryParam("resultType", "json")
+        } ?: return emptyList()
+        return results.path("juso").toList().map { node ->
+            fun text(name: String) = node.path(name).asString("").trim().ifEmpty { null }
+            JusoUnit(text("dongNm"), text("floorNm"), text("hoNm"))
+        }
     }
 
     // results 노드. 검색어 탓의 오류 코드면 null(결과 없음), 키 · 서버 탓이면 JusoFailedException
@@ -105,6 +134,9 @@ internal data class JusoAddress(
     val buldMnnm: String,
     val buldSlno: String,
 )
+
+// 상세주소 하나(상세주소 API의 dongNm · floorNm · hoNm 그대로). 없으면 null
+internal data class JusoUnit(val dong: String?, val floor: String?, val ho: String?)
 
 internal data class JusoResult(val totalCount: Int, val items: List<JusoAddress>)
 
