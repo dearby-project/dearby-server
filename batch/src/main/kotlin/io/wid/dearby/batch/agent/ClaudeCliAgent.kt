@@ -11,7 +11,8 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
 
 // Claude Code CLI를 비대화형(-p) 하위 프로세스로 돌린다(1세대 ClaudeCli · ClaudeCliActivityAgent).
-// 인증은 CLAUDE_CODE_OAUTH_TOKEN(claude setup-token) 또는 ANTHROPIC_API_KEY, macOS에서는 키체인의 로그인도 된다.
+// 인증은 구독뿐이다: CLAUDE_CODE_OAUTH_TOKEN(claude setup-token), macOS에서는 키체인의 로그인도 된다. API 키(ANTHROPIC_API_KEY)는 쓰지 않는다:
+// 환경에 있어도 하위 프로세스에 넘기지 않아 API 요금으로 돌지 않는다(2026-11-23).
 // 기본 시스템 프롬프트 · 사용자 설정 · 이번 실행 밖의 MCP · 세션 저장을 쓰지 않고, 빈 임시 폴더에서 돌아 CLAUDE.md를 읽지 않는다.
 // 하위 프로세스에는 실행에 필요한 환경 변수만 넘긴다(서비스 토큰은 넘기지 않는다)
 @Component
@@ -22,8 +23,8 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
 
     override fun problem(): String? {
         val mac = System.getProperty("os.name").startsWith("Mac")
-        if (!mac && AUTH_ENV.all { System.getenv(it).isNullOrBlank() }) {
-            return "Claude 인증이 없음(CLAUDE_CODE_OAUTH_TOKEN 또는 ANTHROPIC_API_KEY)"
+        if (!mac && System.getenv(AUTH_ENV).isNullOrBlank()) {
+            return "Claude 인증이 없음(CLAUDE_CODE_OAUTH_TOKEN: claude setup-token으로 만든 구독 토큰)"
         }
         return try {
             val process = ProcessBuilder(properties.cliPath, "--version").redirectErrorStream(true).start()
@@ -146,7 +147,7 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         const val MAX_MCP_OUTPUT_TOKENS = "40000"
         const val VERSION_TIMEOUT_SECONDS = 30L
         const val ERROR_CHARS = 500
-        val AUTH_ENV = listOf("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
+        const val AUTH_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
         val BUILT_IN_TOOLS = listOf("WebSearch")
         val AGENT_TOOLS = listOf(AgentToolbox.FETCH, AgentToolbox.SUBMIT, AgentToolbox.FINISH)
             .map { "mcp__${AgentToolbox.SERVER}__$it" }
