@@ -473,10 +473,11 @@ class ActivityService(
     /**
      * 자동 수집의 출처(활동의 출처 링크 · 수집 시각)와 수집한 일정의 원문 링크를 적는다(docs/api/collection.md "활동에 싣는 수집 정보").
      * 수집 반영(CollectionApplier) · 같다고 확인한 결과가 부른다. 권한은 부르는 쪽이 이미 봤다. 일정은 merge와 같은 짝짓기로 찾고,
-     * 원문 링크가 없는 수집 일정은 그 일정의 링크를 지우지 않는다. 없는 활동이면 아무것도 하지 않는다
+     * 원문 링크가 없는 수집 일정은 그 일정의 링크를 지우지 않는다. source가 null이면(칸에 넣을 수 없는 출처) 활동의 출처는 그대로 둔다.
+     * 없는 활동이면 아무것도 하지 않는다
      */
     @Transactional
-    fun recordCollectionSource(id: ActivityId, source: CollectionSource, schedules: List<CollectedScheduleValue>) {
+    fun recordCollectionSource(id: ActivityId, source: CollectionSource?, schedules: List<CollectedScheduleValue>) {
         val current = activityRepository.findForUpdate(id) ?: return
         activityRepository.saveCollectionSource(id, source, CollectedScheduleMerge.sourceLinks(current, schedules))
     }

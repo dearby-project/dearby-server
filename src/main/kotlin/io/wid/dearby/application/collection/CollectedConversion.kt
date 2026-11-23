@@ -54,7 +54,7 @@ internal object CollectedConversion {
                     to = schedule.to?.let { moment(it, "schedules[$index].to") },
                     dateLabel = schedule.dateLabel?.trim()?.ifEmpty { null },
                     // 원문 링크는 https 500자까지만 쓰고 틀리면 버린다(그 일정은 활동의 출처 링크로 보낸다)
-                    sourceUrl = schedule.sourceUrl?.trim()?.takeIf { URL.matches(it) && it.length <= URL_MAX_LENGTH },
+                    sourceUrl = schedule.sourceUrl?.trim()?.takeIf(::storableUrl),
                 )
             },
         )
@@ -163,6 +163,13 @@ internal object CollectedConversion {
         }
         return Moment(date, time)
     }
+
+    /**
+     * 활동 · 일정의 수집 링크 칸(V91의 varchar(500)과 check `^https://\S+$`)에 그대로 넣을 수 있는 주소인지.
+     * 활동 주소 규칙(https, 공백 · 제어 문자 없음)에 더해 500자까지, 유니코드 공백(U+00A0 등, DB의 \s가 볼 수 있는 것)도 없어야 한다
+     */
+    fun storableUrl(url: String): Boolean = url.length <= URL_MAX_LENGTH && URL.matches(url) &&
+        url.none { Character.isWhitespace(it) || Character.isSpaceChar(it) }
 
     private fun invalid(field: String) = InvalidInputException("요청 값이 올바르지 않습니다: $field")
 

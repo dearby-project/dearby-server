@@ -443,14 +443,16 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
 
     override fun saveCollectionSource(
         id: ActivityId,
-        source: CollectionSource,
+        source: CollectionSource?,
         scheduleSourceUrls: Map<ScheduleId, String>,
     ) {
-        dslContext.update(ACTIVITIES)
-            .set(ACTIVITIES.COLLECTED_SOURCE_URL, source.sourceUrl)
-            .set(ACTIVITIES.COLLECTED_AT, source.collectedAt)
-            .where(ACTIVITIES.ID.eq(id))
-            .execute()
+        if (source != null) {
+            dslContext.update(ACTIVITIES)
+                .set(ACTIVITIES.COLLECTED_SOURCE_URL, source.sourceUrl)
+                .set(ACTIVITIES.COLLECTED_AT, source.collectedAt)
+                .where(ACTIVITIES.ID.eq(id))
+                .execute()
+        }
         scheduleSourceUrls.forEach { (scheduleId, url) ->
             dslContext.update(ACTIVITY_SCHEDULES)
                 .set(ACTIVITY_SCHEDULES.SOURCE_URL, url)
