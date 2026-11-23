@@ -45,7 +45,12 @@ services:
   # 수집 배치(docs/api/collection.md "배치"). DB에 닿지 않고 같은 네트워크의 app에 서비스 토큰으로 올린다.
   # 켜는 값 · 서비스 토큰 · Claude 인증은 배포 폴더의 .env.collector에만 둔다(.env.collector.example). 파일이 없거나 꺼져 있으면 기다리기만 한다
   collector:
-    build: batch
+    build:
+      context: batch
+      # 브라우저 렌더링(docs/api/collection.md "브라우저 렌더링")을 쓰려면 .env.production에 COLLECTOR_INSTALL_BROWSER=true를 두고 다시 빌드한 뒤
+      # .env.collector에 COLLECTION_RENDER_ENABLED=true. 기본(false)은 브라우저 없는 지금 이미지 그대로다
+      args:
+        INSTALL_BROWSER: ${COLLECTOR_INSTALL_BROWSER:-false}
     image: dearby-collector:prod
     restart: unless-stopped
     depends_on:

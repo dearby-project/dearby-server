@@ -2,7 +2,9 @@ package io.wid.dearby.batch.collect
 
 import io.wid.dearby.batch.CollectorProperties
 import io.wid.dearby.batch.agent.ActivityAgent
+import io.wid.dearby.batch.agent.AgentAuthException
 import io.wid.dearby.batch.api.CollectorApi
+import io.wid.dearby.batch.fetch.BrowserRenderer
 import io.wid.dearby.batch.optimize.OptimizationRunner
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -20,6 +22,7 @@ class CollectionScheduler(
     private val agent: ActivityAgent,
     private val runner: CollectionRunner,
     private val optimizer: OptimizationRunner,
+    private val renderer: BrowserRenderer,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -29,6 +32,7 @@ class CollectionScheduler(
     @EventListener(ApplicationReadyEvent::class)
     fun ready() {
         report(problem())
+        log.info("브라우저 렌더링: {}", renderer.problem() ?: "켜짐(${properties.browserPath})")
     }
 
     @Scheduled(
@@ -42,6 +46,8 @@ class CollectionScheduler(
         try {
             collectDue()
             if (properties.optimizeEnabled) optimizeOne()
+        } catch (e: AgentAuthException) {
+            log.warn("{}. 이번 확인의 남은 시리즈 · 최적화는 건너뜀", e.message)
         } catch (e: CollectorApi.ApiException) {
             log.warn("API 서버 오류: {}", e.message)
         } catch (e: java.io.IOException) {
@@ -67,6 +73,8 @@ class CollectionScheduler(
         api.due().forEach { due ->
             try {
                 runner.collect(due)
+            } catch (e: AgentAuthException) {
+                throw e
             } catch (e: CollectorApi.ApiException) {
                 if (e.status == UNAUTHORIZED) throw e
                 log.warn("{}: 수집하지 못함: {}", due.name, e.message)

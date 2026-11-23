@@ -16,9 +16,12 @@ import java.util.concurrent.atomic.AtomicInteger
 // 로컬 확인용 에이전트(COLLECTION_AGENT=fixture). Claude를 부르지 않고, 고정 결과 파일(COLLECTION_FIXTURE_PATH)의 제출을
 // 이번 실행의 MCP 도구 서버에 Claude처럼 tools/call로 보낸다. 그래서 도구 서버 · 업로드 API · 거절 이유 돌려주기까지 운영과 같은 길을 지난다.
 //
-// 파일 모양: {"rules": [{"program": "시리즈 이름", "whenContains": "지침에 이 글이 있으면" | null, "submissions": [submit_activity 입력…]}],
+// 파일 모양: {"rules": [{"program": "시리즈 이름", "whenContains": "지침에 이 글이 있으면" | null, "fetch": [받을 https 주소…],
+//                       "submissions": [submit_activity 입력…]}],
 //            "revision": "지침 수정안에 덧붙일 줄"}
-// 요청에 program이 들어 있는 규칙 가운데 whenContains가 지침 · 요청에 있는 것을 먼저, 없으면 whenContains가 없는 것을 쓴다
+// 요청에 program이 들어 있는 규칙 가운데 whenContains가 지침 · 요청에 있는 것을 먼저, 없으면 whenContains가 없는 것을 쓴다.
+// fetch의 주소는 제출 전에 fetch_page로 받는다(근거 구절 대조 · 렌더링 확인용, 실제로 받으므로 인터넷이 필요하다).
+// 제출이 "올리지 않음"(근거 구절을 확인하지 못함)으로 돌아오면 Claude처럼 같은 입력을 한 번 다시 낸다(근거 미확인으로 올라간다)
 @Component
 @ConditionalOnProperty(name = ["dearby.collection.agent"], havingValue = "fixture")
 class FixtureAgent(private val properties: CollectorProperties, private val json: JsonMapper) : ActivityAgent {
@@ -49,9 +52,26 @@ class FixtureAgent(private val properties: CollectorProperties, private val json
         McpToolServer(toolbox, json).use { server ->
             rpc(server.url, "initialize", mapOf("protocolVersion" to "2025-06-18"))
             rpc(server.url, "tools/list", emptyMap<String, Any>())
+            rule?.path("fetch")?.values()?.forEach {
+                turns++
+                rpc(
+                    server.url,
+                    "tools/call",
+                    mapOf(
+                        "name" to AgentToolbox.FETCH,
+                        "arguments" to mapOf("url" to it.asString()),
+                    ),
+                )
+            }
             rule?.path("submissions")?.values()?.forEach {
                 turns++
-                rpc(server.url, "tools/call", mapOf("name" to AgentToolbox.SUBMIT, "arguments" to it))
+                val call = mapOf("name" to AgentToolbox.SUBMIT, "arguments" to it)
+                val result = rpc(server.url, "tools/call", call).path("result")
+                val text = result.path("content").path(0).path("text").asString("")
+                if (result.path("isError").asBoolean(false) && text.startsWith("올리지 않음")) {
+                    turns++
+                    rpc(server.url, "tools/call", call)
+                }
             }
             rpc(
                 server.url,

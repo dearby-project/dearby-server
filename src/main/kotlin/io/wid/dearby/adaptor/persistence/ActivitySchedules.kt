@@ -262,5 +262,6 @@ internal class ActivitySchedules(private val dslContext: DSLContext) {
             )
         },
         stage = stageId?.let { StageRef(it, StageRole.valueOf(stageRole!!)) },
+        sourceUrl = sourceUrl, // V91. 수집 반영만 쓴다(values에 없어 고치기가 지우지 않는다)
     )
 }

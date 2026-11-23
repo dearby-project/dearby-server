@@ -36,6 +36,10 @@ data class CollectorProperties(
     // 최적화(라벨 출처 다시 수집 → 일치율 → 수정안 → 다시 재기). 한 번에 잴 라벨 수 상한(라벨마다 Claude 실행이 두 번)
     val optimizeEnabled: Boolean = true,
     val optimizeMaxLabels: Int = 12,
+    // 브라우저 렌더링(docs/api/collection.md "브라우저 렌더링"): 본문이 거의 빈 페이지를 헤드리스 Chromium으로 그린다. 기본은 꺼짐.
+    // 이미지에는 빌드 인자 INSTALL_BROWSER=true일 때만 브라우저가 들어간다. COLLECTION_RENDER_ENABLED · COLLECTION_BROWSER_PATH
+    val renderEnabled: Boolean = false,
+    val browserPath: String = "chrome-headless-shell",
 ) {
     enum class AgentKind { CLAUDE, FIXTURE }
 }

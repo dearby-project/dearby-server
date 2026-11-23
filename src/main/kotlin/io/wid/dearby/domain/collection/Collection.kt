@@ -78,6 +78,8 @@ data class CollectionItem(
     val createdAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
     val decidedBy: UserId?,
+    // 근거 구절이 그 실행에서 받은 페이지 글에 있었는지(배치가 대조, docs/api/collection.md "근거 구절 대조"). null은 대조하지 않은 결과
+    val evidenceVerified: Boolean? = null,
 )
 
 // CORRECT: 이 결과는 맞음, CORRECTED: 고친 칸이 있음, COMMENT: 글 피드백만

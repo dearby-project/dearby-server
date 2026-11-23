@@ -186,6 +186,7 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
             .set(I.CREATED_AT, item.createdAt)
             .set(I.DECIDED_AT, item.decidedAt)
             .set(I.DECIDED_BY, item.decidedBy)
+            .set(I.EVIDENCE_VERIFIED, item.evidenceVerified)
             .execute()
     }
 
@@ -537,6 +538,7 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
         createdAt = createdAt!!,
         decidedAt = decidedAt,
         decidedBy = decidedBy,
+        evidenceVerified = evidenceVerified,
     )
 
     private fun CollectionLabelsRecord.toLabel() = CollectionLabel(
