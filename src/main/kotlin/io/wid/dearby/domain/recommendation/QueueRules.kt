@@ -1,6 +1,7 @@
 package io.wid.dearby.domain.recommendation
 
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.program.ProgramKind
@@ -9,6 +10,7 @@ import io.wid.dearby.domain.tag.TagId
 import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import kotlin.math.abs
@@ -16,7 +18,8 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sign
 
-// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(이름 · 종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분
+// 추천에 쓰는 활동 하나의 사실: 그 활동이 딸린 프로그램(이름 · 종류 · 태그 · 여는 조직 · 등록된 조직)과 모집 마감 분 · 시작 분
+// (시각을 모르면 23:59 · 00:00), 개설자가 닫았는지, 지난 활동의 기준일(RecruitmentConditions.referenceDate: 활동 기간의 끝 → 시작 → 모집 마감 → 모집 시작)
 data class ActivityFacts(
     val activityId: ActivityId,
     val programId: ProgramId,
@@ -27,7 +30,18 @@ data class ActivityFacts(
     val tags: List<Tag>,
     val recruitEnd: LocalDateTime?,
     val text: ContentText = ContentText(),
-)
+    val recruitStart: LocalDateTime? = null,
+    val closed: Boolean = false,
+    val referenceDate: LocalDate? = null,
+) {
+    // 지금(서울 벽시계, 분까지)의 모집 상태. RecruitmentStatus.of와 같은 규칙이다(시작 · 마감 분은 이미 모르는 시각을 채운 값)
+    fun recruitmentStatus(now: LocalDateTime): RecruitmentStatus = when {
+        closed -> RecruitmentStatus.CLOSED
+        recruitStart != null && now < recruitStart -> RecruitmentStatus.UPCOMING
+        recruitEnd != null && now <= recruitEnd -> RecruitmentStatus.OPEN
+        else -> RecruitmentStatus.CLOSED
+    }
+}
 
 // 내용 관심(ContentMatch)에 쓰는 활동의 글: 활동 이름 · 소개, 프로그램 소개, 여는 조직 · 등록된 조직의 이름.
 // 프로그램 이름과 분야(태그) 이름은 ActivityFacts의 것을 쓴다
@@ -86,7 +100,7 @@ data class QueuePick(val facts: ActivityFacts, val reasons: List<String>)
 /**
  * 맞춤 대기열의 점수와 이유(docs/api/recommendation.md "점수"). 예전 dearby-api의 RecommendationRules · 대기열 점수를 옮겼고
  * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다.
- * now는 감쇠의 기준(UTC), seoulNow는 마감 임박의 기준(서울 벽시계, 분까지)이다.
+ * now는 감쇠의 기준(UTC), seoulNow는 모집 상태 · 마감 임박의 기준(서울 벽시계, 분까지)이다.
  */
 class QueueRules(
     private val input: QueueInput,
@@ -152,7 +166,7 @@ class QueueRules(
     ).also { contentMatch = it }
 
     // 후보를 점수 순으로 줄 세워 size개까지 고른다. 같은 프로그램은 둘까지(taken은 이미 센 프로그램마다의 수).
-    // 프로필과 기록이 비면 마감이 가까운 순이다. shownAt(다음 묶음의 다시 넣기: 활동마다 오늘 마지막으로 넣은 때)이 있으면 점수보다 먼저
+    // 점수가 같으면 모집 상태 순(byStatus). 프로필과 기록이 비면 점수 없이 모집 상태 순이다. shownAt(다음 묶음의 다시 넣기: 활동마다 오늘 마지막으로 넣은 때)이 있으면 점수보다 먼저
     // 그때가 이른 순이다(없는 활동이 맨 앞, 바로 앞 묶음이 맨 뒤). fill이면 시리즈 한도로 size를 못 채운 자리를 한도에 걸린 후보로 같은 순서대로 채운다
     fun pick(
         candidates: List<ActivityFacts>,
@@ -163,7 +177,8 @@ class QueueRules(
     ): List<QueuePick> {
         val match = contentMatch(candidates)
         val scored = candidates.map { score(it, match) }
-        val byPoints = if (input.empty) BY_DEADLINE else compareByDescending<Scored> { it.points }.then(BY_DEADLINE)
+        val byStatus = byStatus()
+        val byPoints = if (input.empty) byStatus else compareByDescending<Scored> { it.points }.then(byStatus)
         val byShown = compareBy<Scored, Instant?>(nullsFirst()) { shownAt[it.facts.activityId]?.toInstant() }
         val ordered = scored.sortedWith(byShown.then(byPoints))
         val perProgram = HashMap(taken)
@@ -176,9 +191,26 @@ class QueueRules(
         return picked.map { QueuePick(it.facts, it.reasons) }
     }
 
-    private class Scored(val facts: ActivityFacts, val points: Double, val reasons: List<String>)
+    private class Scored(
+        val facts: ActivityFacts,
+        val status: RecruitmentStatus,
+        val points: Double,
+        val reasons: List<String>,
+    ) {
+        val openEnd: LocalDateTime? get() = facts.recruitEnd.takeIf { status == RecruitmentStatus.OPEN }
+        val upcomingStart: LocalDateTime? get() = facts.recruitStart.takeIf { status == RecruitmentStatus.UPCOMING }
+        val closedReference: LocalDate? get() = facts.referenceDate.takeIf { status == RecruitmentStatus.CLOSED }
+    }
 
-    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례, 같은 글은 하나)과 마감 임박 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다.
+    // 모집 상태 순(계약 "프로필과 기록이 비어 있으면"): 모집 중(마감이 가까운 순) → 모집 예정(시작이 가까운 순) → 모집 마감 · 끝남(기준일이
+    // 늦은 순, 공개 목록의 지난 활동 묶음과 같다. 모르면 끝), 같으면 활동 id
+    private fun byStatus(): Comparator<Scored> = compareBy<Scored> { STATUS_ORDER.getValue(it.status) }
+        .thenBy(nullsLast<LocalDateTime>()) { it.openEnd }
+        .thenBy(nullsLast<LocalDateTime>()) { it.upcomingStart }
+        .thenByDescending(nullsFirst<LocalDate>()) { it.closedReference }
+        .thenBy { it.facts.activityId }
+
+    // 이유는 관심 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례, 같은 글은 하나)과 모집 상태의 날짜 하나까지. 덜 보기로 한 분야는 이유에 쓰지 않는다.
     // 내용 관심은 프로필과 기록이 비면 쓰지 않는다. 이유는 근거(직무 · 기록한 활동)를 보이고, 근거를 정하지 못하면 분야 · 낱말 · 종류 이름이다
     private fun score(facts: ActivityFacts, match: ContentMatch): Scored {
         val fields = facts.tags.map(::fieldInterest).sortedByDescending { it.value }
@@ -192,14 +224,29 @@ class QueueRules(
                 listOfNotNull(contentReason(facts, match, content, shownFields.map { it.tag.name })) +
                 listOfNotNull(kindReason(facts).takeIf { kind >= REASON_THRESHOLD })
             ).distinct()
-        val end = facts.recruitEnd?.takeIf { !it.isBefore(seoulNow) && !it.isAfter(seoulNow.plus(DEADLINE_WINDOW)) }
-        val reasons =
-            interests.take(MAX_INTEREST_REASONS) + listOfNotNull(end?.let { "${it.monthValue}월 ${it.dayOfMonth}일 마감" })
+        val status = facts.recruitmentStatus(seoulNow)
+        val end = facts.recruitEnd?.takeIf {
+            status == RecruitmentStatus.OPEN && !it.isAfter(seoulNow.plus(DEADLINE_WINDOW))
+        }
+        val reasons = interests.take(MAX_INTEREST_REASONS) + listOfNotNull(statusReason(facts, status, end))
         val less = facts.tags.sumOf { lessField[it.id] ?: 0.0 }.coerceAtMost(1.0)
         val points = FIELD_POINTS * field + KIND_POINTS * kind + ORGANIZATION_POINTS * organization.score +
-            CONTENT_POINTS * content + (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less
-        return Scored(facts, points, reasons)
+            CONTENT_POINTS * content + (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less +
+            STATUS_POINTS.getValue(status)
+        return Scored(facts, status, points, reasons)
     }
+
+    // 모집 상태의 날짜 이유(계약 "고른 이유의 날짜는 상태에 맞춥니다"): 모집 중은 마감이 14일 안일 때만 "11월 7일 마감", 모집 예정은
+    // "12월 1일 모집 시작", 모집 마감 · 끝남은 "지난 기수 · 다음 기수는 팔로우로 알림"(그 시리즈를 이미 팔로우했으면 "지난 기수 · 다음 기수가 열리면 알림")
+    private fun statusReason(facts: ActivityFacts, status: RecruitmentStatus, end: LocalDateTime?): String? =
+        when (status) {
+            RecruitmentStatus.OPEN -> end?.let { "${it.monthValue}월 ${it.dayOfMonth}일 마감" }
+
+            RecruitmentStatus.UPCOMING -> facts.recruitStart?.let { "${it.monthValue}월 ${it.dayOfMonth}일 모집 시작" }
+
+            RecruitmentStatus.CLOSED ->
+                if (facts.programId in input.followedPrograms) CLOSED_FOLLOWED_REASON else CLOSED_REASON
+        }
 
     // 내용 관심이 문턱 이상이면 가장 크게 보탠 근거: 기록한 활동 하나("찜한 ○○와 비슷해요")나 직무 하나("희망 직무 '데이터'와 맞아요").
     // 근거를 정하지 못하면 u_t · d_t가 가장 큰 원래 낱말 둘("백엔드·Spring", 분야 이유의 분야와 같은 낱말은 뺀다)
@@ -349,6 +396,23 @@ class QueueRules(
         const val DEADLINE_POINTS = 5.0
         const val CONTENT_POINTS = 15.0 // 내용 관심(사용자 벡터와 문서 벡터의 코사인, 0~1)
 
+        // 모집 상태(2026-11-23 계약: 모든 공개 활동이 후보, 점수가 비슷하면 모집 중 → 모집 예정 → 모집 마감 · 끝남). 지원할 수 있는 것을 앞에 둔다
+        const val OPEN_POINTS = 15.0
+        const val UPCOMING_POINTS = 8.0
+        const val CLOSED_POINTS = 0.0
+        val STATUS_POINTS = mapOf(
+            RecruitmentStatus.OPEN to OPEN_POINTS,
+            RecruitmentStatus.UPCOMING to UPCOMING_POINTS,
+            RecruitmentStatus.CLOSED to CLOSED_POINTS,
+        )
+        private val STATUS_ORDER = mapOf(
+            RecruitmentStatus.OPEN to 0,
+            RecruitmentStatus.UPCOMING to 1,
+            RecruitmentStatus.CLOSED to 2,
+        )
+        const val CLOSED_REASON = "지난 기수 · 다음 기수는 팔로우로 알림"
+        const val CLOSED_FOLLOWED_REASON = "지난 기수 · 다음 기수가 열리면 알림"
+
         // 내용 관심이 이 값 이상이면 이유에 낱말 둘을 쓴다
         private const val CONTENT_REASON_THRESHOLD = 0.3
         private const val CONTENT_REASON_WORDS = 2
@@ -452,12 +516,6 @@ class QueueRules(
             ProgramRelation.APPLIED to "지난 기수에 신청했어요",
             ProgramRelation.BOOKMARKED to "찜한 시리즈",
         )
-
-        // 마감이 가까운 순(모르면 끝), 같으면 활동 id
-        private val BY_DEADLINE: Comparator<Scored> = compareBy<Scored, LocalDateTime?>(nullsLast()) {
-            it.facts.recruitEnd
-        }
-            .thenBy { it.facts.activityId }
 
         // 합을 -1~1로: 부호를 두고 1 - e^(-|합|)
         fun squash(sum: Double): Double = sum.sign * (1 - exp(-abs(sum)))

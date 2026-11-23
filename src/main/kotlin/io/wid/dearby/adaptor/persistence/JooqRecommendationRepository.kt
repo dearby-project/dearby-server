@@ -144,8 +144,9 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             .execute()
     }
 
-    override fun findOpenCandidates(now: LocalDateTime): List<ActivityFacts> =
-        facts(RecruitmentConditions.open(now).and(ProgramListing.listed()))
+    // 공개 목록에 나오는 모든 활동(모집 중 · 모집 예정 · 지난 활동 묶음, RecruitmentConditions.listed)
+    override fun findCandidates(now: LocalDateTime): List<ActivityFacts> =
+        facts(RecruitmentConditions.listed(now).and(ProgramListing.listed()))
 
     override fun findFacts(ids: Collection<ActivityId>): List<ActivityFacts> =
         if (ids.isEmpty()) emptyList() else facts(ACTIVITIES.ID.`in`(ids))
@@ -197,6 +198,10 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
             PROGRAM_REGISTRATIONS.ORGANIZATION_ID,
             ACTIVITIES.RECRUIT_TO_DATE,
             ACTIVITIES.RECRUIT_TO_TIME,
+            ACTIVITIES.RECRUIT_FROM_DATE,
+            ACTIVITIES.RECRUIT_FROM_TIME,
+            ACTIVITIES.CLOSED_AT,
+            RecruitmentConditions.referenceDate,
         )
             .from(ACTIVITIES)
             .join(PROGRAMS).on(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
@@ -242,6 +247,11 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
                 get(ACTIVITIES.RECRUIT_TO_TIME) ?: RecruitmentStatus.UNKNOWN_END,
             ),
             text = text,
+            recruitStart = get(ACTIVITIES.RECRUIT_FROM_DATE)?.atTime(
+                get(ACTIVITIES.RECRUIT_FROM_TIME) ?: RecruitmentStatus.UNKNOWN_START,
+            ),
+            closed = get(ACTIVITIES.CLOSED_AT) != null,
+            referenceDate = get(RecruitmentConditions.referenceDate),
         )
     }
 
