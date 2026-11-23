@@ -143,10 +143,12 @@ data class IcsEvent(
     // 계약의 표: LOCATION은 장소 이름과 주소(없으면 접속 링크), GEO와 애플 전용 칸은 좌표가 있을 때만,
     // CONFERENCE는 접속 링크가 있을 때만
     private fun locationLines(): List<String> = buildList {
-        val placeText = place?.let { listOfNotNull(it.name, it.address).joinToString(", ").ifEmpty { it.short } }
+        val placeText = place?.let { found ->
+            listOfNotNull(found.name, found.address).distinct().joinToString(", ").ifEmpty { found.short }
+        }
         (placeText ?: onlineUrl)?.let { add("LOCATION:${IcsCalendar.text(it)}") }
-        val lat = place?.lat
-        val lng = place?.lng
+        val lat = place?.lat?.let(::coordinate)
+        val lng = place?.lng?.let(::coordinate)
         if (place != null && lat != null && lng != null) {
             add("GEO:$lat;$lng")
             // 애플 캘린더는 GEO만으로 지도를 그리지 않는다. 이름 · 주소는 따옴표 안의 매개변수라 따옴표와 제어 문자를 뺀다
@@ -199,6 +201,9 @@ data class IcsEvent(
         } else {
             ";TZID=${IcsCalendar.ZONE}:${DATE_TIME.format(date.atTime(time))}"
         }
+
+        // 좌표는 늘 소수점 꼴로(Double의 글자는 아주 작은 값에서 1.0E-4처럼 지수로 나온다)
+        fun coordinate(value: Double): String = java.math.BigDecimal.valueOf(value).toPlainString()
 
         // 따옴표로 감싼 매개변수 값: 따옴표는 쓸 수 없어 작은따옴표로 바꾸고 제어 문자는 뺀다(RFC 5545 3.2)
         fun parameter(value: String): String = value.replace('"', '\'').filterNot { it.isISOControl() }

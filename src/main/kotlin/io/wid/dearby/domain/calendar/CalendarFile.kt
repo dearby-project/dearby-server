@@ -17,7 +17,6 @@ object CalendarFile {
     fun events(
         activity: Activity,
         trackIds: Collection<TrackId>,
-        event: Boolean,
         confirmed: Boolean,
         pageUrl: String?,
         scheduleId: ScheduleId? = null,
@@ -26,20 +25,9 @@ object CalendarFile {
         val schedules = resolved.schedules
             .filter { it.phase == SchedulePhase.ACTIVITY && it.from != null }
             .filter { scheduleId == null || it.id == scheduleId }
-        if (schedules.isEmpty() && scheduleId == null && event) {
-            val start = resolved.period.from ?: return emptyList()
-            val timed = start.time != null && resolved.period.to?.time != null
-            return listOf(
-                IcsEvent(
-                    uid = CalendarEntries.uid("activity", activity.id.toString()),
-                    summary = activity.name,
-                    start = if (timed || resolved.period.to == null) start else start.copy(time = null),
-                    end = resolved.period.to?.let { if (timed) it else it.copy(time = null) },
-                    busy = confirmed,
-                    place = resolved.place,
-                    pageUrl = pageUrl,
-                ),
-            )
+        // 일정이 없으면 활동 기간 하나(받는 사람이 직접 누른 일이라 프로그램 종류도 낸다)
+        if (schedules.isEmpty() && scheduleId == null) {
+            return listOfNotNull(CalendarEntries.periodEvent(activity, resolved, confirmed, pageUrl))
         }
         return schedules.flatMap { schedule ->
             val main = IcsEvent(

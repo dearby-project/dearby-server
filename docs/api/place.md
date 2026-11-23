@@ -1,6 +1,6 @@
 # 장소 API
 
-장소를 적을 때 쓰는 검색과 지도에서 찍은 점의 주소, 글자 주소만 있는 장소의 정규화(D-48, 계약 02 "장소와 온라인"). 사용자 요청(2026-11-23): "위도 경도 주소 재입력이 너무 UX가 좋지 않아. 지도 + 검색 추가해줘야해", 조건은 "사업자 등록 안 해도 되는 걸로".
+장소를 적을 때 쓰는 검색(자동완성)과 상세주소(동 · 층 · 호), 지도에서 찍은 점의 주소, 글자 주소만 있는 장소의 정규화(D-48, 계약 02 "장소와 온라인"). 사용자 요청(2026-11-23): "위도 경도 주소 재입력이 너무 UX가 좋지 않아. 지도 + 검색 추가해줘야해", 조건은 "사업자 등록 안 해도 되는 걸로". 이어서 "상세주소 자동완성이 지원됐으면 좋겠어"(자동완성 · 상세주소).
 
 클라이언트(어드민의 활동 · 조직 · 시간표, 웹 호스트의 활동 · 일정 · 트랙 · 항목)는 위도 · 경도 칸을 없애고 이 검색으로 주소 · 좌표 · 짧은 꼴을 함께 채운 뒤 지도 핀을 끌어 미세하게 옮긴다. 저장 API의 장소 모양([활동 API](activity.md) "장소")은 바뀌지 않았다.
 
@@ -12,6 +12,7 @@
 | --- | --- | --- | --- |
 | 검색(도로명 · 지번 · 건물명) | 행정안전부 도로명주소 검색 API(`business.juso.go.kr/addrlink/addrLinkApi.do`) | `JUSO_SEARCH_KEY` | Nominatim 검색 |
 | 저장하는 좌표 | 행정안전부 도로명주소 좌표제공 API(`addrCoordApi.do`, 건물 출입구 UTM-K → WGS84) | `JUSO_COORD_KEY` | Nominatim |
+| 상세주소(동 · 층 · 호) | 행정안전부 도로명주소 상세주소 API(`addrDetailApi.do`, [안내](https://business.juso.go.kr/jst/jstDetailAddrApiSearch)) | `JUSO_DETAIL_KEY` | 없음(화면은 직접 적는 칸만) |
 | 지도에서 찍은 점의 주소 | OpenStreetMap Nominatim 역지오코딩 | 없음 | 없음(`item: null`) |
 | 지도 배경 타일 | 국토교통부 브이월드 WMTS(클라이언트가 직접) | 웹 · 어드민의 `NEXT_PUBLIC_VWORLD_KEY` | OSM 타일 |
 
@@ -22,7 +23,7 @@
 ## 검색
 
 ```
-GET /v1/places/search?q=판교역로 166&size=7
+GET /v1/places/search?q=판교역로 166&size=7&autocomplete=true
 Authorization: Bearer …
 ```
 
@@ -36,7 +37,8 @@ Authorization: Bearer …
       "short": "경기 성남시",
       "regionCode": "경기",
       "lat": 37.3952,
-      "lng": 127.1101
+      "lng": 127.1101,
+      "buildingId": "4113510900-411353180042-0-166-0"
     }
   ],
   "source": "JUSO"
@@ -51,12 +53,35 @@ Authorization: Bearer …
 | `short` | 짧은 꼴: 시도 약칭 + 시군구(`Regions.of`의 `label`. "서울 관악구", "경기 성남시", 세종은 "세종"). 모르면 null |
 | `regionCode` | 시 · 도 코드([지역 · 분야 API](region-field.md)). 모르면 null |
 | `lat` · `lng` | WGS84. 좌표를 못 받은 결과(좌표제공 키가 없거나 실패)는 둘 다 null이고, 화면은 지도에서 찍게 한다 |
+| `buildingId` | 상세주소를 물을 건물 번호(아래 "상세주소"). 도로명주소 결과이고 상세주소를 쓸 수 있을 때만 있고, 아니면 null(OSM 결과, 상세주소 키 없음). 뜻 없는 글자로 보고 그대로 되돌려 보낸다 |
 | `source` | `JUSO`(도로명주소) 또는 `OSM`(Nominatim). `OSM`이면 결과 아래에 "검색 © OpenStreetMap 기여자" |
 
-* 로그인한 사용자(`USER` · `ADMIN`)만 부른다. 프로그램은 로그인한 누구나 열 수 있어 호스트 자격이 따로 없으므로 역할로 더 거르지 않고, 대신 사용자마다 1분에 30번까지만 받는다(검색과 역지오코딩을 함께 센다, 서버 메모리).
-* `q`: NFC로 맞추고 앞뒤 공백을 떼고 공백을 하나로 줄인 뒤 2~80자. `size`: 1~10, 기본 7.
+* 로그인한 사용자(`USER` · `ADMIN`)만 부른다. 프로그램은 로그인한 누구나 열 수 있어 호스트 자격이 따로 없으므로 역할로 더 거르지 않고, 대신 사용자마다 1분에 120번까지만 받는다(검색 · 자동완성 · 역지오코딩 · 상세주소를 함께 센다, 서버 메모리). 자동완성이 들어오며 30번에서 올렸다(아래 "자동완성").
+* `q`: NFC로 맞추고 앞뒤 공백을 떼고 공백을 하나로 줄인 뒤 2~80자. `size`: 1~10, 기본 7. `autocomplete`: 기본 `false`(아래 "자동완성").
 * 고르는 순서: 도로명주소 키가 있으면 도로명주소 검색 → 결과가 있으면 좌표제공 API를 결과마다 함께 불러(가상 스레드, 5초) 돌려준다. 결과가 없거나 도로명주소가 실패하면 Nominatim(한국만, 같은 이름 · 주소의 겹친 결과는 하나로).
 * 도로명주소 검색은 건물명까지 찾지만 "코엑스" 같은 상호는 못 찾을 수 있다. 그때 Nominatim 결과가 나온다.
+* 같은 질의(`q` · `size` · `autocomplete`)의 결과는 서버가 10분 동안 들고 있다(1,000개). 같은 글자를 지웠다 다시 치거나 여러 사람이 같은 곳을 찾으면 바깥 API를 다시 부르지 않는다.
+
+### 자동완성
+
+계약(2026-11-23): 검색 칸에 글자를 치면 잠깐 멈출 때마다 주소 · 건물 후보를 보여 주고, 방향키와 Enter로 고른다.
+
+* 화면은 입력이 300ms 멈추고 2자 이상이면 `autocomplete=true`로 부른다. 늦게 온 이전 응답이 새 결과를 덮지 않게 결과를 검색어별로 들고(React Query 키), 지금 칸의 글자와 같은 검색어의 결과만 보인다.
+* `autocomplete=true`면 **도로명주소 검색만** 부른다. 결과가 없거나 도로명주소가 실패하거나 키가 없으면 Nominatim으로 넘어가지 않고 빈 결과(`items: []`)를 준다(502도 주지 않는다). Nominatim은 [이용 정책](https://operations.osmfoundation.org/policies/nominatim/)상 초당 1회이고 자동완성(입력마다의 검색)을 금하므로, Nominatim은 사람이 Enter를 눌러 검색할 때(`autocomplete=false`)만 부른다.
+* 그래서 도로명주소 검색 키가 없는 서버(Nominatim 폴백)에서는 자동완성을 끄고 Enter 검색만 한다. 화면은 아래 "쓸 수 있는 기능"으로 미리 안다.
+* 자동완성에서 결과가 없으면 화면은 "Enter를 누르면 더 넓게 찾아요"라고 알리고, Enter는 `autocomplete=false` 검색(없으면 Nominatim까지)이다.
+* 요청 수: 입력이 멈출 때마다라 한 장소를 찾는 데 몇 번에서 열 번 남짓 부른다. 사용자 한도를 1분 120번으로 올리고(사람이 쉬지 않고 쳐도 넘기 어렵다), 같은 질의는 서버 캐시와 화면 캐시(1분)로 바깥을 다시 부르지 않는다.
+
+### 쓸 수 있는 기능
+
+```
+GET /v1/places/features
+→ {"autocomplete": true, "details": true}
+```
+
+* `autocomplete`: 도로명주소 검색 키가 있으면 `true`. `false`면 화면은 자동완성을 하지 않고 Enter 검색만 한다.
+* `details`: 도로명주소 검색 키와 상세주소 키가 모두 있으면 `true`. `false`면 상세주소는 직접 적는 칸만 보인다.
+* 로그인한 사용자(`USER` · `ADMIN`). 바깥을 부르지 않아 요청 수에 세지 않는다. 화면은 장소 고르기를 처음 열 때 한 번 부른다.
 
 | 응답 | 언제 |
 | --- | --- |
@@ -65,6 +90,43 @@ Authorization: Bearer …
 | 401 | 토큰 없음 |
 | 429 `PLACE_SEARCH_RATE_LIMITED` | 1분 요청 수를 넘음. `Retry-After` · `retryAfterSeconds` |
 | 502 | 모든 제공자가 실패(결과가 없는 것과 다르다) |
+
+## 상세주소
+
+계약(2026-11-23): 건물을 고르면 그 건물의 동 · 층 · 호 후보를 보여 주고, 고르거나 직접 적는다. 상세주소는 장소 이름 뒤에 붙여 저장한다("카카오 판교 아지트 3층 302호"). 좌표는 건물 좌표 그대로다.
+
+```
+GET /v1/places/details?buildingId=1171010200-117103123011-0-435-0
+→ {"dongs": [{"name": "101", "label": "101동"}, {"name": "관리동", "label": "관리동"}], "units": [], "truncated": false}
+
+GET /v1/places/details?buildingId=1171010200-117103123011-0-435-0&dong=101
+→ {"dongs": [], "units": [{"dong": "101동", "floor": "3층", "ho": "302호", "label": "101동 3층 302호"}], "truncated": false}
+
+GET /v1/places/details?buildingId=4113510900-411353180042-0-166-0
+→ {"dongs": [], "units": [{"dong": null, "floor": "지하 1층", "ho": null, "label": "지하 1층"}, {"dong": null, "floor": "3층", "ho": "302호", "label": "3층 302호"}], "truncated": false}
+```
+
+| 칸 | 뜻 |
+| --- | --- |
+| `buildingId` | 검색 결과의 `buildingId` 그대로. 행정구역코드(10자리) · 도로명코드(12자리) · 지하여부(0 · 1) · 건물본번 · 건물부번을 `-`로 이은 것(상세주소 API가 받는 칸) |
+| `dong` | 고른 동의 `name`. 없으면 동 목록부터 |
+| `dongs` | 동이 둘 이상인 건물의 동. `name`은 다시 물을 때 보내는 값, `label`은 보일 꼴. 동이 하나 이하이면 빈 목록이고 `units`를 바로 준다 |
+| `units` | 층 · 호. `dong` · `floor` · `ho`는 보일 꼴(없으면 null), `label`은 이것들을 이은 꼴로 장소 이름 뒤에 붙인다 |
+| `truncated` | 층 · 호가 2,000개를 넘어 앞쪽만 담았다 |
+
+* 상세주소 API(`addrDetailApi.do`)는 `searchType=dong`이면 그 건물의 동 목록, `searchType=floorho`이면(동은 `dongNm`) 층 · 호 목록을 준다(출력 `dongNm` · `floorNm` · `hoNm`). 서버는 `dong`이 없을 때 동 목록을 묻고, 동이 하나 이하이면 이어서 층 · 호까지 물어 한 번에 돌려준다.
+* 보일 꼴: 안내에 값의 꼴이 적혀 있지 않아, 숫자만 오면 단위를 붙인다("101" → "101동", "3" → "3층", "302" → "302호"). 지하층("B1" · "-1" · "지하1")은 "지하 1층". 글자가 섞인 값("관리동", "옥탑")은 그대로 둔다. 실제 키로는 확인하지 못했다(가짜 응답으로 확인).
+* 같은 건물 · 동의 결과는 서버가 1시간 들고 있다(상세주소는 자주 바뀌지 않는다).
+* 권한 · 요청 수는 검색과 같다(함께 센다).
+* 상세주소를 쓸 수 없는 서버(`features.details=false`)에서는 `{"dongs": [], "units": [], "truncated": false}`. 화면은 부르지 않고 직접 적는 칸만 보인다.
+
+| 응답 | 언제 |
+| --- | --- |
+| 200 | 후보(없으면 빈 목록. 상세주소가 등록되지 않은 건물이 많다) |
+| 400 | `buildingId` 형식이 틀림, `dong`이 40자를 넘음 |
+| 401 | 토큰 없음 |
+| 429 `PLACE_SEARCH_RATE_LIMITED` | 1분 요청 수를 넘음 |
+| 502 | 상세주소 API가 실패함(키가 틀린 경우 포함). 화면은 직접 적는 칸으로 둔다 |
 
 ## 지도에서 찍은 점의 주소
 
@@ -165,9 +227,11 @@ GET  /v1/places/normalization               → 200 상태
 | --- | --- |
 | `JUSO_SEARCH_KEY` | 도로명주소 검색 API 승인키. 비면 Nominatim 검색 |
 | `JUSO_COORD_KEY` | 도로명주소 좌표제공 API 승인키(검색과 따로 받는다). 비면 도로명주소 결과에 좌표가 없고 정규화는 Nominatim |
+| `JUSO_DETAIL_KEY` | 도로명주소 상세주소 API 승인키(검색 · 좌표와 따로 받는다). 비면 상세주소 후보가 없다(`features.details=false`, 화면은 직접 적는 칸만) |
 | `NOMINATIM_ENABLED` | 기본 `true`. `false`면 Nominatim도 쓰지 않는다 |
 | `NOMINATIM_USER_AGENT` | 기본 `Dearby-Server/1.0 (+https://github.com/fixabley/dearby-server)` |
 
 * 키는 [도로명주소 개발자센터](https://business.juso.go.kr)에서 개인이 신청한다(공공데이터포털 등록 정보: [실시간 주소정보 조회(검색API)](https://www.data.go.kr/data/15057017/openapi.do), 무료, 시스템 하나에 승인키 하나).
+* 상세주소 키는 개발자센터 "API 신청하기"에서 API 종류 "상세주소" · 유형 "검색 API"로 따로 신청한다([상세주소 검색 API 안내](https://business.juso.go.kr/jst/jstDetailAddrApiSearch), 공공데이터포털: [실시간 상세주소정보 조회(검색API)](https://www.data.go.kr/data/15096712/openapi.do)). 개발자센터는 API 종류마다 신청을 따로 받고, 다른 키(팝업 API 키 등)를 넣으면 `E0001 승인되지 않은 KEY`라 검색 키로는 되지 않는 것으로 보고 키를 나눴다.
 * 브이월드 키는 서버에 두지 않는다. 웹 · 어드민의 `NEXT_PUBLIC_VWORLD_KEY`이고 발급할 때 그 서비스 도메인을 등록한다(등록한 도메인이 아니면 키가 듣지 않아, 브라우저에 보이는 키를 도메인으로 막는다).
 * 운영 compose는 `.env.production`을 통째로 넘기므로 compose를 고치지 않아도 된다.
