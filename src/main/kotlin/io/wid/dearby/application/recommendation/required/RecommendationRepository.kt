@@ -35,7 +35,7 @@ interface RecommendationRepository {
     // before 전에 탈퇴한 계정의 신호와 대기열을 지우고 지운 신호의 수를 돌려준다
     fun deleteOfUsersWithdrawnBefore(before: OffsetDateTime): Int
 
-    // 그 날짜(서울)의 대기열 항목(position 순)
+    // 그 날짜(서울)의 대기열 항목(시리즈마다, position 순)
     fun findQueue(userId: UserId, date: LocalDate): List<QueueEntry>
 
     // 그 날짜의 대기열 뒤에 항목을 붙인다. 같은 자리가 이미 있으면(동시에 만듦) 그 항목은 넣지 않는다

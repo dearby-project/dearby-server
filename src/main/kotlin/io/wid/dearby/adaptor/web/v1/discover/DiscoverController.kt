@@ -35,20 +35,20 @@ class DiscoverController(
     private val discoverQueueService: DiscoverQueueService,
 ) {
 
-    // 오늘의 맞춤 대기열: 오늘 묶음이 없으면 프로필과 활동 기록으로 size개(1~30, 기본 10)를 골라 만들고, 있으면 같은 순서로 준다.
-    // 점수는 주지 않고 고른 이유만 준다
+    // 오늘의 맞춤 대기열: 오늘 묶음이 없으면 프로필과 활동 기록으로 size개(시리즈, 1~30, 기본 10)를 골라 만들고, 있으면 같은 순서로 준다.
+    // 카드 하나가 시리즈 하나다. 점수는 주지 않고 고른 이유만 준다
     @RolesAllowed(UserRole.Name.USER)
     @GetMapping("/queue")
     fun queue(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
         queueResponse(user, discoverQueueService.today(user, size))
 
-    // 더 받기(다음 묶음): size개(1~30, 기본 10)까지 오늘 묶음 뒤에 붙여 묶음 전체를 준다. 새 후보가 모자라면 받은 활동을 다시 넣는다
+    // 더 받기(다음 묶음): size개(시리즈, 1~30, 기본 10)까지 오늘 묶음 뒤에 붙여 묶음 전체를 준다. 새 시리즈가 모자라면 받은 시리즈를 다시 넣는다
     @RolesAllowed(UserRole.Name.USER)
     @PostMapping("/queue/refill")
     fun refill(@RequestParam("size", defaultValue = "10") size: Int, user: User) =
         queueResponse(user, discoverQueueService.refill(user, size))
 
-    // 카드마다 내가 "열리면 알림"을 걸었는지를 함께 준다(모집 예정 카드의 단추)
+    // 카드마다 내가 대표 활동에 "열리면 알림"을 걸었는지를 함께 준다(모집 예정 카드의 단추)
     private fun queueResponse(user: User, queue: DiscoverQueue) = DiscoverQueueResponse.from(
         queue,
         recruitmentAlertService.alerted(user.id, queue.items.map { it.activity.activity.id }),
@@ -116,9 +116,10 @@ data class DiscoverOrganizationResponse(
 
 data class DiscoverOrganizationListResponse(val items: List<DiscoverOrganizationResponse>, val totalCount: Int)
 
-// 맞춤 대기열의 한 장: 활동(공개 목록의 항목과 같은 칸), 그 시리즈(프로그램) 요약(activity.program과 같은 값), 분야 덜 보기에 보낼 분야,
-// 고른 이유, 내가 찜했는지(bookmarked. liked는 옛 길로 남긴 같은 값), 이 자리에 넣은 뒤 반응을 남겼는지(이어 보기는 처음 seen이 false인 카드부터),
-// 내가 "열리면 알림"을 걸었는지(recruitmentAlert), 그 시리즈를 팔로우했는지(programFollowed). 모집 상태는 activity.recruitmentStatus
+// 맞춤 대기열의 한 장(시리즈 하나, 2026-11-23): 대표 활동(공개 목록의 항목과 같은 칸), 그 시리즈(프로그램) 요약(activity.program과 같은 값),
+// 분야 덜 보기에 보낼 분야, 고른 이유, 내가 대표 활동을 찜했는지(bookmarked. liked는 옛 길로 남긴 같은 값), 이 자리에 넣은 뒤 그 시리즈에
+// 반응을 남겼는지(이어 보기는 처음 seen이 false인 카드부터), 내가 대표 활동에 "열리면 알림"을 걸었는지(recruitmentAlert), 그 시리즈를
+// 팔로우했는지(programFollowed), 그 시리즈의 후보 활동 수(activityCount). 모집 상태는 activity.recruitmentStatus
 data class DiscoverQueueItemResponse(
     val activity: ActivitySummaryResponse,
     val program: ProgramResponse,
@@ -129,6 +130,7 @@ data class DiscoverQueueItemResponse(
     val seen: Boolean,
     val recruitmentAlert: Boolean,
     val programFollowed: Boolean,
+    val activityCount: Int,
 )
 
 data class DiscoverQueueFieldResponse(val id: UUID, val name: String)
@@ -155,6 +157,7 @@ data class DiscoverQueueResponse(
                     item.seen,
                     item.activity.activity.id in alerted,
                     item.programFollowed,
+                    item.activityCount,
                 )
             },
             queue.items.size,

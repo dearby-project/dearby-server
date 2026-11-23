@@ -118,7 +118,15 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
         dslContext.selectFrom(DISCOVER_QUEUE_ITEMS)
             .where(DISCOVER_QUEUE_ITEMS.USER_ID.eq(userId), DISCOVER_QUEUE_ITEMS.QUEUE_DATE.eq(date))
             .orderBy(DISCOVER_QUEUE_ITEMS.POSITION)
-            .fetch { QueueEntry(it.position!!.toInt(), it.activityId!!, it.reasons!!.filterNotNull(), it.createdAt!!) }
+            .fetch {
+                QueueEntry(
+                    it.position!!.toInt(),
+                    it.programId!!,
+                    it.activityId,
+                    it.reasons!!.filterNotNull(),
+                    it.createdAt!!,
+                )
+            }
 
     override fun appendQueue(userId: UserId, date: LocalDate, entries: List<QueueEntry>, at: OffsetDateTime) {
         if (entries.isEmpty()) return
@@ -128,12 +136,21 @@ class JooqRecommendationRepository(private val dslContext: DSLContext) : Recomme
                 DISCOVER_QUEUE_ITEMS.USER_ID,
                 DISCOVER_QUEUE_ITEMS.QUEUE_DATE,
                 DISCOVER_QUEUE_ITEMS.POSITION,
+                DISCOVER_QUEUE_ITEMS.PROGRAM_ID,
                 DISCOVER_QUEUE_ITEMS.ACTIVITY_ID,
                 DISCOVER_QUEUE_ITEMS.REASONS,
                 DISCOVER_QUEUE_ITEMS.CREATED_AT,
             ),
         ) { step, entry ->
-            step.values(userId, date, entry.position.toShort(), entry.activityId, entry.reasons.toTypedArray(), at)
+            step.values(
+                userId,
+                date,
+                entry.position.toShort(),
+                entry.programId,
+                entry.activityId,
+                entry.reasons.toTypedArray(),
+                at,
+            )
         }
         insert.onConflictDoNothing().execute()
     }
