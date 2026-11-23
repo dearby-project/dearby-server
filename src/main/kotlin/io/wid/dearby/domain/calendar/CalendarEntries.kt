@@ -5,8 +5,10 @@ import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.Schedule
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.SchedulePhase
+import io.wid.dearby.domain.activity.SelectionStage
 import io.wid.dearby.domain.activity.StageRole
 import io.wid.dearby.domain.activity.StatusKind
+import io.wid.dearby.domain.activity.announcesByTitle
 import io.wid.dearby.domain.participation.Participation
 import io.wid.dearby.domain.participation.ParticipationState
 import io.wid.dearby.domain.participation.SaveType
@@ -138,7 +140,7 @@ object CalendarEntries {
             }
         }
 
-        // 지금 단계의 일정: 남은 선발 일정을 순서대로 보다가 결과를 묻는 일정(발표)을 만나면 거기까지.
+        // 지금 단계의 일정: 남은 선발 일정을 순서대로 보다가 단계를 끝맺는 발표(SelectionStage.isAnnouncement)를 만나면 거기까지.
         // 본인 기록(EXTERNAL)은 ParticipationState가 정한 지금 단계(currentStageId)부터 세고, 결과를 묻는 일정은 통과를 남길 때까지 남는다.
         // 앱 참여 신청(대기)은 단계 기록이 없어 날짜로만 본다: 지난 일정은 뺀다
         // 선발 단계를 따로 적은 활동은 묶인 단계(ResolvedActivity.stages)에서 지금 단계를 찾는다
@@ -161,7 +163,7 @@ object CalendarEntries {
                 if (current < 0) return emptyList()
                 stages.drop(current).filter { it.asksResult() || !it.isOver(now) }
             }
-            val announcement = remaining.indexOfFirst { it.asksResult() }
+            val announcement = remaining.indexOfFirst { it.endsStage() }
             return if (announcement < 0) remaining else remaining.take(announcement + 1)
         }
 
@@ -169,7 +171,7 @@ object CalendarEntries {
         // 선발 일정의 장소는 활동의 장소를 물려받지 않는다(발표나 온라인 시험에 활동 장소가 붙지 않게)
         fun stageEvent(stage: Schedule): IcsEvent? {
             val start = stage.from ?: return null
-            val announcement = stage.stage?.let { it.role == StageRole.ANNOUNCEMENT } ?: stage.asksResult()
+            val announcement = stage.stage?.let { it.role == StageRole.ANNOUNCEMENT } ?: stage.endsStage()
             return IcsEvent(
                 uid = uid("schedule", stage.id.toString()),
                 summary = "${stage.title} · ${activity.name}",
@@ -182,8 +184,13 @@ object CalendarEntries {
             )
         }
 
-        // 결과를 묻는 일정인지(ParticipationState와 같은 기준: 통과로 남길 선택지가 있다)
+        // 결과를 묻는 일정인지(ParticipationState와 같은 기준: 통과로 남길 선택지가 있다). 통과를 남길 때까지 남는 일정이다
         private fun Schedule.asksResult(): Boolean = statusOptions.any { it.kind == StatusKind.PASSED }
+
+        // 단계를 적지 않은 활동에서 단계를 끝맺는 발표인지(선발 과정 카드의 묶기와 같은 기준, SelectionStage.of)
+        private val byTitle = activity.announcesByTitle()
+
+        private fun Schedule.endsStage(): Boolean = SelectionStage.isAnnouncement(this, byTitle)
 
         // 지난 일정인지. 날짜를 모르는 일정은 지난 것으로 보지 않는다. 시각을 모르면 그날 끝까지로 본다
         private fun Schedule.isOver(now: LocalDateTime): Boolean = (to ?: from)?.let { now > it.end() } ?: false
