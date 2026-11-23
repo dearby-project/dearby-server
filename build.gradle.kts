@@ -55,6 +55,10 @@ dependencies {
     implementation("software.amazon.awssdk:s3")
     // 로고 자동 받기(#176)의 홈페이지 HTML 읽기: 글자 코드 판별(학교 사이트는 EUC-KR이 많다)과 header · nav 안 img 찾기
     implementation("org.jsoup:jsoup:1.24.1")
+    // 맞춤 대기열의 취향 유사도(docs/api/recommendation.md "임베딩 만들기"): 서버 JVM 안에서 ONNX 모델(KURE-v1)을 돌린다(외부 API 없음).
+    // 토크나이저는 HF tokenizer.json을 DJL로 읽는다. 예전 dearby-api batch와 같은 판이고 모델 파일은 Dockerfile이 받는다
+    implementation("com.microsoft.onnxruntime:onnxruntime:1.22.0")
+    implementation("ai.djl.huggingface:tokenizers:0.33.0")
     // 자동 테스트는 권한 판정 · 부여 규칙만 둔다(#136, 2026-11-11 사용자 합의). 그 밖의 테스트는 쓰지 않는다
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

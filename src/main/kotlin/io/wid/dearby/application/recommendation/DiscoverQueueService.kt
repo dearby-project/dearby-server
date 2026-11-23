@@ -13,14 +13,17 @@ import io.wid.dearby.application.recommendation.required.RecommendationRepositor
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.job.JobCategoryId
+import io.wid.dearby.domain.job.JobCategoryPath
 import io.wid.dearby.domain.organization.OrganizationId
 import io.wid.dearby.domain.participation.SaveType
 import io.wid.dearby.domain.profile.Profile
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.recommendation.ActivityFacts
+import io.wid.dearby.domain.recommendation.EmbeddingInput
 import io.wid.dearby.domain.recommendation.HistoryEvent
 import io.wid.dearby.domain.recommendation.JobSource
 import io.wid.dearby.domain.recommendation.JobTerm
+import io.wid.dearby.domain.recommendation.JobVector
 import io.wid.dearby.domain.recommendation.ProgramRelation
 import io.wid.dearby.domain.recommendation.QueueInput
 import io.wid.dearby.domain.recommendation.QueuePick
@@ -46,7 +49,7 @@ import java.time.temporal.ChronoUnit
 // 후보는 모든 공개 활동(모집 중 · 모집 예정 · 모집 마감 · 끝남, 2026-11-23)이다. 읽을 때마다 그사이 빠질 것(공개에서 빠짐, 내 활동에 신청함,
 // 관심 없어요 · 자격 안 됨 · 시리즈 숨기기)을 다시 거르고 대표를 다시 고른다(후보 활동이 남지 않은 시리즈는 빠진다).
 // activity · participation · profile · job · affiliation · follow를 한 방향으로 부르고 그쪽은 이 도메인을 모른다. 후보와 기록의 사실(태그 · 조직 사슬)은
-// 이 도메인의 저장소가 표를 읽기만 해서 얻는다. 점수와 이유는 domain/recommendation/QueueRules
+// 이 도메인의 저장소가 표를 읽기만 해서 얻는다. 점수와 이유는 domain/recommendation/QueueRules, 취향 유사도의 임베딩은 EmbeddingIndexService가 둔 것을 읽는다
 @Service
 class DiscoverQueueService(
     private val recommendationRepository: RecommendationRepository,
@@ -57,6 +60,7 @@ class DiscoverQueueService(
     private val affiliationService: AffiliationService,
     private val followService: FollowService,
     private val bookmarkService: BookmarkService,
+    private val embeddingIndexService: EmbeddingIndexService,
 ) {
 
     /**
@@ -123,8 +127,9 @@ class DiscoverQueueService(
             (candidates + facts.values).flatMap { listOfNotNull(it.organizationId, it.registeredOrganizationId) } +
                 members,
         )
+        val jobPaths = jobPaths(profile)
         val input = QueueInput(
-            jobTerms = jobTerms(profile),
+            jobTerms = jobTerms(profile, jobPaths),
             history = history(participations, bookmarks, signals, facts),
             lessFields = signals.filter { it.kind == SignalKind.LESS_FIELD }
                 .mapNotNull { signal -> signal.tagId?.let { it to signal.createdAt } },
@@ -132,6 +137,10 @@ class DiscoverQueueService(
             organizations = organizations,
             followedOrganizations = followed.organizations,
             followedPrograms = followed.programs,
+            embeddings = EmbeddingInput(
+                embeddingIndexService.activityVectors(candidates.map { it.activityId } + facts.keys),
+                jobVectors(profile, jobPaths),
+            ),
         )
         return Context(
             seoulNow.toLocalDate(),
@@ -154,7 +163,9 @@ class DiscoverQueueService(
         val stored = recommendationRepository.findQueue(user.id, context.date)
         val received = stored.mapTo(HashSet()) { it.programId }
         val rules = context.rules()
-        val fresh = rules.pick(context.candidates.filter { it.programId !in received }, size)
+        // MMR은 이번 묶음 바로 앞의 카드(지금 묶음의 마지막 자리)를 이미 고른 카드로 둔다: 묶음 경계에서도 비슷한 시리즈가 연달아 나오지 않게
+        val last = listOfNotNull(stored.lastOrNull()?.programId)
+        val fresh = rules.pick(context.candidates.filter { it.programId !in received }, size, after = last)
         val picks = if (fresh.size >= size || stored.isEmpty()) fresh else reinsert(context, rules, stored, fresh, size)
         val start = (stored.maxOfOrNull { it.position } ?: -1) + 1
         recommendationRepository.appendQueue(
@@ -183,6 +194,7 @@ class DiscoverQueueService(
             context.candidates.filter { it.programId !in picked },
             size - fresh.size,
             shownAt,
+            listOfNotNull(stored.lastOrNull()?.programId) + fresh.map { it.programId },
         )
         val lastCard = stored.lastOrNull { it.programId in context.series }?.programId
         return when {
@@ -254,11 +266,34 @@ class DiscoverQueueService(
         return signals.none { it.activityId == candidate.activityId && it.kind == SignalKind.INELIGIBLE }
     }
 
+    // 희망 직무와 현직업에서 고른 직무 분류와 그 조상
+    private fun jobPaths(profile: Profile?): Map<JobCategoryId, JobCategoryPath> = if (profile == null) {
+        emptyMap()
+    } else {
+        jobCategoryService.findPaths(profile.desiredJobs + profile.currentJobs.mapNotNull { it.jobCategoryId })
+    }
+
+    // 기록이 없을 때의 취향(docs/api/recommendation.md "취향 유사도"): 희망 직무(1.0) · 현직업(0.7)의 직무 분류 임베딩. 임베딩이 없는 분류는 빠진다
+    private fun jobVectors(profile: Profile?, paths: Map<JobCategoryId, JobCategoryPath>): List<JobVector> {
+        if (profile == null) return emptyList()
+        val desired = profile.desiredJobs.map { it to true }
+        val current = profile.currentJobs.mapNotNull { it.jobCategoryId }.map { it to false }
+        val vectors = embeddingIndexService.jobCategoryVectors((desired + current).map { it.first }.distinct())
+        return (desired + current).mapNotNull { (id, isDesired) ->
+            val vector = vectors[id] ?: return@mapNotNull null
+            val name = paths[id]?.category?.name?.ko ?: return@mapNotNull null
+            JobVector(
+                JobSource(isDesired, name),
+                vector,
+                if (isDesired) QueueRules.DESIRED_JOB else QueueRules.CURRENT_JOB,
+            )
+        }
+    }
+
     // 희망 직무와 현직업의 직무 분류에서 낱말을 뽑는다: 고른 분류의 이름(한국어 · 영어)과 별칭, 그 조상의 이름
-    private fun jobTerms(profile: Profile?): List<JobTerm> {
+    private fun jobTerms(profile: Profile?, paths: Map<JobCategoryId, JobCategoryPath>): List<JobTerm> {
         if (profile == null) return emptyList()
         val current = profile.currentJobs.mapNotNull { it.jobCategoryId }
-        val paths = jobCategoryService.findPaths(profile.desiredJobs + current)
 
         // 이유에는 회원이 고른 분류의 한국어 이름을 쓴다(조상 낱말로 맞아도 고른 분류를 보인다)
         fun terms(id: JobCategoryId, desired: Boolean, own: Double, ancestor: Double): List<JobTerm> {
@@ -308,7 +343,7 @@ class DiscoverQueueService(
         val reactions = signals.mapNotNull { signal ->
             val weight = SIGNAL_WEIGHTS[signal.kind] ?: return@mapNotNull null
             val activityFacts = facts[signal.activityId] ?: return@mapNotNull null
-            HistoryEvent(activityFacts, weight, signal.createdAt, null)
+            HistoryEvent(activityFacts, weight, signal.createdAt, null, taste = signal.kind in TASTE_NEGATIVE_KINDS)
         }
         return records + bookmarked + reactions
     }
@@ -335,6 +370,9 @@ class DiscoverQueueService(
             SignalKind.DISMISS to QueueRules.DISMISS,
             SignalKind.REMOVE to QueueRules.CANCELLED,
         )
+
+        // 취향 벡터의 부정 기록(계약 02 "취향 유사도": 관심 없어요 · 신청 취소)
+        val TASTE_NEGATIVE_KINDS = setOf(SignalKind.DISMISS, SignalKind.REMOVE)
     }
 }
 
