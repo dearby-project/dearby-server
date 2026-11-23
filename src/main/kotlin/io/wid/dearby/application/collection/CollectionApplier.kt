@@ -7,6 +7,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.domain.activity.CollectionSource
 import io.wid.dearby.domain.collection.CollectedActivity
 import io.wid.dearby.domain.collection.CollectedField
 import io.wid.dearby.domain.collection.CollectionItem
@@ -43,7 +44,19 @@ class CollectionApplier(private val repository: CollectionRepository, private va
             decidedBy = decidedBy,
         )
         repository.updateItem(applied)
+        recordSource(applied, item.effective)
         return applied
+    }
+
+    // 활동에 수집 출처(출처 링크 · 수집 시각)와 일정의 원문 링크를 적는다(docs/api/collection.md "활동에 싣는 수집 정보")
+    fun recordSource(item: CollectionItem, values: CollectedActivity) {
+        val activityId = item.activityId ?: return
+        val schedules = CollectedConversion.values(values, item.programId).schedules
+        activityService.recordCollectionSource(
+            activityId,
+            CollectionSource(item.sourceUrl, item.collectedAt),
+            schedules,
+        )
     }
 
     /**
@@ -60,6 +73,7 @@ class CollectionApplier(private val repository: CollectionRepository, private va
         if (fields.isEmpty()) return
         val values = CollectedConversion.values(correct, item.programId)
         activityService.applyCollected(actor, activityId, values, fields.toSet(), replaceSchedules = true)
+        if (CollectedField.SCHEDULES in fields) recordSource(item, correct)
     }
 
     // 이미 있는 활동과 견줘 할 일이 없는지: 값이 있는 칸이 모두 같고, 수집한 일정이 모두 활동의 기본 일정에 있다

@@ -5,6 +5,7 @@ import io.wid.dearby.batch.agent.ActivityAgent
 import io.wid.dearby.batch.agent.AgentToolbox
 import io.wid.dearby.batch.api.CollectorApi
 import io.wid.dearby.batch.collect.CollectionPrompts
+import io.wid.dearby.batch.fetch.BrowserRenderer
 import io.wid.dearby.batch.fetch.PageFetcher
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -21,6 +22,7 @@ class OptimizationRunner(
     private val api: CollectorApi,
     private val agent: ActivityAgent,
     private val fetcher: PageFetcher,
+    private val renderer: BrowserRenderer,
     private val properties: CollectorProperties,
     private val json: JsonMapper,
 ) {
@@ -125,16 +127,21 @@ class OptimizationRunner(
         val submissions = mutableListOf<JsonNode>()
         val toolbox = AgentToolbox(
             fetcher,
-            { input ->
+            { input, _ ->
                 submissions.add(input.path("activity"))
                 AgentToolbox.Result("받음(시험 수집이라 올리지 않음)", false)
             },
             properties.maxPages,
+            renderer.takeIf { it.problem() == null },
         )
         val (system, programInstruction) = instructions(dataset, scope, body, label)
         val prompts = CollectionPrompts(json, properties.maxPages, properties.maxTurns)
-        runCatching { agent.collect(system, prompts.trialRequest(label, programInstruction), toolbox) }
-            .onFailure { log.warn("시험 수집 실패: {}", label.path("sourceUrl").asString(""), it) }
+        try {
+            runCatching { agent.collect(system, prompts.trialRequest(label, programInstruction), toolbox) }
+                .onFailure { log.warn("시험 수집 실패: {}", label.path("sourceUrl").asString(""), it) }
+        } finally {
+            renderer.close()
+        }
         val truth = label.path("truth")
         val collected = Accuracy.bestMatch(truth, submissions)
         return Score(label, Accuracy.compare(truth, collected), collected)

@@ -53,6 +53,8 @@ internal object CollectedConversion {
                     from = schedule.from?.let { moment(it, "schedules[$index].from") },
                     to = schedule.to?.let { moment(it, "schedules[$index].to") },
                     dateLabel = schedule.dateLabel?.trim()?.ifEmpty { null },
+                    // 원문 링크는 https 500자까지만 쓰고 틀리면 버린다(그 일정은 활동의 출처 링크로 보낸다)
+                    sourceUrl = schedule.sourceUrl?.trim()?.takeIf { URL.matches(it) && it.length <= URL_MAX_LENGTH },
                 )
             },
         )
@@ -165,4 +167,6 @@ internal object CollectedConversion {
     private fun invalid(field: String) = InvalidInputException("요청 값이 올바르지 않습니다: $field")
 
     private val TIME = Regex(Moment.TIME_PATTERN)
+    private val URL = Regex(Activity.URL_PATTERN)
+    private const val URL_MAX_LENGTH = 500
 }

@@ -27,6 +27,9 @@ dearby:
     feedback-max-chars: ${COLLECTION_FEEDBACK_MAX_CHARS:6000}
     optimize-enabled: ${COLLECTION_OPTIMIZE_ENABLED:true}
     optimize-max-labels: ${COLLECTION_OPTIMIZE_MAX_LABELS:12}
+    # 브라우저 렌더링(기본 꺼짐). 이미지에 브라우저를 넣으려면 INSTALL_BROWSER=true로 빌드한다
+    render-enabled: ${COLLECTION_RENDER_ENABLED:false}
+    browser-path: ${COLLECTION_BROWSER_PATH:chrome-headless-shell}
     # 확인 주기(오늘 돌 시리즈 · 기다리는 최적화). 앞 확인이 끝난 뒤부터 잰다
     poll-interval: ${COLLECTION_POLL_INTERVAL:PT5M}
     initial-delay: ${COLLECTION_INITIAL_DELAY:PT30S}

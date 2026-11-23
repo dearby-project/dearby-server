@@ -702,6 +702,22 @@
 * 여기에 서울 항목 하나의 일정으로 면접(`stage` 2, `STEP`)을 더하면 400이다: 서울 + AI인 사람에게 면접 진행 일시가 둘이 된다.
 * 단계를 하나 더 적고("임원 면담") 어느 그룹에도 그 일정을 넣지 않으면 모든 조합에 날짜 없는 단계로 나온다.
 
+## 수집한 정보
+
+2026-11-24 더함(dearby-contracts 02 "수집한 정보", [자동 수집 API](collection.md) "활동에 싣는 수집 정보"). 활동 페이지의 "Dearby가 수집한 정보이며 주최 측이 올린 것이 아님" 표시와 출처 링크 · 수집한 날짜, 일정 · 시간표 항목의 "원문 보기"에 쓴다. 응답에 칸을 **더하기만** 했다(이 칸을 모르는 클라이언트는 그대로 돈다).
+
+| 칸 | 자리 | 모양 | 뜻 |
+| --- | --- | --- | --- |
+| `collected` | 활동(한 건 · 만들기 · 고치기 응답, 관리 목록의 항목. 공개 목록의 요약에는 없다) | `{sourceUrl, collectedAt}` 또는 null | 자동 수집이 이 활동에 마지막으로 반영하거나 같다고 확인한 결과의 출처 페이지(`sourceUrl`, https)와 그 결과를 수집한 시각(`collectedAt`, UTC ISO-8601). 자동 수집이 반영한 적이 없는 활동은 null |
+| `sourceUrl` | 일정(`schedules[]`, `scheduleGroups[].schedules[]`, 구분 항목의 `overrides.schedules[]`, 타임라인 · 내 활동의 일정 등 일정 응답을 쓰는 모든 곳) | https 글 또는 null | 그 일정 항목만의 원문 링크(세션 상세 · 전형 안내 페이지 등). 수집한 일정에만 있다 |
+
+화면이 쓰는 법(웹 · iOS · Android, 이 서버 PR 뒤에 붙인다):
+
+* "Dearby가 수집한 정보" 표시는 지금처럼 바깥 신청(`joinMode: EXTERNAL`) 활동에 보인다. 출처 링크는 `collected.sourceUrl`, 없으면(옛 Dearby에서 가져온 활동 등) `officialUrl`이다. 수집한 날짜는 `collected.collectedAt`을 서울 날짜로 보이고 null이면 날짜를 보이지 않는다.
+* 일정 항목 상세의 "원문 보기": 일정의 `sourceUrl`, 없으면 활동의 출처 링크(`collected.sourceUrl` → `officialUrl`). 시간표 항목은 이미 있는 항목의 `sourceUrl`([시간표 API](timetable.md))을 같은 순서로 쓴다.
+* 두 칸은 활동 본문(만들기 · 고치기)에 없다. 보내도 읽지 않고 고치기가 지우지도 않는다(자동 수집만 쓴다).
+* 저장: V91 `activities.collected_source_url` · `collected_at`, `activity_schedules.source_url`.
+
 ## 관련 활동
 
 2026-11-17(dearby-contracts 02 "관련 활동", DECISIONS "관련 활동은 특정 활동(회차) 또는 시리즈 전체를 가리킬 수 있음" · "하나만 고름"). 활동 하나가 다른 활동(회차) 하나나 시리즈(서버의 프로그램) 하나를 고른다. 규칙은 `domain/relatedactivity`, 서비스는 `RelatedActivityService`(activity · program · authority를 한 방향으로 부른다). **활동 본문(`PUT /v1/activities/{id}`)에 넣지 않고 따로 된 주소로 둔다**: 그 칸을 모르는 관리 화면의 고치기가 지우지 않게.
@@ -810,10 +826,12 @@
   "capacity": null,
   "minParticipants": null,
   "closedAt": null,
-  "onlineLinksPublic": false
+  "onlineLinksPublic": false,
+  "collected": {"sourceUrl": "https://www.skttechacademy.com/notice/1", "collectedAt": "2026-11-23T15:11:01.616433Z"}
 }
 ```
 
+* `collected`(2026-11-24 더함)와 일정의 `sourceUrl`은 아래 "수집한 정보"다.
 * 일정의 `onlineUrl` · 회차의 `onlineUrl`은 받는 사람이 볼 수 있을 때만 실리고, `online`이 링크가 있는지다(위 "접속 링크 공개"). `onlineLinksPublic`은 "모두에게 공개"인지다.
 * 한 건, 만들기·고치기 응답, 관리 목록(`GET /v1/programs/{id}/activities`)의 항목이 같은 모양이다. 구분이 있는 활동의 `trackGroups`·`trackConflicts`는 위 "구분"의 예.
 * `recruitmentStatus`(#97)는 응답을 만든 시각의 모집 상태다(위 "모집 상태").

@@ -72,6 +72,8 @@ data class ActivityResponse(
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각. 닫았으면 recruitmentStatus는 CLOSED
     // 접속 링크 "모두에게 공개"(docs/api/activity.md "접속 링크 공개"). false면 일정 · 회차의 onlineUrl은 볼 수 있는 사람에게만 실린다
     val onlineLinksPublic: Boolean,
+    // 자동 수집의 출처(docs/api/activity.md "수집한 정보"): 출처 페이지와 수집 시각. 자동 수집이 반영하지 않은 활동은 null
+    val collected: CollectionSourceResponse?,
     // 고른 관련 활동(docs/api/activity.md "관련 활동"). 한 건 조회(GET /v1/activities/{id})에만 싣고 다른 응답은 null이다
     val related: RelatedActivityResponse? = null,
 ) {
@@ -118,10 +120,14 @@ data class ActivityResponse(
                     minParticipants = joining.minParticipants,
                     closedAt = closedAt,
                     onlineLinksPublic = onlineLinksPublic,
+                    collected = collectionSource?.let { CollectionSourceResponse(it.sourceUrl, it.collectedAt) },
                 )
             }
     }
 }
+
+// 활동의 수집 출처: sourceUrl은 마지막으로 반영하거나 같다고 확인한 수집 결과의 출처 페이지, collectedAt은 그 결과를 수집한 시각(UTC)
+data class CollectionSourceResponse(val sourceUrl: String, val collectedAt: OffsetDateTime)
 
 // 공개 목록(GET /v1/activities)의 항목(#97): 목록 행에 보이는 만큼. 일정·자격(필수·우대)·참여비·혜택·링크·trackConflicts는 싣지 않는다(상세에서).
 // 구분은 묶음과 항목 이름, 항목이 덮어쓴 장소만 싣는다(상세의 trackGroups와 다른 모양이다: 항목에 overrides 대신 place)
@@ -256,6 +262,8 @@ data class ScheduleResponse(
     val stage: StageRefResponse?, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계. 그 밖에는 null
     val makeup: Boolean = false, // 보강 표시(docs/api/activity.md "쉬는 날과 회차 예외")
     val exceptions: List<OccurrenceChangeResponse> = emptyList(), // 반복 일정의 "이 일정만" 고치거나 취소한 회차(날짜 순)
+    // 그 항목만의 원문 링크(수집한 일정, docs/api/activity.md "수집한 정보"). 없으면 null: 화면은 활동의 출처 링크로 보낸다
+    val sourceUrl: String? = null,
 ) {
     companion object {
         // 펼친 회차: 오늘(서울)까지 끝나지 않았고 오늘부터 OCCURRENCE_DAYS일 안에 시작하는 회차, OCCURRENCE_LIMIT개까지.
@@ -291,6 +299,7 @@ data class ScheduleResponse(
                 makeup = exceptions.makeup,
                 exceptions = exceptions.changes.values.sortedBy { it.date }
                     .map { OccurrenceChangeResponse.from(it, linkVisible) },
+                sourceUrl = sourceUrl,
             )
         }
     }

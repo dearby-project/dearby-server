@@ -41,6 +41,7 @@ class CollectionUploadService(
         val evidenceQuote: String?,
         val collectedAt: OffsetDateTime?,
         val activity: CollectedActivity,
+        val evidenceVerified: Boolean? = null,
     )
 
     /**
@@ -64,6 +65,7 @@ class CollectionUploadService(
         val activityId = repository.findLinkedActivity(run.programId, nameKey, roundKey)
             ?.takeIf { exists(run, it) }
             ?: activityNamed(run, effective.name)?.id
+        requireDatedIfNew(activityId, effective)
         val now = CollectionActors.now()
         val item = CollectionItem(
             id = UUID.randomUUID(),
@@ -85,6 +87,7 @@ class CollectionUploadService(
             createdAt = now,
             decidedAt = null,
             decidedBy = null,
+            evidenceVerified = upload.evidenceVerified,
         )
         val unchanged = activityId != null && applier.unchanged(item, activityById(run, activityId))
         val stored = if (unchanged) item.copy(status = ItemStatus.UNCHANGED) else item
@@ -99,7 +102,23 @@ class CollectionUploadService(
                 run.programId,
             ) ?: CollectionSettings.default(run.programId)
             ).autoPublish
-        return if (unchanged || !autoPublish) stored else autoPublished(stored)
+        if (unchanged) applier.recordSource(stored, stored.effective)
+        // 근거를 확인하지 못한 결과는 확인 없이 공개여도 운영자 확인을 기다린다
+        return if (unchanged || !autoPublish || upload.evidenceVerified == false) stored else autoPublished(stored)
+    }
+
+    // 새 기수는 날짜가 하나라도 있어야 한다: 모집 · 활동 기간의 시작이나 끝, 일정의 시작(글자 날짜만 있는 일정은 세지 않는다).
+    // 2026-11-23 첫 실제 수집에서 기간 · 일정이 모두 빈 기수가 확인 대기로 올라왔다
+    private fun requireDatedIfNew(activityId: ActivityId?, activity: CollectedActivity) {
+        if (activityId != null) return
+        val dated = listOf(activity.recruitment, activity.period).any { it.from != null || it.to != null } ||
+            activity.schedules.any { it.from != null }
+        if (dated) return
+        throw InvalidInputException(
+            "날짜가 하나도 없는 새 기수는 받지 않습니다: 모집 기간 · 활동 기간 · 일정의 날짜 가운데 하나는 있어야 합니다",
+            "New round without any date",
+            "UNDATED_ROUND",
+        )
     }
 
     private fun openRun(runId: UUID): CollectionRun {

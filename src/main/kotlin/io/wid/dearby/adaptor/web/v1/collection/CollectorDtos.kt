@@ -114,8 +114,11 @@ object CollectorDtos {
         val evidenceQuote: String? = null,
         val collectedAt: OffsetDateTime? = null,
         val activity: CollectedActivity,
+        // 근거 구절 대조 결과(배치). 빼면 null(대조하지 않음)
+        val evidenceVerified: Boolean? = null,
     ) {
-        fun toUpload() = CollectionUploadService.Upload(roundKey, sourceUrl, evidenceQuote, collectedAt, activity)
+        fun toUpload() =
+            CollectionUploadService.Upload(roundKey, sourceUrl, evidenceQuote, collectedAt, activity, evidenceVerified)
     }
 
     // 올린 결과: 상태(PENDING · APPLIED · UNCHANGED), 같은 실수로 정답이 덮어쓴 칸, 이어진 활동, 반영 실패 이유

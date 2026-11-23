@@ -28,6 +28,7 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.CollectionSource
 import io.wid.dearby.domain.activity.JoinMode
 import io.wid.dearby.domain.activity.Joining
 import io.wid.dearby.domain.activity.Moment
@@ -440,6 +441,28 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         }
     }
 
+    override fun saveCollectionSource(
+        id: ActivityId,
+        source: CollectionSource,
+        scheduleSourceUrls: Map<ScheduleId, String>,
+    ) {
+        dslContext.update(ACTIVITIES)
+            .set(ACTIVITIES.COLLECTED_SOURCE_URL, source.sourceUrl)
+            .set(ACTIVITIES.COLLECTED_AT, source.collectedAt)
+            .where(ACTIVITIES.ID.eq(id))
+            .execute()
+        scheduleSourceUrls.forEach { (scheduleId, url) ->
+            dslContext.update(ACTIVITY_SCHEDULES)
+                .set(ACTIVITY_SCHEDULES.SOURCE_URL, url)
+                .where(ACTIVITY_SCHEDULES.ID.eq(scheduleId), ACTIVITY_SCHEDULES.GROUP_ID.`in`(scheduleGroupsOf(id)))
+                .execute()
+        }
+    }
+
+    private fun scheduleGroupsOf(id: ActivityId) = select(ACTIVITY_SCHEDULE_GROUPS.ID)
+        .from(ACTIVITY_SCHEDULE_GROUPS)
+        .where(ACTIVITY_SCHEDULE_GROUPS.ACTIVITY_ID.eq(id))
+
     // 참가 기록이 있으면(activity_participations의 외래 키, #104) 지우지 않는다. 그 외래 키의 이름만 알고 참가 도메인은 모른다
     override fun delete(id: ActivityId): Boolean = try {
         dslContext.deleteFrom(ACTIVITIES).where(ACTIVITIES.ID.eq(id)).execute() == 1
@@ -640,6 +663,10 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         description = description,
         descriptionSourceUrl = descriptionSourceUrl,
         onlineLinksPublic = onlineLinksPublic!!,
+        // V91. 수집 반영만 쓴다(values에 없어 고치기가 지우지 않는다)
+        collectionSource = collectedSourceUrl?.let { url ->
+            collectedAt?.let { CollectionSource(url, it.withOffsetSameInstant(ZoneOffset.UTC)) }
+        },
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(

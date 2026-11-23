@@ -36,6 +36,7 @@ data class CollectedScheduleValue(
     val from: Moment?,
     val to: Moment?,
     val dateLabel: String?,
+    val sourceUrl: String? = null, // 그 항목의 원문 링크. 합치기에는 쓰지 않고 반영 뒤 따로 적는다(ActivityService.recordCollectionSource)
 )
 
 // 수집한 일정을 활동의 기본 일정(항목을 붙이지 않은 그룹)에 합친다. 같은 묶음(phase)에 제목이 같은(정리해 견줌) 일정이 있으면 그 일정의
@@ -107,6 +108,20 @@ internal object CollectedScheduleMerge {
             null,
             existing.stage,
         )
+    }
+
+    // 수집한 일정마다 원문 링크가 있으면 합친 활동의 같은 기본 일정(merge와 같은 짝짓기: 같은 묶음 · 같은 제목의 아직 짝이 없는 첫 일정) id에 잇는다
+    fun sourceLinks(activity: Activity, collected: List<CollectedScheduleValue>): Map<ScheduleId, String> {
+        val byKey = activity.schedules.groupBy { key(it.phase, it.title) }
+        val matched = mutableSetOf<ScheduleId>()
+        val links = mutableMapOf<ScheduleId, String>()
+        collected.forEach { value ->
+            val schedule =
+                byKey[key(value.phase, value.title)].orEmpty().firstOrNull { it.id !in matched } ?: return@forEach
+            matched += schedule.id
+            value.sourceUrl?.let { links[schedule.id] = it }
+        }
+        return links
     }
 
     private fun key(phase: SchedulePhase, title: String) = "${phase.name}:${CollectedActivity.key(title)}"

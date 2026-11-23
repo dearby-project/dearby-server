@@ -161,6 +161,8 @@ data class ItemResponse(
     val decidedBy: UUID?,
     val decidedByUser: PersonResponse?,
     val label: LabelResponse?,
+    // 근거 구절이 그 실행에서 받은 페이지에 있었는지. false면 "근거 미확인"(어드민이 표시), null은 대조하지 않은 옛 결과
+    val evidenceVerified: Boolean?,
 ) {
     companion object {
         fun from(view: CollectionReviewService.ItemView, people: People) = with(view.item) {
@@ -168,6 +170,7 @@ data class ItemResponse(
                 id, runId, programId, view.programName, activityId, kind.name, status, roundKey, name, sourceUrl,
                 evidenceQuote, collected, effective, autoCorrectedFields.map { it.key }, error, collectedAt, createdAt,
                 decidedAt, decidedBy, people.of(decidedBy), view.label?.let { LabelResponse.from(it, people) },
+                evidenceVerified,
             )
         }
     }

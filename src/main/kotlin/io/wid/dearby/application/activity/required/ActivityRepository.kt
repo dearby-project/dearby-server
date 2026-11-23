@@ -10,6 +10,7 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
+import io.wid.dearby.domain.activity.CollectionSource
 import io.wid.dearby.domain.activity.RecruitmentStatus
 import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.program.ProgramId
@@ -34,6 +35,10 @@ interface ActivityRepository {
 
     // 그 일정(기본 일정이나 항목 일정)이 딸린 활동의 id. 없는 일정이면 null
     fun findIdBySchedule(scheduleId: ScheduleId): ActivityId?
+
+    // 자동 수집의 출처(활동의 출처 링크 · 수집 시각)와 일정마다의 원문 링크를 적는다(docs/api/collection.md "활동에 싣는 수집 정보").
+    // 일정은 이 활동의 것만 고치고 scheduleSourceUrls에 없는 일정의 링크는 그대로 둔다
+    fun saveCollectionSource(id: ActivityId, source: CollectionSource, scheduleSourceUrls: Map<ScheduleId, String>)
 
     // 고치기 전에 활동 행을 잠그고(select for update) 읽는다. 트랜잭션이 끝날 때까지 같은 활동의 다른 고치기·지우기는 기다린다
     fun findForUpdate(id: ActivityId): Activity?

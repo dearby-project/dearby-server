@@ -2,8 +2,11 @@ package io.wid.dearby.batch.collect
 
 import io.wid.dearby.batch.CollectorProperties
 import io.wid.dearby.batch.agent.ActivityAgent
+import io.wid.dearby.batch.agent.AgentAuthException
+import io.wid.dearby.batch.agent.AgentRun
 import io.wid.dearby.batch.agent.AgentToolbox
 import io.wid.dearby.batch.api.CollectorApi
+import io.wid.dearby.batch.fetch.BrowserRenderer
 import io.wid.dearby.batch.fetch.PageFetcher
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -19,6 +22,7 @@ class CollectionRunner(
     private val api: CollectorApi,
     private val agent: ActivityAgent,
     private val fetcher: PageFetcher,
+    private val renderer: BrowserRenderer,
     private val properties: CollectorProperties,
     private val json: JsonMapper,
 ) {
@@ -46,26 +50,23 @@ class CollectionRunner(
             throw e
         }
         val runId = run.path("id").asString()
-        val toolbox = AgentToolbox(fetcher, { upload(runId, it) }, properties.maxPages)
+        val toolbox = AgentToolbox(
+            fetcher,
+            { input, verified -> upload(runId, input, verified) },
+            properties.maxPages,
+            renderer.takeIf { it.problem() == null },
+        )
         val prompts = CollectionPrompts(json, properties.maxPages, properties.maxTurns)
         val system = common.path("body").asString("").ifBlank { CollectionPrompts.FALLBACK_SYSTEM }
         val started = System.currentTimeMillis()
         val request = prompts.request(context, properties.feedbackMaxChars)
         log.debug("{} 요청:\n{}", due.name, request)
-        val outcome = runCatching { agent.collect(system, request, toolbox) }
-        val stats = buildMap<String, Any?> {
-            put("durationMs", System.currentTimeMillis() - started)
-            put("pages", toolbox.pages)
-            put("stopReason", toolbox.finished?.let { "finish: $it" } ?: "finish 없이 끝남")
-            put("calls", toolbox.calls.map { mapOf("name" to it.name, "url" to it.url, "result" to it.result) })
-            outcome.getOrNull()?.let {
-                put("turns", it.turns)
-                put("costUsd", it.costUsd)
-                put("maxTurnsHit", it.maxTurnsHit)
-                put("usage", it.usage)
-                if (it.maxTurnsHit) put("stopReason", "차례 한도(${properties.maxTurns})")
-            }
+        val outcome = try {
+            runCatching { agent.collect(system, request, toolbox) }
+        } finally {
+            renderer.close() // 렌더링을 썼으면 브라우저를 내린다
         }
+        val stats = stats(toolbox, outcome.getOrNull(), started)
         val error = outcome.exceptionOrNull()
         api.finishRun(
             runId,
@@ -77,6 +78,7 @@ class CollectionRunner(
                 "stats" to stats,
             ),
         )
+        if (error is AgentAuthException) throw error // 실행은 FAILED로 닫았다. 스케줄러가 남은 시리즈를 열지 않는다
         if (error != null) {
             log.warn("{}: 수집 실패", due.name, error)
         } else {
@@ -85,13 +87,14 @@ class CollectionRunner(
     }
 
     // 업로드 API 한 번. 받으면 결과 상태를, 거절(4xx)이면 서버의 이유를 Claude에게 돌려준다. 토큰이 틀리면(401) 실행을 멈춘다
-    private fun upload(runId: String, input: JsonNode): AgentToolbox.Result {
+    private fun upload(runId: String, input: JsonNode, evidenceVerified: Boolean): AgentToolbox.Result {
         val body = mapOf(
             "roundKey" to input.path("roundKey").takeIf { it.isString }?.asString(),
             "sourceUrl" to input.path("sourceUrl").asString(),
             "evidenceQuote" to input.path("evidenceQuote").takeIf { it.isString }?.asString(),
             "collectedAt" to OffsetDateTime.now().toString(),
             "activity" to input.path("activity"),
+            "evidenceVerified" to evidenceVerified,
         )
         val response = api.send("POST", "/v1/collector/runs/$runId/items", body)
         if (response.status ==
@@ -112,6 +115,23 @@ class CollectionRunner(
             result.path("error").takeIf { it.isString }?.let { append("\n반영 실패: ${it.asString()}") }
         }
         return AgentToolbox.Result(text, false)
+    }
+
+    // 실행 stats(docs/api/collection.md "실행 stats")
+    private fun stats(toolbox: AgentToolbox, run: AgentRun?, started: Long) = buildMap<String, Any?> {
+        put("durationMs", System.currentTimeMillis() - started)
+        put("pages", toolbox.pages)
+        put("renderedPages", toolbox.rendered)
+        put("evidence", toolbox.evidenceStats())
+        put("stopReason", toolbox.finished?.let { "finish: $it" } ?: "finish 없이 끝남")
+        put("calls", toolbox.calls.map { mapOf("name" to it.name, "url" to it.url, "result" to it.result) })
+        run?.let {
+            put("turns", it.turns)
+            put("costUsd", it.costUsd)
+            put("maxTurnsHit", it.maxTurnsHit)
+            put("usage", it.usage)
+            if (it.maxTurnsHit) put("stopReason", "차례 한도(${properties.maxTurns})")
+        }
     }
 
     private fun id(instruction: JsonNode): String? = instruction.path("id").takeIf { it.isString }?.asString()

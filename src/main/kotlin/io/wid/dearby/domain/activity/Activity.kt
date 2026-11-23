@@ -35,6 +35,9 @@ data class Activity(
     val descriptionSourceUrl: String? = null, // 소개를 원문에서 요약했을 때 그 원문 주소
     // 접속 링크 "모두에게 공개"(계약 "장소와 온라인"). 끄면(기본) 링크는 확정된 참가자에게만 보인다(LinkViewer.kt)
     val onlineLinksPublic: Boolean = false,
+    // 자동 수집의 출처(계약 02 "수집한 정보"의 출처 링크 · 수집한 날짜). 수집 반영만 쓰고 활동 본문에는 없다: 고치기는 이 칸을 저장하지 않고
+    // 읽을 때 붙는다. 수집하지 않은 활동은 null
+    val collectionSource: CollectionSource? = null,
 ) {
     init {
         requireValid(isOneLine(name, NAME_MAX_LENGTH), "name")
@@ -195,7 +198,7 @@ data class Activity(
         joining,
         description,
         descriptionSourceUrl,
-    ).copy(closedAt = closedAt, onlineLinksPublic = onlineLinksPublic)
+    ).copy(closedAt = closedAt, onlineLinksPublic = onlineLinksPublic, collectionSource = collectionSource)
 
     // 소개만 바꾼 활동(PUT /v1/activities/{id}/description). 비우면 소개와 출처를 모두 지운다
     fun describe(description: String?, descriptionSourceUrl: String?): Activity = copy(

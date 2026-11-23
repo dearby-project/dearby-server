@@ -29,8 +29,12 @@ data class Schedule(
     val stage: StageRef? = null, // 선발 단계를 적은 활동의 선발 일정이 가리키는 단계와 역할(진행 · 발표)
     // 쉬는 날 · 회차 예외 · 보강 표시(ScheduleExceptions). 활동 본문과 따로 저장하고 활동을 읽을 때 붙는다. 본문에서 만든 일정은 NONE이다
     val exceptions: ScheduleExceptions = ScheduleExceptions.NONE,
+    // 그 항목만의 원문 링크(계약 02 "수집한 정보": 세션 상세 페이지 등). 자동 수집 반영만 쓰고 활동 본문에는 없다: 일정을 저장할 때 이 칸은
+    // 건드리지 않고(ActivitySchedules.values에 없다) 읽을 때 붙는다. 없으면 null(화면은 활동의 출처 링크로 보낸다)
+    val sourceUrl: String? = null,
 ) {
     init {
+        requireValid(sourceUrl == null || Activity.isUrl(sourceUrl), "schedules.sourceUrl")
         requireValid(stage == null || phase == SchedulePhase.SELECTION, "schedules.stage")
         requireValid(isOneLine(title, TITLE_MAX_LENGTH), "schedules.title")
         requireValid(dateLabel == null || isOneLine(dateLabel, DATE_LABEL_MAX_LENGTH), "schedules.dateLabel")

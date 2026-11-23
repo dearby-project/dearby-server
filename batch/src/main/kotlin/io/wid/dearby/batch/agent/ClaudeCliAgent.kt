@@ -21,7 +21,21 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
 
     override val model: String get() = properties.model
 
-    override fun problem(): String? {
+    // 마지막 인증 실패(시각 · 이유). AUTH_COOLDOWN 동안은 준비 안 됨으로 보고 실행을 열지 않는다(확인마다 FAILED 실행이 쌓이지 않게)
+    @Volatile private var authFailure: Pair<Long, String>? = null
+
+    override fun problem(): String? = authProblem() ?: setupProblem()
+
+    private fun authProblem(): String? {
+        val (at, reason) = authFailure ?: return null
+        if (System.currentTimeMillis() - at < AUTH_COOLDOWN_MS) {
+            return "Claude 인증 실패(${AUTH_COOLDOWN_MS / MINUTE_MS}분 뒤 다시 봄): $reason"
+        }
+        authFailure = null
+        return null
+    }
+
+    private fun setupProblem(): String? {
         val mac = System.getProperty("os.name").startsWith("Mac")
         if (!mac && System.getenv(AUTH_ENV).isNullOrBlank()) {
             return "Claude 인증이 없음(CLAUDE_CODE_OAUTH_TOKEN: claude setup-token으로 만든 구독 토큰)"
@@ -48,7 +62,9 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         val subtype = result.path("subtype").asString("")
         val maxTurns = subtype == "error_max_turns"
         if (result.path("is_error").asBoolean(false) && !maxTurns) {
-            error("claude CLI 실패: $subtype ${result.path("result").asString("").take(ERROR_CHARS)}")
+            val text = result.path("result").asString("")
+            requireAuthenticated(text)
+            error("claude CLI 실패: $subtype ${text.take(ERROR_CHARS)}")
         }
         return AgentRun(
             turns = result.path("num_turns").asInt(0),
@@ -74,6 +90,7 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
             execute(command, prompt, workDir)
         }
         if (result.path("is_error").asBoolean(false)) {
+            requireAuthenticated(result.path("result").asString(""))
             error("claude CLI 실패: ${result.path("subtype").asString("")}")
         }
         return AgentReply(result.path("result").asString(""), cost(result))
@@ -133,6 +150,14 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         return file
     }
 
+    // 인증 실패 글(2026-11-23 실제 실행: "Not logged in · Please run /login")이면 기억하고 AgentAuthException
+    private fun requireAuthenticated(text: String) {
+        if (AUTH_FAILURES.none { text.contains(it, ignoreCase = true) }) return
+        val reason = text.lineSequence().first().take(ERROR_CHARS)
+        authFailure = System.currentTimeMillis() to reason
+        throw AgentAuthException("Claude 인증 실패: $reason")
+    }
+
     private fun cost(result: JsonNode) = result.path("total_cost_usd").takeIf { it.isNumber }?.asDouble()
 
     private fun usage(usage: JsonNode) = mapOf(
@@ -148,6 +173,17 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         const val VERSION_TIMEOUT_SECONDS = 30L
         const val ERROR_CHARS = 500
         const val AUTH_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+        const val MINUTE_MS = 60_000L
+        const val AUTH_COOLDOWN_MS = 60 * MINUTE_MS
+        val AUTH_FAILURES = listOf(
+            "Not logged in",
+            "/login",
+            "Invalid API key",
+            "authentication_error",
+            "OAuth token has expired",
+            "invalid x-api-key",
+            "Invalid bearer token",
+        )
         val BUILT_IN_TOOLS = listOf("WebSearch")
         val AGENT_TOOLS = listOf(AgentToolbox.FETCH, AgentToolbox.SUBMIT, AgentToolbox.FINISH)
             .map { "mcp__${AgentToolbox.SERVER}__$it" }

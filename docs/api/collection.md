@@ -51,13 +51,13 @@
 ```
 
 * 날짜 · 시각 · 길이 · 주소 · 일정 모양 규칙은 활동과 같다(서버가 활동 도메인 생성자로 확인한다). 틀리면 400 `detail` "요청 값이 올바르지 않습니다: recruitment.from.date"처럼 칸 이름이 붙는다.
-* `schedules[].sourceUrl`은 그 항목의 원문 링크(계약 "일정과 시간표 항목마다 원문 링크")다. 지금은 수집 결과에만 보관하고 활동의 일정에는 아직 칸이 없다(뒤 이슈).
+* `schedules[].sourceUrl`은 그 항목의 원문 링크(계약 "일정과 시간표 항목마다 원문 링크")다. 반영할 때 활동의 그 일정에 적혀 활동 응답의 일정 `sourceUrl`로 나간다(아래 "활동에 싣는 수집 정보"). https 500자가 아니면 그 링크만 버린다(제출은 받는다).
 * 칸 이름(라벨 · 일치율 · 반영의 단위): `name` `recruitment` `period` `place` `applyUrl` `officialUrl` `description`(+`descriptionSourceUrl`) `eligibility` `preferredEligibility` `fee` `benefits` `schedules`.
 * 견주기(같은지): 글은 조합형 · 연속 공백 하나 · 앞뒤 공백 없음으로 정리하고, 빈 글 · 빈 목록 · 두 끝이 모두 빈 기간은 "없음"이다. 일정은 원문 링크를 빼고 (묶음, 제목, 시작, 끝, 글자 날짜) 목록으로 견준다.
 
 ## 결과 올리기와 중복
 
-`POST /v1/collector/runs/{runId}/items` 본문 `{roundKey, sourceUrl, evidenceQuote, collectedAt, activity}`.
+`POST /v1/collector/runs/{runId}/items` 본문 `{roundKey, sourceUrl, evidenceQuote, collectedAt, activity, evidenceVerified}`. `evidenceVerified`는 배치의 근거 구절 대조 결과(아래 "근거 구절 대조")이고 빼면 null(대조하지 않음)이다.
 
 1. 실행이 열려 있어야 한다(닫혔으면 409 `RUN_FINISHED`). `sourceUrl`은 https 500자까지.
 2. 값을 활동 규칙으로 확인한다(400).
@@ -66,8 +66,9 @@
     * 키: 이름 키(이름을 견주기 규칙으로 정리 · 소문자)와 기수 키(`roundKey`, 같은 기수면 다른 날에도 같아야 하는 "15기" · "2026")
     * 이 시리즈의 이전 결과 가운데 이름 키나 기수 키가 같고 활동에 이어진 것이 있으면 그 활동, 없으면 시리즈의 활동 가운데 이름이 같은(정리해 견줌) 활동 → `kind: UPDATE`. 없으면 `NEW`.
     * 같은 기수의 확인 대기 결과는 물러난다(`SUPERSEDED`). 확인 대기는 기수마다 하나다.
-5. `UPDATE`이고 값이 있는 칸이 모두 활동과 같으며 수집한 일정이 모두 활동에 있으면 `UNCHANGED`(할 일 없음).
-6. 시리즈 설정 `autoPublish`(확인 없이 공개)가 켜져 있으면 바로 반영해 `APPLIED`. 반영이 실패하면 `PENDING`으로 남기고 `error`에 이유를 적는다. 꺼져 있으면 `PENDING`(운영자 확인 대기).
+5. **날짜가 하나도 없는 새 기수는 거절한다**(2026-11-24, 첫 실제 수집에서 기간 · 일정이 모두 빈 기수가 확인 대기로 올라왔다): `NEW`인데 모집 기간 · 활동 기간의 시작이나 끝, 일정의 시작(`from`)이 하나도 없으면 400 `UNDATED_ROUND`("날짜가 하나도 없는 새 기수는 받지 않습니다 …"). 글자 날짜(`dateLabel`)만 있는 일정은 세지 않는다. 이미 있는 기수(`UPDATE`)는 날짜 없이도 받는다(바뀐 다른 칸).
+6. `UPDATE`이고 값이 있는 칸이 모두 활동과 같으며 수집한 일정이 모두 활동에 있으면 `UNCHANGED`(할 일 없음). 이때도 활동의 수집 출처(출처 · 수집 시각)와 일정 원문 링크를 새로 적는다(같다고 확인한 날이 "수집한 날짜"가 된다).
+7. 시리즈 설정 `autoPublish`(확인 없이 공개)가 켜져 있으면 바로 반영해 `APPLIED`. 반영이 실패하면 `PENDING`으로 남기고 `error`에 이유를 적는다. 꺼져 있으면 `PENDING`(운영자 확인 대기). **근거를 확인하지 못한 결과(`evidenceVerified: false`)는 확인 없이 공개여도 `PENDING`이다.**
 
 응답 201 `{itemId, kind, status, activityId, autoCorrectedFields, error}`.
 
@@ -79,6 +80,7 @@
 * 이미 있는 활동(`UPDATE`): **값이 있는 칸만** 바꾼다(수집이 비운 칸으로 운영자가 넣은 값을 지우지 않는다). 구분 · 선발 단계 · 참여 방식 · 정원 · 닫힘은 그대로다.
 * 일정은 기본 일정에 합친다(`ActivityService.applyCollected`, `CollectedScheduleMerge`): 같은 묶음 · 같은 제목(정리해 견줌)의 일정이 있으면 날짜만 바꾸고 id · 상태 선택지 · 단계 · 장소를 지킨다(참가자의 단계 기록이 남는다). 없으면 첫 기본 그룹 끝에 더한다. 수집에 없는 일정은 지우지 않는다. 반복 일정은 손대지 않는다.
 * 활동 고치기와 같은 잠금 · 규칙(이름 중복 409, 고른 일정을 지움 409 등)을 따른다.
+* 반영한 뒤 활동에 수집 출처(결과의 `sourceUrl` · `collectedAt`)와 일정마다의 원문 링크를 적는다(아래 "활동에 싣는 수집 정보"). 정답 라벨이 일정을 고치면 정답의 원문 링크로 다시 적는다.
 * 지금 "공개"는 활동을 만드는 것이다. 확인 대기 중인 새 기수는 아직 활동이 아니어서 어디에도 보이지 않는다(활동마다의 숨김 칸을 두지 않았다).
 
 ## 정답 라벨
@@ -100,7 +102,7 @@
 
 수집 지침(스킬)은 모든 시리즈에 쓰는 **공통 지침**(`COMMON`)과 시리즈마다의 **시리즈 지침**(`PROGRAM`)으로 나뉜다. 배치는 공통 지침을 시스템 프롬프트로, 시리즈 지침을 요청의 "시리즈 지침" 절로 넣는다.
 
-* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦). `baseId`는 어느 판을 고친 것인지다.
+* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것, V92의 2판 = 첫 실제 수집에서 본 실수를 막는 절을 더한 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦). `baseId`는 어느 판을 고친 것인지다.
 * `GET /v1/collection/instructions?scope=COMMON` 또는 `?scope=PROGRAM&programId=…` → `{versions(새 판 먼저), activations(적용 기록)}`.
 * `POST /v1/collection/instructions {scope, programId, body, note, activate}` → 201 판. 운영자가 직접 쓴 새 판(`activate: true`면 바로 적용). 본문 60000자, 메모 500자까지.
 * `POST /v1/collection/instructions/{id}/activate` → 적용. 지금 적용 중인 판은 `RETIRED`. **되돌리기**는 물러난 판을 다시 적용하는 것이다. 버린 판은 409 `INSTRUCTION_DISCARDED`. 적용 기록(`activations`: 판 · 그때 물러난 판 · 누가 · 언제)이 남는다.
@@ -170,8 +172,10 @@
 | `costUsd` | 소수(달러) | 비용 환산(`total_cost_usd`) | Claude 실행이 실패하거나 CLI가 주지 않으면 없다(null) |
 | `maxTurnsHit` | 참 · 거짓 | 차례 한도에 닿아 멈췄는지 | Claude 실행이 실패하면 없다 |
 | `usage` | 객체 | 토큰 · 검색 수(아래) | Claude 실행이 실패하면 없다 |
+| `renderedPages` | 정수 | `pages` 가운데 브라우저로 그린 페이지 수(아래 "브라우저 렌더링") | 2026-11-24 전 실행에는 없다 |
+| `evidence` | 객체 | 근거 구절 대조 수 `{verified, unverified, retried}`: 맞아서 올림 · "근거 미확인"으로 올림 · 맞지 않아 올리지 않고 다시 내게 함(아래 "근거 구절 대조") | 2026-11-24 전 실행에는 없다 |
 
-* `calls[]`: `{name, url, result}`. `name`은 `fetch_page` · `submit_activity` · `finish`(내장 `WebSearch`는 배치가 보지 못해 기록되지 않는다), `url`은 받은 주소나 제출의 `sourceUrl`(없으면 null), `result`는 도구 결과 글 300자까지(받은 페이지는 "받음", 제출은 "받음: 새 기수 · 운영자 확인 대기"나 "거절됨 (코드): 이유").
+* `calls[]`: `{name, url, result}`. `name`은 `fetch_page` · `submit_activity` · `finish`(내장 `WebSearch`는 배치가 보지 못해 기록되지 않는다), `url`은 받은 주소나 제출의 `sourceUrl`(없으면 null), `result`는 도구 결과 글 300자까지(받은 페이지는 "받음" · 브라우저로 그렸으면 "받음(렌더링)", 제출은 "받음: 새 기수 · 운영자 확인 대기"나 "거절됨 (코드): 이유", 근거를 확인하지 못해 올리지 않은 제출은 "올리지 않음: …", 근거 미확인으로 올린 제출은 결과 글 뒤에 "근거 미확인: …").
 * `usage`: `{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, webSearchRequests}`(모두 정수). 로컬 확인용 `fixture` 에이전트는 빈 객체와 비용 0을 준다.
 * 화면은 키가 없을 수 있다고 보고 그리면 된다. 실행의 찾은 수 · 거절 수 · 오류는 `stats`가 아니라 실행 본문(`foundCount` · `rejectedCount` · `error`)에 있다.
 
@@ -188,7 +192,52 @@
 | 최적화(일치율 추이 안의 것 포함) | `requestedBy` | `requestedByUser` |
 
 배치가 올리는 결과 · 자동 반영의 `decidedBy`는 null이라 `decidedByUser`도 null이다. 서비스 토큰 응답에는 만든 사람 칸이 없다.
-* 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label}`.
+* 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label, evidenceVerified}`.
+    * `evidenceVerified`(2026-11-24 더함): 근거 구절이 그 실행에서 받은 `sourceUrl` 페이지 글에 있었는지. `true` 확인함, `false` **근거 미확인**(어드민이 결과 목록 · 상세에 표시해 운영자가 원문을 보고 판단한다), `null` 대조하지 않은 결과(이 칸 전의 결과).
+
+## 근거 구절 대조
+
+1세대 `ActivityVerifier`의 원문 대조를 옮겼다(2026-11-23 결정). 제출의 `evidenceQuote`가 **이번 실행에서 실제로 받은**(`fetch_page`) `sourceUrl` 페이지의 글에 있는지 배치(`AgentToolbox`)가 본다. 서버는 결과를 받아 보관하고 공개만 막는다.
+
+* 견주는 글: 호환 정규화(NFKC) · 소문자로 바꾸고 **글자와 숫자만** 남긴다. 그래서 공백 · 줄바꿈 · 구두점 · 따옴표 · 줄표 · 기호 차이는 무시한다("examples — without needing permission!"도 "examples without needing permission"과 맞다). 정리한 구절이 5자보다 짧으면 맞지 않는 것으로 본다.
+* 페이지: 요청한 주소와 리다이렉트 뒤 주소를 모두 기억하고, 조각(`#…`)과 끝의 `/`는 빼고 맞춘다. 브라우저로 그린 페이지는 그린 글, 본문이 거의 빈 페이지는 덧붙인 데이터 글(아래 "브라우저 렌더링")과 견준다. 실행 사이에는 기억하지 않는다.
+* 맞으면 `evidenceVerified: true`로 올린다.
+* 맞지 않으면 **처음 한 번은 올리지 않고** Claude에게 오류 결과("올리지 않음: <까닭>. sourceUrl 페이지 본문에서 … 그대로 복사해 다시 제출하라")를 돌려준다. 까닭은 "근거 구절이 sourceUrl 페이지 본문에 없음", "sourceUrl은 이번 실행에서 받은 페이지가 아님", "근거 구절은 다른 받은 페이지(<주소>)에 있음. sourceUrl을 그 주소로", "근거 구절이 없거나 너무 짧음" 가운데 하나다. 찾은 수 · 거절 수에 세지 않는다.
+* 같은 기수(`roundKey`, 없으면 이름)가 **다시 맞지 않으면 `evidenceVerified: false`로 올린다**("근거 미확인"). 결과는 남고(사실은 맞을 수 있다: 이미지 속 글, 그린 뒤에만 보이는 글 등), 확인 없이 공개인 시리즈여도 운영자 확인을 기다린다.
+* 고른 까닭: 1세대는 거절만 했다(저장은 초안이라 운영자가 다시 봤다). 지금은 "확인 없이 공개"가 있어 근거 없는 값이 바로 공개될 수 있고, 반대로 무조건 거절하면 대조가 틀렸을 때(그린 글 · 표 등) 결과를 잃는다. 그래서 한 번은 Claude가 고칠 기회를 주고(대부분 구절을 바꿔 쓴 실수다), 그래도 안 되면 운영자에게 넘긴다. 한 기수에 차례를 최대 한 번 더 쓴다.
+* 최적화의 시험 수집도 같은 대조를 지난다(올리지 않는 것만 다르다).
+
+## 브라우저 렌더링
+
+스크립트로 그리는 페이지(받은 HTML의 본문이 거의 빈 페이지)의 글을 얻는 길. 1세대는 Playwright(Java) + Chromium을 이미지에 늘 넣었다.
+
+1. **가벼운 길(늘 켜짐)**: `fetch_page`가 받은 HTML의 본문 글이 300자보다 짧으면 HTML에 이미 실린 데이터를 덧붙인다: 제목 · 메타 설명(`description` · `og:title` · `og:description`), `noscript`, JSON-LD(`application/ld+json`)와 Next.js · Nuxt의 페이지 데이터(`__NEXT_DATA__` · `__NUXT_DATA__`)에 든 글 값(공백이나 한글이 든 것, 주소 · 경로 제외, 2만 자까지). 도구 결과에는 "[페이지에 실린 데이터]" 아래에 붙는다. 브라우저 없이 Next.js · Nuxt처럼 데이터를 HTML에 싣는 사이트는 대개 이것으로 읽힌다.
+2. **브라우저(선택, 기본 꺼짐)**: `COLLECTION_RENDER_ENABLED=true`이고 이미지에 브라우저가 있으면, 본문이 짧은 페이지를 헤드리스 Chromium(chrome-headless-shell)으로 실행해 그려진 글(`document.body.innerText`)과 링크를 쓴다. 한 쪽으로 센다(`pages`), 그린 수는 `renderedPages`. 그리지 못하면(시간 초과 등) 1의 글에 "(렌더링 실패: …)"를 붙여 돌려준다.
+
+브라우저 쪽에서 고른 것과 까닭:
+
+* **이미지에 넣는 것은 빌드 인자**(`batch/Dockerfile`의 `INSTALL_BROWSER`, compose는 `.env.production`의 `COLLECTOR_INSTALL_BROWSER`, 기본 false). 기본 이미지는 지금과 같다(로컬 빌드 1.24GB 그대로). 넣으면 Playwright CLI(고정 판 1.52.0, Node.js에 딸린 `npm exec`)로 그 플랫폼(amd64 · arm64)의 chrome-headless-shell과 apt 의존 패키지를 설치해 `/usr/local/bin/chrome-headless-shell`로 잇는다. 로컬(arm64) 빌드에서 1.24GB → 2.19GB(압축 345MB → 595MB). 운영 `collector`는 배포 때 저절로 다시 빌드 · 기동하므로 기본을 바꾸지 않았다.
+* **켜는 것은 실행 변수**(`COLLECTION_RENDER_ENABLED`, 기본 false). 켰는데 브라우저가 없으면 뜰 때 "브라우저 렌더링: 브라우저가 없음(…)"만 남기고 렌더링 없이 돈다(기동은 깨지지 않는다).
+* **Playwright 라이브러리를 쓰지 않는다.** jar에 플랫폼별 드라이버(수백 MB)가 실리고, Playwright의 `route`는 리다이렉트 뒤 요청을 다시 보여 주지 않아 아래 SSRF 규칙을 지킬 수 없다. 대신 DevTools 프로토콜(CDP)을 Java 웹소켓으로 직접 부른다(`BrowserRenderer`). 
+* **메모리**: 브라우저는 그 시리즈에서 처음 그릴 때 띄우고 시리즈 수집이 끝나면 내린다(늘 떠 있지 않다). 한 번에 한 쪽만 그린다. 이미지 · 글꼴 · 미디어는 받지 않는다. 컨테이너(1GB 한도)에서 그린 뒤 188MiB였다. 그리는 동안의 꼭대기는 재지 못했다(Chromium 한 탭이면 보통 수백 MB).
+* 한도: 첫 그리기 20초 · 네트워크가 0.8초 잠잠해질 때까지 최대 5초 더 기다림, 요청 150개 · 요청 하나 5MB · 합계 20MB, 그린 글 3백만 자.
+
+**SSRF 방지**(렌더링 경로에도 `fetch_page`와 같은 규칙: https만, 사설 · 내부 주소로 풀리는 호스트 금지, 리다이렉트 뒤 주소도 검사):
+
+* 브라우저의 **모든 요청을 CDP `Fetch` 도메인으로 가로채** 배치가 `PageFetcher.exchange`로 대신 보내고 응답을 넣어 준다(`Fetch.fulfillRequest`). 그래서 첫 문서 · 스크립트 · XHR · fetch 요청마다, 리다이렉트를 한 번 따라갈 때마다 https · 사설 주소(루프백 · 사설 · 링크 로컬 · 모든 주소 · 멀티캐스트 · IPv6 고유 로컬) 검사를 지난다. 걸리면 그 요청만 실패시킨다(`BlockedByClient`).
+* 브라우저 자신은 네트워크에 닿지 않게 **닿지 않는 프록시**(`--proxy-server=http://127.0.0.1:9`, 루프백 예외 없음)로 띄운다. 가로채지 못하는 요청(웹소켓 등)은 실패한다.
+* 쿠키 · 압축 머리는 넘기지 않고 보내는 방식은 GET · HEAD · POST만이다. 빈 프로필(실행마다 새 임시 폴더, 내릴 때 지움), 디버깅 포트는 127.0.0.1 임의 포트다.
+* 샌드박스 없이 띄운다(`--no-sandbox`: 컨테이너의 일반 사용자라 Chromium 샌드박스를 쓸 수 없다. Playwright도 기본이 이렇다). 렌더러 취약점이면 배치 컨테이너 권한(서비스 토큰 · Claude 인증 변수)에 닿을 수 있다는 뜻이라 기본을 꺼 두었다.
+
+## 활동에 싣는 수집 정보
+
+계약 02 "수집한 정보": 활동 페이지에 출처 링크 · 수집한 날짜를 표시하고, 일정 · 시간표 항목의 상세에 "원문 보기", 원문 링크가 없는 항목은 활동의 출처 링크로. 활동 응답에 **칸을 더하기만** 했다([활동 API](activity.md) "수집한 정보").
+
+* 활동의 `collected: {sourceUrl, collectedAt} | null`: 자동 수집이 이 활동에 **마지막으로 반영(`APPLIED`)하거나 같다고 확인(`UNCHANGED`)한** 결과의 출처 페이지와 수집 시각(UTC). 공개하기 · 확인 없이 공개 · 정답 라벨(일정을 고친 때) · `UNCHANGED` 판정이 적는다.
+* 일정의 `sourceUrl`: 수집한 일정의 원문 링크. 반영 때 수집한 일정과 활동의 기본 일정을 일정 합치기와 같은 짝짓기(같은 묶음 · 같은 제목)로 이어 적는다. 수집에 원문 링크가 없는 일정은 이미 적힌 링크를 지우지 않는다.
+* 둘 다 활동 본문(만들기 · 고치기)에 없는 칸이다: 운영자 · 호스트가 활동을 고쳐도 지워지지 않고 바꿀 수도 없다(수집만 쓴다).
+* 시간표 항목은 이미 `sourceUrl` 칸이 있다([시간표 API](timetable.md)). 수집이 시간표를 채우는 일(하위 수집)은 아직이다(아래 "뒤 이슈").
+* V91이 이미 반영된 결과(활동마다 가장 늦은 `APPLIED` · `UNCHANGED`)로 두 칸을 채웠다.
 
 ## 배치 API
 
@@ -212,13 +261,14 @@
 
 ### 구조
 
-* `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_POLL_INTERVAL`, 기본 5분). 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
+* `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_POLL_INTERVAL`, 기본 5분). 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨", 이어서 "브라우저 렌더링: 켜짐(…)" · "꺼져 있음" · "브라우저가 없음(…)"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
+* **Claude 인증 실패**(2026-11-24): 준비 확인은 `claude --version`만 본다(가벼운 인증 확인 명령이 이 CLI 판에서 확인되지 않아서). 대신 실행 결과가 인증 실패 글("Not logged in", "/login", "Invalid API key", "authentication_error", "OAuth token has expired" 등)이면 그 실행을 `FAILED`(`AgentAuthException: Claude 인증 실패: …`)로 닫고, **그 확인의 남은 시리즈 · 최적화를 열지 않으며**, 60분 동안 "수집 대기: Claude 인증 실패(60분 뒤 다시 봄): …"로 본다(확인마다 `FAILED` 실행이 쌓이지 않게). 60분 뒤 다시 한 시리즈를 열어 본다.
 * `CollectionRunner`(시리즈 하나): `context` → 실행 열기(쓴 지침 판 · 모델) → Claude → 실행 닫기(찾은 수 = 모양이 맞아 넘긴 제출, 거절 수 = 서버가 거절한 것, `stats`: 차례 수 · 비용 · 토큰 · 받은 페이지 수 · 걸린 시간 · 끝난 까닭 · 도구 호출 80개까지). 실행을 연 뒤의 실패는 `FAILED`와 이유로 닫는다. 오늘 이미 돈 시리즈(409 `ALREADY_COLLECTED_TODAY`)는 건너뛴다.
 * 프롬프트: 공통 지침 본문이 시스템 프롬프트(`--system-prompt-file`)이고, 요청(표준 입력)은 시리즈 · 주최 기관 · 시작 주소(설정의 출처 + 공식 사이트) · 한도, "시리즈 지침", "이미 있는 기수"(20개까지), "지난 수집의 실수와 정답"(칸마다 수집한 값 → 정답, 운영자 글; `COLLECTION_FEEDBACK_MAX_CHARS`까지)이다.
 * `ClaudeCliAgent`: Claude Code CLI를 하위 프로세스로(`-p --output-format json --model … --max-turns … --max-budget-usd … --strict-mcp-config --setting-sources "" --no-session-persistence`, 내장 도구는 `WebSearch`만). 빈 임시 폴더에서 돌고, 하위 프로세스에는 `HOME` · `PATH` · `LANG` · `LC_ALL` · `TMPDIR` · `USER`와 Claude 인증 변수만 넘긴다(서비스 토큰은 넘기지 않는다). 도구 서버 주소는 소유자만 읽는 `mcp.json`으로 넘긴다.
-* `McpToolServer` + `AgentToolbox`: 실행마다 127.0.0.1 임의 포트 · 비밀 경로로 여는 최소 MCP 서버(streamable HTTP). 도구는 `fetch_page {url}`(https만, 사설 · 내부 주소 금지, HTML 3MB까지, 본문 4만 자 · 링크 200개, 시리즈마다 `COLLECTION_MAX_PAGES`쪽), `submit_activity {roundKey, sourceUrl, evidenceQuote, activity}`(한 번 = 업로드 API 한 번. 받으면 "받음: 새 기수 · 운영자 확인 대기"와 같은 실수로 고친 칸을, 거절이면 서버의 `detail`을 오류 결과로 Claude에게 돌려준다), `finish {reason}`.
+* `McpToolServer` + `AgentToolbox`: 실행마다 127.0.0.1 임의 포트 · 비밀 경로로 여는 최소 MCP 서버(streamable HTTP). 도구는 `fetch_page {url}`(https만, 사설 · 내부 주소 금지, HTML 3MB까지, 본문 4만 자 · 링크 200개, 시리즈마다 `COLLECTION_MAX_PAGES`쪽, 본문이 거의 빈 페이지는 위 "브라우저 렌더링"), `submit_activity {roundKey, sourceUrl, evidenceQuote, activity}`(위 "근거 구절 대조"를 지난 뒤 한 번 = 업로드 API 한 번. 받으면 "받음: 새 기수 · 운영자 확인 대기"와 같은 실수로 고친 칸을, 거절이면 서버의 `detail`을 오류 결과로 Claude에게 돌려준다), `finish {reason}`.
 * `OptimizationRunner`: 위 "지침 최적화" 3 · 4. 라벨은 라벨 id 해시 순으로 `COLLECTION_OPTIMIZE_MAX_LABELS`(기본 12)개까지 잰다(라벨마다 Claude 실행이 판마다 한 번). 시험 수집은 같은 도구를 쓰되 `submit_activity`가 올리지 않고 모아 두기만 하고, 요청에 정답 · 지난 피드백을 넣지 않는다(재는 것이 지침이라서. 라벨의 기수 키는 "찾을 기수"로 준다). 공통 지침 최적화는 시스템 프롬프트를, 시리즈 지침 최적화는 "시리즈 지침"을 바꿔 끼운다. 수정안은 도구 없이 한 번 묻고(`COLLECTION_OPTIMIZER_MODEL`) `<instruction>` 안의 글을 새 판으로 쓴다. 학습용이 모두 맞거나 쓸 만한 수정안이 없으면 `NO_IMPROVEMENT`, 측정 · 수정안 실패는 `FAILED`와 이유.
-* `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다.
+* `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다. 규칙의 `fetch`(주소 목록)는 제출 전에 `fetch_page`로 실제로 받고(근거 구절 대조 · 렌더링 확인용, 인터넷이 필요하다), 제출이 "올리지 않음"으로 돌아오면 같은 입력을 한 번 다시 낸다(Claude처럼).
 
 ### 설정(환경 변수)
 
@@ -233,11 +283,13 @@
 | `COLLECTION_FEEDBACK_LIMIT` · `COLLECTION_FEEDBACK_MAX_CHARS` | 10 · 6000 | 받을 지난 피드백 수 · 프롬프트 분량 |
 | `COLLECTION_OPTIMIZE_ENABLED` · `COLLECTION_OPTIMIZE_MAX_LABELS` | `true` · 12 | 최적화 가져가기 · 잴 라벨 수 |
 | `COLLECTION_POLL_INTERVAL` · `COLLECTION_INITIAL_DELAY` | `PT5M` · `PT30S` | 확인 주기 · 뜬 뒤 첫 확인 |
+| `COLLECTION_RENDER_ENABLED` · `COLLECTION_BROWSER_PATH` | `false` · `chrome-headless-shell` | 브라우저 렌더링 켜기 · 브라우저 실행 파일(위 "브라우저 렌더링"). 이미지에 브라우저를 넣는 것은 빌드 인자 `INSTALL_BROWSER`(compose: `.env.production`의 `COLLECTOR_INSTALL_BROWSER`) |
 | `COLLECTION_AGENT` · `COLLECTION_FIXTURE_PATH` · `CLAUDE_CLI_PATH` | `claude` · 없음 · `claude` | 로컬 확인용 |
 
 ### 운영
 
-* 이미지: `batch/Dockerfile`(Temurin 25 JRE + Node.js + Claude Code CLI 고정 판). jar는 루트 Dockerfile처럼 호스트의 `./gradlew bootJar`가 만든다(`batch/build/libs/collector.jar`).
+* 이미지: `batch/Dockerfile`(Temurin 25 JRE + Node.js + Claude Code CLI 고정 판, 빌드 인자 `INSTALL_BROWSER=true`면 chrome-headless-shell도). jar는 루트 Dockerfile처럼 호스트의 `./gradlew bootJar`가 만든다(`batch/build/libs/collector.jar`).
+* 렌더링 켜기: 배포 폴더의 `.env.production`에 `COLLECTOR_INSTALL_BROWSER=true` → `docker compose -f compose.prod.yaml --env-file .env.production up -d --build collector`(이미지를 다시 만든다) → `.env.collector`에 `COLLECTION_RENDER_ENABLED=true` → 같은 명령. 로그의 "브라우저 렌더링: 켜짐(chrome-headless-shell)" 확인.
 * `compose.prod.yaml`의 `collector`: 같은 네트워크의 `app`에 올리고 DB에는 닿지 않는다. 설정은 배포 폴더의 `.env.collector`(`.env.collector.example`, Git 제외)에서만 읽고, 파일이 없어도 뜬다(기다리기만). 배포(`scripts/deploy-prod.sh`)가 함께 다시 띄우고 상태 한 줄을 남긴다.
 * 켜는 순서: 어드민 "서비스 토큰"에서 발급 → 배포 폴더에 `.env.collector`(`COLLECTOR_TOKEN`, Claude 인증, 마지막에 `COLLECTION_ENABLED=true`) → `docker compose -f compose.prod.yaml --env-file .env.production up -d collector` → 로그의 "수집 배치 준비됨" 확인 → 어드민에서 시리즈의 수집을 켜거나 "지금 수집하기".
 * 끄기: `.env.collector`의 `COLLECTION_ENABLED=false` 뒤 같은 명령(또는 토큰을 거두면 401로 멈춘다).
@@ -256,6 +308,10 @@ V84(`V84__activity_collection.sql`).
 * `collection_optimizations`: 최적화. `baseline` · `candidate`는 일치율 jsonb.
 * 배포 메모: 표만 더한다. 이전 서버로 되돌려도 뜬다(새 표를 모른다).
 
+V91(`V91__collected_source_links.sql`, 2026-11-24): `activities.collected_source_url` · `collected_at`, `activity_schedules.source_url`(https 확인), `collection_items.evidence_verified`를 더하고 이미 반영된 결과로 앞의 셋을 채운다. 칸만 더하므로 이전 서버로 되돌려도 뜬다(이전 서버의 활동 · 일정 고치기는 이 칸을 건드리지 않아 값이 남는다).
+
+V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판(`SEED`)을 넣는다. 1판 끝에 "꼭 지킬 것(2판)" 절(날짜 없는 새 기수는 제출하지 않음, 신청 링크 · 일정 원문 링크 찾기, 근거 구절 그대로 복사)을 더한 본문이다. **1판이 적용 중이면 2판을 적용**하고(1판은 물러남, 적용 기록 남김), 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다. 되돌리기는 어드민에서 1판을 다시 적용한다.
+
 ## 1세대와 달라진 점
 
 * DB 직접 쓰기 → 업로드 API(서비스 토큰). 검증 · 중복 · 공개는 서버가 한다.
@@ -263,9 +319,13 @@ V84(`V84__activity_collection.sql`).
 * 저장 즉시 게시 · 초안 → 결과(`collection_items`)를 두고 운영자가 공개(새 기수는 그때 활동이 된다). 시리즈마다 "확인 없이 공개".
 * 운영자 피드백(`search_feedback` 도구 · 피드백 종류) → 결과마다의 칸별 정답 라벨 · 맞음 · 글. 다음 수집 프롬프트에 원본 → 정답 쌍으로 넘기고 서버가 같은 실수를 보정한다.
 * 작업 절차 파일(`COLLECTION_WORKFLOW_PATH`) → 서버에 판으로 저장한 공통 · 시리즈 지침, 최적화 · 적용 · 되돌리기.
-* 모델은 설정값(`COLLECTION_MODEL`, 기본 `claude-haiku-5-5`)이다. 근거 구절 대조(ActivityVerifier) · 브라우저 렌더링(Playwright) · 지오코딩 · 임베딩 · 시간표 하위 세션은 옮기지 않았다(뒤 이슈).
+* 모델은 설정값(`COLLECTION_MODEL`, 기본 `claude-haiku-5-5`)이다. 지오코딩(서버의 장소 정규화가 맡는다) · 임베딩 · 시간표 하위 수집은 옮기지 않았다(뒤 이슈).
+* 근거 구절 대조(ActivityVerifier, 2026-11-24 옮김): 1세대는 맞지 않으면 거절만 했고 원문 받기를 `sourceUrl` 페이지로만 봤다. 지금은 한 번 다시 내게 한 뒤 "근거 미확인"으로 올리고 운영자 확인을 기다리게 하며, 공백 · 마크다운 기호만 무시하던 것을 구두점 · 기호 전체로 넓혔다. 1세대의 신청 주소 대조(`applyUrl`이 원문 링크에 있을 때만)와 장소 · 시간표 제목 대조는 옮기지 않았다(서버가 칸 규칙을 보고 운영자가 라벨로 고친다).
+* 브라우저 렌더링(Playwright, 2026-11-24 옮김): 1세대는 프로그램 설정(`renderPages`)과 `render_page` 도구로 골랐고 Chromium이 이미지에 늘 있었다. 지금은 본문이 짧은 페이지만 저절로 그리고(도구가 따로 없다), 브라우저는 빌드 인자 · 실행 변수로 켜는 선택 기능이며, CDP로 모든 요청을 가로채 SSRF 검사를 지난다(1세대는 첫 요청만 보고 리다이렉트 뒤 하위 요청은 보지 못했다).
 
 ## 뒤 이슈가 알아야 할 것
 
-* 활동 페이지의 "Dearby가 수집한 정보" 표시 · 수집한 날짜 · 일정 항목의 원문 보기: 결과에는 출처 · 수집 시각 · 항목 원문 링크가 있고, 활동 응답 · 일정 칸에 싣는 일은 아직이다.
+* 활동 페이지의 "Dearby가 수집한 정보" 표시 · 수집한 날짜 · 일정 항목의 원문 보기: 서버는 활동 응답의 `collected`와 일정의 `sourceUrl`로 싣는다(위 "활동에 싣는 수집 정보"). 웹 · iOS · Android 화면은 아직이다.
+* 어드민: 결과의 `evidenceVerified: false`("근거 미확인") 표시와 걸러 보기, 실행 `stats`의 `evidence` · `renderedPages`, 날짜 없는 새 기수 거절(`UNDATED_ROUND`)은 실행 기록의 `calls`에 보인다.
+* 시간표 하위 수집(컨퍼런스의 세션 · 발표자 · 시각 · 장소 · 트랙을 수집해 활동의 시간표로)은 아직이다. 시간표 항목에는 이미 `sourceUrl` 칸이 있다.
 * 활동마다의 비공개(검토 대기) 칸을 두지 않고 결과 단계에서 막았다. 이미 공개된 활동의 수집 변경도 기본은 확인 대기다.
