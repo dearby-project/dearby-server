@@ -64,6 +64,7 @@ import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.Table
 import org.jooq.impl.DSL.case_
+import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
@@ -234,7 +235,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     )
 
     // 지역 목록의 활동 수(지역 색인): 공개 목록에 나오는 활동(findSummaries의 기본 조건)을 위치의 시 · 도, 시 · 도 + 시 · 군 · 구로 묶어
-    // 활동 수를 센다(한 활동의 위치가 한 지역에 여럿이어도 하나). 온라인은 따로 센다
+    // 활동 수를 센다(한 활동의 위치가 한 지역에 여럿이어도 하나). 온라인은 따로 센다. 시 · 군 · 구와 온라인은 그 활동이 딸린 프로그램 수도
+    // 함께 센다: 발견 목록의 대표 회차도 같은 창(RecruitmentConditions.listed) · 같은 위치 조건에서 고르므로 그 region의 발견 목록 줄 수와 같다
     override fun countByRegion(now: LocalDateTime): RegionActivityCounts {
         val listed = summaryCondition(null, null, now, ActivityBrowseFilter.PUBLIC)
         val locations = ACTIVITY_LOCATIONS
@@ -249,6 +251,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             locations.REGION_CODE,
             locations.REGION_CITY,
             countDistinct(locations.ACTIVITY_ID),
+            countDistinct(ACTIVITIES.PROGRAM_ID),
         )
             .from(locations)
             .join(ACTIVITIES).on(ACTIVITIES.ID.eq(locations.ACTIVITY_ID))
@@ -256,18 +259,31 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             .and(locations.REGION_CODE.isNotNull)
             .and(locations.REGION_CITY.isNotNull)
             .groupBy(locations.REGION_CODE, locations.REGION_CITY)
-            .fetchMap({ Region(it.value1()!!, it.value2()) }, { it.value3()!! })
-        val online = dslContext.fetchCount(ACTIVITIES, listed.and(ActivityLocationConditions.online()))
-        return RegionActivityCounts(provinces, cities, online)
+            .fetch()
+        val online = dslContext.select(count(), countDistinct(ACTIVITIES.PROGRAM_ID))
+            .from(ACTIVITIES)
+            .where(listed.and(ActivityLocationConditions.online()))
+            .fetchSingle()
+        return RegionActivityCounts(
+            provinces,
+            cities.associate { Region(it.value1()!!, it.value2()) to it.value3()!! },
+            online.value1()!!,
+            cities.associate { Region(it.value1()!!, it.value2()) to it.value4()!! },
+            online.value2()!!,
+        )
     }
 
-    // 공개 프로그램마다 대표 회차 하나: 모집 중이거나 모집 예정인 활동을 프로그램 안에서 (묶음, 마감이나 시작, id) 순으로 줄 세운 첫째.
-    // 모집 중인 회차가 있는 프로그램은 묶음 0이므로 모집 예정 묶음에 다시 나오지 않는다.
+    // 공개 프로그램마다 대표 회차 하나: 공개 목록 창 안의 활동(모집 중 · 모집 예정 · 지난 3년 안의 지난 활동, RecruitmentConditions.listed)을
+    // 프로그램 안에서 (묶음, 정렬 값, id) 순으로 줄 세운 첫째. 묶음은 0 모집 중 · 1 모집 예정 · 2 지난 시리즈(2026-11-24)다.
+    // 그래서 모집 중인 회차가 있으면 모집 중, 없으면 모집 예정, 그것도 없으면 가장 최근 기수가 대표다(맞춤 대기열의 대표 고르기와 같은 순서).
     // 위치 조건이 있으면 그 조건에 맞는 활동 가운데서 고르고, 반경 거르기면 대표 회차의 거리(DISTANCE)를 함께 낸다(지역 색인)
     private fun representatives(tagId: UUID?, now: LocalDateTime, location: ActivityLocationFilter): Table<*> {
         val open = RecruitmentConditions.open(now)
-        val bucket = case_().`when`(open, inline(0)).otherwise(inline(1))
-        val sortAt = case_().`when`(open, RecruitmentConditions.end).otherwise(RecruitmentConditions.start)
+        val upcoming = RecruitmentConditions.upcoming(now)
+        val bucket = case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2))
+        val sortAt = case_().`when`(open, RecruitmentConditions.end)
+            .`when`(upcoming, RecruitmentConditions.start)
+            .otherwise(PAST_SORT_AT)
         val listedProgram = exists(
             selectOne().from(PROGRAMS)
                 .where(PROGRAMS.ID.eq(ACTIVITIES.PROGRAM_ID))
@@ -292,7 +308,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             rowNumber().over(partitionBy(ACTIVITIES.PROGRAM_ID).orderBy(bucket, sortAt, ACTIVITIES.ID)).`as`(RANK),
         )
             .from(ACTIVITIES)
-            .where(open.or(RecruitmentConditions.upcoming(now)))
+            .where(RecruitmentConditions.listed(now))
             .and(listedProgram)
             .and(ActivityLocationConditions.of(location))
             .asTable("ranked")
@@ -307,7 +323,8 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     private fun discoverCondition(status: RecruitmentStatus?): Condition = when (status) {
         RecruitmentStatus.OPEN -> BUCKET.eq(0)
         RecruitmentStatus.UPCOMING -> BUCKET.eq(1)
-        else -> noCondition()
+        RecruitmentStatus.CLOSED -> BUCKET.eq(2)
+        null -> noCondition()
     }
 
     // status가 null이면 세 묶음 모두(CLOSED는 지난 3년 안만)
@@ -721,6 +738,15 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         val REPRESENTATIVE_ID: Field<UUID> = field(name("representative_id"), SQLDataType.UUID)
         val BUCKET: Field<Int> = field(name("bucket"), SQLDataType.INTEGER)
         val SORT_AT: Field<LocalDateTime> = field(name("sort_at"), SQLDataType.LOCALDATETIME)
+
+        // 지난 시리즈 묶음의 정렬 값: 기준일(RecruitmentConditions.referenceDate)을 2000-01-01을 축으로 뒤집은 날이다. 그래서 오름차순이
+        // 기준일 내림차순(가장 최근 기수가 앞)이 되고, 세 묶음을 같은 (묶음, 정렬 값, id) 오름차순 하나로 줄 세우고 커서로 견준다.
+        // 기준일을 모르면 9999-12-31(묶음의 끝). 시각이 아니므로 화면에 쓰지 않는다(커서 안에만 있다)
+        val PAST_SORT_AT: Field<LocalDateTime> = field(
+            "coalesce(cast(date '2000-01-01' + (date '2000-01-01' - {0}) as timestamp), timestamp '9999-12-31 00:00')",
+            SQLDataType.LOCALDATETIME,
+            RecruitmentConditions.referenceDate,
+        )
         val RANK: Field<Int> = field(name("rank"), SQLDataType.INTEGER)
 
         // 반경 거르기의 거리(m, 공개 목록 · 발견 목록)
