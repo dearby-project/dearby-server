@@ -16,6 +16,9 @@ import java.util.UUID
 class ActivityLocationParams(private val organizationService: OrganizationService) {
 
     /**
+     * 지역 색인 조건(region에 값이 있거나 online=true)이 있으면 좌표 · 반경 · 거리 순(near · nearOrganizationId · radiusKm · sort=distance)은
+     * 보지 않고 버린다(2026-11-24 계약 "조건이 겹쳐 들어오면 지역 색인이 앞섭니다"). 버린 값은 모양이 틀려도(near=abc, 범위 밖 radiusKm,
+     * near와 nearOrganizationId를 함께, 좌표 없는 · 없는 조직) 오류를 내지 않는다. 그 밖의 sort 값과 region 값은 그대로 검사한다.
      * @throws InvalidInputException near를 읽을 수 없을 때, near와 nearOrganizationId를 함께 보냈을 때, 좌표가 없는 조직
      *   (ORGANIZATION_LOCATION_UNKNOWN), 그 밖의 ActivityLocationFilter.of 오류
      * @throws NotFoundException 없는 조직 · 미확인 조직
@@ -29,6 +32,10 @@ class ActivityLocationParams(private val organizationService: OrganizationServic
         online: Boolean?,
         sort: String?,
     ): ActivityLocationFilter {
+        if (ActivityLocationFilter.hasRegionCondition(region, online)) {
+            val kept = sort.takeUnless { it == ActivityLocationFilter.SORT_DISTANCE }
+            return ActivityLocationFilter.of(null, null, region, online, kept)
+        }
         if (near != null && nearOrganizationId != null) throw ActivityLocationFilter.invalid("near, nearOrganizationId")
         val center = when {
             near != null -> GeoPoint.parse(near) ?: throw ActivityLocationFilter.invalid("near")

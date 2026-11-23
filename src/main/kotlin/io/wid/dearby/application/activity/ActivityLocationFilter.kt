@@ -60,6 +60,11 @@ data class ActivityLocationFilter(
         private const val METERS_PER_KM = 1_000.0
         private val RADIUS_KM = Math.ulp(0.0)..MAX_RADIUS_KM // 0보다 크고 100km까지
 
+        // 지역 색인 조건이 있는지: region에 빈칸 아닌 값(시 · 도 · 시 · 군 · 구 · "온라인")이 있거나 online=true. online=false는 아니다.
+        // 있으면 좌표 · 반경 · 거리 순을 버린다(ActivityLocationParams, 계약 "조건이 겹쳐 들어오면 지역 색인이 앞섭니다")
+        fun hasRegionCondition(regions: List<String>?, online: Boolean?): Boolean =
+            online == true || regions.orEmpty().any { value -> value.split(',').any { it.isNotBlank() } }
+
         /**
          * 쿼리 값으로 만든 조건. center는 near(기기 위치)나 nearOrganizationId(조직 좌표)에서 부르는 쪽이 정한 점이다.
          * region 값은 시 · 도 표기(약칭 · 정식 이름), "시 · 도 시 · 군 · 구"("충북 청주시"), "온라인"이고 쉼표로 여럿을 한 값에 넣어도 된다.
