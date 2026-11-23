@@ -120,7 +120,9 @@ class QueueRules(
     private val fieldHistory = HashMap<TagId, Double>()
     private val kindHistory = HashMap<ProgramKind, Double>()
     private val programHistory = HashMap<ProgramId, Double>()
-    private val programRelation = HashMap<ProgramId, ProgramRelation>()
+
+    // 시리즈마다 관계를 남긴 활동과 그 관계(이유는 카드에 보이는 활동이 아닌 다른 활동의 관계만 쓴다: relationReason)
+    private val programRelation = HashMap<ProgramId, HashMap<ActivityId, ProgramRelation>>()
     private val organizationHistory = HashMap<OrganizationId, Double>()
     private val lessField = HashMap<TagId, Double>()
 
@@ -132,7 +134,7 @@ class QueueRules(
             kindHistory.merge(facts.kind, weight, Double::plus)
             programHistory.merge(facts.programId, weight, Double::plus)
             event.relation?.let { relation ->
-                programRelation.merge(facts.programId, relation) { a, b -> minOf(a, b) }
+                programRelation.getOrPut(facts.programId, ::HashMap).merge(facts.activityId, relation, ::minOf)
             }
             listOfNotNull(facts.organizationId, facts.registeredOrganizationId).distinct().forEach { organizationId ->
                 organizationHistory.merge(organizationId, ORGANIZATION_SHARE * weight, Double::plus)
@@ -193,9 +195,10 @@ class QueueRules(
         val match = contentMatch(candidates)
         val byStatus = byStatus()
         val series = candidates.groupBy { it.programId }.values.map { activities ->
-            val top = activities.map { score(it, match) }
+            val representative = activities.minWith(byStatus)
+            val top = activities.map { score(it, match, representative.activityId) }
                 .minWith(compareByDescending<Scored> { it.points }.then(compareBy(byStatus) { it.facts }))
-            Series(activities.minWith(byStatus), top.points, top.interests, activities.size, activities)
+            Series(representative, top.points, top.interests, activities.size, activities)
         }
         val byPoints = compareBy<Series, ActivityFacts>(byStatus) { it.representative }
             .let { if (input.empty) it else compareByDescending<Series> { series -> series.points }.then(it) }
@@ -292,11 +295,12 @@ class QueueRules(
 
     // 관심 이유는 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례, 같은 글은 하나)까지. 모집 상태의 날짜 이유는 따로(statusReason). 덜 보기로 한 분야는 이유에 쓰지 않는다.
     // 취향 유사도 · 내용 관심은 프로필과 기록이 비면 쓰지 않는다. 이유는 근거(직무 · 기록한 활동)를 보이고, 근거를 정하지 못하면 분야 · 낱말 · 종류 이름이다
-    private fun score(facts: ActivityFacts, match: ContentMatch): Scored {
+    // shown은 그 시리즈 카드에 보이는 대표 활동이다(시리즈 관계 이유에서 그 활동 자신의 기록을 뺀다)
+    private fun score(facts: ActivityFacts, match: ContentMatch, shown: ActivityId): Scored {
         val fields = facts.tags.map(::fieldInterest).sortedByDescending { it.value }
         val field = fields.firstOrNull()?.value ?: 0.0
         val kind = squash(kindHistory[facts.kind] ?: 0.0)
-        val organization = organization(facts)
+        val organization = organization(facts, shown)
         // 취향 유사도(임베딩)가 있으면 25 × 코사인, 그 활동의 임베딩이 아직 없거나 취향을 만들지 못하면 내용 관심(BM25) 15 × 코사인
         val taste = if (input.empty) null else tasteMatch.score(facts.activityId)
         val content = if (input.empty || taste != null) 0.0 else match.score(facts.activityId)
@@ -402,7 +406,7 @@ class QueueRules(
 
     // 같은 조직 · 시리즈에 관심(-1~1)과 그 이유 하나. 팔로우한 시리즈는 시리즈 관심 1, 팔로우한 조직(여는 조직이나 등록된 조직이 그 조직.
     // 하위 조직은 넣지 않는다)은 소속과 같은 1이다
-    private fun organization(facts: ActivityFacts): OrganizationScore {
+    private fun organization(facts: ActivityFacts, shown: ActivityId): OrganizationScore {
         val own = listOfNotNull(facts.organizationId, facts.registeredOrganizationId).distinct()
         val member = membership(own)
         val follow = follow(facts, own)
@@ -415,12 +419,17 @@ class QueueRules(
             program.coerceAtLeast(0.0)
         val score = (positive + history.coerceAtMost(0.0) + program.coerceAtMost(0.0)).coerceIn(-1.0, 1.0)
         val reason = follow.programReason
-            ?: programRelation[facts.programId]?.takeIf { program > 0 }?.let(RELATION_REASONS::getValue)
+            ?: relationReason(facts.programId, shown).takeIf { program > 0 }
             ?: follow.organizationReason
             ?: member?.let { "내 소속 ${it.first}" }
             ?: organizationReason(own, atOrganization, parent, atParent)
         return OrganizationScore(score, reason)
     }
+
+    // 시리즈 관계 이유("지난 기수에 참여했어요" · "찜한 시리즈"): 같은 시리즈의 다른 활동에 남긴 관계 가운데 가장 센 것.
+    // 카드에 보이는 대표 활동(shown) 자신의 기록은 세지 않는다: 찜한 활동의 카드에 "찜한 시리즈"가 붙지 않게(찜 표시가 이미 말한다)
+    private fun relationReason(programId: ProgramId, shown: ActivityId): String? =
+        programRelation[programId]?.filterKeys { it != shown }?.values?.minOrNull()?.let(RELATION_REASONS::getValue)
 
     private class Follow(val program: Boolean, val programReason: String?, val organization: OrganizationNode?) {
         val organizationScore: Double get() = if (organization != null) FOLLOWED_ORGANIZATION else 0.0
