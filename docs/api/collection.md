@@ -379,13 +379,13 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 
 ### 키워드
 
-* 기본값: 대회 · 공모전 · 동아리 · 컨퍼런스 · 해커톤 · 부트캠프 · 교육 과정 · 세미나 · 밋업(V94가 넣음). 운영자가 고친다(`PUT /v1/collection/discovery/keywords {keywords}`, 1~20개, 하나에 1~20자, 앞뒤 공백을 지우고 같은 것은 하나로, 틀리면 400 `keywords`).
+* 기본값: 대회 · 공모전 · 동아리 · 컨퍼런스 · 해커톤 · 부트캠프 · 교육 과정 · 세미나 · 밋업 · 연수 · 인재 양성 · 아카데미 · 멘토링 · 서포터즈(앞의 아홉은 V94, 뒤의 다섯은 V100이 더함 — "연수생 모집"으로 알리는 SW 마에스트로가 앞의 아홉으로는 잡히지 않았다. V100은 운영자가 고치지 않은 기본값 그대로일 때만 바꾼다). Claude는 비슷한 키워드를 두세 개씩 묶어 검색한다(검색 한도 16번 안에서). 운영자가 고친다(`PUT /v1/collection/discovery/keywords {keywords}`, 1~20개, 하나에 1~20자, 앞뒤 공백을 지우고 같은 것은 하나로, 틀리면 400 `keywords`).
 * 실행은 시작할 때의 키워드를 `keywords`로 남긴다. 키워드를 바꿔도 이미 찾은 조직을 다시 찾지 않는다(필요한 조직은 "다시 찾기").
 
 ### Claude에게 주는 것
 
-* 시스템 프롬프트: `batch/src/main/resources/prompts/discover-system.md`. 조직이 **직접 열거나 주최하는** 것만(후원 · 협찬 · 상금 · 심사 · 장소 제공 · 참가 · 수상 · 강연자 파견 제외, 공동 주최는 주최 · 주관에 이름이 있을 때만), **되풀이되는 시리즈**만(일회성 행사 제외, 확실하지 않으면 `recurring: false`), **공식 사이트를 `fetch_page`로 받아 확인한 것**만, 채용 공고 · 제품 홍보 · 고객 이벤트 · 투자 · 사업 공고 · 뉴스 기사 자체 · 다른 조직의 것 · 버린 후보 제외, 하위 조직(계열사 · 부서)이 여는 것은 그 조직 차례에(단 이 조직의 브랜드를 달고 여는 것은 냄), 상위 조직의 것은 새 후보로 내지 않음(이미 있는 시리즈면 가리켜 냄), **이름이 조금 달라도 이미 있는 시리즈와 같으면 `existingProgramId`로 그 시리즈를 가리켜 냄**(약칭 · 영문 이름 · 조직 이름 붙음 · 상위 · 하위 조직에 걸침 · 공식 사이트의 회차 꼬리 · 이미 있는 시리즈의 한 기수 · 과정, 예와 함께), 대상(어린이 · 청소년) · 해외 현지 · 최근에 열리지 않음으로 거르지 않음(2026-11-24, 사용자 결정), 지역 지부 · 트랙은 시리즈 하나로(따로 운영되는 별개 프로그램이면 각각), 이름은 회차 · 연도를 뺀 공식 표기.
-* 요청(`DiscoveryRunner.request`): `조직: <이름>`, 종류, 홈페이지, 상위 조직, 하위 조직(조직 이름이 든 것 먼저, 30개까지), 키워드, 한도(검색 · 페이지 · 차례), "이미 있는 시리즈"(조직 가족 — 그 조직 · 상위 조직 · 하위 조직 — 의 프로그램과 숨긴 프로그램. 줄마다 id, 다른 조직의 것이면 조직 이름, 숨김 표시, 기수(활동) 이름 5개까지. 찾으면 `existingProgramId`로 가리켜 다시 제출: 서버가 이어 기록), "이미 올라온 후보"(확인 대기 · 만듦), "버린 후보"(내지 않는다).
+* 시스템 프롬프트: `batch/src/main/resources/prompts/discover-system.md`. 조직이 **직접 열거나 주최하는** 것만(후원 · 협찬 · 상금 · 심사 · 장소 제공 · 참가 · 수상 · 강연자 파견 제외, 공동 주최는 주최 · 주관에 이름이 있을 때만). **주최와 운영이 다른 시리즈**(2026-11-24, 사용자 결정): 그 조직이 주최(사업 주체 · 주무 부처)하고 산하 · 위탁 기관 · 재단 · 협회가 주관 · 운영하는 시리즈도 그 조직의 후보다(예: 과학기술정보통신부의 SW 마에스트로, 운영 한국정보산업연합회). 공식 사이트에 조직 이름이 없으면 주최를 확인한 페이지(보도 자료 · 사업 공고 · 공식 사이트의 다른 페이지)를 받아 그 구절을 근거로 남기고, `websiteUrl`은 그대로 시리즈의 공식 사이트다. 실제 찾기(2026-11-24, 로컬, 기본 모델 haiku, 과학기술정보통신부 한 곳): AI·SW마에스트로(근거: swmaestro.ai의 사업 소개 페이지 "과학기술정보통신부와 정보통신기획평가원, 한국정보산업연합회에서는 … 운영하고 있습니다")와 한이음 드림업("과학기술정보통신부가 주최하고 …")이 근거 확인(`evidenceVerified: true`)으로 올라왔다. 비용 0.24달러, 차례 34, 페이지 14. 비슷한 키워드는 묶어 검색, **되풀이되는 시리즈**만(일회성 행사 제외, 확실하지 않으면 `recurring: false`), **공식 사이트를 `fetch_page`로 받아 확인한 것**만, 채용 공고 · 제품 홍보 · 고객 이벤트 · 투자 · 사업 공고 · 뉴스 기사 자체 · 다른 조직의 것 · 버린 후보 제외, 하위 조직(계열사 · 부서)이 여는 것은 그 조직 차례에(단 이 조직의 브랜드를 달고 여는 것은 냄), 상위 조직의 것은 새 후보로 내지 않음(이미 있는 시리즈면 가리켜 냄), **이름이 조금 달라도 이미 있는 시리즈와 같으면 `existingProgramId`로 그 시리즈를 가리켜 냄**(약칭 · 영문 이름 · 조직 이름 붙음 · 상위 · 하위 조직에 걸침 · 공식 사이트의 회차 꼬리 · 이미 있는 시리즈의 한 기수 · 과정, 예와 함께), 대상(어린이 · 청소년) · 해외 현지 · 최근에 열리지 않음으로 거르지 않음(2026-11-24, 사용자 결정), 지역 지부 · 트랙은 시리즈 하나로(따로 운영되는 별개 프로그램이면 각각), 이름은 회차 · 연도를 뺀 공식 표기.
+* 요청(`DiscoveryRunner.request`): `조직: <이름>`, 종류, 홈페이지, 상위 조직, 하위 조직(조직 이름이 든 것 먼저, 30개까지), 키워드, 정부기관(`GOVERNMENT`) 조직이면 "추가 검색"(산하 · 위탁 기관이 운영하는 인재 양성 사업을 찾는 검색을 한두 번 더, 예: "<조직> 주최 인재 양성 사업", "<조직> 지원 SW 교육 연수생 모집"), 한도(검색 · 페이지 · 차례), "이미 있는 시리즈"(조직 가족 — 그 조직 · 상위 조직 · 하위 조직 — 의 프로그램과 숨긴 프로그램. 줄마다 id, 다른 조직의 것이면 조직 이름, 숨김 표시, 기수(활동) 이름 5개까지. 찾으면 `existingProgramId`로 가리켜 다시 제출: 서버가 이어 기록), "이미 올라온 후보"(확인 대기 · 만듦), "버린 후보"(내지 않는다).
 * 도구: `WebSearch`(내장), `fetch_page`(수집과 같은 규칙 · SSRF 검사 · 렌더링, 페이지 한도 `COLLECTION_DISCOVER_MAX_PAGES`), `submit_candidate`, `finish`.
 
 ### 후보 올리기와 대조
@@ -394,7 +394,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 
 1. `name` · `kind` · `websiteUrl` · `evidence`가 없으면 모양 오류.
 2. **공식 사이트 확인**: `websiteUrl`을 이번 실행에서 `fetch_page`로 받지 않았으면(요청 주소 · 리다이렉트 뒤 주소, 끝의 `/` · 조각 무시) 올리지 않고 "받아서 확인한 뒤 다시 제출하라, 받을 수 없으면 내지 않는다"를 돌려준다. 그래서 공식 사이트를 받을 수 없는 후보는 올라오지 않는다(실제 카카오 찾기에서 Claude가 "공식 사이트 주소 접근 불가"로 넷을 내지 않았다).
-3. **근거 구절 대조**: 근거마다 `quote`를 이번 실행에서 받은 페이지 글과 수집의 "근거 구절 대조"와 같은 정리(글자 · 숫자만)로 견준다. 다른 받은 페이지에 있으면 `url`을 그 주소로 고친다. 근거마다 `verified`가 붙는다. 하나라도 맞으면 `evidenceVerified: true`로 올린다. 하나도 맞지 않으면 **처음 한 번은 올리지 않고** 다시 내게 하고, 같은 이름이 또 맞지 않으면 `evidenceVerified: false`(근거 미확인)로 올린다.
+3. **근거 구절 대조**: 근거마다 `quote`를 그 근거의 `url` 페이지(공식 사이트가 아니어도 된다: 주최를 확인한 보도 자료 · 사업 공고)를 비롯해 이번 실행에서 `fetch_page`로 받은 페이지 글과 수집의 "근거 구절 대조"와 같은 정리(글자 · 숫자만)로 견준다. 다른 받은 페이지에 있으면 `url`을 그 주소로 고친다. 근거마다 `verified`가 붙는다. 하나라도 맞으면 `evidenceVerified: true`로 올린다. 하나도 맞지 않으면 **처음 한 번은 올리지 않고** 다시 내게 하고, 같은 이름이 또 맞지 않으면 `evidenceVerified: false`(근거 미확인)로 올린다.
 4. 서버(`POST /v1/collector/discoveries/{id}/candidates`)가 값을 확인한다(400 `detail`에 칸 이름: `name` 1~100자, `kind`는 프로그램 종류 값, `websiteUrl` https 500자, `evidence` 1~5개 · 구절 500자로 자름, `description` 200자로 자름, `existingProgramId`는 요청의 "이미 있는 시리즈" 가운데 하나). 거절 수는 배치가 세어 닫을 때 올린다.
 
 ### 중복
@@ -450,7 +450,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
   "excludedCount": 4,                 // 제외된 수(excluded)
   "statusCounts": {"NOT_SEARCHED": 27, "QUEUED": 1, "RUNNING": 0, "FOUND": 8, "NONE": 4, "FAILED": 1},
   "candidateCounts": {"PENDING": 5, "APPROVED": 2, "DISMISSED": 1, "LINKED": 9},
-  "keywords": ["대회", "공모전", "동아리", "컨퍼런스", "해커톤", "부트캠프", "교육 과정", "세미나", "밋업"]
+  "keywords": ["대회", "공모전", "동아리", "컨퍼런스", "해커톤", "부트캠프", "교육 과정", "세미나", "밋업", "연수", "인재 양성", "아카데미", "멘토링", "서포터즈"]
 }
 ```
 
@@ -541,7 +541,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 ### 속도와 한도
 
 * 한 번의 확인에 조직 하나씩: 짧은 확인(15초)마다 운영자 요청 하나, 정기 확인(5분)마다 자동 찾기 `COLLECTION_DISCOVER_PER_POLL`(기본 1)개. 대상 조직 40개면 자동 찾기로 3시간 남짓이다.
-* 조직 하나의 한도: 차례 `COLLECTION_DISCOVER_MAX_TURNS`(25), 페이지 `COLLECTION_DISCOVER_MAX_PAGES`(12), 검색 `COLLECTION_DISCOVER_MAX_SEARCHES`(12, 프롬프트로만), 비용 환산 `COLLECTION_DISCOVER_MAX_BUDGET_USD`(0.50달러), 시간 `COLLECTION_DISCOVER_TIMEOUT`(10분). 모델 `COLLECTION_DISCOVER_MODEL`(비면 수집 모델 `COLLECTION_MODEL`, 기본 haiku).
+* 조직 하나의 한도: 차례 `COLLECTION_DISCOVER_MAX_TURNS`(32), 페이지 `COLLECTION_DISCOVER_MAX_PAGES`(15), 검색 `COLLECTION_DISCOVER_MAX_SEARCHES`(16, 프롬프트로만), 비용 환산 `COLLECTION_DISCOVER_MAX_BUDGET_USD`(0.50달러), 시간 `COLLECTION_DISCOVER_TIMEOUT`(10분). 모델 `COLLECTION_DISCOVER_MODEL`(비면 수집 모델 `COLLECTION_MODEL`, 기본 haiku).
 * **켜는 값**: `COLLECTION_DISCOVER_ENABLED`(기본 false)는 **자동 찾기만** 켠다. 꺼져 있어도 운영자가 "다시 찾기"를 누른 조직은 돈다(배치 자체 `COLLECTION_ENABLED`가 켜져 있을 때). 운영자가 누른 것은 그 조직 하나에 비용을 쓰겠다는 뜻이고, 자동 찾기를 켜기 전에 몇 조직으로 시험해 볼 수 있어서다("지금 수집하기"가 수집을 켜지 않은 시리즈도 한 번 도는 것과 같다).
 * 실제 찾기 두 번(2026-11-24, 로컬, haiku, 운영 데이터를 본뜬 조직):
 
@@ -748,7 +748,7 @@ V94(`V94__collection_discovery.sql`, 2026-11-24): 표 넷을 더하고 설정 �
 | `COLLECTION_RENDER_ENABLED` · `COLLECTION_BROWSER_PATH` | `false` · `chrome-headless-shell` | 브라우저 렌더링 켜기 · 브라우저 실행 파일(위 "브라우저 렌더링"). 이미지에 브라우저를 넣는 것은 빌드 인자 `INSTALL_BROWSER`(compose: `.env.production`의 `COLLECTOR_INSTALL_BROWSER`) |
 | `COLLECTION_DISCOVER_ENABLED` · `COLLECTION_DISCOVER_PER_POLL` | `false` · 1 | 자동 찾기 켜기(꺼져 있어도 운영자가 누른 다시 찾기는 돈다) · 정기 확인마다 자동으로 찾을 조직 수 |
 | `COLLECTION_DISCOVER_MODEL` | 비어 있음(= `COLLECTION_MODEL`, haiku) | 찾기 모델 |
-| `COLLECTION_DISCOVER_MAX_TURNS` · `COLLECTION_DISCOVER_MAX_PAGES` · `COLLECTION_DISCOVER_MAX_SEARCHES` · `COLLECTION_DISCOVER_MAX_BUDGET_USD` · `COLLECTION_DISCOVER_TIMEOUT` | 25 · 12 · 12 · 0.50 · 10m | 조직 하나의 차례 · 페이지 · 검색(프롬프트로만 알림) · 비용 환산 · 시간 한도 |
+| `COLLECTION_DISCOVER_MAX_TURNS` · `COLLECTION_DISCOVER_MAX_PAGES` · `COLLECTION_DISCOVER_MAX_SEARCHES` · `COLLECTION_DISCOVER_MAX_BUDGET_USD` · `COLLECTION_DISCOVER_TIMEOUT` | 32 · 15 · 16 · 0.50 · 10m | 조직 하나의 차례 · 페이지 · 검색(프롬프트로만 알림) · 비용 환산 · 시간 한도 |
 | `COLLECTION_AGENT` · `COLLECTION_FIXTURE_PATH` · `CLAUDE_CLI_PATH` | `claude` · 없음 · `claude` | 로컬 확인용 |
 
 ### 운영
@@ -780,6 +780,8 @@ V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판
 V94(`V94__collection_discovery.sql`, 2026-11-24, 수집 대상 찾기): 위 "수집 대상 찾기" › "저장".
 
 V99(`V99__collection_common_instruction_v3.sql`, 2026-11-24): 공통 지침 3판(`SEED`)을 넣는다. 2판 본문의 첫 줄 수집 범위("한국에서 열리는 활동")를 "한국에서 열리거나 한국에서 참여할 수 있는 활동과 그 시리즈의 해외 현지 기수"로 넓히고, 끝에 "꼭 지킬 것(3판)" 절(달까지만 있는 날짜를 지어내지 않음, 일정의 시작 · 끝을 활동 기간에도 · 접수 기간이 있으면 모집 기간을 꼭, 곁 프로그램의 마감 · 링크 · 혜택은 넣지 않음, 자리표시 날짜 · 글 올린 날짜는 일정이 아님, 기수 이름은 원문 표기 · 다른 기수와 같은 모양, 지난 기수 · 해외 현지 · 어린이 · 청소년 대상도 수집 — 항목마다 실제 검사 루프의 예)을 더한 본문이다. V92와 같은 방식이다: 판 번호는 그때 가장 큰 COMMON 판 + 1, **2판이 적용 중이면 3판을 적용**하고(2판은 물러남, 적용 기록 남김) 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다(범위마다 ACTIVE 하나인 유일 색인을 지키는 차례). 2판 행이 없는 DB면 아무것도 넣지 않는다. 되돌리기는 어드민에서 2판을 다시 적용한다. 3판에는 "링커리어 · 티켓타코도 참고한다"도 들어 있다(사용자 요청 2026-11-24): 공식 사이트에서 날짜 · 신청 링크 · 자격 · 비용을 다 찾지 못하면 링커리어(linkareer.com)의 그 기수 모집 공고와 티켓타코(ticketa.co)의 예매 페이지를 검색해 받아 읽고, 공식 사이트와 다르면 공식 사이트를 따른다. 찾기 프롬프트(`discover-system.md`)도 두 사이트를 조직 이름으로 한 번씩 검색해 시리즈의 실마리로 쓰며, 공식 사이트가 따로 없는 조직은 그 조직이 직접 올린 공고 · 주최자 페이지를 `websiteUrl`로 쓸 수 있다.
+
+V100(`V100__discovery_keywords_host_operator.sql`, 2026-11-24): 찾기 기본 키워드에 연수 · 인재 양성 · 아카데미 · 멘토링 · 서포터즈를 더한다. 키워드가 V94의 기본값(아홉 개, 같은 차례) 그대로일 때만 열네 개로 바꾸고(`updated_by`는 비움), 운영자가 고친 목록은 그대로 둔다. 표 모양은 그대로라 이전 서버도 읽는다.
 
 V93(`V93__collection_confirm_loop.sql`, 2026-11-24, 확인하며 되풀이하기 · 힌트):
 
