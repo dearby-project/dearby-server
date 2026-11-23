@@ -2,14 +2,13 @@ package io.wid.dearby.adaptor.persistence
 
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ProgramsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
-import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACKS
-import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ORGANIZATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROFILES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.TAGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.USERS
+import io.wid.dearby.application.activity.ActivityLocationFilter
 import io.wid.dearby.application.program.ActivityCounts
 import io.wid.dearby.application.program.ProgramActivityStats
 import io.wid.dearby.application.program.ProgramListFilter
@@ -26,6 +25,7 @@ import io.wid.dearby.domain.program.ProgramImage
 import io.wid.dearby.domain.program.ProgramIntro
 import io.wid.dearby.domain.program.ProgramKind
 import io.wid.dearby.domain.program.ProgramVisibility
+import io.wid.dearby.domain.region.Region
 import io.wid.dearby.domain.tag.TagId
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -275,15 +275,10 @@ class JooqProgramRepository(private val dslContext: DSLContext) : ProgramReposit
         )
     }
 
-    // 활동(ACTIVITIES 행)의 기본 장소나 구분 항목이 덮어쓴 장소 가운데 하나가 그 시 · 도다(#106)
-    private fun inRegion(code: String): Condition = ACTIVITIES.PLACE_REGION_CODE.eq(code).or(
-        exists(
-            selectOne().from(ACTIVITY_TRACKS)
-                .join(ACTIVITY_TRACK_GROUPS).on(ACTIVITY_TRACK_GROUPS.ID.eq(ACTIVITY_TRACKS.GROUP_ID))
-                .where(ACTIVITY_TRACK_GROUPS.ACTIVITY_ID.eq(ACTIVITIES.ID))
-                .and(ACTIVITY_TRACKS.PLACE_REGION_CODE.eq(code)),
-        ),
-    )
+    // 활동(ACTIVITIES 행)의 위치 가운데 하나가 그 시 · 도다(#106). 위치는 활동 목록의 지역 거르기와 같은 뷰 activity_locations(지역 색인):
+    // 기본 장소, 구분 항목이 덮어쓴 장소, 기본 장소가 없으면 일정 장소
+    private fun inRegion(code: String): Condition =
+        ActivityLocationConditions.region(ActivityLocationFilter(regions = listOf(Region(code, null))))
 
     // 프로그램 행들에 붙인 태그를 한 번에 읽어 붙인 순서(position)대로 얹는다. 행의 순서는 그대로 둔다
     private fun programs(records: List<ProgramsRecord>): List<Program> {

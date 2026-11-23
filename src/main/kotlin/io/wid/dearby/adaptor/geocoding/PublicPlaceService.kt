@@ -91,6 +91,7 @@ class PublicPlaceService(private val properties: PlaceProperties, restClientBuil
                     Regions.codeOfPlace(match.road, null, null),
                     Regions.of(match.road)?.label,
                     PlaceSource.JUSO,
+                    Regions.regionOfPlace(match.road, match.jibun, null)?.city,
                 )
             }
         } catch (e: JusoFailedException) {
@@ -113,6 +114,7 @@ class PublicPlaceService(private val properties: PlaceProperties, restClientBuil
                         Regions.codeOfPlace(it.address, null, null),
                         Regions.of(it.address)?.label,
                         PlaceSource.OSM,
+                        Regions.regionOfPlace(it.address, null, null)?.city,
                     )
                 }
         } catch (e: NominatimFailedException) {

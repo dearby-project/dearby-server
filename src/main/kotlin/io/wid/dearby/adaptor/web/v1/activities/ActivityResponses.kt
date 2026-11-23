@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.adaptor.web.v1.programs.ProgramResponse
 import io.wid.dearby.application.activity.ActivityPage
@@ -35,6 +36,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlin.math.roundToLong
 
 // 활동 하나(조회·만들기·고치기 응답과 관리 목록의 항목이 같은 모양이다). 날짜·시각은 한국 시각이다.
 // recruitmentStatus는 응답을 만든 시각의 모집 상태이고 program은 딸린 프로그램의 요약(ProgramResponse, 조직 사슬·활동 개수 포함)이다(#97).
@@ -127,8 +129,14 @@ data class ActivitySummaryResponse(
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각
     val description: String?, // 소개 글(상세와 같은 값)
     val descriptionSourceUrl: String?,
+    // 반경 거르기(near · nearOrganizationId)일 때만: 기준점에서 가장 가까운 활동 위치까지의 거리(km, 소수 첫째 자리). 아니면 칸이 없다
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val distanceKm: Double? = null,
 ) {
     companion object {
+        private const val METERS_PER_TENTH_KM = 100.0
+        private const val TENTHS_PER_KM = 10.0
+
         // 활동 하나를 목록 행의 모양으로 줄인다(내 활동 응답의 activity, #104)
         fun from(view: ActivityView) = with(view.activity) {
             ActivitySummaryResponse(
@@ -173,6 +181,7 @@ data class ActivitySummaryResponse(
                 closedAt = closedAt,
                 description = description,
                 descriptionSourceUrl = descriptionSourceUrl,
+                distanceKm = distanceMeters?.let { (it / METERS_PER_TENTH_KM).roundToLong() / TENTHS_PER_KM },
             )
         }
     }

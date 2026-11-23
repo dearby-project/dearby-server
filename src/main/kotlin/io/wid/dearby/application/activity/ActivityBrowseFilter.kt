@@ -11,6 +11,7 @@ data class ActivityBrowseFilter(
     val query: String? = null,
     val includeClosed: Boolean = false,
     val queryProgramName: Boolean = false,
+    val location: ActivityLocationFilter = ActivityLocationFilter.NONE, // 위치 거르기 · 거리 순(지역 색인)
 ) {
     companion object {
         val PUBLIC = ActivityBrowseFilter()

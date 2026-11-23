@@ -177,20 +177,28 @@ class ActivityService(
     /**
      * 발견 목록(docs/api/discover.md "발견 목록")의 한 쪽: 공개 프로그램마다 대표 회차 한 줄. 모집 중인 줄(마감이 가까운 순)에 이어
      * 모집 예정인 줄(시작이 가까운 순)이다. status는 OPEN이나 UPCOMING으로 한 묶음만 고른다. tagId는 분야(태그)다.
-     * cursor는 앞 쪽이 준 nextCursor이고 없으면 처음부터다.
-     * @throws InvalidInputException size가 1~100 밖일 때, status가 CLOSED일 때, 읽을 수 없는 cursor
+     * cursor는 앞 쪽이 준 nextCursor이고 없으면 처음부터다. location은 위치 거르기 · 거리 순(지역 색인)이다.
+     * @throws InvalidInputException size가 1~100 밖일 때, status가 CLOSED일 때, 읽을 수 없는 cursor(거리 순과 아닌 것의 커서를 섞은 것 포함)
      */
     @Throws(InvalidInputException::class)
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun discover(status: RecruitmentStatus?, tagId: UUID?, size: Int, cursor: String?): DiscoverPage {
+    fun discover(
+        status: RecruitmentStatus?,
+        tagId: UUID?,
+        size: Int,
+        cursor: String?,
+        location: ActivityLocationFilter = ActivityLocationFilter.NONE,
+    ): DiscoverPage {
         if (size !in 1..MAX_PAGE_SIZE) throw InvalidInputException("요청 값이 올바르지 않습니다: size")
         if (status == RecruitmentStatus.CLOSED) throw InvalidInputException("요청 값이 올바르지 않습니다: recruitmentStatus")
         val after = cursor?.let {
-            DiscoverPosition.decode(it) ?: throw InvalidInputException("요청 값이 올바르지 않습니다: cursor")
+            DiscoverPosition.decode(it)?.takeIf { position ->
+                (position.distanceMeters != null) == location.sortByDistance
+            } ?: throw InvalidInputException("요청 값이 올바르지 않습니다: cursor")
         }
         val now = seoulNow()
         // 하나 더 읽어 다음 쪽이 있는지 안다
-        val rows = activityRepository.findDiscoverRows(status, tagId, now, after, size + 1)
+        val rows = activityRepository.findDiscoverRows(status, tagId, now, after, size + 1, location)
         val shown = rows.take(size)
         val programs = programService.find(shown.map { it.activity.programId }, now)
         return DiscoverPage(
@@ -202,9 +210,16 @@ class ActivityService(
                 )
             },
             shown.lastOrNull()?.position?.encode()?.takeIf { rows.size > size },
-            activityRepository.countDiscoverRows(status, tagId, now),
+            activityRepository.countDiscoverRows(status, tagId, now, location),
         )
     }
+
+    /**
+     * 지역 목록의 활동 수(지역 색인, docs/api/region-field.md): 공개 목록(GET /v1/activities)에 나오는 활동을 위치의 시 · 도,
+     * 시 · 도 + 시 · 군 · 구, 온라인으로 센 수. 같은 조건의 목록(region=…)의 totalCount와 같다
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun regionCounts(): RegionActivityCounts = activityRepository.countByRegion(seoulNow())
 
     /**
      * 공개 이름 검색(docs/api/discover.md "검색")의 조건: 공개 목록에 활동 이름만 더한다. q는 운영자용 조건과 같게 정리한다.
@@ -687,8 +702,8 @@ class ActivityService(
         scheduleGroups = draft.scheduleGroups.map { group -> group.copy(schedules = group.schedules.map(::located)) },
     )
 
-    private fun located(schedule: ScheduleDraft) =
-        schedule.copy(place = placeLocator.locate(schedule.place, withRegion = false))
+    // 일정의 시 · 도 · 시 · 군 · 구도 저장한다(지역 색인: 활동 장소가 없으면 일정 장소로 거른다)
+    private fun located(schedule: ScheduleDraft) = schedule.copy(place = placeLocator.locate(schedule.place))
 
     // 응답 모양: 프로그램(조직 사슬·활동 개수)과 지금의 모집 상태를 붙인다. 프로그램은 외래 키가 있어 늘 찾는다
     // (만들기·고치기는 방금 쓴 행의 외래 키가 그 프로그램을 잡고 있다)
