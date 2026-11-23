@@ -1,5 +1,6 @@
 package io.wid.dearby.adaptor.web.v1.activities
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonUnwrapped
 import io.wid.dearby.adaptor.web.v1.programs.ProgramResponse
 import io.wid.dearby.application.activity.ActivityPage
@@ -10,6 +11,7 @@ import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.JoinMode
+import io.wid.dearby.domain.activity.LinkViewer
 import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Occurrence
@@ -29,12 +31,14 @@ import io.wid.dearby.domain.activity.TrackGroup
 import io.wid.dearby.domain.activity.TrackGroupIcon
 import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackMode
+import io.wid.dearby.domain.activity.linkVisibleSchedules
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlin.math.roundToLong
 
 // 활동 하나(조회·만들기·고치기 응답과 관리 목록의 항목이 같은 모양이다). 날짜·시각은 한국 시각이다.
 // recruitmentStatus는 응답을 만든 시각의 모집 상태이고 program은 딸린 프로그램의 요약(ProgramResponse, 조직 사슬·활동 개수 포함)이다(#97).
@@ -66,47 +70,56 @@ data class ActivityResponse(
     val capacity: Int?, // 정원(앱 참여에만, 없으면 제한 없음)
     val minParticipants: Int?, // 최소 인원(앱 참여에만)
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각. 닫았으면 recruitmentStatus는 CLOSED
+    // 접속 링크 "모두에게 공개"(docs/api/activity.md "접속 링크 공개"). false면 일정 · 회차의 onlineUrl은 볼 수 있는 사람에게만 실린다
+    val onlineLinksPublic: Boolean,
     // 고른 관련 활동(docs/api/activity.md "관련 활동"). 한 건 조회(GET /v1/activities/{id})에만 싣고 다른 응답은 null이다
     val related: RelatedActivityResponse? = null,
 ) {
     companion object {
-        // fullTracks는 정원이 찬 트랙(활동 한 건 조회만 센다, null이면 세지 않은 응답이라 항목의 full이 null)
-        fun from(activityView: ActivityView, fullTracks: Set<UUID>? = null) = with(activityView.activity) {
-            val stageIndexes = stages.mapIndexed { index, stage -> stage.id to index }.toMap()
-            ActivityResponse(
-                id = id,
-                programId = programId,
-                name = name,
-                recruitment = MomentRangeResponse.from(recruitment),
-                period = MomentRangeResponse.from(period),
-                place = place,
-                applyUrl = applyUrl,
-                officialUrl = officialUrl,
-                description = description,
-                descriptionSourceUrl = descriptionSourceUrl,
-                eligibility = eligibility,
-                preferredEligibility = preferredEligibility,
-                fee = fee,
-                benefits = benefits,
-                schedules = schedules.map { ScheduleResponse.from(it, stageIndexes) },
-                trackGroups = trackGroups.map { TrackGroupResponse.from(it, this, stageIndexes, fullTracks) },
-                scheduleGroups = scheduleGroups.filter { it.target.trackIds.size > 1 }.map { group ->
-                    ScheduleGroupResponse(
-                        group.id,
-                        group.target.trackIds,
-                        group.schedules.map { ScheduleResponse.from(it, stageIndexes) },
-                    )
-                },
-                selectionStages = stages.map { SelectionStageDefinitionResponse(it.id, it.name) },
-                trackConflicts = trackConflicts().map(TrackConflictResponse::from),
-                recruitmentStatus = activityView.recruitmentStatus,
-                program = ProgramResponse.from(activityView.program),
-                joinMode = joining.mode,
-                capacity = joining.capacity,
-                minParticipants = joining.minParticipants,
-                closedAt = closedAt,
-            )
-        }
+        // fullTracks는 정원이 찬 트랙(활동 한 건 조회만 센다, null이면 세지 않은 응답이라 항목의 full이 null).
+        // links는 응답을 받는 사람(접속 링크를 볼 수 있는지, docs/api/activity.md "접속 링크 공개"). 만들기 · 고치기 응답은 고칠 수 있는
+        // 사람만 받으므로 EDITOR(모두 싣는다)다
+        fun from(activityView: ActivityView, links: LinkViewer, fullTracks: Set<UUID>? = null) =
+            with(activityView.activity) {
+                val stageIndexes = stages.mapIndexed { index, stage -> stage.id to index }.toMap()
+                val visible = linkVisibleSchedules(links)
+                ActivityResponse(
+                    id = id,
+                    programId = programId,
+                    name = name,
+                    recruitment = MomentRangeResponse.from(recruitment),
+                    period = MomentRangeResponse.from(period),
+                    place = place,
+                    applyUrl = applyUrl,
+                    officialUrl = officialUrl,
+                    description = description,
+                    descriptionSourceUrl = descriptionSourceUrl,
+                    eligibility = eligibility,
+                    preferredEligibility = preferredEligibility,
+                    fee = fee,
+                    benefits = benefits,
+                    schedules = schedules.map { ScheduleResponse.from(it, it.id in visible, stageIndexes) },
+                    trackGroups = trackGroups.map {
+                        TrackGroupResponse.from(it, this, stageIndexes, visible, fullTracks)
+                    },
+                    scheduleGroups = scheduleGroups.filter { it.target.trackIds.size > 1 }.map { group ->
+                        ScheduleGroupResponse(
+                            group.id,
+                            group.target.trackIds,
+                            group.schedules.map { ScheduleResponse.from(it, it.id in visible, stageIndexes) },
+                        )
+                    },
+                    selectionStages = stages.map { SelectionStageDefinitionResponse(it.id, it.name) },
+                    trackConflicts = trackConflicts().map(TrackConflictResponse::from),
+                    recruitmentStatus = activityView.recruitmentStatus,
+                    program = ProgramResponse.from(activityView.program),
+                    joinMode = joining.mode,
+                    capacity = joining.capacity,
+                    minParticipants = joining.minParticipants,
+                    closedAt = closedAt,
+                    onlineLinksPublic = onlineLinksPublic,
+                )
+            }
     }
 }
 
@@ -127,8 +140,14 @@ data class ActivitySummaryResponse(
     val closedAt: OffsetDateTime?, // 개설자가 모집을 닫은 시각
     val description: String?, // 소개 글(상세와 같은 값)
     val descriptionSourceUrl: String?,
+    // 반경 거르기(near · nearOrganizationId)일 때만: 기준점에서 가장 가까운 활동 위치까지의 거리(km, 소수 첫째 자리). 아니면 칸이 없다
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val distanceKm: Double? = null,
 ) {
     companion object {
+        private const val METERS_PER_TENTH_KM = 100.0
+        private const val TENTHS_PER_KM = 10.0
+
         // 활동 하나를 목록 행의 모양으로 줄인다(내 활동 응답의 activity, #104)
         fun from(view: ActivityView) = with(view.activity) {
             ActivitySummaryResponse(
@@ -173,6 +192,7 @@ data class ActivitySummaryResponse(
                 closedAt = closedAt,
                 description = description,
                 descriptionSourceUrl = descriptionSourceUrl,
+                distanceKm = distanceMeters?.let { (it / METERS_PER_TENTH_KM).roundToLong() / TENTHS_PER_KM },
             )
         }
     }
@@ -217,7 +237,9 @@ data class MomentRangeResponse(val from: MomentResponse?, val to: MomentResponse
     }
 }
 
-// 일정 하나. id는 활동을 고쳐도 그대로다. from과 dateLabel 가운데 하나만 있다
+// 일정 하나. id는 활동을 고쳐도 그대로다. from과 dateLabel 가운데 하나만 있다.
+// online은 접속 링크가 있는지이고 onlineUrl은 그 링크를 볼 수 있는 사람에게만 실린다(docs/api/activity.md "접속 링크 공개").
+// 볼 수 없는 사람에게는 online이 true이고 onlineUrl이 null이다(화면은 "온라인"이라고만 보인다)
 data class ScheduleResponse(
     val id: UUID,
     val phase: SchedulePhase,
@@ -227,6 +249,7 @@ data class ScheduleResponse(
     val dateLabel: String?,
     val statusOptions: List<StatusOptionResponse>,
     val place: Place?,
+    val online: Boolean,
     val onlineUrl: String?,
     val repeat: RepeatResponse?,
     val occurrences: List<OccurrenceResponse>?,
@@ -241,8 +264,9 @@ data class ScheduleResponse(
         private const val OCCURRENCE_LIMIT = 100
         private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
+        // linkVisible은 받는 사람이 이 일정의 접속 링크를 볼 수 있는지(Activity.linkVisibleSchedules). 회차 · 회차 예외의 링크도 같다.
         // stageIndexes는 활동의 선발 단계 id → 자리(selectionStages의 0부터)
-        fun from(schedule: Schedule, stageIndexes: Map<UUID, Int> = emptyMap()) = with(schedule) {
+        fun from(schedule: Schedule, linkVisible: Boolean, stageIndexes: Map<UUID, Int> = emptyMap()) = with(schedule) {
             ScheduleResponse(
                 id = id,
                 phase = phase,
@@ -252,19 +276,21 @@ data class ScheduleResponse(
                 dateLabel = dateLabel,
                 statusOptions = statusOptions.map { StatusOptionResponse(it.id, it.kind, it.label) },
                 place = place,
-                onlineUrl = onlineUrl,
+                online = onlineUrl != null,
+                onlineUrl = onlineUrl.takeIf { linkVisible },
                 repeat = repeat?.let(RepeatResponse::from),
                 occurrences = repeat?.let {
                     val today = LocalDate.now(SEOUL)
                     occurrences(today)
                         .takeWhile { it.from.date < today.plusDays(OCCURRENCE_DAYS) }
                         .take(OCCURRENCE_LIMIT)
-                        .map(OccurrenceResponse::from)
+                        .map { OccurrenceResponse.from(it, linkVisible) }
                         .toList()
                 },
                 stage = stage?.let { StageRefResponse(it.stageId, stageIndexes[it.stageId], it.role) },
                 makeup = exceptions.makeup,
-                exceptions = exceptions.changes.values.sortedBy { it.date }.map(OccurrenceChangeResponse::from),
+                exceptions = exceptions.changes.values.sortedBy { it.date }
+                    .map { OccurrenceChangeResponse.from(it, linkVisible) },
             )
         }
     }
@@ -315,28 +341,32 @@ data class RepeatMonthlyResponse(val day: Int?, val nth: Int?, val weekday: DayO
 
 // 펼친 회차 하나. to는 일정에 끝이 있을 때만 있다
 // 회차 하나. 고친 회차("이 일정만")는 changed가 true이고 바꾼 시각이 from · to에, 바꾼 제목 · 장소 · 접속 링크가 title · place · onlineUrl에
-// 있다(바꾸지 않은 칸은 null이라 일정의 값을 쓴다). 취소한 회차와 쉬는 날의 회차는 목록에 없다
+// 있다(바꾸지 않은 칸은 null이라 일정의 값을 쓴다). 취소한 회차와 쉬는 날의 회차는 목록에 없다.
+// online은 이 회차만 접속 링크를 바꿨는지이고 onlineUrl은 볼 수 있는 사람에게만 실린다(일정의 online · onlineUrl과 같은 규칙)
 data class OccurrenceResponse(
     val from: MomentResponse,
     val to: MomentResponse?,
     val changed: Boolean = false,
     val title: String? = null,
     val place: Place? = null,
+    val online: Boolean = false,
     val onlineUrl: String? = null,
 ) {
     companion object {
-        fun from(occurrence: Occurrence) = OccurrenceResponse(
+        fun from(occurrence: Occurrence, linkVisible: Boolean) = OccurrenceResponse(
             MomentResponse.from(occurrence.from),
             occurrence.to?.let(MomentResponse::from),
             occurrence.change != null,
             occurrence.change?.title,
             occurrence.change?.place,
-            occurrence.change?.onlineUrl,
+            occurrence.change?.onlineUrl != null,
+            occurrence.change?.onlineUrl?.takeIf { linkVisible },
         )
     }
 }
 
-// 회차 예외 하나: 원래 시작 날짜, 취소했는지, 바꾼 값(바꾸지 않은 칸은 null). 시각은 "HH:mm"
+// 회차 예외 하나: 원래 시작 날짜, 취소했는지, 바꾼 값(바꾸지 않은 칸은 null). 시각은 "HH:mm".
+// online은 접속 링크를 바꿨는지이고 onlineUrl은 볼 수 있는 사람에게만 실린다(일정과 같은 규칙)
 data class OccurrenceChangeResponse(
     val date: LocalDate,
     val cancelled: Boolean,
@@ -344,19 +374,21 @@ data class OccurrenceChangeResponse(
     val fromTime: String?,
     val toTime: String?,
     val place: Place?,
+    val online: Boolean,
     val onlineUrl: String?,
 ) {
     companion object {
         private val TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 
-        fun from(change: OccurrenceChange) = OccurrenceChangeResponse(
+        fun from(change: OccurrenceChange, linkVisible: Boolean) = OccurrenceChangeResponse(
             change.date,
             change.cancelled,
             change.title,
             change.fromTime?.format(TIME),
             change.toTime?.format(TIME),
             change.place,
-            change.onlineUrl,
+            change.onlineUrl != null,
+            change.onlineUrl?.takeIf { linkVisible },
         )
     }
 }
@@ -377,16 +409,22 @@ data class TrackGroupResponse(
     val hideOtherTracks: Boolean,
 ) {
     companion object {
-        fun from(group: TrackGroup, activity: Activity, stageIndexes: Map<UUID, Int>, fullTracks: Set<UUID>? = null) =
-            TrackGroupResponse(
-                id = group.id,
-                label = group.label,
-                name = group.name,
-                icon = group.icon,
-                mode = group.mode,
-                tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes, fullTracks) },
-                hideOtherTracks = group.hideOtherTracks,
-            )
+        // visible은 받는 사람이 접속 링크를 볼 수 있는 일정의 id
+        fun from(
+            group: TrackGroup,
+            activity: Activity,
+            stageIndexes: Map<UUID, Int>,
+            visible: Set<UUID>,
+            fullTracks: Set<UUID>? = null,
+        ) = TrackGroupResponse(
+            id = group.id,
+            label = group.label,
+            name = group.name,
+            icon = group.icon,
+            mode = group.mode,
+            tracks = group.tracks.map { TrackResponse.from(it, activity, stageIndexes, visible, fullTracks) },
+            hideOtherTracks = group.hideOtherTracks,
+        )
     }
 }
 
@@ -401,26 +439,31 @@ data class TrackResponse(
 ) {
     companion object {
         // overrides.schedules는 이 항목 하나만 붙인 일정그룹의 일정이다(replaces는 늘 null)
-        fun from(track: Track, activity: Activity, stageIndexes: Map<UUID, Int>, fullTracks: Set<UUID>? = null) =
-            with(track.overrides) {
-                TrackResponse(
-                    id = track.id,
-                    name = track.name,
-                    overrides = TrackOverridesResponse(
-                        place = place,
-                        eligibility = eligibility,
-                        preferredEligibility = preferredEligibility,
-                        fee = fee,
-                        benefits = benefits,
-                        period = period?.let(MomentRangeResponse::from),
-                        schedules = activity.schedulesOf(track.id).map {
-                            TrackScheduleResponse(ScheduleResponse.from(it, stageIndexes), null, null)
-                        },
-                    ),
-                    capacity = track.capacity,
-                    full = fullTracks?.let { track.capacity != null && track.id in it },
-                )
-            }
+        fun from(
+            track: Track,
+            activity: Activity,
+            stageIndexes: Map<UUID, Int>,
+            visible: Set<UUID>,
+            fullTracks: Set<UUID>? = null,
+        ) = with(track.overrides) {
+            TrackResponse(
+                id = track.id,
+                name = track.name,
+                overrides = TrackOverridesResponse(
+                    place = place,
+                    eligibility = eligibility,
+                    preferredEligibility = preferredEligibility,
+                    fee = fee,
+                    benefits = benefits,
+                    period = period?.let(MomentRangeResponse::from),
+                    schedules = activity.schedulesOf(track.id).map {
+                        TrackScheduleResponse(ScheduleResponse.from(it, it.id in visible, stageIndexes), null, null)
+                    },
+                ),
+                capacity = track.capacity,
+                full = fullTracks?.let { track.capacity != null && track.id in it },
+            )
+        }
     }
 }
 
@@ -459,8 +502,11 @@ data class TrackConflictResponse(
 // 프로그램별 목록 응답. totalCount는 쪽과 관계없이 그 프로그램에 딸린 활동 수
 data class ActivityListResponse(val items: List<ActivityResponse>, val totalCount: Int) {
     companion object {
-        fun from(activityPage: ActivityPage) =
-            ActivityListResponse(activityPage.activities.map(ActivityResponse::from), activityPage.totalCount)
+        // links는 활동마다 받는 사람(프로그램별 목록은 토큰 없이도 부른다)
+        fun from(activityPage: ActivityPage, links: (ActivityView) -> LinkViewer) = ActivityListResponse(
+            activityPage.activities.map { ActivityResponse.from(it, links(it)) },
+            activityPage.totalCount,
+        )
     }
 }
 

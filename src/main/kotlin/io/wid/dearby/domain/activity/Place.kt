@@ -8,7 +8,9 @@ import io.wid.dearby.domain.region.Regions
 // 지오코딩이 붙기 전에는(뒤 이슈) 짧은 꼴과 좌표를 관리자가 넣는다. 칸은 모두 선택이지만 하나는 있어야 하고 좌표는 둘이 함께 있다.
 // regionCode는 지역 API의 시 · 도 코드(#106)이고 요청으로 받지 않는다. 기본값은 글 칸에서 읽은 값이고(Regions.codeOfPlace)
 // 지오코딩이 찾으면 그 값이다(ActivityService). 활동 · 구분 항목의 장소는 저장한 값으로 읽고 일정의 장소는 읽을 때 계산한다.
-// 표를 고치면 저장한 행이 옛 값이므로 검증하지 않는다
+// 표를 고치면 저장한 행이 옛 값이므로 검증하지 않는다.
+// regionCity는 그 시 · 도 안의 시 · 군 · 구 이름(지역 색인, "관악구" · "청주시", 세종 · 모르면 null)이고 regionCode와 같은 곳에서 정한다
+// (Regions.regionOfPlace, 지오코딩이 찾으면 그 값). 지역 거르기 값은 "regionCode regionCity"("서울 관악구")다(docs/api/region-field.md)
 data class Place(
     val name: String?,
     val address: String?,
@@ -16,6 +18,7 @@ data class Place(
     val lat: Double?,
     val lng: Double?,
     val regionCode: String? = Regions.codeOfPlace(address, short, name),
+    val regionCity: String? = Regions.regionOfPlace(address, short, name)?.city,
 ) {
     init {
         requireValid(name == null || isOneLine(name, NAME_MAX_LENGTH), "place.name")

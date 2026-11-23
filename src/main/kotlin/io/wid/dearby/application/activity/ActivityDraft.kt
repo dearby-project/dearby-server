@@ -42,6 +42,9 @@ data class ActivityDraft(
     val joining: Joining,
     val description: String? = null,
     val descriptionSourceUrl: String? = null,
+    // 접속 링크 "모두에게 공개"로 만들지(만들기에만 쓴다. 고치기는 저장된 값을 그대로 두고 PUT /online-links-public으로 바꾼다).
+    // 요청 본문은 이 칸을 받지 않는다(늘 false). 수집한 활동은 원문에 공개된 링크만 적으므로 true로 만든다
+    val onlineLinksPublic: Boolean = false,
 )
 
 // 항목을 둘 이상 붙인 일정그룹 하나. id가 있으면 그 활동의 그 그룹을 고치는 것이고 없으면 새 그룹이다. trackIds는 이미 있는 항목의 id다

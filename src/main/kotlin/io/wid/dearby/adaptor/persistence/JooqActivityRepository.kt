@@ -5,6 +5,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivitySchedulesRe
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityTrackGroupsRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.records.ActivityTracksRecord
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITIES
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_LOCATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULES
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_GROUPS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_SCHEDULE_GROUP_TRACKS
@@ -15,9 +16,11 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.ACTIVITY_TRACK_G
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.PROGRAM_TAGS
 import io.wid.dearby.application.activity.ActivityBrowseFilter
+import io.wid.dearby.application.activity.ActivityLocationFilter
 import io.wid.dearby.application.activity.ActivitySummary
 import io.wid.dearby.application.activity.DiscoverPosition
 import io.wid.dearby.application.activity.DiscoverRow
+import io.wid.dearby.application.activity.RegionActivityCounts
 import io.wid.dearby.application.activity.TrackGroupSummary
 import io.wid.dearby.application.activity.TrackSummary
 import io.wid.dearby.application.activity.required.ActivityRepository
@@ -54,11 +57,13 @@ import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackTarget
 import io.wid.dearby.domain.activity.withExceptions
 import io.wid.dearby.domain.program.ProgramId
+import io.wid.dearby.domain.region.Region
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.Table
 import org.jooq.impl.DSL.case_
+import org.jooq.impl.DSL.countDistinct
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.inline
@@ -140,23 +145,29 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
     ): List<ActivitySummary> {
         val open = RecruitmentConditions.open(now)
         val upcoming = RecruitmentConditions.upcoming(now)
-        val records = dslContext.selectFrom(ACTIVITIES)
+        // 반경 거르기면 가장 가까운 위치까지의 거리를 함께 읽고, 거리 순(sort=distance)이면 그것을 첫 순서로 둔다(지역 색인)
+        val distance = filter.location.near?.let { ActivityLocationConditions.distance(it.center) }
+            ?: inline(null, SQLDataType.DOUBLE)
+        val byStatus = listOf(
+            case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2)).asc(),
+            case_().`when`(open, ACTIVITIES.RECRUIT_TO_DATE).`when`(upcoming, ACTIVITIES.RECRUIT_FROM_DATE).asc(),
+            case_().`when`(
+                RecruitmentConditions.closed(now),
+                RecruitmentConditions.referenceDate,
+            ).desc().nullsLast(),
+            ACTIVITIES.PROGRAM_ID.asc(),
+            case_().`when`(open, RecruitmentConditions.endTime).`when`(upcoming, RecruitmentConditions.startTime).asc(),
+            ACTIVITIES.ID.asc(),
+        )
+        val records = dslContext.select(ACTIVITIES.asterisk(), distance.`as`(DISTANCE))
+            .from(ACTIVITIES)
             .where(summaryCondition(status, programId, now, filter))
-            .orderBy(
-                case_().`when`(open, inline(0)).`when`(upcoming, inline(1)).otherwise(inline(2)),
-                case_().`when`(open, ACTIVITIES.RECRUIT_TO_DATE).`when`(upcoming, ACTIVITIES.RECRUIT_FROM_DATE).asc(),
-                case_().`when`(
-                    RecruitmentConditions.closed(now),
-                    RecruitmentConditions.referenceDate,
-                ).desc().nullsLast(),
-                ACTIVITIES.PROGRAM_ID,
-                case_().`when`(open, RecruitmentConditions.endTime).`when`(upcoming, RecruitmentConditions.startTime),
-                ACTIVITIES.ID,
-            )
+            .orderBy(if (filter.location.sortByDistance) listOf(DISTANCE.asc()) + byStatus else byStatus)
             .limit(limit)
             .offset(offset)
             .fetch()
-        return summaries(records)
+        val distances = records.associate { it.get(ACTIVITIES.ID) to it.get(DISTANCE) }
+        return summaries(records.map { it.into(ACTIVITIES) }).map { it.copy(distanceMeters = distances[it.id]) }
     }
 
     override fun countSummaries(
@@ -172,18 +183,28 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         now: LocalDateTime,
         after: DiscoverPosition?,
         limit: Int,
+        location: ActivityLocationFilter,
     ): List<DiscoverRow> {
-        val representatives = representatives(tagId, now)
-        val positions = dslContext.select(REPRESENTATIVE_ID, BUCKET, SORT_AT)
+        val representatives = representatives(tagId, now, location)
+        // 거리 순이면 (거리, 묶음, 기준 시각, id), 아니면 (묶음, 기준 시각, id). 커서도 같은 칸을 견준다
+        val byDistance = location.sortByDistance
+        val positions = dslContext.select(REPRESENTATIVE_ID, BUCKET, SORT_AT, DISTANCE)
             .from(representatives)
             .where(discoverCondition(status))
             .and(
-                after?.let { row(BUCKET, SORT_AT, REPRESENTATIVE_ID).gt(it.bucket, it.sortAt, it.activityId) }
+                after?.let {
+                    if (byDistance) {
+                        row(DISTANCE, BUCKET, SORT_AT, REPRESENTATIVE_ID)
+                            .gt(checkNotNull(it.distanceMeters), it.bucket, it.sortAt, it.activityId)
+                    } else {
+                        row(BUCKET, SORT_AT, REPRESENTATIVE_ID).gt(it.bucket, it.sortAt, it.activityId)
+                    }
+                }
                     ?: noCondition(),
             )
-            .orderBy(BUCKET, SORT_AT, REPRESENTATIVE_ID)
+            .orderBy(listOfNotNull(DISTANCE.takeIf { byDistance }, BUCKET, SORT_AT, REPRESENTATIVE_ID))
             .limit(limit)
-            .fetch { DiscoverPosition(it.value2()!!, it.value3()!!, it.value1()!!) }
+            .fetch { DiscoverPosition(it.value2()!!, it.value3()!!, it.value1()!!, it.value4()) }
         val records = dslContext.selectFrom(ACTIVITIES).where(
             ACTIVITIES.ID.`in`(
                 positions.map {
@@ -192,15 +213,57 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ),
         ).fetch()
         val summaries = summaries(records).associateBy { it.id }
-        return positions.mapNotNull { position -> summaries[position.activityId]?.let { DiscoverRow(it, position) } }
+        return positions.mapNotNull { position ->
+            summaries[position.activityId]?.let {
+                DiscoverRow(
+                    it.copy(distanceMeters = position.distanceMeters),
+                    position.takeIf { byDistance } ?: position.copy(distanceMeters = null),
+                )
+            }
+        }
     }
 
-    override fun countDiscoverRows(status: RecruitmentStatus?, tagId: UUID?, now: LocalDateTime): Int =
-        dslContext.fetchCount(dslContext.selectOne().from(representatives(tagId, now)).where(discoverCondition(status)))
+    override fun countDiscoverRows(
+        status: RecruitmentStatus?,
+        tagId: UUID?,
+        now: LocalDateTime,
+        location: ActivityLocationFilter,
+    ): Int = dslContext.fetchCount(
+        dslContext.selectOne().from(representatives(tagId, now, location)).where(discoverCondition(status)),
+    )
+
+    // 지역 목록의 활동 수(지역 색인): 공개 목록에 나오는 활동(findSummaries의 기본 조건)을 위치의 시 · 도, 시 · 도 + 시 · 군 · 구로 묶어
+    // 활동 수를 센다(한 활동의 위치가 한 지역에 여럿이어도 하나). 온라인은 따로 센다
+    override fun countByRegion(now: LocalDateTime): RegionActivityCounts {
+        val listed = summaryCondition(null, null, now, ActivityBrowseFilter.PUBLIC)
+        val locations = ACTIVITY_LOCATIONS
+        val provinces = dslContext.select(locations.REGION_CODE, countDistinct(locations.ACTIVITY_ID))
+            .from(locations)
+            .join(ACTIVITIES).on(ACTIVITIES.ID.eq(locations.ACTIVITY_ID))
+            .where(listed)
+            .and(locations.REGION_CODE.isNotNull)
+            .groupBy(locations.REGION_CODE)
+            .fetchMap({ it.value1()!! }, { it.value2()!! })
+        val cities = dslContext.select(
+            locations.REGION_CODE,
+            locations.REGION_CITY,
+            countDistinct(locations.ACTIVITY_ID),
+        )
+            .from(locations)
+            .join(ACTIVITIES).on(ACTIVITIES.ID.eq(locations.ACTIVITY_ID))
+            .where(listed)
+            .and(locations.REGION_CODE.isNotNull)
+            .and(locations.REGION_CITY.isNotNull)
+            .groupBy(locations.REGION_CODE, locations.REGION_CITY)
+            .fetchMap({ Region(it.value1()!!, it.value2()) }, { it.value3()!! })
+        val online = dslContext.fetchCount(ACTIVITIES, listed.and(ActivityLocationConditions.online()))
+        return RegionActivityCounts(provinces, cities, online)
+    }
 
     // 공개 프로그램마다 대표 회차 하나: 모집 중이거나 모집 예정인 활동을 프로그램 안에서 (묶음, 마감이나 시작, id) 순으로 줄 세운 첫째.
-    // 모집 중인 회차가 있는 프로그램은 묶음 0이므로 모집 예정 묶음에 다시 나오지 않는다
-    private fun representatives(tagId: UUID?, now: LocalDateTime): Table<*> {
+    // 모집 중인 회차가 있는 프로그램은 묶음 0이므로 모집 예정 묶음에 다시 나오지 않는다.
+    // 위치 조건이 있으면 그 조건에 맞는 활동 가운데서 고르고, 반경 거르기면 대표 회차의 거리(DISTANCE)를 함께 낸다(지역 색인)
+    private fun representatives(tagId: UUID?, now: LocalDateTime, location: ActivityLocationFilter): Table<*> {
         val open = RecruitmentConditions.open(now)
         val bucket = case_().`when`(open, inline(0)).otherwise(inline(1))
         val sortAt = case_().`when`(open, RecruitmentConditions.end).otherwise(RecruitmentConditions.start)
@@ -218,20 +281,25 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
                     } ?: noCondition(),
                 ),
         )
+        val distance = location.near?.let { ActivityLocationConditions.distance(it.center) }
+            ?: inline(null, SQLDataType.DOUBLE)
         val ranked = dslContext.select(
             ACTIVITIES.ID.`as`(REPRESENTATIVE_ID),
             bucket.`as`(BUCKET),
             sortAt.`as`(SORT_AT),
+            distance.`as`(DISTANCE),
             rowNumber().over(partitionBy(ACTIVITIES.PROGRAM_ID).orderBy(bucket, sortAt, ACTIVITIES.ID)).`as`(RANK),
         )
             .from(ACTIVITIES)
             .where(open.or(RecruitmentConditions.upcoming(now)))
             .and(listedProgram)
+            .and(ActivityLocationConditions.of(location))
             .asTable("ranked")
         return dslContext.select(
             REPRESENTATIVE_ID,
             BUCKET,
             SORT_AT,
+            DISTANCE,
         ).from(ranked).where(RANK.eq(1)).asTable("representatives")
     }
 
@@ -261,6 +329,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             null -> RecruitmentConditions.open(now).or(RecruitmentConditions.upcoming(now)).or(closed)
             else -> RecruitmentConditions.of(status, now)
         }.and(filter.query?.let { query(it, filter.queryProgramName) } ?: noCondition())
+            .and(ActivityLocationConditions.of(filter.location))
         // 공개 범위와 숨김(#117, ProgramListing): 홈 목록은 발견에 나오는 프로그램(PUBLIC)의 활동만 준다. 프로그램 화면(programId)은
         // 그 프로그램이 부르는 사람에게 열리는지 서비스가 먼저 보므로(ActivityService.browse) 여기서는 거르지 않는다
         return if (programId == null) {
@@ -471,6 +540,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.PLACE_LAT to activity.place?.lat,
         ACTIVITIES.PLACE_LNG to activity.place?.lng,
         ACTIVITIES.PLACE_REGION_CODE to activity.place?.regionCode,
+        ACTIVITIES.PLACE_REGION_CITY to activity.place?.regionCity,
         ACTIVITIES.APPLY_URL to activity.applyUrl,
         ACTIVITIES.OFFICIAL_URL to activity.officialUrl,
         ACTIVITIES.DESCRIPTION to activity.description,
@@ -483,6 +553,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         ACTIVITIES.CAPACITY to activity.joining.capacity,
         ACTIVITIES.MIN_PARTICIPANTS to activity.joining.minParticipants,
         ACTIVITIES.CLOSED_AT to activity.closedAt,
+        ACTIVITIES.ONLINE_LINKS_PUBLIC to activity.onlineLinksPublic,
     )
 
     // 항목의 값. 덮어쓰지 않는 칸은 null이다(장소는 여섯 칸, 활동 기간은 네 칸이 모두 null)
@@ -496,6 +567,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
             ACTIVITY_TRACKS.PLACE_LAT to place?.lat,
             ACTIVITY_TRACKS.PLACE_LNG to place?.lng,
             ACTIVITY_TRACKS.PLACE_REGION_CODE to place?.regionCode,
+            ACTIVITY_TRACKS.PLACE_REGION_CITY to place?.regionCity,
             ACTIVITY_TRACKS.ELIGIBILITY to eligibility?.toTypedArray(),
             ACTIVITY_TRACKS.PREFERRED_ELIGIBILITY to preferredEligibility?.toTypedArray(),
             ACTIVITY_TRACKS.FEE to fee,
@@ -567,6 +639,7 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         closedAt = closedAt?.withOffsetSameInstant(ZoneOffset.UTC),
         description = description,
         descriptionSourceUrl = descriptionSourceUrl,
+        onlineLinksPublic = onlineLinksPublic!!,
     )
 
     private fun ActivityTrackGroupsRecord.toTrackGroup(tracks: List<Track>) = TrackGroup(
@@ -589,13 +662,13 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         periodToDate?.let { Moment(it, periodToTime) },
     )
 
-    // 시 · 도 코드는 저장한 값이다(#106, 쓸 때의 장소 값. 글 칸에서 다시 읽지 않는다)
-    private fun ActivitiesRecord.place() =
-        Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
+    // 시 · 도 코드 · 시 · 군 · 구는 저장한 값이다(#106 · 지역 색인, 쓸 때의 장소 값. 글 칸에서 다시 읽지 않는다)
+    private fun ActivitiesRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+        ?.copy(regionCode = placeRegionCode, regionCity = placeRegionCity)
 
-    // 항목이 덮어쓴 장소(덮어쓰지 않으면 다섯 칸이 모두 null이라 null). 시 · 도 코드는 위와 같다
-    private fun ActivityTracksRecord.place() =
-        Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)?.copy(regionCode = placeRegionCode)
+    // 항목이 덮어쓴 장소(덮어쓰지 않으면 다섯 칸이 모두 null이라 null). 시 · 도 코드 · 시 · 군 · 구는 위와 같다
+    private fun ActivityTracksRecord.place() = Place.create(placeName, placeAddress, placeShort, placeLat, placeLng)
+        ?.copy(regionCode = placeRegionCode, regionCity = placeRegionCity)
 
     private fun ActivityTracksRecord.toTrack() = Track(
         id = id!!,
@@ -620,6 +693,9 @@ class JooqActivityRepository(private val dslContext: DSLContext) : ActivityRepos
         val BUCKET: Field<Int> = field(name("bucket"), SQLDataType.INTEGER)
         val SORT_AT: Field<LocalDateTime> = field(name("sort_at"), SQLDataType.LOCALDATETIME)
         val RANK: Field<Int> = field(name("rank"), SQLDataType.INTEGER)
+
+        // 반경 거르기의 거리(m, 공개 목록 · 발견 목록)
+        val DISTANCE: Field<Double> = field(name("distance_m"), SQLDataType.DOUBLE)
 
         const val PROGRAM_KEY = "activities_program_id_fkey"
         const val NAME_KEY = "activities_program_name_key"

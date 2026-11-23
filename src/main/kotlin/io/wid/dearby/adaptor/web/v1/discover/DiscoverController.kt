@@ -1,6 +1,7 @@
 package io.wid.dearby.adaptor.web.v1.discover
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped
+import io.wid.dearby.adaptor.web.v1.activities.ActivityLocationParams
 import io.wid.dearby.adaptor.web.v1.activities.ActivitySummaryResponse
 import io.wid.dearby.adaptor.web.v1.organization.OrganizationSummaryResponse
 import io.wid.dearby.adaptor.web.v1.programs.ProgramResponse
@@ -33,6 +34,7 @@ class DiscoverController(
     private val programService: ProgramService,
     private val recruitmentAlertService: RecruitmentAlertService,
     private val discoverQueueService: DiscoverQueueService,
+    private val activityLocationParams: ActivityLocationParams,
 ) {
 
     // 오늘의 맞춤 대기열: 오늘 묶음이 없으면 프로필과 활동 기록으로 size개(시리즈, 1~30, 기본 10)를 골라 만들고, 있으면 같은 순서로 준다.
@@ -55,7 +57,8 @@ class DiscoverController(
     )
 
     // 공개 프로그램마다 대표 회차 한 줄. 모집 중(마감이 가까운 순)에 이어 모집 예정(시작이 가까운 순). recruitmentStatus로 한 묶음만,
-    // fieldId로 그 분야만. cursor는 앞 쪽의 nextCursor. size는 1~100(기본 20)
+    // fieldId로 그 분야만. cursor는 앞 쪽의 nextCursor. size는 1~100(기본 20).
+    // 위치 거르기 · 거리 순(near · nearOrganizationId · radiusKm · region · online · sort, 지역 색인)은 공개 목록과 같다
     @PermitAll
     @GetMapping("/activities")
     fun activities(
@@ -63,9 +66,16 @@ class DiscoverController(
         @RequestParam("fieldId", required = false) fieldId: UUID?,
         @RequestParam("size", defaultValue = "20") size: Int,
         @RequestParam("cursor", required = false) cursor: String?,
+        @RequestParam("near", required = false) near: String?,
+        @RequestParam("nearOrganizationId", required = false) nearOrganizationId: UUID?,
+        @RequestParam("radiusKm", required = false) radiusKm: Double?,
+        @RequestParam("region", required = false) region: List<String>?,
+        @RequestParam("online", required = false) online: Boolean?,
+        @RequestParam("sort", required = false) sort: String?,
         user: User?,
     ): DiscoverListResponse {
-        val page = activityService.discover(recruitmentStatus, fieldId, size, cursor)
+        val location = activityLocationParams.filter(near, nearOrganizationId, radiusKm, region, online, sort)
+        val page = activityService.discover(recruitmentStatus, fieldId, size, cursor, location)
         val alerted = user?.let {
             recruitmentAlertService.alerted(it.id, page.activities.map { row -> row.activity.id })
         }
