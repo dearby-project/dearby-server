@@ -2,21 +2,24 @@
 
 운영자가 수집을 켠 시리즈(프로그램)마다 수집 배치(`batch/`)가 정해진 주기로 공개 출처를 Claude(명령줄 도구)로 수집하고, 그 결과를 이 API로 올린다. 배치는 DB에 직접 쓰지 않는다. 서버가 권한 · 검증 · 같은 실수 보정 · 중복 판정을 맡고, 새 기수는 운영자가 어드민에서 확인한 뒤 공개하는 것이 기본이다. 운영자의 정답 라벨은 다음 수집의 지침 · 예시로 넘어가고, 라벨이 쌓이면 지침(스킬)을 고친 새 판을 만들어 전후 일치율을 비교한 뒤 적용한다.
 
-근거: dearby-contracts `product/02-states-policies.md` "외부에서 수집한 활동" › "자동 수집", "수집한 정보", `DECISIONS.md` 2026-11-23 두 줄. 1세대(dearby `apps/dearby-api/batch`)를 옮긴 것이고 달라진 점은 아래 "1세대와 달라진 점"에 있다.
+근거: dearby-contracts `product/02-states-policies.md` "외부에서 수집한 활동" › "자동 수집"(피드백과 정답 라벨, 수집 스킬 최적화, 확인하며 되풀이하기 · 힌트 2026-11-24), "수집한 정보", `DECISIONS.md` 2026-11-23 두 줄. 1세대(dearby `apps/dearby-api/batch`)를 옮긴 것이고 달라진 점은 아래 "1세대와 달라진 점"에 있다.
 
 ## 흐름
 
 ```
-배치(정기 · 5분마다 확인)
-  → GET  /v1/collector/due                         오늘 돌 시리즈
+배치(짧은 확인 15초마다 · 정기 확인 5분마다)
+  → POST /v1/collector/learnings/claim             방법 알아내기(운영자 정답 → 칸별 찾는 방법 → 시리즈 지침 새 판, 아래 "확인하며 되풀이하기")
+  → GET  /v1/collector/due(?manualOnly=true)       돌 시리즈(짧은 확인은 운영자가 누른 다시 수집만)
   → GET  /v1/collector/programs/{id}/context       지침(공통 + 시리즈) · 지난 피드백 · 이미 있는 기수
-  → POST /v1/collector/runs                        실행 열기(같은 시리즈는 하루에 한 번)
+  → POST /v1/collector/runs                        실행 열기(정기 수집만 하루에 한 번, 운영자가 누른 수집은 제한 없음)
   → Claude CLI(fetch_page · submit_activity · finish, WebSearch)
        submit_activity 한 번 = POST /v1/collector/runs/{id}/items (거절 이유가 Claude에게 돌아간다)
   → POST /v1/collector/runs/{id}/finish            찾은 수 · 거절 수 · 실패 이유 · 비용
 
 어드민
   → 결과 확인: 공개하기(POST …/items/{id}/publish) · 버리기 · 정답 라벨(PUT …/items/{id}/label)
+  → 되풀이: 정답 라벨 → (방법 알아내기 → 새 판 바로 적용) → 다시 수집(POST /v1/programs/{id}/collection/requests) → 앞 결과와 견줌 → 확인 …
+     흐름 상태 GET /v1/collection/programs/{id}/loop, 같은 칸이 두 번 틀리면 힌트(PUT /v1/programs/{id}/collection/hints/{field})
   → 최적화 요청(POST /v1/collection/optimizations) → 배치가 claim → 다시 수집해 일치율 → 나아진 판만 후보
   → 후보 비교 · 적용(POST /v1/collection/instructions/{id}/activate) · 되돌리기(물러난 판을 다시 적용)
 ```
@@ -93,6 +96,7 @@
 * 고친 칸이 있으면 결과의 반영할 값(`effective`)에도 덮어쓴다. 결과가 이미 활동에 반영됐으면(`APPLIED` · `UNCHANGED`) **그 활동도 고친다**(운영자 수정과 같은 `applyCollected` 경로, 고친 칸은 비운 값도 그대로 넣고 일정은 정답 목록으로 맞춘다). 같은 정답을 다시 저장하면 지난 라벨 뒤로 바뀐 칸만 다시 넣는다.
 * 확인 대기(`PENDING`) 결과는 활동이 없으니 반영할 값만 바뀌고, 공개할 때 그 값이 들어간다.
 * `DELETE /v1/collection/items/{id}/label` → 204(활동에 넣은 값은 그대로).
+* **방법 알아내기 요청**(2026-11-24): 저장한 라벨에 새로 고친 칸(지난 라벨 뒤로 정답이 바뀐 칸, 처음이면 고친 칸 전부)이 있으면 그 칸들로 방법 알아내기를 요청해 둔다(아래 "확인하며 되풀이하기"). 같은 결과에 아직 가져가지 않은 요청이 있으면 칸을 합친다. 응답은 그대로 결과이고, 요청 상태는 흐름 상태(`latestLearning`)로 본다.
 
 ## 다음 수집에 반영
 
@@ -102,7 +106,7 @@
 
 수집 지침(스킬)은 모든 시리즈에 쓰는 **공통 지침**(`COMMON`)과 시리즈마다의 **시리즈 지침**(`PROGRAM`)으로 나뉜다. 배치는 공통 지침을 시스템 프롬프트로, 시리즈 지침을 요청의 "시리즈 지침" 절로 넣는다.
 
-* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것, V92의 2판 = 첫 실제 수집에서 본 실수를 막는 절을 더한 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦). `baseId`는 어느 판을 고친 것인지다.
+* 범위마다 판(`version`, 1부터)을 쌓는다. 상태: `CANDIDATE`(후보) · `ACTIVE`(적용 중, 범위마다 하나) · `RETIRED`(물러남) · `DISCARDED`(버림). 출처: `SEED`(V84의 공통 지침 1판 = 1세대 WORKFLOW.md를 옮긴 것, V92의 2판 = 첫 실제 수집에서 본 실수를 막는 절을 더한 것) · `OPERATOR`(운영자가 씀) · `OPTIMIZER`(최적화가 만듦) · `LEARNED`(방법 알아내기가 만들어 바로 적용, 시리즈 지침만, V93). `baseId`는 어느 판을 고친 것인지다.
 * `GET /v1/collection/instructions?scope=COMMON` 또는 `?scope=PROGRAM&programId=…` → `{versions(새 판 먼저), activations(적용 기록)}`.
 * `POST /v1/collection/instructions {scope, programId, body, note, activate}` → 201 판. 운영자가 직접 쓴 새 판(`activate: true`면 바로 적용). 본문 60000자, 메모 500자까지.
 * `POST /v1/collection/instructions/{id}/activate` → 적용. 지금 적용 중인 판은 `RETIRED`. **되돌리기**는 물러난 판을 다시 적용하는 것이다. 버린 판은 409 `INSTRUCTION_DISCARDED`. 적용 기록(`activations`: 판 · 그때 물러난 판 · 누가 · 언제)이 남는다.
@@ -125,6 +129,192 @@
 * `GET /v1/collection/optimizations?programId=`(빼면 공통 지침의 것) · `GET /v1/collection/optimizations/{id}`.
 * 3시간 넘게 `RUNNING`이면 다음 claim 때 `FAILED`로 닫는다.
 
+## 확인하며 되풀이하기
+
+계약 "확인하며 되풀이하기(2026-11-24)": 수집 → 운영자 확인(맞음 · 칸별 정답) → 수집기가 정답을 찾는 방법을 스스로 알아내 시리즈 지침(스킬)의 새 판으로 바로 적용 → 다시 수집 → 다시 확인 …을 맞을 때까지 되풀이한다.
+
+```
+운영자: 정답 라벨 PUT /v1/collection/items/{id}/label   ─┐ 고친 칸이 있으면 방법 알아내기 요청(REQUESTED)
+운영자: 다시 수집 POST /v1/programs/{id}/collection/requests ─┤ 바로 눌러도 된다: 방법 알아내기가 끝날 때까지 서버가 내주지 않는다
+배치(15초 안): learnings/claim → 페이지 다시 받기 → Claude 한 번 → learnings/{id}/result → 새 판 적용(LEARNED)
+배치(같은 확인): due?manualOnly=true → 새 판으로 수집 → 결과마다 앞 결과와 견줌(comparison)
+운영자: 흐름 상태 GET /v1/collection/programs/{id}/loop 로 다시 확인 …
+```
+
+### 다시 수집(= 지금 수집하기)
+
+"다시 수집"과 기존 "지금 수집하기"는 **같은 것**이다(`POST /v1/programs/{id}/collection/requests`, 실행 `trigger: MANUAL`). 두 버튼을 두지 않는다.
+
+* 운영자가 누른 수집은 **하루 한 번에 걸리지 않는다**. 하루 한 번은 정기 수집(`SCHEDULE`)만이다(유일 색인 `collection_runs_once_a_day`를 V93이 `trigger = 'SCHEDULE'`로 좁혔다). 이 요청은 더 이상 409 `ALREADY_COLLECTED_TODAY`를 내지 않는다.
+* 실수로 여러 번 돌지 않게: 시리즈마다 하루 **10번**(실패하지 않은 `MANUAL` 실행, 서버 상수 `MANUAL_RUNS_PER_DAY`)을 넘으면 409 `MANUAL_LIMIT_REACHED`. 그 시리즈의 수집이 도는 중이면 409 `COLLECTION_IN_PROGRESS`. 이미 요청해 두었으면(`requestedAt`이 있음) 그대로 200.
+* 기다리거나 도는 방법 알아내기가 있으면 그것이 끝난 뒤에 돈다(`due`가 내주지 않는다). 그래서 정답을 저장하고 바로 "다시 수집"을 눌러도 새 판으로 수집한다.
+* **얼마나 빨리**: 배치는 짧은 확인(`COLLECTION_ACTIVE_POLL_INTERVAL`, 기본 15초)마다 방법 알아내기와 운영자가 누른 수집만 본다(정기 수집 · 최적화는 5분마다). 로컬 확인에서 누른 뒤 약 12초에 수집이 시작됐고, 정답 저장 → 방법 알아내기(가짜 에이전트) → 다시 수집이 15초 안에 이어졌다. 실제 수집 한 번은 25~30초, 실제 방법 알아내기 한 번은 약 11초였다.
+* 정기 수집(`SCHEDULE`)은 그대로다: 켰고 그날 실행이 아예 없고 주기가 지난 것.
+
+### 방법 알아내기
+
+정답을 받은 칸마다 "이 시리즈에서 이 칸을 찾는 방법"을 Claude가 글로 쓴다. 한 번 = Claude 한 번(도구 없음, 한 차례).
+
+1. 요청: 정답 라벨에 새로 고친 칸이 있을 때(`trigger: LABEL`), 또는 운영자가 힌트를 적거나 고칠 때 그 칸에 정답을 남긴 가장 최근 결과로(`HINT`).
+2. 배치가 가져간다(`POST /v1/collector/learnings/claim`). 그새 라벨이 지워졌거나 고친 칸이 없어졌으면 서버가 `FAILED`로 닫고 다음 것을 준다. 30분 넘게 `RUNNING`이면 다음 claim 때 `FAILED`.
+3. **페이지 글은 저장하지 않고 다시 받는다.** 서버는 실행 `stats.calls`에 남은 주소(그 실행에서 받은 `fetch_page` 가운데 "받음"인 것)와 결과의 출처(`sourceUrl`, 맨 앞)를 `pageUrls`(15개까지)로 준다. 배치는 `COLLECTION_LEARN_MAX_PAGES`×2(기본 8)개까지 다시 받아(본문이 빈 페이지는 렌더링 규칙 그대로) 정답 값이 든 수(날짜는 `20261120` · `11월20일` 꼴, 글은 정리한 앞 30자)가 많은 페이지부터 `COLLECTION_LEARN_MAX_PAGES`(기본 4)쪽, 글 합계 `COLLECTION_LEARN_MAX_CHARS`(기본 3만 자)까지 넣는다. 원문을 DB에 오래 두지 않으려는 선택이고(개인정보 · 저작권), 그사이 페이지가 바뀌었으면 정답을 찾지 못함으로 끝난다. 다시 받지 못하면 Claude를 부르지 않고 `FAILED`("페이지를 다시 받지 못함").
+4. Claude에게 주는 것: 시리즈 · 기수 · 지난 출처 · 근거 구절 · 운영자 글, 칸마다 **지난 수집 값 · 정답 · 운영자 힌트 · 지금 지침에 적힌 그 칸의 방법**, 다시 받은 페이지 글. 시스템 프롬프트는 `batch/src/main/resources/prompts/learn-system.md`. 모델은 `COLLECTION_OPTIMIZER_MODEL`(기본 `claude-sonnet-5-5`), 비용 상한 `COLLECTION_LEARN_MAX_BUDGET_USD`(기본 0.30달러), 차례 1번. 실제 한 번(카카오테크 부트캠프, 두 칸, 페이지 1쪽 15,468자): 0.084달러 · 10.8초.
+5. 답(`<result>{"fields": [...]}</result>`)의 칸마다 `found`면 `method`(지시문, 1200자까지) · `quote`(정답이 적힌 원문 구절) · `pageUrl` · `whyWrong`, 아니면 `reason`. **지어내지 않게**: `found`인 칸의 `quote`를 다시 받은 페이지 글과 근거 구절 대조와 같은 정리(글자 · 숫자만)로 견주어 없으면 `found: false`, `reason` "근거 구절이 다시 받은 페이지 글에 없어 지어낸 것일 수 있음(방법을 버림): …"으로 바꾼다. 다른 페이지에 있으면 `pageUrl`을 그 페이지로 고친다. 답에 없는 칸은 "결과에 이 칸이 없음", 방법 글이 빈 칸은 "방법 글이 비어 있음".
+6. 서버(`POST /v1/collector/learnings/{id}/result`): 찾은 칸이 하나라도 있으면 시리즈 지침 새 판(`LEARNED`, 메모 "방법 알아내기: recruitment (결과 <itemId>)")을 만들어 **바로 적용**(적용 기록 `activatedBy: null`)하고 `APPLIED`. 하나도 없으면 `NOT_FOUND`(판을 만들지 않음, 까닭은 `results[].reason`). 바뀐 글이 없으면 판을 만들지 않고 지금 판을 `instructionId`로 둔다. 새 본문이 6만 자를 넘으면 `FAILED`.
+7. 되돌리기 · 고치기는 기존 "지침과 판"과 같다: 물러난 판을 다시 적용하거나, 운영자가 새 판을 쓴다(`POST /v1/collection/instructions`).
+
+#### 새 판의 짜임(칸별 찾는 방법 절)
+
+방법 알아내기는 지침 전체를 다시 쓰지 않는다. 시리즈 지침 안의 `## 칸별 찾는 방법` 절에서 **그 칸의 소제목(`### <칸 이름>`) 하나만 더하거나 갈아 끼운다**(`FieldMethods`). 절 밖의 글(운영자 · 최적화가 쓴 것), 다른 칸의 방법, 운영자가 절 안에 직접 쓴 칸은 그대로 둔다. 되풀이해도 지침이 무너지지 않게 하려는 짜임이다.
+
+* 절: `## 칸별 찾는 방법` 줄부터 다음 `## ` 제목(또는 끝)까지. 없으면 본문 끝에 만든다(시리즈 지침이 없으면 이 절만으로 1판).
+* 칸: `### ` 뒤 첫 낱말이 칸 이름(`recruitment` 등)인 소제목부터 다음 `### `까지. 칸이 없으면 절 끝에 더한다.
+* 칸 글: 방법(제목 기호 `#`는 지움) + 근거 줄 `- 근거: <pageUrl> "<quote 200자>" (<날짜> 알아냄)`.
+* 운영자는 이 절을 고쳐도 되지만 소제목 모양은 지킨다. 다음 방법 알아내기 요청에는 지금 적힌 그 칸의 방법이 `currentMethod`로 들어가 Claude가 고쳐 쓴다.
+
+실제 방법 알아내기 한 번이 만든 1판(카카오테크 부트캠프 5기, 지난 수집이 페이지 맨 위의 지난 기수 배너 "지원 일정 26.2.26 (목) - 26.3.22 (일)"을 모집 기간으로 옮긴 경우):
+
+```
+## 칸별 찾는 방법
+(방법 알아내기가 운영자의 정답으로 칸마다 더하거나 갈아 끼우는 절이다. 이 절의 방법이 위의 일반 규칙보다 앞선다. 운영자가 고쳐도 되지만 "### 칸 이름" 소제목은 그대로 둔다)
+
+### recruitment (모집 기간)
+https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 일정 안내' 표에서 '1차 전형ㅣ지원서 제출 일정' 줄을 읽는다. 이 줄의 앞 날짜가 모집 시작, 뒤 날짜가 모집 마감이다.
+날짜는 'YY.M.D(요일)' 형식이므로 앞에 20을 붙여 YYYY-MM-DD로 바꾼다. 예: 26.10.19(월) ~ 26.11.15(일)은 2026-10-19부터 2026-11-15까지이다. 시각이 없으면 time은 null이다.
+페이지 맨 위 요약의 '지원 일정'은 이전 기수 값이 남아 있을 수 있으니 쓰지 않는다. …
+- 근거: https://kakaotechbootcamp.com/fullstack "풀스택 지원 일정 안내 1차 전형ㅣ지원서 제출 일정 26.10.19(월) ~ 26.11.15(일)" (2026-11-24 알아냄)
+```
+
+#### 지침 최적화와의 관계
+
+| | 방법 알아내기(이 절) | 지침 최적화(위) |
+| --- | --- | --- |
+| 언제 | 정답을 남길 때마다 저절로(결과 하나, 고친 칸만) | 운영자가 요청할 때(라벨이 쌓인 뒤) |
+| 고치는 범위 | 그 시리즈 지침의 "칸별 찾는 방법" 절, 칸 하나씩 | 시리즈 지침 전체 또는 **공통 지침** |
+| 확인 | 근거 구절이 원문에 있는지만(다시 재지 않음) | 라벨 출처를 다시 수집해 칸별 일치율 전후 비교 |
+| 적용 | 바로 적용(`LEARNED`), 운영자가 다시 수집해 확인 | 나아진 판만 후보, 운영자가 적용 |
+| 비용 | Claude 한 번(0.3달러 상한) | 라벨마다 시험 수집 두 번 + 수정안 |
+
+* 공통 지침은 방법 알아내기가 건드리지 않는다. 여러 시리즈에 두루 쓰일 방법을 공통 지침으로 올리는 것은 지금처럼 공통 지침 최적화(전후 일치율 비교 → 운영자 적용)만 한다.
+* 시리즈 지침 최적화는 `LEARNED` 판도 지금 판(`base`)으로 받아 전체를 고칠 수 있다. 최적화 수정안이 "칸별 찾는 방법" 절을 지우면 다음 방법 알아내기가 절을 다시 만든다.
+
+### 앞 결과와 견줌(`comparison`)
+
+모든 결과 응답(`GET /v1/collection/items`, `…/items/{id}`, 라벨 · 공개 응답, 흐름 상태의 `items`)에 `comparison`이 실린다. 같은 기수(이름 키나 기수 키가 같은)의 앞 결과도, 앞서 정답을 남긴 라벨도 없으면 null.
+
+```json
+"comparison": {
+  "previousItemId": "4fa248ea-…",            // 같은 기수의, 다른 실행의 바로 앞 결과(없으면 null)
+  "previousRunId": "37222204-…",
+  "changedFields": ["applyUrl"],             // 앞 결과와 원본 수집값(collected)이 다른 칸(견주기 규칙)
+  "correctionLabelItemId": "4fa248ea-…",     // 견준 정답 라벨이 달린 결과(같은 기수, 이 결과보다 먼저 만든 결과의 가장 최근 고친 라벨)
+  "corrections": [                           // 그 라벨에서 정답을 남긴 칸마다
+    {"field": "recruitment", "fixed": true, "autoCorrected": false,
+     "collected": {"from": {"date": "2026-09-21", "time": null}, "to": {"date": "2026-10-04", "time": null}},
+     "correct":   {"from": {"date": "2026-09-21", "time": null}, "to": {"date": "2026-10-04", "time": null}}},
+    {"field": "applyUrl", "fixed": false, "autoCorrected": true, "collected": null, "correct": "https://dddstudy.kr/recruit"}
+  ]
+}
+```
+
+* `fixed`: 이번 **원본** 수집값이 정답과 같음(스킬로 맞힘). `autoCorrected`: 원본은 틀렸지만 서버의 같은 실수 보정이 반영할 값(`effective`)을 정답으로 바꿔 둠(스킬로는 아직 못 맞힘). 화면은 `fixed`를 "이번에 맞음", `autoCorrected`를 "틀렸지만 지난 정답으로 보정함"으로 보이면 된다.
+
+### 흐름 상태
+
+`GET /v1/collection/programs/{id}/loop` (ADMIN) → 200. 어드민의 시리즈 화면이 이것 하나로 단계 · 결과 · 견줌 · 힌트 안내를 그린다. 몇 초마다 다시 불러 보면 된다.
+
+```json
+{
+  "programId": "92614b27-…", "programName": "DDD",
+  "state": "AWAITING_REVIEW",
+  "requestedAt": null,                 // 다시 수집을 요청해 둔 시각(배치가 가져가면 null)
+  "manualRunsToday": 3, "manualRunsLimit": 10,
+  "latestRun": { "…": "실행(아래 '설정 · 실행 기록'의 실행 모양)" },
+  "items": [ { "…": "결과(comparison 포함)" } ],   // 마지막 실행의 결과들
+  "unreviewedCount": 1,                // 그 가운데 라벨이 없는 PENDING · APPLIED · UNCHANGED 수
+  "latestLearning": { "…": "방법 알아내기(아래)" },
+  "programInstruction": { "…": "지금 적용 중인 시리즈 지침 판(지침 판 모양) 또는 null" },
+  "hintsNeeded": [ { "…": "힌트 상태(아래 '힌트'), needsHint인 칸만" } ]
+}
+```
+
+`state`(위에서부터 먼저 맞는 것):
+
+| 값 | 뜻 | 화면 |
+| --- | --- | --- |
+| `COLLECTING` | 마지막 실행이 도는 중 | 수집 중 |
+| `LEARNING` | 방법 알아내기가 기다리거나 도는 중 | 방법 알아내는 중 |
+| `QUEUED` | 다시 수집을 요청해 둠(곧 시작) | 다시 수집 대기 |
+| `SKILL_APPLIED` | 마지막 실행 뒤에 요청된 방법 알아내기가 새 판을 적용함 | 스킬 새 판 적용됨 → "다시 수집" |
+| `NOT_FOUND` | 그 방법 알아내기가 정답을 원문에서 찾지 못함 | 찾지 못한 까닭(`latestLearning.results[].reason`) · 힌트 적기 |
+| `LEARNING_FAILED` | 그 방법 알아내기가 실패함 | `latestLearning.error` |
+| `IDLE` | 실행이 없음 | |
+| `RUN_FAILED` | 마지막 실행이 실패함 | `latestRun.error` |
+| `AWAITING_REVIEW` | 마지막 실행의 결과 가운데 확인하지 않은 것이 있음 | 확인 대기 |
+| `REVIEWED` | 모두 확인함(또는 결과 없음) | |
+
+### 방법 알아내기 응답
+
+`GET /v1/collection/learnings?programId=`(최근 30개, 새 것 먼저) · `GET /v1/collection/learnings/{id}` (ADMIN):
+
+```json
+{
+  "id": "…", "programId": "…", "itemId": "1d946bb3-…", "runId": "d5c25827-…",
+  "trigger": "LABEL",                  // LABEL | HINT
+  "status": "APPLIED",                 // REQUESTED | RUNNING | APPLIED | NOT_FOUND | FAILED
+  "fields": ["recruitment", "applyUrl"],
+  "results": [
+    {"field": "recruitment", "found": true, "pageUrl": "https://kakaotechbootcamp.com/fullstack",
+     "quote": "풀스택 지원 일정 안내 1차 전형ㅣ지원서 제출 일정 26.10.19(월) ~ 26.11.15(일)",
+     "whyWrong": "지난 수집은 페이지 상단 요약의 '지원 일정 26.2.26 (목) - 26.3.22 (일)'을 읽었다. …",
+     "method": "https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 일정 안내' 표에서 …", "reason": null},
+    {"field": "applyUrl", "found": false, "pageUrl": null, "quote": null, "whyWrong": null, "method": null,
+     "reason": "다시 받은 /fullstack 페이지 글에는 신청 링크 주소가 없다. … 받지 않은 /apply/ 아래 페이지에 있을 수 있다."}
+  ],
+  "baseInstructionId": null,           // 가져갈 때 적용 중이던 시리즈 지침 판
+  "instructionId": "d3b454ec-…",       // 만든(적용한) 판. NOT_FOUND · FAILED면 null
+  "model": "claude-sonnet-5-5",
+  "stats": {"durationMs": 10820, "costUsd": 0.084,
+            "pages": [{"url": "https://kakaotechbootcamp.com/fullstack", "hits": 1, "sentChars": 15468, "error": null}],
+            "usage": {"inputTokens": 2, "outputTokens": 1289, "cacheCreationInputTokens": 17778, "cacheReadInputTokens": 0, "webSearchRequests": 0}},
+  "error": null,
+  "requestedBy": "…", "requestedByUser": {"id": "…", "handle": "…", "name": "…"},
+  "requestedAt": "…", "startedAt": "…", "finishedAt": "…"
+}
+```
+
+* `results`는 끝나기 전 null. `stats.pages[].hits`는 정답 값이 그 페이지 글에 든 수, `sentChars`는 Claude에게 넣은 글 수(0이면 넣지 않음), `error`는 다시 받지 못한 까닭.
+
+## 힌트
+
+계약 "힌트(2026-11-24)": 같은 시리즈의 같은 칸이 서로 다른 수집 결과에서 두 번 이상 고쳐지면(수집기가 스스로 방법을 알아내지 못함) 운영자에게 그 칸의 힌트를 적으라고 안내한다.
+
+* 힌트는 시리즈 · 칸마다 하나, 500자까지의 글이다. 칸 이름은 위 "칸 이름"과 같다(틀리면 400 "요청 값이 올바르지 않습니다: field").
+* **틀린 횟수**(`wrongCount`): 그 시리즈의 고친 라벨(`CORRECTED`, 결과마다 하나라 곧 서로 다른 결과의 수) 가운데 그 칸을 고친 것으로, 라벨을 저장한 시각(`updatedAt`)이 `countedFrom`보다 뒤인 것. `countedFrom`은 힌트를 적거나 고친 시각(한 번도 없으면 null = 처음부터). 지운 힌트는 다시 세지 않는다.
+* **힌트가 필요한 칸**(`needsHint`): 틀린 횟수 2 이상이고, 건너뛰지 않았거나 건너뛴 뒤에 또 틀렸을 때. `reason`: 힌트가 없으면 `NO_HINT`("힌트를 적어 주세요"), 있으면 `HINT_NOT_WORKING`("힌트를 고쳐 주세요"). 두 번이 되기 전에도 언제든 적을 수 있다.
+* 힌트는 (1) **다음 수집 요청**에 "운영자 힌트(칸별)" 절로(배치 `context`의 `hints`), (2) **방법 알아내기**에 칸마다 "운영자 힌트"로 넘어간다. 힌트를 적거나 고치면 그 칸에 정답을 남긴 가장 최근 결과로 방법 알아내기를 요청해(`trigger: HINT`) 스킬에도 반영한다.
+
+| 메서드 · 경로 | 인가 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| GET /v1/programs/{id}/collection/hints | ADMIN | 없음 | 200 모든 칸(12개, 칸 차례)의 힌트 상태 |
+| PUT /v1/programs/{id}/collection/hints/{field} | ADMIN | `{body}` | 200 그 칸의 힌트 상태. 글이 비었거나 500자 넘으면 400 `body` |
+| DELETE /v1/programs/{id}/collection/hints/{field} | ADMIN | 없음 | 204. 힌트가 없으면 404 `HINT_NOT_FOUND` |
+| POST /v1/programs/{id}/collection/hints/{field}/dismiss | ADMIN | 없음 | 200 그 칸의 힌트 상태(건너뛰기: 이번 안내만 닫음) |
+
+힌트 상태:
+
+```json
+{
+  "field": "applyUrl", "fieldLabel": "신청 링크",
+  "hint": {"body": "신청 링크는 모집 페이지 상단 \"지원하기\" 버튼의 주소. …", "updatedAt": "…",
+           "updatedBy": "…", "updatedByUser": {"id": "…", "handle": "…", "name": "…"}},   // 글이 없으면 null
+  "countedFrom": "2026-11-24T00:50:47+09:00",
+  "dismissedAt": null,
+  "wrongCount": 2, "lastWrongAt": "…",
+  "needsHint": true, "reason": "NO_HINT"            // needsHint가 아니면 reason은 null
+}
+```
+
 ## 일치율 추이
 
 `GET /v1/collection/accuracy?programId=` → `{runs, optimizations}`.
@@ -139,7 +329,10 @@
 | GET /v1/collection/programs | ADMIN | 없음 | 200 설정이 있는 시리즈들 `[{programId, programName, settings, lastRun, pendingCount}]`. `lastRun`은 실행과 같은 모양이고 `uploadedCount` · `itemCounts`가 채워져 있다 |
 | GET /v1/programs/{id}/collection | ADMIN | 없음 | 200 설정(행이 없으면 꺼짐 · 7일) |
 | PUT /v1/programs/{id}/collection | ADMIN | `{enabled, intervalDays, sourceUrls, autoPublish}` | 200 설정 |
-| POST /v1/programs/{id}/collection/requests | ADMIN | 없음 | 200 설정(`requestedAt`). 지금 수집하기 |
+| POST /v1/programs/{id}/collection/requests | ADMIN | 없음 | 200 설정(`requestedAt`). 다시 수집 = 지금 수집하기(위 "다시 수집") |
+| GET /v1/collection/programs/{id}/loop | ADMIN | 없음 | 200 흐름 상태(위 "흐름 상태") |
+| GET /v1/collection/learnings?programId= · GET …/{id} | ADMIN | 없음 | 200 방법 알아내기(위 "방법 알아내기 응답") |
+| GET · PUT · DELETE /v1/programs/{id}/collection/hints/…, POST …/{field}/dismiss | ADMIN | 위 "힌트" | |
 | GET /v1/collection/runs?programId=&page=&size= | ADMIN | 없음 | 200 `{items: [실행], totalCount}` 최신순 |
 | GET /v1/collection/runs/{id} | ADMIN | 없음 | 200 실행 |
 | GET /v1/collection/items?programId=&status=&runId=&page=&size= | ADMIN | 없음 | 200 `{items: [결과], totalCount}` 최신순(`runId`면 올린 순) |
@@ -153,7 +346,7 @@
 | GET · POST /v1/collector-tokens, DELETE …/{id} | ADMIN | `{name}`(50자) | 201 `{id, name, hint, createdAt, lastUsedAt, revokedAt, token}`(`token`은 발급 응답에만) |
 
 * 설정: `intervalDays` 1~90(기본 7), `sourceUrls` https 500자 10개까지(같은 주소는 하나로), 틀리면 400. 없는 프로그램 404(숨긴 프로그램도 된다).
-* 지금 수집하기: 켜지 않은 시리즈도 한 번 돈다. 오늘 이미 실패하지 않은 실행이 있으면 409 `ALREADY_COLLECTED_TODAY`. 배치가 다음 확인(기본 5분) 때 가져가며 `requestedAt`을 지운다.
+* 다시 수집(= 지금 수집하기): 켜지 않은 시리즈도 한 번 돈다. 하루 한 번에 걸리지 않는다(2026-11-24 바뀜, 전에는 409 `ALREADY_COLLECTED_TODAY`). 하루 10번을 넘으면 409 `MANUAL_LIMIT_REACHED`, 도는 중이면 409 `COLLECTION_IN_PROGRESS`. 배치가 다음 짧은 확인(기본 15초) 때 가져가며 `requestedAt`을 지운다.
 * 실행: `{id, programId, programName, runDate, trigger(SCHEDULE · MANUAL), status(RUNNING · SUCCEEDED · FAILED), startedAt, finishedAt, foundCount(Claude가 제출한 수), rejectedCount(서버가 거절한 수), uploadedCount(받은 결과 수), itemCounts(상태별), error, model, commonInstructionId, programInstructionId, stats}`.
     * `itemCounts`: 그 실행이 올린 결과의 상태별 수 `{PENDING: 2, APPLIED: 1, UNCHANGED: 3, …}`. 수가 0인 상태는 키가 없다. `uploadedCount`는 그 합이다. 어느 목록(`GET /v1/collection/programs`의 `lastRun` 포함)에서나 같은 값이다(2026-11-23 고침: 시리즈 목록의 `lastRun`은 비어 왔다).
     * `stats`: 아래 "실행 `stats`". 실행이 열려 있는 동안 · 옛 실행은 null이다.
@@ -192,7 +385,8 @@
 | 최적화(일치율 추이 안의 것 포함) | `requestedBy` | `requestedByUser` |
 
 배치가 올리는 결과 · 자동 반영의 `decidedBy`는 null이라 `decidedByUser`도 null이다. 서비스 토큰 응답에는 만든 사람 칸이 없다.
-* 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label, evidenceVerified}`.
+* 결과: `{id, runId, programId, programName, activityId, kind(NEW · UPDATE), status(PENDING · APPLIED · UNCHANGED · DISMISSED · SUPERSEDED), roundKey, name, sourceUrl, evidenceQuote, collected(원본), effective(반영할 값), autoCorrectedFields, error, collectedAt, createdAt, decidedAt, decidedBy, label, evidenceVerified, comparison}`.
+    * `comparison`(2026-11-24 더함): 같은 기수의 앞 결과 · 앞선 정답과 견준 것(위 "앞 결과와 견줌"). 없으면 null.
     * `evidenceVerified`(2026-11-24 더함): 근거 구절이 그 실행에서 받은 `sourceUrl` 페이지 글에 있었는지. `true` 확인함, `false` **근거 미확인**(어드민이 결과 목록 · 상세에 표시해 운영자가 원문을 보고 판단한다), `null` 대조하지 않은 결과(이 칸 전의 결과).
 
 ## 근거 구절 대조
@@ -243,17 +437,33 @@
 
 | 메서드 · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
-| GET /v1/collector/due | 없음 | 200 `[{programId, name, trigger}]` |
-| GET /v1/collector/programs/{id}/context?feedbackLimit= | 없음 | 200 `{program: {id, name, kind, description, websiteUrl, organizationName}, sourceUrls, commonInstruction, programInstruction, feedback, knownActivities: [{id, activity}]}` |
-| POST /v1/collector/runs | `{programId, trigger, model, commonInstructionId, programInstructionId}` | 201 실행. 오늘 실패하지 않은 실행이 있으면 409 `ALREADY_COLLECTED_TODAY` |
+| GET /v1/collector/due?manualOnly= | 없음 | 200 `[{programId, name, trigger}]`. `manualOnly=true`면 운영자가 요청한 것(`MANUAL`)만 |
+| GET /v1/collector/programs/{id}/context?feedbackLimit= | 없음 | 200 `{program: {id, name, kind, description, websiteUrl, organizationName}, sourceUrls, commonInstruction, programInstruction, feedback, knownActivities: [{id, activity}], hints: [{field, body}]}` |
+| POST /v1/collector/runs | `{programId, trigger, model, commonInstructionId, programInstructionId}` | 201 실행. 정기 수집(`SCHEDULE`)인데 오늘 실패하지 않은 정기 실행이 있으면 409 `ALREADY_COLLECTED_TODAY` |
+| POST /v1/collector/learnings/claim | 없음 | 200 방법 알아내기 데이터(아래) · 204 |
+| POST /v1/collector/learnings/{id}/result | `{fields: [{field, found, method, quote, pageUrl, whyWrong, reason}], model, stats, error}` | 200 방법 알아내기(위 모양, 사람 이름 없음). 도는 중이 아니면 409 `LEARNING_NOT_RUNNING` |
 | POST /v1/collector/runs/{id}/items | 위 "결과 올리기" | 201 |
 | POST /v1/collector/runs/{id}/finish | `{status(SUCCEEDED · FAILED), foundCount, rejectedCount, error, stats}` | 200 실행. 이미 닫혔으면 그대로 |
 | POST /v1/collector/optimizations/claim | 없음 | 200 데이터 · 204 |
 | POST /v1/collector/optimizations/{id}/result | 위 "지침 최적화" 4 | 200 최적화. 도는 중이 아니면 409 `OPTIMIZATION_NOT_RUNNING` |
 
 * 모두 `X-Collector-Token`. 없거나 틀리면 401.
-* 오늘 돌 시리즈: 지금 수집하기를 눌렀고 오늘 실패하지 않은 실행이 없는 것(`MANUAL`), 또는 켰고 오늘 실행이 아예 없으며(실패한 날은 다음 날 다시) 마지막 성공 실행 날짜 + 주기 ≤ 오늘(서울)인 것(`SCHEDULE`). 3시간 넘게 `RUNNING`인 실행은 먼저 `FAILED`로 닫는다.
-* "같은 시리즈는 하루에 한 번"은 유일 색인 `collection_runs_once_a_day`(`(program_id, run_date)`, 실패 제외)가 지킨다.
+* 돌 시리즈: 운영자가 수집을 요청했고(`requestedAt`) 그 시리즈에 도는 실행 · 기다리거나 도는 방법 알아내기가 없는 것(`MANUAL`), 또는 요청이 없고 켰고 오늘 실행이 아예 없으며(실패한 날은 다음 날 다시) 마지막 성공 실행 날짜 + 주기 ≤ 오늘(서울)인 것(`SCHEDULE`). 3시간 넘게 `RUNNING`인 실행은 먼저 `FAILED`로 닫는다.
+* "정기 수집은 하루에 한 번"은 유일 색인 `collection_runs_once_a_day`(`(program_id, run_date)`, 실패 제외, `trigger = 'SCHEDULE'`만, V93)가 지킨다.
+* 방법 알아내기 데이터(claim 응답):
+
+```json
+{
+  "learningId": "…", "programId": "…", "programName": "카카오테크 부트캠프", "websiteUrl": "https://…",
+  "itemId": "…", "runId": "…", "roundKey": "5기", "activityName": "카카오테크 부트캠프 5기",
+  "sourceUrl": "https://kakaotechbootcamp.com/fullstack", "evidenceQuote": "…", "comment": null,
+  "fields": [{"field": "recruitment", "label": "모집 기간", "collected": {"from": {"date": "2026-02-26", "time": null}, "to": {"date": "2026-03-22", "time": null}},
+              "correct": {"from": {"date": "2026-10-19", "time": null}, "to": {"date": "2026-11-15", "time": null}},
+              "hint": null, "currentMethod": null}],
+  "pageUrls": ["https://kakaotechbootcamp.com/fullstack"],
+  "programInstruction": {"id": "…", "version": 1, "body": "…"} 
+}
+```
 
 ## 배치
 
@@ -261,14 +471,16 @@
 
 ### 구조
 
-* `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_POLL_INTERVAL`, 기본 5분). 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨", 이어서 "브라우저 렌더링: 켜짐(…)" · "꺼져 있음" · "브라우저가 없음(…)"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
+* `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_ACTIVE_POLL_INTERVAL`, 기본 15초). 확인마다 기다리는 방법 알아내기(한 번에 5개까지)를 먼저 돌리고 운영자가 누른 수집(`due?manualOnly=true`)을 돌린다. `COLLECTION_POLL_INTERVAL`(기본 5분)이 지난 확인만 정기 수집까지 보는 `due`와 최적화 하나를 한다(뜬 뒤 첫 확인은 정기 확인). Claude 준비 확인(`claude --version`)은 5분 동안 기억한다. 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨", 이어서 "브라우저 렌더링: 켜짐(…)" · "꺼져 있음" · "브라우저가 없음(…)"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
 * **Claude 인증 실패**(2026-11-24): 준비 확인은 `claude --version`만 본다(가벼운 인증 확인 명령이 이 CLI 판에서 확인되지 않아서). 대신 실행 결과가 인증 실패 글("Not logged in", "/login", "Invalid API key", "authentication_error", "OAuth token has expired" 등)이면 그 실행을 `FAILED`(`AgentAuthException: Claude 인증 실패: …`)로 닫고, **그 확인의 남은 시리즈 · 최적화를 열지 않으며**, 60분 동안 "수집 대기: Claude 인증 실패(60분 뒤 다시 봄): …"로 본다(확인마다 `FAILED` 실행이 쌓이지 않게). 60분 뒤 다시 한 시리즈를 열어 본다.
 * `CollectionRunner`(시리즈 하나): `context` → 실행 열기(쓴 지침 판 · 모델) → Claude → 실행 닫기(찾은 수 = 모양이 맞아 넘긴 제출, 거절 수 = 서버가 거절한 것, `stats`: 차례 수 · 비용 · 토큰 · 받은 페이지 수 · 걸린 시간 · 끝난 까닭 · 도구 호출 80개까지). 실행을 연 뒤의 실패는 `FAILED`와 이유로 닫는다. 오늘 이미 돈 시리즈(409 `ALREADY_COLLECTED_TODAY`)는 건너뛴다.
 * 프롬프트: 공통 지침 본문이 시스템 프롬프트(`--system-prompt-file`)이고, 요청(표준 입력)은 시리즈 · 주최 기관 · 시작 주소(설정의 출처 + 공식 사이트) · 한도, "시리즈 지침", "이미 있는 기수"(20개까지), "지난 수집의 실수와 정답"(칸마다 수집한 값 → 정답, 운영자 글; `COLLECTION_FEEDBACK_MAX_CHARS`까지)이다.
 * `ClaudeCliAgent`: Claude Code CLI를 하위 프로세스로(`-p --output-format json --model … --max-turns … --max-budget-usd … --strict-mcp-config --setting-sources "" --no-session-persistence`, 내장 도구는 `WebSearch`만). 빈 임시 폴더에서 돌고, 하위 프로세스에는 `HOME` · `PATH` · `LANG` · `LC_ALL` · `TMPDIR` · `USER`와 Claude 인증 변수만 넘긴다(서비스 토큰은 넘기지 않는다). 도구 서버 주소는 소유자만 읽는 `mcp.json`으로 넘긴다.
 * `McpToolServer` + `AgentToolbox`: 실행마다 127.0.0.1 임의 포트 · 비밀 경로로 여는 최소 MCP 서버(streamable HTTP). 도구는 `fetch_page {url}`(https만, 사설 · 내부 주소 금지, HTML 3MB까지, 본문 4만 자 · 링크 200개, 시리즈마다 `COLLECTION_MAX_PAGES`쪽, 본문이 거의 빈 페이지는 위 "브라우저 렌더링"), `submit_activity {roundKey, sourceUrl, evidenceQuote, activity}`(위 "근거 구절 대조"를 지난 뒤 한 번 = 업로드 API 한 번. 받으면 "받음: 새 기수 · 운영자 확인 대기"와 같은 실수로 고친 칸을, 거절이면 서버의 `detail`을 오류 결과로 Claude에게 돌려준다), `finish {reason}`.
 * `OptimizationRunner`: 위 "지침 최적화" 3 · 4. 라벨은 라벨 id 해시 순으로 `COLLECTION_OPTIMIZE_MAX_LABELS`(기본 12)개까지 잰다(라벨마다 Claude 실행이 판마다 한 번). 시험 수집은 같은 도구를 쓰되 `submit_activity`가 올리지 않고 모아 두기만 하고, 요청에 정답 · 지난 피드백을 넣지 않는다(재는 것이 지침이라서. 라벨의 기수 키는 "찾을 기수"로 준다). 공통 지침 최적화는 시스템 프롬프트를, 시리즈 지침 최적화는 "시리즈 지침"을 바꿔 끼운다. 수정안은 도구 없이 한 번 묻고(`COLLECTION_OPTIMIZER_MODEL`) `<instruction>` 안의 글을 새 판으로 쓴다. 학습용이 모두 맞거나 쓸 만한 수정안이 없으면 `NO_IMPROVEMENT`, 측정 · 수정안 실패는 `FAILED`와 이유.
-* `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다. 규칙의 `fetch`(주소 목록)는 제출 전에 `fetch_page`로 실제로 받고(근거 구절 대조 · 렌더링 확인용, 인터넷이 필요하다), 제출이 "올리지 않음"으로 돌아오면 같은 입력을 한 번 다시 낸다(Claude처럼).
+* `LearningRunner`: 위 "방법 알아내기" 3~5. 어떤 실패든 `FAILED`와 이유로 올린다(인증 실패는 올린 뒤 스케줄러에 알린다).
+* 프롬프트의 "운영자 힌트(칸별)" 절: `context.hints`가 있으면 시리즈 지침 뒤에 "- <칸>: <힌트>"로 넣는다("시리즈 지침과 어긋나면 힌트를 따른다").
+* `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다. 규칙의 `fetch`(주소 목록)는 제출 전에 `fetch_page`로 실제로 받고(근거 구절 대조 · 렌더링 확인용, 인터넷이 필요하다), 제출이 "올리지 않음"으로 돌아오면 같은 입력을 한 번 다시 낸다(Claude처럼). 방법 알아내기는 요청의 칸(`<field name="…">`)마다 고정 결과 파일의 `learning[칸]`(`{found, method, quote, pageUrl, whyWrong}` · `{found: false, reason}`)을 그대로 낸다(근거 구절 대조는 실제로 받은 페이지와 한다).
 
 ### 설정(환경 변수)
 
@@ -282,7 +494,8 @@
 | `COLLECTION_MAX_TURNS` · `COLLECTION_MAX_PAGES` · `COLLECTION_MAX_BUDGET_USD` · `COLLECTION_CLI_TIMEOUT` | 15 · 15 · 1.00 · 15m | 실행 한 번의 차례 · 페이지 · 비용 환산 · 시간 한도 |
 | `COLLECTION_FEEDBACK_LIMIT` · `COLLECTION_FEEDBACK_MAX_CHARS` | 10 · 6000 | 받을 지난 피드백 수 · 프롬프트 분량 |
 | `COLLECTION_OPTIMIZE_ENABLED` · `COLLECTION_OPTIMIZE_MAX_LABELS` | `true` · 12 | 최적화 가져가기 · 잴 라벨 수 |
-| `COLLECTION_POLL_INTERVAL` · `COLLECTION_INITIAL_DELAY` | `PT5M` · `PT30S` | 확인 주기 · 뜬 뒤 첫 확인 |
+| `COLLECTION_POLL_INTERVAL` · `COLLECTION_ACTIVE_POLL_INTERVAL` · `COLLECTION_INITIAL_DELAY` | `PT5M` · `PT15S` · `PT30S` | 정기 확인 주기(정기 수집 · 최적화) · 짧은 확인 주기(방법 알아내기 · 운영자가 누른 수집) · 뜬 뒤 첫 확인 |
+| `COLLECTION_LEARN_ENABLED` · `COLLECTION_LEARN_MAX_PAGES` · `COLLECTION_LEARN_MAX_CHARS` · `COLLECTION_LEARN_MAX_BUDGET_USD` | `true` · 4 · 30000 · 0.30 | 방법 알아내기 가져가기 · Claude에게 넣을 페이지 수(다시 받는 것은 그 두 배까지) · 넣을 글 합계 · 한 번의 비용 환산 상한. 모델은 `COLLECTION_OPTIMIZER_MODEL` |
 | `COLLECTION_RENDER_ENABLED` · `COLLECTION_BROWSER_PATH` | `false` · `chrome-headless-shell` | 브라우저 렌더링 켜기 · 브라우저 실행 파일(위 "브라우저 렌더링"). 이미지에 브라우저를 넣는 것은 빌드 인자 `INSTALL_BROWSER`(compose: `.env.production`의 `COLLECTOR_INSTALL_BROWSER`) |
 | `COLLECTION_AGENT` · `COLLECTION_FIXTURE_PATH` · `CLAUDE_CLI_PATH` | `claude` · 없음 · `claude` | 로컬 확인용 |
 
@@ -312,6 +525,14 @@ V91(`V91__collected_source_links.sql`, 2026-11-24): `activities.collected_source
 
 V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판(`SEED`)을 넣는다. 1판 끝에 "꼭 지킬 것(2판)" 절(날짜 없는 새 기수는 제출하지 않음, 신청 링크 · 일정 원문 링크 찾기, 근거 구절 그대로 복사)을 더한 본문이다. **1판이 적용 중이면 2판을 적용**하고(1판은 물러남, 적용 기록 남김), 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다. 되돌리기는 어드민에서 1판을 다시 적용한다.
 
+V93(`V93__collection_confirm_loop.sql`, 2026-11-24, 확인하며 되풀이하기 · 힌트):
+
+* `collection_runs_once_a_day`를 지우고 `where status <> 'FAILED' and trigger = 'SCHEDULE'`로 다시 만든다(좁히는 것이라 이미 있는 행이 겹치지 않는다).
+* `collection_instructions_source_check`에 `LEARNED`를 더한다(넓히는 것).
+* `collection_learnings`: 방법 알아내기. `fields` 글 배열, `results` · `stats` jsonb(칸별 결과 · 받은 페이지 주소 · 비용). **페이지 글은 저장하지 않는다**(실행 `stats.calls`의 주소로 다시 받는다). 결과를 지우면 함께 지운다.
+* `collection_hints`: `(program_id, field)` 기본 키, `body`(1~500자, null이면 힌트 없음), `counted_from`, `dismissed_at`.
+* 배포 메모: 이미 있는 행을 고치지 않는다. 이전 서버로 되돌리면 뜨지만, `LEARNED` 판이 있는 시리즈의 지침을 읽을 때 이전 서버가 모르는 값이라 실패하고, 하루 한 번 제한은 색인이 좁혀진 채로 남는다(이전 서버의 "지금 수집하기"는 자기 확인으로 하루 한 번을 지킨다).
+
 ## 1세대와 달라진 점
 
 * DB 직접 쓰기 → 업로드 API(서비스 토큰). 검증 · 중복 · 공개는 서버가 한다.
@@ -329,3 +550,5 @@ V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판
 * 어드민: 결과의 `evidenceVerified: false`("근거 미확인") 표시와 걸러 보기, 실행 `stats`의 `evidence` · `renderedPages`, 날짜 없는 새 기수 거절(`UNDATED_ROUND`)은 실행 기록의 `calls`에 보인다.
 * 시간표 하위 수집(컨퍼런스의 세션 · 발표자 · 시각 · 장소 · 트랙을 수집해 활동의 시간표로)은 아직이다. 시간표 항목에는 이미 `sourceUrl` 칸이 있다.
 * 활동마다의 비공개(검토 대기) 칸을 두지 않고 결과 단계에서 막았다. 이미 공개된 활동의 수집 변경도 기본은 확인 대기다.
+* 어드민(확인하며 되풀이하기): 시리즈 화면에 흐름 상태(`loop`)의 단계 표시, 결과마다 `comparison`(바뀐 칸 · 앞 정답이 이번에 맞았는지), "다시 수집" 버튼(정답 저장 뒤 바로 눌러도 됨, 409 `MANUAL_LIMIT_REACHED` · `COLLECTION_IN_PROGRESS` 처리), 방법 알아내기 결과(찾은 방법 · 찾지 못한 까닭), 새 판 본문과 앞 판의 차이(기존 지침 화면), `hintsNeeded` 안내와 힌트 적기 · 고치기 · 지우기 · 건너뛰기.
+* 방법 알아내기는 페이지 글만 본다: 버튼의 링크 주소(`href`)만 있는 값(신청 링크 등)은 글에 없어 찾지 못함으로 끝나기 쉽다(실제 한 번에서도 Claude가 그렇게 답했다). 받은 링크 목록을 함께 넘길지는 뒤에 본다.

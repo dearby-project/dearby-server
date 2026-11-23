@@ -113,7 +113,8 @@ enum class InstructionScope { COMMON, PROGRAM }
 
 enum class InstructionStatus { CANDIDATE, ACTIVE, RETIRED, DISCARDED }
 
-enum class InstructionSource { SEED, OPERATOR, OPTIMIZER }
+// LEARNED: 방법 알아내기가 만들어 바로 적용한 시리즈 지침(V93)
+enum class InstructionSource { SEED, OPERATOR, OPTIMIZER, LEARNED }
 
 data class CollectionInstruction(
     val id: UUID,
@@ -195,3 +196,70 @@ data class CollectorToken(
     val lastUsedAt: OffsetDateTime?,
     val revokedAt: OffsetDateTime?,
 )
+
+// 방법 알아내기(docs/api/collection.md "확인하며 되풀이하기"). LABEL: 운영자가 정답을 남김, HINT: 운영자가 힌트를 적거나 고침
+enum class LearningTrigger { LABEL, HINT }
+
+// REQUESTED: 배치가 가져가길 기다림, RUNNING: 배치가 도는 중, APPLIED: 한 칸 이상 방법을 알아내 시리즈 지침 새 판을 적용함,
+// NOT_FOUND: 어느 칸도 정답을 원문에서 찾지 못함(지어내지 않음), FAILED: 페이지 받기 · Claude 실행이 실패함
+enum class LearningStatus {
+    REQUESTED,
+    RUNNING,
+    APPLIED,
+    NOT_FOUND,
+    FAILED,
+    ;
+
+    val open: Boolean get() = this == REQUESTED || this == RUNNING
+}
+
+// 칸 하나의 방법 알아내기 결과. found면 method(다음 수집이 읽을 찾는 법) · quote(정답이 적힌 원문 구절) · pageUrl,
+// 아니면 reason(찾지 못한 까닭). whyWrong은 지난 수집이 왜 틀렸는지(찾았을 때)
+data class LearnedField(
+    val field: String,
+    val found: Boolean,
+    val method: String? = null,
+    val quote: String? = null,
+    val pageUrl: String? = null,
+    val whyWrong: String? = null,
+    val reason: String? = null,
+)
+
+data class CollectionLearning(
+    val id: UUID,
+    val programId: ProgramId,
+    val itemId: UUID,
+    val runId: UUID?,
+    val trigger: LearningTrigger,
+    val status: LearningStatus,
+    val fields: List<CollectedField>,
+    val results: List<LearnedField>?,
+    val baseInstructionId: UUID?,
+    val instructionId: UUID?,
+    val model: String?,
+    val stats: Map<String, Any?>?,
+    val error: String?,
+    val requestedBy: UserId?,
+    val requestedAt: OffsetDateTime,
+    val startedAt: OffsetDateTime?,
+    val finishedAt: OffsetDateTime?,
+)
+
+// 운영자 힌트(시리즈 · 칸마다 하나). body가 null이면 힌트가 없다(지웠거나 안내를 건너뛰기만 함).
+// countedFrom 뒤의 정답 라벨부터 틀린 횟수를 센다(null이면 처음부터). dismissedAt은 "힌트가 필요한 칸" 안내를 건너뛴 시각
+data class CollectionHint(
+    val programId: ProgramId,
+    val field: CollectedField,
+    val body: String?,
+    val countedFrom: OffsetDateTime?,
+    val dismissedAt: OffsetDateTime?,
+    val updatedBy: UserId?,
+    val updatedAt: OffsetDateTime,
+) {
+    companion object {
+        const val BODY_MAX_LENGTH = 500
+
+        // 같은 칸이 이만큼(서로 다른 수집 결과에서) 틀리면 힌트를 적으라고 안내한다(계약: 두 번 이상)
+        const val WRONG_THRESHOLD = 2
+    }
+}

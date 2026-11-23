@@ -4,11 +4,14 @@ import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.ContextResponse
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.DatasetResponse
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.DueResponse
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.FinishRunRequest
+import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.LearningResultRequest
+import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.LearningTaskResponse
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.OptimizationResultRequest
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.StartRunRequest
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.SubmitResponse
 import io.wid.dearby.adaptor.web.v1.collection.CollectorDtos.UploadRequest
 import io.wid.dearby.application.collection.CollectionInstructionService
+import io.wid.dearby.application.collection.CollectionLearningService
 import io.wid.dearby.application.collection.CollectionService
 import io.wid.dearby.application.collection.CollectionUploadService
 import jakarta.annotation.security.PermitAll
@@ -33,11 +36,15 @@ class CollectorController(
     private val collectionService: CollectionService,
     private val uploadService: CollectionUploadService,
     private val instructionService: CollectionInstructionService,
+    private val learningService: CollectionLearningService,
 ) {
 
-    // 오늘 돌 시리즈(정기 주기가 지났거나 지금 수집하기를 누른 것)
+    // 돌 시리즈(정기 주기가 지났거나 운영자가 수집을 요청한 것). manualOnly면 운영자 요청만(배치의 짧은 확인)
     @GetMapping("/due")
-    fun due(@Suppress("UNUSED_PARAMETER") client: CollectorClient) = collectionService.due().map(DueResponse::from)
+    fun due(
+        @Suppress("UNUSED_PARAMETER") client: CollectorClient,
+        @RequestParam("manualOnly", defaultValue = "false") manualOnly: Boolean,
+    ) = collectionService.due(manualOnly).map(DueResponse::from)
 
     // 한 시리즈의 수집 맥락: 지침(공통 · 시리즈), 지난 피드백 · 정답 라벨, 이미 있는 기수
     @GetMapping("/programs/{id}/context")
@@ -88,6 +95,22 @@ class CollectorController(
         )
         return RunResponse.from(collectionService.run(runId))
     }
+
+    // 기다리는 방법 알아내기 하나를 가져간다. 없으면 204
+    @PostMapping("/learnings/claim")
+    fun claimLearning(@Suppress("UNUSED_PARAMETER") client: CollectorClient): ResponseEntity<LearningTaskResponse> =
+        learningService.claim()?.let { ResponseEntity.ok(LearningTaskResponse.from(it)) }
+            ?: ResponseEntity.noContent().build()
+
+    @PostMapping("/learnings/{id}/result")
+    fun learningResult(
+        @Suppress("UNUSED_PARAMETER") client: CollectorClient,
+        @PathVariable("id") id: UUID,
+        @RequestBody request: LearningResultRequest,
+    ) = LearningResponse.from(
+        learningService.finish(id, request.fields, request.model, request.stats, request.error),
+        People(),
+    )
 
     // 기다리는 최적화 하나를 가져간다. 없으면 204
     @PostMapping("/optimizations/claim")

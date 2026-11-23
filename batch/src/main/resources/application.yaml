@@ -27,9 +27,15 @@ dearby:
     feedback-max-chars: ${COLLECTION_FEEDBACK_MAX_CHARS:6000}
     optimize-enabled: ${COLLECTION_OPTIMIZE_ENABLED:true}
     optimize-max-labels: ${COLLECTION_OPTIMIZE_MAX_LABELS:12}
+    # 방법 알아내기(운영자 정답 → 칸별 찾는 방법 → 시리즈 지침 새 판). 모델은 optimizer-model
+    learn-enabled: ${COLLECTION_LEARN_ENABLED:true}
+    learn-max-pages: ${COLLECTION_LEARN_MAX_PAGES:4}
+    learn-max-chars: ${COLLECTION_LEARN_MAX_CHARS:30000}
+    learn-max-budget-usd: ${COLLECTION_LEARN_MAX_BUDGET_USD:0.30}
     # 브라우저 렌더링(기본 꺼짐). 이미지에 브라우저를 넣으려면 INSTALL_BROWSER=true로 빌드한다
     render-enabled: ${COLLECTION_RENDER_ENABLED:false}
     browser-path: ${COLLECTION_BROWSER_PATH:chrome-headless-shell}
-    # 확인 주기(오늘 돌 시리즈 · 기다리는 최적화). 앞 확인이 끝난 뒤부터 잰다
+    # 정기 확인 주기(오늘 돌 정기 수집 · 기다리는 최적화)와 짧은 확인 주기(운영자가 누른 다시 수집 · 방법 알아내기). 앞 확인이 끝난 뒤부터 잰다
     poll-interval: ${COLLECTION_POLL_INTERVAL:PT5M}
+    active-poll-interval: ${COLLECTION_ACTIVE_POLL_INTERVAL:PT15S}
     initial-delay: ${COLLECTION_INITIAL_DELAY:PT30S}

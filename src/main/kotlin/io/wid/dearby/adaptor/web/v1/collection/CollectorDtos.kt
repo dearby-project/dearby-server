@@ -2,6 +2,7 @@ package io.wid.dearby.adaptor.web.v1.collection
 
 import io.wid.dearby.application.collection.CollectedConversion
 import io.wid.dearby.application.collection.CollectionInstructionService
+import io.wid.dearby.application.collection.CollectionLearningService
 import io.wid.dearby.application.collection.CollectionService
 import io.wid.dearby.application.collection.CollectionUploadService
 import io.wid.dearby.domain.collection.AccuracySplit
@@ -9,7 +10,9 @@ import io.wid.dearby.domain.collection.CollectedActivity
 import io.wid.dearby.domain.collection.CollectedField
 import io.wid.dearby.domain.collection.CollectionInstruction
 import io.wid.dearby.domain.collection.CollectionItem
+import io.wid.dearby.domain.collection.FieldMethods
 import io.wid.dearby.domain.collection.ItemStatus
+import io.wid.dearby.domain.collection.LearnedField
 import io.wid.dearby.domain.collection.OptimizationStatus
 import io.wid.dearby.domain.collection.RunStatus
 import io.wid.dearby.domain.collection.RunTrigger
@@ -56,6 +59,9 @@ object CollectorDtos {
 
     data class KnownActivity(val id: UUID, val activity: CollectedActivity)
 
+    // 운영자 힌트(칸별)
+    data class HintBrief(val field: String, val body: String)
+
     data class ContextResponse(
         val program: ProgramBrief,
         val sourceUrls: List<String>,
@@ -63,6 +69,7 @@ object CollectorDtos {
         val programInstruction: InstructionBrief?,
         val feedback: List<FeedbackResponse>,
         val knownActivities: List<KnownActivity>,
+        val hints: List<HintBrief>,
     ) {
         companion object {
             fun from(context: CollectionService.Context): ContextResponse {
@@ -95,6 +102,7 @@ object CollectorDtos {
                     knownActivities = context.knownActivities.map {
                         KnownActivity(it.id, CollectedConversion.of(it))
                     },
+                    hints = context.hints.map { HintBrief(it.field.key, it.body!!) },
                 )
             }
         }
@@ -208,6 +216,70 @@ object CollectorDtos {
         val trainCount: Int = 0,
         val holdoutCount: Int = 0,
         val note: String? = null,
+        val error: String? = null,
+    )
+
+    // 방법 알아내기 한 칸: 수집한 값 · 정답 · 운영자 힌트 · 지금 지침에 적힌 그 칸의 방법
+    data class LearningField(
+        val field: String,
+        val label: String,
+        val collected: Any?,
+        val correct: Any?,
+        val hint: String?,
+        val currentMethod: String?,
+    )
+
+    // 배치가 방법 알아내기에 쓰는 것. pageUrls는 다시 받을 페이지(결과의 출처, 그 실행에서 받은 페이지)
+    data class LearningTaskResponse(
+        val learningId: UUID,
+        val programId: UUID,
+        val programName: String,
+        val websiteUrl: String?,
+        val itemId: UUID,
+        val runId: UUID?,
+        val roundKey: String?,
+        val activityName: String,
+        val sourceUrl: String,
+        val evidenceQuote: String?,
+        val comment: String?,
+        val fields: List<LearningField>,
+        val pageUrls: List<String>,
+        val programInstruction: InstructionBrief?,
+    ) {
+        companion object {
+            fun from(task: CollectionLearningService.Task) = LearningTaskResponse(
+                learningId = task.learning.id,
+                programId = task.learning.programId,
+                programName = task.programName,
+                websiteUrl = task.websiteUrl,
+                itemId = task.item.id,
+                runId = task.item.runId,
+                roundKey = task.item.roundKey,
+                activityName = task.label.correct.name,
+                sourceUrl = task.item.sourceUrl,
+                evidenceQuote = task.item.evidenceQuote,
+                comment = task.label.comment,
+                fields = task.learning.fields.map {
+                    LearningField(
+                        field = it.key,
+                        label = FieldMethods.LABELS[it].orEmpty(),
+                        collected = task.label.original.value(it),
+                        correct = task.label.correct.value(it),
+                        hint = task.hints[it],
+                        currentMethod = FieldMethods.methodOf(task.instruction?.body, it),
+                    )
+                },
+                pageUrls = task.pageUrls,
+                programInstruction = task.instruction?.let(InstructionBrief::from),
+            )
+        }
+    }
+
+    // fields: 칸마다의 결과(found면 method · quote · pageUrl · whyWrong, 아니면 reason). 페이지를 받지 못하는 등 실패면 error
+    data class LearningResultRequest(
+        val fields: List<LearnedField> = emptyList(),
+        val model: String? = null,
+        val stats: Map<String, Any?>? = null,
         val error: String? = null,
     )
 }

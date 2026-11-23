@@ -12,6 +12,7 @@ import io.wid.dearby.domain.collection.CollectionItem
 import io.wid.dearby.domain.collection.CollectionLabel
 import io.wid.dearby.domain.collection.CollectionOptimization
 import io.wid.dearby.domain.collection.CollectionSettings
+import io.wid.dearby.domain.collection.FieldMethods
 import io.wid.dearby.domain.collection.InstructionActivation
 import io.wid.dearby.domain.collection.InstructionScope
 import io.wid.dearby.domain.collection.InstructionSource
@@ -117,6 +118,30 @@ class CollectionInstructionService(
             target.programId,
         )
         return repository.findInstruction(id)!!
+    }
+
+    /**
+     * 방법 알아내기가 알아낸 칸별 방법을 시리즈 지침에 넣어 새 판(LEARNED)으로 만들고 바로 적용한다(적용 기록의 사람은 null).
+     * 지금 판의 "칸별 찾는 방법" 절에서 그 칸만 더하거나 갈아 끼우고 나머지 글은 그대로 둔다(FieldMethods).
+     * 바뀐 것이 없으면 지금 판을 돌려주고, 새 본문이 길이 한도를 넘으면 null.
+     */
+    @Transactional
+    fun applyLearned(programId: ProgramId, methods: List<FieldMethods.Method>, note: String): CollectionInstruction? {
+        repository.lockInstructions(InstructionScope.PROGRAM, programId)
+        val active = repository.findActiveInstruction(InstructionScope.PROGRAM, programId)
+        val body = FieldMethods.merge(active?.body, methods, CollectionActors.today().toString())
+        return when {
+            active != null && body == active.body.trim() -> active
+
+            body.length > CollectionInstruction.BODY_MAX_LENGTH -> null
+
+            else -> {
+                val note = note.take(CollectionInstruction.NOTE_MAX_LENGTH)
+                val created =
+                    newVersion(InstructionScope.PROGRAM, programId, body, note, InstructionSource.LEARNED, null, null)
+                activate(created.id, null)
+            }
+        }
     }
 
     /**

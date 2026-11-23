@@ -1,6 +1,8 @@
 package io.wid.dearby.adaptor.web.v1.collection
 
 import io.wid.dearby.application.collection.CollectionInstructionService
+import io.wid.dearby.application.collection.CollectionLearningService
+import io.wid.dearby.application.collection.CollectionLoopService
 import io.wid.dearby.application.collection.CollectionReviewService
 import io.wid.dearby.application.collection.CollectionService
 import io.wid.dearby.application.collection.CollectorTokenService
@@ -25,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 // 자동 수집의 운영자 API(docs/api/collection.md). 모두 운영자(ADMIN)만: 시리즈의 수집 설정 · 지금 수집하기, 실행 기록, 결과 확인 · 공개 · 정답 라벨,
-// 지침 판 · 적용 · 되돌리기, 최적화 요청 · 결과, 일치율 추이, 배치의 서비스 토큰 발급 · 거두기
+// 확인하며 되풀이하기의 흐름 상태 · 방법 알아내기 · 힌트, 지침 판 · 적용 · 되돌리기, 최적화 요청 · 결과, 일치율 추이, 배치의 서비스 토큰 발급 · 거두기
 @RestController
 @RequestMapping("/v1")
 @RolesAllowed(UserRole.Name.ADMIN)
@@ -35,6 +37,8 @@ class CollectionController(
     private val reviewService: CollectionReviewService,
     private val instructionService: CollectionInstructionService,
     private val tokenService: CollectorTokenService,
+    private val learningService: CollectionLearningService,
+    private val loopService: CollectionLoopService,
     private val people: CollectionPeople,
 ) {
 
@@ -60,6 +64,53 @@ class CollectionController(
     @PostMapping("/programs/{id}/collection/requests")
     fun requestNow(@PathVariable("id") programId: UUID, user: User) =
         SettingsResponse.from(collectionService.requestNow(programId, user.id))
+
+    // 확인하며 되풀이하기의 흐름 상태(어드민의 한 시리즈 화면)
+    @GetMapping("/collection/programs/{id}/loop")
+    fun loop(@PathVariable("id") programId: UUID) = loopService.loop(programId).let { loop ->
+        LoopResponse.from(
+            loop,
+            people.of(
+                loop.items.flatMap { listOf(it.item.decidedBy, it.label?.labelledBy) } +
+                    listOf(loop.latestLearning?.requestedBy, loop.programInstruction?.createdBy) +
+                    loop.hintsNeeded.map { it.hint?.updatedBy },
+            ),
+        )
+    }
+
+    @GetMapping("/collection/learnings")
+    fun learnings(@RequestParam("programId") programId: UUID) = learningService.learnings(programId).let { list ->
+        val names = people.of(list.map { it.requestedBy })
+        list.map { LearningResponse.from(it, names) }
+    }
+
+    @GetMapping("/collection/learnings/{id}")
+    fun learning(@PathVariable("id") id: UUID) = learningService.learning(id).let {
+        LearningResponse.from(it, people.of(listOf(it.requestedBy)))
+    }
+
+    @GetMapping("/programs/{id}/collection/hints")
+    fun hints(@PathVariable("id") programId: UUID) = learningService.hints(programId).let { list ->
+        val names = people.of(list.map { it.hint?.updatedBy })
+        list.map { HintStatusResponse.from(it, names) }
+    }
+
+    @PutMapping("/programs/{id}/collection/hints/{field}")
+    fun saveHint(
+        @PathVariable("id") programId: UUID,
+        @PathVariable("field") field: String,
+        @RequestBody request: HintRequest,
+        user: User,
+    ) = hintResponse(learningService.saveHint(programId, field, request.body, user.id))
+
+    @DeleteMapping("/programs/{id}/collection/hints/{field}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun deleteHint(@PathVariable("id") programId: UUID, @PathVariable("field") field: String, user: User) =
+        learningService.deleteHint(programId, field, user.id)
+
+    @PostMapping("/programs/{id}/collection/hints/{field}/dismiss")
+    fun dismissHint(@PathVariable("id") programId: UUID, @PathVariable("field") field: String, user: User) =
+        hintResponse(learningService.dismissHint(programId, field, user.id))
 
     @GetMapping("/collection/runs")
     fun runs(
@@ -171,6 +222,9 @@ class CollectionController(
 
     private fun itemResponse(view: CollectionReviewService.ItemView) =
         ItemResponse.from(view, people.of(listOf(view.item.decidedBy, view.label?.labelledBy)))
+
+    private fun hintResponse(status: CollectionLearningService.HintStatus) =
+        HintStatusResponse.from(status, people.of(listOf(status.hint?.updatedBy)))
 
     private fun instructionResponse(instruction: CollectionInstruction) =
         InstructionResponse.from(instruction, people.of(listOf(instruction.createdBy)))

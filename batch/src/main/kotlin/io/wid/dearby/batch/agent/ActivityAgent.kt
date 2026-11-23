@@ -14,6 +14,12 @@ interface ActivityAgent {
 
     // 도구 없이 한 번 묻는다(지침 수정안). 답 글을 돌려준다
     fun revise(systemPrompt: String, prompt: String): AgentReply
+
+    // 도구 없이 한 번 묻는다(방법 알아내기: 받은 페이지 글 · 수집한 값 · 정답으로 칸별 찾는 방법). 비용 상한 COLLECTION_LEARN_MAX_BUDGET_USD
+    fun learn(systemPrompt: String, prompt: String): AgentReply
+
+    // 방법 알아내기에 쓰는 모델(실행 기록용)
+    val learnModel: String
 }
 
 // Claude 인증이 안 됨(로그인 안 됨 · 토큰 만료 · 틀린 토큰). 스케줄러가 그 확인의 나머지 시리즈를 열지 않고, 에이전트는 한동안 준비 안 됨으로 본다
@@ -21,4 +27,4 @@ class AgentAuthException(message: String) : RuntimeException(message)
 
 data class AgentRun(val turns: Int, val costUsd: Double?, val maxTurnsHit: Boolean, val usage: Map<String, Long>)
 
-data class AgentReply(val text: String, val costUsd: Double?)
+data class AgentReply(val text: String, val costUsd: Double?, val usage: Map<String, Long> = emptyMap())

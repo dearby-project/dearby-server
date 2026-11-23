@@ -30,8 +30,15 @@ interface CollectionRepository {
 
     fun setRequested(programId: ProgramId, at: OffsetDateTime?)
 
-    // 오늘 돌 시리즈와 그 까닭(지금 수집하기면 MANUAL). 오늘 실패하지 않은 실행이 있는 시리즈는 빠진다
-    fun findDue(today: LocalDate): List<Pair<ProgramId, RunTrigger>>
+    // 돌 시리즈와 그 까닭. MANUAL: 운영자가 수집을 요청했고 도는 실행 · 기다리거나 도는 방법 알아내기가 없는 것.
+    // SCHEDULE: 켰고 오늘 실행이 아예 없으며 주기가 지난 것. manualOnly면 MANUAL만(배치의 짧은 확인)
+    fun findDue(today: LocalDate, manualOnly: Boolean): List<Pair<ProgramId, RunTrigger>>
+
+    // 시리즈에 도는(RUNNING) 실행이 있는지
+    fun hasRunningRun(programId: ProgramId): Boolean
+
+    // 그날 실패하지 않은 운영자 요청 실행(MANUAL) 수
+    fun countManualRuns(programId: ProgramId, date: LocalDate): Int
 
     // 오래 RUNNING인 실행(배치가 죽음)을 FAILED로 닫는다
     fun failStaleRuns(startedBefore: OffsetDateTime, now: OffsetDateTime): Int
@@ -72,6 +79,26 @@ interface CollectionRepository {
 
     // 같은 기수의 결과가 반영된(이어진) 활동. 가장 최근 것
     fun findLinkedActivity(programId: ProgramId, nameKey: String, roundKey: String?): ActivityId?
+
+    // 같은 기수(이름 키나 기수 키가 같은)의 결과 가운데 before보다 먼저 만든, 다른 실행의 가장 최근 결과(다시 수집한 결과와 견줄 앞 결과)
+    fun findPreviousItem(
+        programId: ProgramId,
+        nameKey: String,
+        roundKey: String?,
+        before: OffsetDateTime,
+        runId: UUID,
+    ): CollectionItem?
+
+    // 같은 기수의 결과 가운데 before보다 먼저 만든 결과에 단 가장 최근의 고친 라벨(CORRECTED)
+    fun findPreviousCorrection(
+        programId: ProgramId,
+        nameKey: String,
+        roundKey: String?,
+        before: OffsetDateTime,
+    ): CollectionLabel?
+
+    // 시리즈의 고친 라벨(CORRECTED), 최근 것부터(힌트가 필요한 칸 세기 · 힌트로 방법 알아내기)
+    fun findCorrectedLabels(programId: ProgramId, limit: Int): List<CollectionLabel>
 
     fun findLabel(itemId: UUID): CollectionLabel?
 

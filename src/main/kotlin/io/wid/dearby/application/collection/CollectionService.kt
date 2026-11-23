@@ -1,6 +1,7 @@
 package io.wid.dearby.application.collection
 
 import io.wid.dearby.application.activity.ActivityService
+import io.wid.dearby.application.collection.required.CollectionLearningRepository
 import io.wid.dearby.application.collection.required.CollectionRepository
 import io.wid.dearby.application.program.ProgramService
 import io.wid.dearby.application.program.ProgramView
@@ -9,6 +10,7 @@ import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
+import io.wid.dearby.domain.collection.CollectionHint
 import io.wid.dearby.domain.collection.CollectionInstruction
 import io.wid.dearby.domain.collection.CollectionItem
 import io.wid.dearby.domain.collection.CollectionLabel
@@ -31,6 +33,7 @@ import java.util.UUID
 @Service
 class CollectionService(
     private val repository: CollectionRepository,
+    private val learningStore: CollectionLearningRepository,
     private val programService: ProgramService,
     private val activityService: ActivityService,
 ) {
@@ -44,6 +47,8 @@ class CollectionService(
         val programInstruction: CollectionInstruction?,
         val feedback: List<Feedback>,
         val knownActivities: List<Activity>,
+        // 운영자 힌트(칸별, 글이 있는 것만)
+        val hints: List<CollectionHint> = emptyList(),
     )
 
     // 지난 수집의 라벨과 그 결과의 기수 이름
@@ -106,19 +111,33 @@ class CollectionService(
     }
 
     /**
-     * 지금 수집하기: 배치가 다음 차례(몇 분 안)에 이 시리즈를 돈다. 켜지 않은 시리즈도 한 번 돈다.
+     * 다시 수집(= 지금 수집하기): 배치가 다음 짧은 확인(기본 15초) 때 이 시리즈를 돈다. 켜지 않은 시리즈도 한 번 돈다.
+     * 운영자가 누른 수집은 하루 한 번에 걸리지 않는다(정기 수집만 하루 한 번). 기다리거나 도는 방법 알아내기가 있으면 그것이 끝난 뒤에 돈다.
+     * 이미 요청해 두었으면 그대로 돌려준다.
      * @throws NotFoundException 없는 프로그램일 때
-     * @throws ConflictException 오늘 이미 수집했을 때(ALREADY_COLLECTED_TODAY, 실패한 실행은 세지 않는다)
+     * @throws ConflictException 이 시리즈의 수집이 도는 중일 때(COLLECTION_IN_PROGRESS),
+     *   오늘 운영자 요청 수집이 한도(MANUAL_RUNS_PER_DAY)에 닿았을 때(MANUAL_LIMIT_REACHED)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
     fun requestNow(programId: ProgramId, by: UserId): CollectionSettings {
         requireProgram(programId)
-        val last = repository.findRuns(programId, 0, 1).firstOrNull()
-        if (last != null && last.runDate == CollectionActors.today() && last.status != RunStatus.FAILED) {
-            throw alreadyCollected(programId)
-        }
         val current = repository.findSettings(programId)
+        if (current?.requestedAt != null) return current
+        if (repository.hasRunningRun(programId)) {
+            throw ConflictException(
+                "이 시리즈는 지금 수집하는 중입니다. 끝난 뒤에 다시 눌러 주세요",
+                "Collection running: $programId",
+                "COLLECTION_IN_PROGRESS",
+            )
+        }
+        if (repository.countManualRuns(programId, CollectionActors.today()) >= MANUAL_RUNS_PER_DAY) {
+            throw ConflictException(
+                "오늘은 이 시리즈를 더 수집할 수 없습니다(하루 ${MANUAL_RUNS_PER_DAY}번까지)",
+                "Manual run limit reached: $programId",
+                "MANUAL_LIMIT_REACHED",
+            )
+        }
         if (current == null) repository.saveSettings(CollectionSettings.default(programId), by)
         repository.setRequested(programId, CollectionActors.now())
         return repository.findSettings(programId)!!
@@ -146,12 +165,12 @@ class CollectionService(
             .sortedWith(compareByDescending<Overview> { it.settings.enabled }.thenBy { it.program?.program?.name })
     }
 
-    // 배치: 오늘 돌 시리즈. 오래 RUNNING으로 남은 실행(배치가 죽음)은 먼저 FAILED로 닫아 그날 다시 돌 수 있게 한다
+    // 배치: 돌 시리즈(manualOnly면 운영자 요청만). 오래 RUNNING으로 남은 실행(배치가 죽음)은 먼저 FAILED로 닫아 그날 다시 돌 수 있게 한다
     @Transactional
-    fun due(): List<DueProgram> {
+    fun due(manualOnly: Boolean = false): List<DueProgram> {
         val now = CollectionActors.now()
         repository.failStaleRuns(now.minus(STALE_RUN), now)
-        val due = repository.findDue(CollectionActors.today())
+        val due = repository.findDue(CollectionActors.today(), manualOnly)
         val programs = programService.find(due.map { it.first }, CollectionActors.seoulNow())
         return due.mapNotNull { (id, trigger) -> programs[id]?.let { DueProgram(id, it.program.name, trigger) } }
     }
@@ -174,13 +193,15 @@ class CollectionService(
             feedback = labels.map { Feedback(it, items[it.itemId]) },
             knownActivities = activityService.listByProgram(programId, 0, KNOWN_ACTIVITIES, CollectionActors.COLLECTOR)
                 .activities.map { it.activity },
+            hints = learningStore.findHints(programId).filter { it.body != null }.sortedBy { it.field.ordinal },
         )
     }
 
     /**
      * 배치: 실행을 연다. "지금 수집하기" 표시는 여기서 지운다.
      * @throws NotFoundException 없는 프로그램일 때
-     * @throws ConflictException 오늘 이미 실패하지 않은 실행이 있을 때(ALREADY_COLLECTED_TODAY)
+     * @throws ConflictException 정기 수집(SCHEDULE)인데 오늘 이미 실패하지 않은 정기 실행이 있을 때(ALREADY_COLLECTED_TODAY).
+     *   운영자 요청(MANUAL)은 하루 한 번에 걸리지 않는다(V93)
      */
     @Throws(NotFoundException::class, ConflictException::class)
     @Transactional
@@ -292,14 +313,17 @@ class CollectionService(
 
     private fun isUrl(url: String) = url.length <= URL_MAX_LENGTH && URL.matches(url)
 
-    private companion object {
-        val STALE_RUN: Duration = Duration.ofHours(3)
-        const val MAX_FEEDBACK = 30
-        const val KNOWN_ACTIVITIES = 30
-        const val MAX_PAGE_SIZE = 100
-        const val URL_MAX_LENGTH = 500
-        const val MODEL_MAX_LENGTH = 100
-        const val ERROR_MAX_LENGTH = 2000
-        val URL = Regex(Activity.URL_PATTERN)
+    companion object {
+        private val STALE_RUN: Duration = Duration.ofHours(3)
+        private const val MAX_FEEDBACK = 30
+        private const val KNOWN_ACTIVITIES = 30
+        private const val MAX_PAGE_SIZE = 100
+        private const val URL_MAX_LENGTH = 500
+        private const val MODEL_MAX_LENGTH = 100
+        private const val ERROR_MAX_LENGTH = 2000
+
+        // 운영자 요청 수집의 하루 한도(시리즈마다). 실행 한 번이 구독 사용량을 쓰므로 실수로 여러 번 누르는 것을 막는다
+        const val MANUAL_RUNS_PER_DAY = 10
+        private val URL = Regex(Activity.URL_PATTERN)
     }
 }
