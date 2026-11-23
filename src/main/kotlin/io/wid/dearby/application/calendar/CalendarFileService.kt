@@ -11,7 +11,6 @@ import io.wid.dearby.domain.activity.ScheduleId
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.calendar.CalendarFile
 import io.wid.dearby.domain.calendar.IcsCalendar
-import io.wid.dearby.domain.program.ProgramMode
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -64,7 +63,6 @@ class CalendarFileService(
         val events = CalendarFile.events(
             activity = view.activity,
             trackIds = if (confirmed) mine.participation.trackIds else trackIds,
-            event = view.program.program.kind.mode == ProgramMode.EVENT,
             confirmed = confirmed,
             pageUrl = calendarLinks.activityUrl(activityId),
             scheduleId = scheduleId,
