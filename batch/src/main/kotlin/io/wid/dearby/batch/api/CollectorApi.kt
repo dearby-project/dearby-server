@@ -17,7 +17,10 @@ class CollectorApi(private val properties: CollectorProperties, private val json
 
     private val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(TIMEOUT).build()
 
-    fun due(): List<DueProgram> = get("/v1/collector/due").body!!.values().map {
+    // 돌 시리즈. manualOnly면 운영자가 요청한 것만(짧은 확인)
+    fun due(manualOnly: Boolean = false): List<DueProgram> = get(
+        "/v1/collector/due" + if (manualOnly) "?manualOnly=true" else "",
+    ).body!!.values().map {
         DueProgram(
             it.path("programId").asString(),
             it.path("name").asString(""),
@@ -40,6 +43,12 @@ class CollectorApi(private val properties: CollectorProperties, private val json
 
     fun finishRun(runId: String, body: Map<String, Any?>): JsonNode =
         post("/v1/collector/runs/$runId/finish", body).body!!
+
+    // 기다리는 방법 알아내기 하나를 가져간다. 없으면(204) null
+    fun claimLearning(): JsonNode? = post("/v1/collector/learnings/claim", null).body
+
+    fun learningResult(id: String, body: Map<String, Any?>): JsonNode =
+        post("/v1/collector/learnings/$id/result", body).body!!
 
     // 기다리는 최적화 하나를 가져간다. 없으면(204) null
     fun claimOptimization(): JsonNode? = post("/v1/collector/optimizations/claim", null).body

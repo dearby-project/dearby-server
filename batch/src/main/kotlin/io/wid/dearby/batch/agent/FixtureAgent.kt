@@ -18,7 +18,9 @@ import java.util.concurrent.atomic.AtomicInteger
 //
 // 파일 모양: {"rules": [{"program": "시리즈 이름", "whenContains": "지침에 이 글이 있으면" | null, "fetch": [받을 https 주소…],
 //                       "submissions": [submit_activity 입력…]}],
-//            "revision": "지침 수정안에 덧붙일 줄"}
+//            "revision": "지침 수정안에 덧붙일 줄",
+//            "learning": {"칸 이름": {"found": true, "method": "…", "quote": "원문 구절", "pageUrl": "https://…", "whyWrong": "…"}
+//                         | {"found": false, "reason": "…"}}}
 // 요청에 program이 들어 있는 규칙 가운데 whenContains가 지침 · 요청에 있는 것을 먼저, 없으면 whenContains가 없는 것을 쓴다.
 // fetch의 주소는 제출 전에 fetch_page로 받는다(근거 구절 대조 · 렌더링 확인용, 실제로 받으므로 인터넷이 필요하다).
 // 제출이 "올리지 않음"(근거 구절을 확인하지 못함)으로 돌아오면 Claude처럼 같은 입력을 한 번 다시 낸다(근거 미확인으로 올라간다)
@@ -30,6 +32,8 @@ class FixtureAgent(private val properties: CollectorProperties, private val json
     private val ids = AtomicInteger()
 
     override val model: String get() = "fixture"
+
+    override val learnModel: String get() = "fixture"
 
     override fun problem(): String? {
         val path = fixturePath() ?: return "고정 결과 파일이 없음(COLLECTION_FIXTURE_PATH)"
@@ -93,7 +97,22 @@ class FixtureAgent(private val properties: CollectorProperties, private val json
         return AgentReply("<instruction>\n$current\n$revision\n</instruction>", 0.0)
     }
 
+    // 방법 알아내기: 요청에 든 칸(<field name="…">)마다 고정 결과 파일의 learning[칸]을 그대로 낸다(없는 칸은 내지 않는다)
+    override fun learn(systemPrompt: String, prompt: String): AgentReply {
+        val fixture = json.readTree(Files.readString(fixturePath()!!))
+        val fields = FIELD.findAll(prompt).map { it.groupValues[1] }.toList()
+        val results = fields.mapNotNull { field ->
+            fixture.path("learning").path(field).takeIf { it.isObject }?.let { json.convertValue(it, Map::class.java) }
+                ?.let { mapOf("field" to field) + it.mapKeys { (key, _) -> key.toString() } }
+        }
+        return AgentReply("<result>${json.writeValueAsString(mapOf("fields" to results))}</result>", 0.0)
+    }
+
     private fun fixturePath(): Path? = properties.fixturePath?.trim()?.ifEmpty { null }?.let(Path::of)
+
+    private companion object {
+        val FIELD = Regex("<field name=\"([A-Za-z]+)\">")
+    }
 
     private fun rpc(url: String, method: String, params: Any): JsonNode {
         val body = mapOf("jsonrpc" to "2.0", "id" to ids.incrementAndGet(), "method" to method, "params" to params)

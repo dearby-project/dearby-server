@@ -10,6 +10,7 @@ import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_INSTR
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_INSTRUCTION_ACTIVATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_ITEMS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_LABELS
+import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_LEARNINGS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_OPTIMIZATIONS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_RUNS
 import io.wid.dearby.adaptor.persistence.jooq.tables.references.COLLECTION_SETTINGS
@@ -32,6 +33,7 @@ import io.wid.dearby.domain.collection.InstructionStatus
 import io.wid.dearby.domain.collection.ItemKind
 import io.wid.dearby.domain.collection.ItemStatus
 import io.wid.dearby.domain.collection.LabelVerdict
+import io.wid.dearby.domain.collection.LearningStatus
 import io.wid.dearby.domain.collection.OptimizationStatus
 import io.wid.dearby.domain.collection.RunStatus
 import io.wid.dearby.domain.collection.RunTrigger
@@ -83,13 +85,19 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
         dslContext.update(S).set(S.REQUESTED_AT, at).where(S.PROGRAM_ID.eq(programId)).execute()
     }
 
-    // 지금 수집하기: 오늘 실패하지 않은 실행이 없으면. 정기: 켰고 오늘 실행이 아예 없고(실패한 날은 다음 날 다시) 마지막 성공에서 주기가 지났으면
-    override fun findDue(today: LocalDate): List<Pair<ProgramId, RunTrigger>> {
-        fun ranToday(okOnly: Boolean): Condition = DSL.exists(
-            DSL.selectOne().from(R).where(
-                R.PROGRAM_ID.eq(S.PROGRAM_ID),
-                R.RUN_DATE.eq(today),
-                if (okOnly) R.STATUS.ne(RunStatus.FAILED.name) else DSL.noCondition(),
+    // 운영자 요청(MANUAL): 요청이 있고 도는 실행 · 열린 방법 알아내기가 없으면(하루 한 번에 걸리지 않는다, V93).
+    // 정기(SCHEDULE): 켰고 오늘 실행이 아예 없고(실패한 날은 다음 날 다시) 마지막 성공에서 주기가 지났으면
+    override fun findDue(today: LocalDate, manualOnly: Boolean): List<Pair<ProgramId, RunTrigger>> {
+        val ranToday: Condition = DSL.exists(
+            DSL.selectOne().from(R).where(R.PROGRAM_ID.eq(S.PROGRAM_ID), R.RUN_DATE.eq(today)),
+        )
+        val running: Condition = DSL.exists(
+            DSL.selectOne().from(R).where(R.PROGRAM_ID.eq(S.PROGRAM_ID), R.STATUS.eq(RunStatus.RUNNING.name)),
+        )
+        val learning: Condition = DSL.exists(
+            DSL.selectOne().from(LN).where(
+                LN.PROGRAM_ID.eq(S.PROGRAM_ID),
+                LN.STATUS.`in`(LearningStatus.REQUESTED.name, LearningStatus.RUNNING.name),
             ),
         )
         val intervalPassed = DSL.condition(
@@ -98,14 +106,24 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
                 "date '1900-01-01') + collection_settings.interval_days <= {0}",
             DSL.value(today),
         )
+        val manual = S.REQUESTED_AT.isNotNull.and(DSL.not(running)).and(DSL.not(learning))
+        val schedule = S.REQUESTED_AT.isNull.and(S.ENABLED.isTrue).and(DSL.not(ranToday)).and(intervalPassed)
         return dslContext.select(S.PROGRAM_ID, S.REQUESTED_AT).from(S)
-            .where(
-                S.REQUESTED_AT.isNotNull.and(DSL.not(ranToday(true)))
-                    .or(S.ENABLED.isTrue.and(DSL.not(ranToday(false))).and(intervalPassed)),
-            )
+            .where(if (manualOnly) manual else manual.or(schedule))
             .orderBy(S.REQUESTED_AT.asc().nullsLast(), S.PROGRAM_ID)
             .fetch { it[S.PROGRAM_ID]!! to if (it[S.REQUESTED_AT] != null) RunTrigger.MANUAL else RunTrigger.SCHEDULE }
     }
+
+    override fun hasRunningRun(programId: ProgramId): Boolean =
+        dslContext.fetchExists(R, R.PROGRAM_ID.eq(programId), R.STATUS.eq(RunStatus.RUNNING.name))
+
+    override fun countManualRuns(programId: ProgramId, date: LocalDate): Int = dslContext.fetchCount(
+        R,
+        R.PROGRAM_ID.eq(programId),
+        R.RUN_DATE.eq(date),
+        R.TRIGGER.eq(RunTrigger.MANUAL.name),
+        R.STATUS.ne(RunStatus.FAILED.name),
+    )
 
     override fun failStaleRuns(startedBefore: OffsetDateTime, now: OffsetDateTime): Int = dslContext.update(R)
         .set(R.STATUS, RunStatus.FAILED.name)
@@ -252,6 +270,42 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
             .orderBy(I.CREATED_AT.desc())
             .limit(1)
             .fetchOne(I.ACTIVITY_ID)
+
+    override fun findPreviousItem(
+        programId: ProgramId,
+        nameKey: String,
+        roundKey: String?,
+        before: OffsetDateTime,
+        runId: UUID,
+    ): CollectionItem? = dslContext.selectFrom(I)
+        .where(I.PROGRAM_ID.eq(programId), sameRound(nameKey, roundKey), I.CREATED_AT.lt(before), I.RUN_ID.ne(runId))
+        .orderBy(I.CREATED_AT.desc(), I.ID.desc())
+        .limit(1)
+        .fetchOne()
+        ?.toItem()
+
+    override fun findPreviousCorrection(
+        programId: ProgramId,
+        nameKey: String,
+        roundKey: String?,
+        before: OffsetDateTime,
+    ): CollectionLabel? = dslContext.select(L.asterisk()).from(L).join(I).on(I.ID.eq(L.ITEM_ID))
+        .where(
+            L.PROGRAM_ID.eq(programId),
+            L.VERDICT.eq(LabelVerdict.CORRECTED.name),
+            sameRound(nameKey, roundKey),
+            I.CREATED_AT.lt(before),
+        )
+        .orderBy(L.UPDATED_AT.desc())
+        .limit(1)
+        .fetchOneInto(L)
+        ?.toLabel()
+
+    override fun findCorrectedLabels(programId: ProgramId, limit: Int): List<CollectionLabel> = dslContext.selectFrom(L)
+        .where(L.PROGRAM_ID.eq(programId), L.VERDICT.eq(LabelVerdict.CORRECTED.name))
+        .orderBy(L.UPDATED_AT.desc())
+        .limit(limit)
+        .fetch { it.toLabel() }
 
     override fun findLabel(itemId: UUID): CollectionLabel? =
         dslContext.selectFrom(L).where(L.ITEM_ID.eq(itemId)).fetchOne()?.toLabel()
@@ -592,6 +646,7 @@ class JooqCollectionRepository(private val dslContext: DSLContext, private val j
     )
 
     private companion object {
+        val LN = COLLECTION_LEARNINGS
         val S = COLLECTION_SETTINGS
         val R = COLLECTION_RUNS
         val I = COLLECTION_ITEMS

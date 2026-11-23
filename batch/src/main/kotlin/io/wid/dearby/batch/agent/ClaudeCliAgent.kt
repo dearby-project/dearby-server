@@ -21,10 +21,21 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
 
     override val model: String get() = properties.model
 
+    override val learnModel: String get() = properties.optimizerModel
+
+    // 준비 확인(claude --version) 결과를 잠시 기억한다(짧은 확인 주기마다 하위 프로세스를 띄우지 않게)
+    @Volatile private var setupChecked: Pair<Long, String?>? = null
+
     // 마지막 인증 실패(시각 · 이유). AUTH_COOLDOWN 동안은 준비 안 됨으로 보고 실행을 열지 않는다(확인마다 FAILED 실행이 쌓이지 않게)
     @Volatile private var authFailure: Pair<Long, String>? = null
 
-    override fun problem(): String? = authProblem() ?: setupProblem()
+    override fun problem(): String? = authProblem() ?: cachedSetupProblem()
+
+    private fun cachedSetupProblem(): String? {
+        val now = System.currentTimeMillis()
+        setupChecked?.let { (at, problem) -> if (now - at < SETUP_CACHE_MS) return problem }
+        return setupProblem().also { setupChecked = now to it }
+    }
 
     private fun authProblem(): String? {
         val (at, reason) = authFailure ?: return null
@@ -74,7 +85,13 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         )
     }
 
-    override fun revise(systemPrompt: String, prompt: String): AgentReply {
+    override fun revise(systemPrompt: String, prompt: String): AgentReply = ask(systemPrompt, prompt, null)
+
+    override fun learn(systemPrompt: String, prompt: String): AgentReply =
+        ask(systemPrompt, prompt, properties.learnMaxBudgetUsd.toPlainString())
+
+    // 도구 없이 한 차례 묻는다(optimizerModel). budget이 있으면 --max-budget-usd
+    private fun ask(systemPrompt: String, prompt: String, budget: String?): AgentReply {
         val result = withWorkDir { workDir ->
             val command = listOf(
                 properties.cliPath, "-p",
@@ -86,14 +103,15 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
                 "--strict-mcp-config",
                 "--setting-sources", "",
                 "--no-session-persistence",
-            )
+            ) + (budget?.let { listOf("--max-budget-usd", it) } ?: emptyList())
             execute(command, prompt, workDir)
         }
         if (result.path("is_error").asBoolean(false)) {
-            requireAuthenticated(result.path("result").asString(""))
-            error("claude CLI 실패: ${result.path("subtype").asString("")}")
+            val text = result.path("result").asString("")
+            requireAuthenticated(text)
+            error("claude CLI 실패: ${result.path("subtype").asString("")} ${text.take(ERROR_CHARS)}")
         }
-        return AgentReply(result.path("result").asString(""), cost(result))
+        return AgentReply(result.path("result").asString(""), cost(result), usage(result.path("usage")))
     }
 
     private fun collectCommand(systemPrompt: Path, mcpConfig: Path) = listOf(
@@ -175,6 +193,7 @@ class ClaudeCliAgent(private val properties: CollectorProperties, private val js
         const val AUTH_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
         const val MINUTE_MS = 60_000L
         const val AUTH_COOLDOWN_MS = 60 * MINUTE_MS
+        const val SETUP_CACHE_MS = 5 * MINUTE_MS
         val AUTH_FAILURES = listOf(
             "Not logged in",
             "/login",

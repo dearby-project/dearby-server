@@ -6,6 +6,7 @@ import io.wid.dearby.domain.ConflictException
 import io.wid.dearby.domain.InvalidInputException
 import io.wid.dearby.domain.NotFoundException
 import io.wid.dearby.domain.collection.CollectedActivity
+import io.wid.dearby.domain.collection.CollectedField
 import io.wid.dearby.domain.collection.CollectionItem
 import io.wid.dearby.domain.collection.CollectionLabel
 import io.wid.dearby.domain.collection.CollectionOptimization
@@ -25,9 +26,34 @@ class CollectionReviewService(
     private val repository: CollectionRepository,
     private val applier: CollectionApplier,
     private val programService: ProgramService,
+    private val learningService: CollectionLearningService,
 ) {
 
-    data class ItemView(val item: CollectionItem, val label: CollectionLabel?, val programName: String?)
+    // comparison: 다시 수집한 결과를 같은 기수의 바로 앞 결과 · 앞서 정답을 남긴 라벨과 견준 것(앞 결과가 없으면 null)
+    data class ItemView(
+        val item: CollectionItem,
+        val label: CollectionLabel?,
+        val programName: String?,
+        val comparison: Comparison? = null,
+    )
+
+    // 앞 결과(previousItemId)와 원본 수집값이 다른 칸(changedFields), 앞서 정답을 남긴 칸이 이번에 맞았는지(corrections)
+    data class Comparison(
+        val previousItemId: UUID?,
+        val previousRunId: UUID?,
+        val changedFields: List<CollectedField>,
+        val correctionLabelItemId: UUID?,
+        val corrections: List<CorrectionCheck>,
+    )
+
+    // fixed: 이번 원본 수집값이 정답과 같음(스킬로 맞힘). autoCorrected: 원본은 틀렸지만 서버의 같은 실수 보정이 정답으로 바꿔 둠
+    data class CorrectionCheck(
+        val field: CollectedField,
+        val fixed: Boolean,
+        val autoCorrected: Boolean,
+        val collected: Any?,
+        val correct: Any?,
+    )
 
     data class ItemPage(val items: List<ItemView>, val totalCount: Int)
 
@@ -135,6 +161,8 @@ class CollectionReviewService(
             ),
         )
         if (fields.isNotEmpty()) repository.updateItem(item.copy(effective = item.effective.overlay(answer, fields)))
+        // 새로 고친 칸은 방법 알아내기로(배치가 가져가 그 칸을 찾는 방법을 시리즈 지침에 넣는다)
+        learningService.requestFromLabel(item, changed, operator.id)
         return item(id)
     }
 
@@ -201,10 +229,39 @@ class CollectionReviewService(
         else -> throw InvalidInputException("요청 값이 올바르지 않습니다: correct, markedCorrect, comment")
     }
 
-    private fun views(items: List<CollectionItem>): List<ItemView> {
+    // 결과 응답들(라벨 · 시리즈 이름 · 앞 결과와 견줌). 흐름 상태(CollectionLoopService)도 쓴다
+    fun views(items: List<CollectionItem>): List<ItemView> {
         val labels = repository.findLabels(items.map { it.id })
         val programs = programService.find(items.map { it.programId }.distinct(), CollectionActors.seoulNow())
-        return items.map { ItemView(it, labels[it.id], programs[it.programId]?.program?.name) }
+        return items.map { ItemView(it, labels[it.id], programs[it.programId]?.program?.name, comparison(it)) }
+    }
+
+    private fun comparison(item: CollectionItem): Comparison? {
+        val previous = repository.findPreviousItem(
+            item.programId,
+            item.nameKey,
+            item.roundKey,
+            item.createdAt,
+            item.runId,
+        )
+        val label = repository.findPreviousCorrection(item.programId, item.nameKey, item.roundKey, item.createdAt)
+        if (previous == null && label == null) return null
+        return Comparison(
+            previousItemId = previous?.id,
+            previousRunId = previous?.runId,
+            changedFields = previous?.collected?.differingFields(item.collected).orEmpty(),
+            correctionLabelItemId = label?.itemId,
+            corrections = label?.correctedFields.orEmpty().map { field ->
+                val fixed = item.collected.normalized(field) == label!!.correct.normalized(field)
+                CorrectionCheck(
+                    field = field,
+                    fixed = fixed,
+                    autoCorrected = !fixed && field in item.autoCorrectedFields,
+                    collected = item.collected.value(field),
+                    correct = label.correct.value(field),
+                )
+            },
+        )
     }
 
     private fun itemNotFound(id: UUID) =

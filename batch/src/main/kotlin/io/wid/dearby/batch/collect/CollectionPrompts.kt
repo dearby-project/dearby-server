@@ -4,7 +4,7 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 
 // 수집 요청(사용자 메시지) 글. 바뀌지 않는 작업 절차는 서버에 판으로 둔 공통 지침(시스템 프롬프트)이고,
-// 여기서는 실행마다 바뀌는 것만 쓴다: 시리즈 · 시작 주소 · 한도, 시리즈 지침, 이미 있는 기수, 지난 수집의 실수와 정답
+// 여기서는 실행마다 바뀌는 것만 쓴다: 시리즈 · 시작 주소 · 한도, 시리즈 지침, 운영자 힌트(칸별), 이미 있는 기수, 지난 수집의 실수와 정답
 class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int, private val maxTurns: Int) {
 
     // 정기 · 지금 수집하기: GET /v1/collector/programs/{id}/context 응답으로 만든다
@@ -19,6 +19,12 @@ class CollectionPrompts(private val json: JsonMapper, private val maxPages: Int,
         appendStarts(starts)
         appendLimits()
         appendProgramInstruction(text(context.path("programInstruction"), "body"))
+        val hints = context.path("hints").values().filter { text(it, "body") != null }
+        if (hints.isNotEmpty()) {
+            append("\n\n## 운영자 힌트(칸별)\n")
+            append("운영자가 칸마다 그 값을 어디서 어떻게 찾는지 적은 것이다. 시리즈 지침과 어긋나면 힌트를 따른다.")
+            hints.forEach { append("\n- ${it.path("field").asString("")}: ${text(it, "body")}") }
+        }
         val known = context.path("knownActivities").values().map { it.path("activity") }
         if (known.isNotEmpty()) {
             append("\n\n## 이미 있는 기수\n")
