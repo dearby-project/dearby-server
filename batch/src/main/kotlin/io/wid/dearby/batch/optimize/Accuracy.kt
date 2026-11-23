@@ -10,7 +10,7 @@ object Accuracy {
 
     val FIELDS = listOf(
         "name", "recruitment", "period", "place", "applyUrl", "officialUrl", "description",
-        "eligibility", "preferredEligibility", "fee", "benefits", "schedules",
+        "eligibility", "preferredEligibility", "fee", "benefits", "schedules", "timetable",
     )
     private val TEXT_FIELDS = setOf("name", "applyUrl", "officialUrl", "description", "fee")
     private val LIST_FIELDS = setOf("eligibility", "preferredEligibility", "benefits")
@@ -82,6 +82,9 @@ object Accuracy {
 
             "schedules" -> node.values().map { schedule(it) }.toSet().ifEmpty { null }
 
+            // 시간표는 너그럽게: 블록 · 트랙 · 시작 · 끝이 같으면 제목이 조금 달라도 같은 항목(서버의 "앞 결과와 견줌"과 같다)
+            "timetable" -> node.values().map { timetableItem(it) }.toSet().ifEmpty { null }
+
             else -> null
         }
     }
@@ -93,6 +96,16 @@ object Accuracy {
         moment(node.path("to")),
         text(node.path("dateLabel").takeIf { it.isString }?.asString()),
     )
+
+    private fun timetableItem(node: JsonNode): List<String?> = listOf(
+        letters(node.path("schedule").takeIf { it.isString }?.asString()),
+        letters(node.path("track").takeIf { it.isString }?.asString()),
+        moment(node.path("start")),
+        moment(node.path("end")),
+    )
+
+    private fun letters(value: String?): String? = value?.let { Normalizer.normalize(it, Normalizer.Form.NFKC) }
+        ?.lowercase()?.filter(Char::isLetterOrDigit)?.ifEmpty { null }
 
     private fun range(node: JsonNode): String? {
         val from = moment(node.path("from"))

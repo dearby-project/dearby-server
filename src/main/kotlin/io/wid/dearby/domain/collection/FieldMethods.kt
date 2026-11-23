@@ -35,6 +35,7 @@ object FieldMethods {
         CollectedField.FEE to "참가비",
         CollectedField.BENEFITS to "혜택",
         CollectedField.SCHEDULES to "일정",
+        CollectedField.TIMETABLE to "시간표",
     )
 
     data class Method(val field: CollectedField, val text: String, val pageUrl: String?, val quote: String?)

@@ -7,7 +7,7 @@
 4. whyWrong에는 지난 수집이 왜 틀렸는지 한두 문장으로 쓴다.
 5. 운영자 힌트가 있으면 그것을 우선 따르고, 지금 지침에 적힌 방법이 틀렸으면 고친 방법을 쓴다.
 6. **정답이 "없음"(null · 빈 목록)인 칸**은 "이 시리즈에서는 이 칸을 비워 둔다"가 정답이다. 이때는 지난 수집이 그 값을 잘못 읽어 온 구절(헷갈리게 한 구절)을 페이지 글에서 찾아, found: true로 두고 quote에 그 구절을 그대로 복사하며, method에는 "이 칸은 비운다"와 그 구절이 왜 이 칸의 값이 아닌지(예: '03 온라인 인터뷰'는 선발 단계의 면접 방식이라 활동 장소가 아니다), 어떤 글이 있을 때만 값을 채우는지를 쓴다. 헷갈리게 한 구절을 페이지 글에서 찾지 못하면 found: false로 두고 reason에 그렇게 쓴다.
-7. 값 모양: 기간(recruitment · period)은 {"from": {"date": "YYYY-MM-DD", "time": "HH:mm" | null}, "to": …}, 일정(schedules)은 [{"phase", "title", "from", "to", "dateLabel", "sourceUrl"}], 목록 칸은 글 배열이다.
+7. 값 모양: 기간(recruitment · period)은 {"from": {"date": "YYYY-MM-DD", "time": "HH:mm" | null}, "to": …}, 일정(schedules)은 [{"phase", "title", "from", "to", "dateLabel", "sourceUrl"}], 시간표(timetable)는 [{"schedule"(딸린 블록의 일정 제목), "title", "kind"(ITEM · BREAK), "start", "end"(날짜 + 시각), "place", "track", "speakers": [{"name", "affiliation"}], "description", "sourceUrl"}], 목록 칸은 글 배열이다. 시간표 칸의 방법은 세부 순서가 적힌 페이지(세션 목록 · 프로그램 표)의 주소와 표 읽는 법(트랙 · 시각 · 발표자가 어디에 있는지), 블록(일정)과 시간표 항목을 가르는 법(한 장소에서 이어지는 진행이 블록 하나, 그 안의 순서가 항목)을 쓴다. quote는 정답 항목 하나가 적힌 구절이면 된다.
 
 답은 JSON 하나를 <result>와 </result> 사이에만 쓴다. 받은 칸마다 하나씩:
 <result>{"fields": [{"field": "recruitment", "found": true, "pageUrl": "https://…", "quote": "…", "whyWrong": "…", "method": "…"}, {"field": "fee", "found": false, "reason": "…"}]}</result>

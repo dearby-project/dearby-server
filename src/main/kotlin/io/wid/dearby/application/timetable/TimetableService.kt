@@ -15,6 +15,7 @@ import io.wid.dearby.domain.UserId
 import io.wid.dearby.domain.activity.Activity
 import io.wid.dearby.domain.activity.ActivityId
 import io.wid.dearby.domain.activity.Holiday
+import io.wid.dearby.domain.activity.MomentRange
 import io.wid.dearby.domain.activity.Occurrence
 import io.wid.dearby.domain.activity.OccurrenceChange
 import io.wid.dearby.domain.activity.Schedule
@@ -27,6 +28,8 @@ import io.wid.dearby.domain.activity.showsLink
 import io.wid.dearby.domain.activity.showsTo
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.collection.CollectedActivity
+import io.wid.dearby.domain.timetable.DayTime
 import io.wid.dearby.domain.timetable.MyEntry
 import io.wid.dearby.domain.timetable.MyItem
 import io.wid.dearby.domain.timetable.MySchedule
@@ -34,6 +37,7 @@ import io.wid.dearby.domain.timetable.Timetable
 import io.wid.dearby.domain.timetable.TimetableItem
 import io.wid.dearby.domain.timetable.TimetableItemId
 import io.wid.dearby.domain.timetable.TimetableItemKind
+import io.wid.dearby.domain.timetable.TimetableView
 import io.wid.dearby.domain.user.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -86,7 +90,7 @@ class TimetableService(
             it.copy(place = placeLocator.locate(it.place, withShort = false, withRegion = false))
         }
         val activity = activityService.lockForJoining(activityId)
-        val known = timetableRepository.find(listOf(activityId)).getValue(activityId).items.map { it.id }.toSet()
+        val known = timetableRepository.find(listOf(activityId)).getValue(activityId).items.associateBy { it.id }
         val items = locatedItems.mapIndexed { index, item ->
             if (item.id != null && item.id !in known) {
                 throw InvalidInputException("요청 값이 올바르지 않습니다: items[$index].id")
@@ -109,6 +113,8 @@ class TimetableService(
                     speakers = speakers,
                     parts = parts,
                     sourceUrl = sourceUrl,
+                    // 수집으로 들어온 항목은 호스트가 고쳐도 수집 항목으로 남는다(다음 수집 반영이 수집값으로 맞춘다. 고치려면 정답 라벨로)
+                    collected = known[id]?.collected == true,
                 )
             }
         }
@@ -116,6 +122,196 @@ class TimetableService(
         timetableRepository.save(timetable, OffsetDateTime.now(ZoneOffset.UTC))
         return result(activityService.get(activityId, user), timetable, user)
     }
+
+    /**
+     * 그 활동의 시간표(권한 · 공개를 보지 않는다). 수집 반영이 옛 조각 일정을 지우기 전에 읽어 둔다(일정을 지우면 딸린 항목이 함께 지워진다)
+     */
+    @Transactional(readOnly = true)
+    fun snapshot(activityId: ActivityId): Timetable = timetableRepository.find(listOf(activityId)).getValue(activityId)
+
+    /**
+     * 수집한 시간표를 반영한다(docs/api/collection.md "시간표 반영", docs/api/timetable.md "수집으로 들어온 항목"). 수집 반영(CollectionApplier)이
+     * 활동을 만들거나 고치고 트랙을 이은 뒤 같은 트랜잭션에서 부른다. 권한은 부르는 쪽이 이미 봤다.
+     * * 손으로 넣은 항목(collected가 아님)은 그대로 둔다. 수집 항목이 손 항목과 대상 · 시간이 겹치면 그 수집 항목을 넣지 않는다(손 항목이 이긴다).
+     * * replaceCollected면 이미 있는 수집 항목을 이번 수집값으로 맞춘다: 짝이 지어진 것(CollectedTimetableRules.match)은 id와 담은 기록을 이어 쓰고,
+     *   짝이 없는 것은 지운다. 아니면(이번 수집에 시간표가 없음) 이미 있는 수집 항목을 그대로 둔다.
+     * * replaced(블록이 대신해 지운 옛 조각 일정)의 내용은 그 블록의 항목으로 옮기고, before(지우기 전 시간표)에서 그 일정에 딸렸던 손 항목도
+     *   블록으로 옮긴다(같은 id, 담은 기록은 일정을 지울 때 이미 지워졌다).
+     * * 기본 보기는 그대로이고, 시간표가 비어 있던 활동에 트랙 항목이 들어오면 격자다.
+     * @throws InvalidInputException 블록을 찾지 못하거나 시작 날짜를 모를 때, 합친 시간표가 규칙(겹침 · 전체 시간 · 개수)에 맞지 않을 때
+     */
+    @Throws(InvalidInputException::class)
+    @Transactional
+    fun applyCollected(
+        activityId: ActivityId,
+        values: List<CollectedTimetableValue>,
+        replaceCollected: Boolean,
+        replaced: List<ReplacedSchedule>,
+        before: Timetable?,
+    ): CollectedTimetablePlan {
+        val activity = activityService.lockForJoining(activityId)
+        val current = timetableRepository.find(listOf(activityId)).getValue(activityId)
+        val existing = current.items.filter { it.collected }
+        val manual = current.items.filter { !it.collected }
+        val wantedValues = if (replaceCollected) values else emptyList()
+        val moved = CollectedTimetableRules.fromSchedules(
+            replaced,
+            (
+                if (replaceCollected) {
+                    wantedValues.map(CollectedTimetableRules::keyed)
+                } else {
+                    existing.mapNotNull {
+                        CollectedTimetableRules.keyed(it, activity)
+                    }
+                }
+                ),
+        )
+        val tracks = activity.trackGroups.flatMap { it.tracks }.associate { CollectedActivity.key(it.name)!! to it.id }
+        val built = (wantedValues + moved).mapIndexed { index, value -> collectedItem(activity, value, tracks, index) }
+        val matches = if (replaceCollected) {
+            CollectedTimetableRules.match(
+                (wantedValues + moved).map(CollectedTimetableRules::keyed),
+                existing.map { CollectedTimetableRules.keyed(it, activity) },
+            )
+        } else {
+            built.map { null }
+        }
+        val reusedIds = matches.mapNotNull { it?.let { index -> existing[index].id } }.toSet()
+        val wanted = built.mapIndexed { index, item -> matches[index]?.let { item.copy(id = existing[it].id) } ?: item }
+        val kept = if (replaceCollected) emptyList() else existing
+        val carried = carriedItems(activity, replaced, before)
+        val fixed = manual + carried
+        val placedIndexes = wanted.indices.filterNot { index -> fixed.any { it.sameTargetOverlap(wanted[index]) } }
+        val placed = placedIndexes.map { wanted[it] }
+        val items = fixed + kept + placed
+        val view = if (current.items.isEmpty() && items.any { it.trackIds.isNotEmpty() }) {
+            TimetableView.GRID
+        } else {
+            current.view
+        }
+        timetableRepository.save(Timetable.of(activity, view, items), OffsetDateTime.now(ZoneOffset.UTC))
+        return CollectedTimetablePlan(
+            added = placed.count { it.id !in reusedIds },
+            reused = placed.count { it.id in reusedIds },
+            removed = if (replaceCollected) existing.count { it.id !in reusedIds } else 0,
+            kept = fixed.size,
+            fromSchedules = placedIndexes.count { it >= wantedValues.size },
+            skipped = wanted.size - placed.size,
+        )
+    }
+
+    /**
+     * 반영하면 될 것의 수(미리 보기, 저장하지 않는다). activity는 반영 전 활동이고 블록 일정은 아직 없을 수 있어 블록 제목과 날짜가 붙은 시각으로 견준다
+     */
+    @Transactional(readOnly = true)
+    fun previewCollected(
+        activity: Activity,
+        values: List<CollectedTimetableValue>,
+        replaceCollected: Boolean,
+        replaced: List<ReplacedSchedule>,
+    ): CollectedTimetablePlan {
+        val current = timetableRepository.find(listOf(activity.id)).getValue(activity.id)
+        val replacedIds = replaced.map { it.schedule.id }.toSet()
+        val existing = current.items.filter { it.collected && it.scheduleId !in replacedIds }
+        val manual = current.items.filter { !it.collected }
+        val existingKeys = existing.map { CollectedTimetableRules.keyed(it, activity) }
+        val wantedValues = if (replaceCollected) values else emptyList()
+        val wantedKeys = wantedValues.map(CollectedTimetableRules::keyed)
+        val moved = CollectedTimetableRules.fromSchedules(
+            replaced,
+            if (replaceCollected) wantedKeys else existingKeys.filterNotNull(),
+        )
+        val all = wantedKeys + moved.map(CollectedTimetableRules::keyed)
+        val matches = if (replaceCollected) CollectedTimetableRules.match(all, existingKeys) else all.map { null }
+        // 옛 조각 일정에 딸린 손 항목은 반영 때 블록으로 옮겨지므로 블록 제목으로 견준다
+        val blockOfReplaced = replaced.associate { it.schedule.id to CollectedActivity.key(it.blockTitle) }
+        val manualKeys = manual.mapNotNull { item ->
+            CollectedTimetableRules.keyed(item, activity)?.let { key ->
+                item.scheduleId?.let(blockOfReplaced::get)?.let { key.copy(block = it) } ?: key
+            }
+        }
+        val skipped = all.count { want ->
+            manualKeys.any {
+                it.block == want.block && it.tracks == want.tracks && it.start < want.end &&
+                    want.start < it.end
+            }
+        }
+        val reused = matches.count { it != null }
+        return CollectedTimetablePlan(
+            added = all.size - reused - skipped,
+            reused = reused,
+            removed = if (replaceCollected) existing.size - reused else 0,
+            kept = manual.size,
+            fromSchedules = moved.size,
+            skipped = skipped,
+        )
+    }
+
+    // 수집 항목 하나를 시간표 항목으로: 블록(또는 활동 기간)의 시작 날짜에서 센 {day, time}, 트랙 이름은 이어 둔 구분 항목
+    private fun collectedItem(
+        activity: Activity,
+        value: CollectedTimetableValue,
+        tracks: Map<String, TrackId>,
+        index: Int,
+    ): TimetableItem {
+        val block = value.schedule?.let {
+            CollectedTimetableRules.blockOf(activity, it)
+                ?: throw InvalidInputException("요청 값이 올바르지 않습니다: timetable[$index].schedule")
+        }
+        val anchor = (if (block != null) block.from?.date else activity.period.from?.date)
+            ?: throw InvalidInputException("요청 값이 올바르지 않습니다: timetable[$index].start")
+        fun dayTime(at: LocalDateTime) =
+            DayTime(ChronoUnit.DAYS.between(anchor, at.toLocalDate()).toInt(), at.toLocalTime())
+        return TimetableItem.create(
+            id = UUID.randomUUID(),
+            scheduleId = block?.id,
+            kind = value.kind,
+            title = value.title,
+            description = value.description,
+            start = dayTime(value.start),
+            end = dayTime(value.end),
+            place = value.place,
+            onlineUrl = null,
+            trackIds = listOfNotNull(value.track?.let { tracks[CollectedActivity.key(it)] }),
+            tags = emptyList(),
+            label = null,
+            audience = null,
+            speakers = value.speakers,
+            parts = emptyList(),
+            sourceUrl = value.sourceUrl,
+            collected = true,
+        )
+    }
+
+    // 지운 옛 조각 일정에 딸렸던 손 항목을 블록으로 옮긴 것(시각은 블록의 시작 날짜에서 다시 센다). 블록 밖으로 나가면 옮기지 않는다
+    private fun carriedItems(
+        activity: Activity,
+        replaced: List<ReplacedSchedule>,
+        before: Timetable?,
+    ): List<TimetableItem> {
+        if (before == null) return emptyList()
+        return replaced.flatMap { (blockTitle, schedule) ->
+            val block = CollectedTimetableRules.blockOf(activity, blockTitle) ?: return@flatMap emptyList()
+            val oldAnchor = schedule.from?.date ?: return@flatMap emptyList()
+            val newAnchor = block.from?.date ?: return@flatMap emptyList()
+            before.items.filter { it.scheduleId == schedule.id && !it.collected }.mapNotNull { item ->
+                val shift = ChronoUnit.DAYS.between(newAnchor, oldAnchor).toInt()
+                val start = item.start.day + shift
+                val end = item.end.day + shift
+                if (start < 0 || end > DayTime.MAX_DAY) return@mapNotNull null
+                item.copy(
+                    scheduleId = block.id,
+                    start = DayTime(start, item.start.time),
+                    end = DayTime(end, item.end.time),
+                )
+                    .takeIf { it.within(MomentRange(block.from, block.to)) }
+            }
+        }
+    }
+
+    // 대상이 똑같고(같은 전체 시간 · 같은 구분 항목) 시간이 겹치는지(시간표 규칙 "대상이 똑같은 항목끼리는 시간이 겹칠 수 없다")
+    private fun TimetableItem.sameTargetOverlap(other: TimetableItem) = scheduleId == other.scheduleId &&
+        trackIds.toSet() == other.trackIds.toSet() && start < other.end && other.start < end
 
     /**
      * 항목을 담는다(계약 "항목 담기": 신청이 아니고 정원도 없다). 확정된 참가자가, 자기가 대상인 골라 담는 항목을 담는다.

@@ -26,15 +26,18 @@ import io.wid.dearby.domain.activity.StageRef
 import io.wid.dearby.domain.activity.StatusOption
 import io.wid.dearby.domain.activity.Track
 import io.wid.dearby.domain.activity.TrackGroup
+import io.wid.dearby.domain.activity.TrackGroupLabel
 import io.wid.dearby.domain.activity.TrackGroupSetting
 import io.wid.dearby.domain.activity.TrackId
 import io.wid.dearby.domain.activity.TrackMode
 import io.wid.dearby.domain.activity.TrackOverrides
 import io.wid.dearby.domain.activity.TrackTarget
+import io.wid.dearby.domain.activity.cleaned
 import io.wid.dearby.domain.activity.splitSchedule
 import io.wid.dearby.domain.activity.withTrackSettings
 import io.wid.dearby.domain.authority.Permission
 import io.wid.dearby.domain.authority.Scope
+import io.wid.dearby.domain.collection.CollectedActivity
 import io.wid.dearby.domain.collection.CollectedField
 import io.wid.dearby.domain.program.ProgramId
 import io.wid.dearby.domain.user.User
@@ -414,7 +417,8 @@ class ActivityService(
 
     /**
      * 수집한 값을 이미 있는 활동에 반영한다(docs/api/collection.md "반영"). fields의 칸만 바꾸고 나머지(구분 · 선발 단계 · 참여 방식 등)는 그대로다.
-     * 일정은 CollectedScheduleMerge가 기본 일정에 합친다. 고치기와 같은 잠금 · 기록 지키기 규칙을 따른다.
+     * 일정은 CollectedScheduleMerge가 기본 일정에 합친다. dropSchedules(수집한 블록이 대신하는 옛 조각 일정, blockReplacements)는 기본 일정에서 뺀다.
+     * 고치기와 같은 잠금 · 기록 지키기 규칙을 따른다.
      * @throws NotFoundException 없는 활동일 때
      * @throws ForbiddenException activity.edit이 없을 때
      * @throws InvalidInputException 합친 값이 활동 규칙에 맞지 않을 때
@@ -428,6 +432,7 @@ class ActivityService(
         values: CollectedValues,
         fields: Set<CollectedField>,
         replaceSchedules: Boolean,
+        dropSchedules: Set<ScheduleId> = emptySet(),
     ): ActivityView {
         authorityService.require(user, Permission.ACTIVITY_EDIT, Scope.activity(id))
         // 장소 정규화는 바깥 API를 부를 수 있어 활동 행 잠금 앞에서 한다
@@ -451,7 +456,7 @@ class ActivityService(
             fee = pick(CollectedField.FEE, values.fee, current.fee),
             benefits = pick(CollectedField.BENEFITS, values.benefits, current.benefits),
             scheduleGroups = if (CollectedField.SCHEDULES in fields) {
-                CollectedScheduleMerge.merge(current, values.schedules, replaceSchedules)
+                CollectedScheduleMerge.merge(current, values.schedules, replaceSchedules, dropSchedules)
             } else {
                 current.scheduleGroups
             },

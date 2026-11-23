@@ -1,9 +1,11 @@
 package io.wid.dearby.adaptor.web.v1.collection
 
+import io.wid.dearby.application.collection.CollectionApplier
 import io.wid.dearby.application.collection.CollectionInstructionService
 import io.wid.dearby.application.collection.CollectionReviewService
 import io.wid.dearby.application.collection.CollectionService
 import io.wid.dearby.application.collection.CollectorTokenService
+import io.wid.dearby.domain.activity.Moment
 import io.wid.dearby.domain.collection.AccuracySplit
 import io.wid.dearby.domain.collection.CollectedActivity
 import io.wid.dearby.domain.collection.CollectionInstruction
@@ -165,6 +167,8 @@ data class ItemResponse(
     val evidenceVerified: Boolean?,
     // 같은 기수의 앞 결과와 견준 것(다시 수집한 결과). 앞 결과도 앞선 정답 라벨도 없으면 null
     val comparison: ComparisonResponse?,
+    // 반영하면 무엇이 바뀌는지(확인 대기 결과만, docs/api/collection.md "반영 미리 보기"). 아니면 null
+    val preview: PreviewResponse?,
 ) {
     companion object {
         fun from(view: CollectionReviewService.ItemView, people: People) = with(view.item) {
@@ -173,6 +177,66 @@ data class ItemResponse(
                 evidenceQuote, collected, effective, autoCorrectedFields.map { it.key }, error, collectedAt, createdAt,
                 decidedAt, decidedBy, people.of(decidedBy), view.label?.let { LabelResponse.from(it, people) },
                 evidenceVerified, view.comparison?.let(ComparisonResponse::from),
+                view.preview?.let(PreviewResponse::from),
+            )
+        }
+    }
+}
+
+// 반영 미리 보기: 블록마다 대신해 지울 옛 조각 일정(그 내용은 블록의 시간표 항목으로 옮긴다), 시간표의 수
+data class PreviewResponse(
+    val replacements: List<BlockPreviewResponse>,
+    val timetable: TimetablePlanResponse,
+    val summary: String?,
+) {
+    data class BlockPreviewResponse(val block: String, val schedules: List<ReplacedScheduleResponse>)
+
+    // from · to는 "2026-10-28 10:00"(시각을 모르면 날짜만)
+    data class ReplacedScheduleResponse(val id: UUID, val title: String, val from: String?, val to: String?)
+
+    data class TimetablePlanResponse(
+        val total: Int,
+        val added: Int,
+        val reused: Int,
+        val removed: Int,
+        val kept: Int,
+        val fromSchedules: Int,
+        val skipped: Int,
+    )
+
+    companion object {
+        private fun text(moment: Moment?) = moment?.let { m -> m.time?.let { "${m.date} $it" } ?: m.date.toString() }
+
+        fun from(preview: CollectionApplier.ApplyPreview): PreviewResponse {
+            val plan = preview.timetable
+            val replaced = preview.replacements.sumOf { it.schedules.size }
+            // 어드민이 그대로 보일 한 줄: "일정 4개가 블록 1개와 시간표 12개로 바뀝니다"
+            val summary = when {
+                replaced > 0 -> "일정 ${replaced}개가 블록 ${preview.replacements.size}개와 시간표 ${plan.total}개로 바뀝니다"
+
+                plan.total > 0 || plan.removed > 0 ->
+                    "시간표 ${plan.total}개(새로 ${plan.added} · 이어 씀 ${plan.reused} · " +
+                        "지움 ${plan.removed})"
+
+                else -> null
+            }
+            return PreviewResponse(
+                preview.replacements.map { block ->
+                    BlockPreviewResponse(
+                        block.block,
+                        block.schedules.map { ReplacedScheduleResponse(it.id, it.title, text(it.from), text(it.to)) },
+                    )
+                },
+                TimetablePlanResponse(
+                    plan.total,
+                    plan.added,
+                    plan.reused,
+                    plan.removed,
+                    plan.kept,
+                    plan.fromSchedules,
+                    plan.skipped,
+                ),
+                summary,
             )
         }
     }
