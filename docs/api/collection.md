@@ -2,7 +2,7 @@
 
 운영자가 수집을 켠 시리즈(프로그램)마다 수집 배치(`batch/`)가 정해진 주기로 공개 출처를 Claude(명령줄 도구)로 수집하고, 그 결과를 이 API로 올린다. 배치는 DB에 직접 쓰지 않는다. 서버가 권한 · 검증 · 같은 실수 보정 · 중복 판정을 맡고, 새 기수는 운영자가 어드민에서 확인한 뒤 공개하는 것이 기본이다. 운영자의 정답 라벨은 다음 수집의 지침 · 예시로 넘어가고, 라벨이 쌓이면 지침(스킬)을 고친 새 판을 만들어 전후 일치율을 비교한 뒤 적용한다.
 
-근거: dearby-contracts `product/02-states-policies.md` "외부에서 수집한 활동" › "자동 수집"(피드백과 정답 라벨, 수집 스킬 최적화, 확인하며 되풀이하기 · 힌트 2026-11-24), "수집한 정보", `DECISIONS.md` 2026-11-23 두 줄. 1세대(dearby `apps/dearby-api/batch`)를 옮긴 것이고 달라진 점은 아래 "1세대와 달라진 점"에 있다.
+근거: dearby-contracts `product/02-states-policies.md` "외부에서 수집한 활동" › "자동 수집"(피드백과 정답 라벨, 수집 스킬 최적화, 확인하며 되풀이하기 · 힌트 · 수집 대상 찾기 2026-11-24), "수집한 정보", `DECISIONS.md` 2026-11-23 두 줄. 1세대(dearby `apps/dearby-api/batch`)를 옮긴 것이고 달라진 점은 아래 "1세대와 달라진 점"에 있다.
 
 ## 흐름
 
@@ -22,6 +22,9 @@
      흐름 상태 GET /v1/collection/programs/{id}/loop, 같은 칸이 두 번 틀리면 힌트(PUT /v1/programs/{id}/collection/hints/{field})
   → 최적화 요청(POST /v1/collection/optimizations) → 배치가 claim → 다시 수집해 일치율 → 나아진 판만 후보
   → 후보 비교 · 적용(POST /v1/collection/instructions/{id}/activate) · 되돌리기(물러난 판을 다시 적용)
+
+수집 대상 찾기(아래 "수집 대상 찾기"): 조직마다 한 번 "조직 이름 + 키워드" 검색 → 시리즈 후보 → 운영자가 시리즈로 만들고 수집을 켬
+  → POST /v1/collector/discoveries/claim · …/{id}/candidates · …/{id}/finish
 ```
 
 ## 서비스 토큰
@@ -160,6 +163,7 @@
 3. **페이지 글은 저장하지 않고 다시 받는다.** 서버는 실행 `stats.calls`에 남은 주소(그 실행에서 받은 `fetch_page` 가운데 "받음"인 것)와 결과의 출처(`sourceUrl`, 맨 앞)를 `pageUrls`(15개까지)로 준다. 배치는 `COLLECTION_LEARN_MAX_PAGES`×2(기본 8)개까지 다시 받아(본문이 빈 페이지는 렌더링 규칙 그대로) 정답 값이 든 수(날짜는 `20261120` · `11월20일` 꼴, 글은 정리한 앞 30자)가 많은 페이지부터 `COLLECTION_LEARN_MAX_PAGES`(기본 4)쪽, 글 합계 `COLLECTION_LEARN_MAX_CHARS`(기본 3만 자)까지 넣는다. 원문을 DB에 오래 두지 않으려는 선택이고(개인정보 · 저작권), 그사이 페이지가 바뀌었으면 정답을 찾지 못함으로 끝난다. 다시 받지 못하면 Claude를 부르지 않고 `FAILED`("페이지를 다시 받지 못함").
 4. Claude에게 주는 것: 시리즈 · 기수 · 지난 출처 · 근거 구절 · 운영자 글, 칸마다 **지난 수집 값 · 정답 · 운영자 힌트 · 지금 지침에 적힌 그 칸의 방법**, 다시 받은 페이지 글. 시스템 프롬프트는 `batch/src/main/resources/prompts/learn-system.md`. 모델은 `COLLECTION_OPTIMIZER_MODEL`(기본 `claude-sonnet-5-5`), 비용 상한 `COLLECTION_LEARN_MAX_BUDGET_USD`(기본 0.30달러), 차례 1번. 실제 한 번(카카오테크 부트캠프, 두 칸, 페이지 1쪽 15,468자): 0.084달러 · 10.8초.
 5. 답(`<result>{"fields": [...]}</result>`)의 칸마다 `found`면 `method`(지시문, 1200자까지) · `quote`(정답이 적힌 원문 구절) · `pageUrl` · `whyWrong`, 아니면 `reason`. **지어내지 않게**: `found`인 칸의 `quote`를 다시 받은 페이지 글과 근거 구절 대조와 같은 정리(글자 · 숫자만)로 견주어 없으면 `found: false`, `reason` "근거 구절이 다시 받은 페이지 글에 없어 지어낸 것일 수 있음(방법을 버림): …"으로 바꾼다. 다른 페이지에 있으면 `pageUrl`을 그 페이지로 고친다. 답에 없는 칸은 "결과에 이 칸이 없음", 방법 글이 빈 칸은 "방법 글이 비어 있음".
+   * **정답이 "없음"(null · 빈 목록)인 칸**(2026-11-24): "이 시리즈는 이 칸을 비운다"가 방법이다. Claude는 지난 수집이 잘못 읽어 온 구절(예: DDD의 "03 온라인 인터뷰"는 선발 단계의 면접 방식이라 활동 장소가 아니다)을 `quote`로 내고, `method`에 비우는 까닭과 어떤 글이 있을 때만 채우는지를 쓴다(`learn-system.md` 규칙 6). 대조는 같다(그 구절이 다시 받은 페이지에 있어야 한다). 이때 페이지 고르기는 정답 대신 지난 수집 값이 든 페이지를 앞에 둔다. 전에는 근거 구절이 없다고 `found: false`로 끝났다.
 6. 서버(`POST /v1/collector/learnings/{id}/result`): 찾은 칸이 하나라도 있으면 시리즈 지침 새 판(`LEARNED`, 메모 "방법 알아내기: recruitment (결과 <itemId>)")을 만들어 **바로 적용**(적용 기록 `activatedBy: null`)하고 `APPLIED`. 하나도 없으면 `NOT_FOUND`(판을 만들지 않음, 까닭은 `results[].reason`). 바뀐 글이 없으면 판을 만들지 않고 지금 판을 `instructionId`로 둔다. 새 본문이 6만 자를 넘으면 `FAILED`.
 7. 되돌리기 · 고치기는 기존 "지침과 판"과 같다: 물러난 판을 다시 적용하거나, 운영자가 새 판을 쓴다(`POST /v1/collection/instructions`).
 
@@ -217,6 +221,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 }
 ```
 
+* 견주기는 **뜻이 같은지 너그럽게** 본다(2026-11-24, `CollectedActivity.sameMeaning`): 소개(`description`) · 참가비(`fee`)는 글자 · 숫자만(공백 · 구두점 · 대소문자 무시), 자격 · 우대 · 혜택은 그렇게 정리한 줄의 모임(순서 무시), 일정(`schedules`)은 항목의 모임으로 견주고 **묶음 · 시작 · 끝(날짜 · 시각)이 같으면 제목이 달라도 같은 항목**이다(시작이 없는 항목은 묶음 · 정리한 제목 · 글자 날짜). 나머지 칸은 위 "견주기"와 같다. 실제 검사 루프에서 정답 라벨의 일정 제목 "교육 기간"과 다시 수집한 "교육 일정"(같은 날짜)이 달라 묶음을 맞게 고쳤는데도 `fixed: false`가 되고, 뜻이 같은 소개 · 자격의 말바꿈이 늘 `changedFields`에 떴기 때문이다. `changedFields` · `fixed`와 힌트의 틀린 횟수가 이 견주기를 쓰고, 운영자가 고친 칸(`correctedFields`) · 같은 실수 보정 · 반영 판정은 지금처럼 엄격하게 본다.
 * `fixed`: 이번 **원본** 수집값이 정답과 같음(스킬로 맞힘). `autoCorrected`: 원본은 틀렸지만 서버의 같은 실수 보정이 반영할 값(`effective`)을 정답으로 바꿔 둠(스킬로는 아직 못 맞힘). 화면은 `fixed`를 "이번에 맞음", `autoCorrected`를 "틀렸지만 지난 정답으로 보정함"으로 보이면 된다.
 
 ### 흐름 상태
@@ -290,7 +295,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 계약 "힌트(2026-11-24)": 같은 시리즈의 같은 칸이 서로 다른 수집 결과에서 두 번 이상 고쳐지면(수집기가 스스로 방법을 알아내지 못함) 운영자에게 그 칸의 힌트를 적으라고 안내한다.
 
 * 힌트는 시리즈 · 칸마다 하나, 500자까지의 글이다. 칸 이름은 위 "칸 이름"과 같다(틀리면 400 "요청 값이 올바르지 않습니다: field").
-* **틀린 횟수**(`wrongCount`): 그 시리즈의 고친 라벨(`CORRECTED`, 결과마다 하나라 곧 서로 다른 결과의 수) 가운데 그 칸을 고친 것으로, 라벨을 저장한 시각(`updatedAt`)이 `countedFrom`보다 뒤인 것. `countedFrom`은 힌트를 적거나 고친 시각(한 번도 없으면 null = 처음부터). 지운 힌트는 다시 세지 않는다.
+* **틀린 횟수**(`wrongCount`): 그 시리즈의 고친 라벨(`CORRECTED`, 결과마다 하나라 곧 서로 다른 결과의 수) 가운데 그 칸을 고친 것(원본과 정답이 위 "앞 결과와 견줌"의 너그러운 견주기로도 다른 것, 2026-11-24)으로, 라벨을 저장한 시각(`updatedAt`)이 `countedFrom`보다 뒤인 것. `countedFrom`은 힌트를 적거나 고친 시각(한 번도 없으면 null = 처음부터). 지운 힌트는 다시 세지 않는다.
 * **힌트가 필요한 칸**(`needsHint`): 틀린 횟수 2 이상이고, 건너뛰지 않았거나 건너뛴 뒤에 또 틀렸을 때. `reason`: 힌트가 없으면 `NO_HINT`("힌트를 적어 주세요"), 있으면 `HINT_NOT_WORKING`("힌트를 고쳐 주세요"). 두 번이 되기 전에도 언제든 적을 수 있다.
 * 힌트는 (1) **다음 수집 요청**에 "운영자 힌트(칸별)" 절로(배치 `context`의 `hints`), (2) **방법 알아내기**에 칸마다 "운영자 힌트"로 넘어간다. 힌트를 적거나 고치면 그 칸에 정답을 남긴 가장 최근 결과로 방법 알아내기를 요청해(`trigger: HINT`) 스킬에도 반영한다.
 
@@ -314,6 +319,231 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
   "needsHint": true, "reason": "NO_HINT"            // needsHint가 아니면 reason은 null
 }
 ```
+
+## 수집 대상 찾기
+
+계약 "수집 대상 찾기(2026-11-24)": 어떤 시리즈를 수집할지는 조직마다 **한 번** 키워드 검색으로 찾는다. 배치가 Claude(내장 `WebSearch` + `fetch_page`)로 "조직 이름 + 키워드"를 검색해 그 조직이 열거나 주최하는 시리즈의 후보를 올리고, 운영자가 확인해 시리즈(프로그램)로 만들며 수집을 켠다.
+
+```
+배치(짧은 확인 15초마다)                      POST /v1/collector/discoveries/claim?auto=false   운영자가 누른 "다시 찾기" 하나
+배치(정기 확인 5분마다, COLLECTION_DISCOVER_ENABLED일 때)
+                                              POST /v1/collector/discoveries/claim?auto=true    자동 찾기 차례의 조직(COLLECTION_DISCOVER_PER_POLL개)
+  → Claude CLI(WebSearch, fetch_page · submit_candidate · finish)
+       submit_candidate 한 번 = POST /v1/collector/discoveries/{id}/candidates (서버 판정이 Claude에게 돌아간다)
+  → POST /v1/collector/discoveries/{id}/finish   찾은 것이 있으면 FOUND, 없으면 NONE(제외), 실패면 FAILED
+어드민
+  → 현황 GET /v1/collection/discovery/overview, 조직 목록 GET /v1/collection/discovery/organizations
+  → 후보 확인: 시리즈로 만들기 POST /v1/collection/candidates/{id}/approve · 버리기 …/dismiss
+  → 조직: 다시 찾기 POST …/organizations/{id}/requests · 제외 풀기 DELETE …/organizations/{id}/exclusion
+  → 키워드 GET · PUT /v1/collection/discovery/keywords
+```
+
+### 찾기 대상
+
+등록된 조직은 운영에 5만 개 남짓이다(가져오기로 들어온 학교 · 학과 · 회사 · 정부기관, 2026-11-24 공개 목록 52,540개). 모두 찾으면 구독 사용량으로 감당할 수 없어 **찾기 대상**을 이렇게 정했다(`JooqCollectionDiscoveryRepository.target`):
+
+* 확인된 조직(`verified`) 가운데
+* 운영자가 등록한 조직(가져오기로 들어오지 않은 조직, `import_snapshot`이 없음), **또는** 연합동아리(`kind = CLUB`), **또는** 프로그램이 하나라도 있는 조직, **또는** 이미 찾기 상태가 있는 조직(운영자가 "다시 찾기"를 누른 조직).
+* 그래서 가져오기로 들어온 학교 · 학과 · 회사 · 정부기관은 프로그램이 없으면 자동으로 찾지 않는다. 운영자는 어느 확인된 조직이든 "다시 찾기"로 찾게 할 수 있고, 그때부터 찾기 대상이 된다. 미확인 조직은 찾지 않는다(409 `ORGANIZATION_UNVERIFIED`, 프로그램을 붙일 수 없어서).
+* 자동 찾기 차례: 상태 행이 없는(아직 안 찾은) 대상 조직을 프로그램이 있는 조직 → 연합동아리 → 나머지, 같으면 먼저 등록된 조직부터 고른다. **새로 등록된 조직은 다음 차례에 한 번** 찾는다(상태 행이 없으므로).
+
+### 조직의 찾기 상태
+
+조직마다 하나(`collection_org_discoveries`). 응답의 `status` · `statusLabel`(화면 문구) · `excluded`:
+
+| `status` | 화면 문구 | 뜻 | 다음 |
+| --- | --- | --- | --- |
+| `NOT_SEARCHED` | 아직 안 찾음 | 상태 행이 없음 | 자동 찾기 차례가 오면 찾는다 |
+| `QUEUED` | 찾기 대기 | 운영자가 "다시 찾기"를 누름(`requestedAt`) | 다음 짧은 확인(15초)에 찾는다. 자동 찾기가 꺼져 있어도 |
+| `RUNNING` | 찾는 중 | 배치가 가져감 | 한 시간 넘게 그대로면 다음 claim 때 `FAILED` |
+| `FOUND` | 후보 있음 | 새 후보 · 이미 있는 시리즈 · 이미 올라온 후보 가운데 하나라도 찾음 | 다시 찾지 않는다 |
+| `NONE` + `excluded: true` | 찾아 봤지만 없음(제외) | 찾은 것이 하나도 없음(이미 있는 시리즈에 이어진 것도 없음) | **다음 찾기에서 제외**. 다시 찾지 않는다 |
+| `NONE` + `excluded: false` | 찾아 봤지만 없음(제외 풀림) | 운영자가 제외를 풂 | 다시 찾지는 않는다(필요하면 "다시 찾기") |
+| `FAILED` | 실패 | 인증 · 한도 · 오류로 끝났고 찾은 것이 없음(`lastRun.error`) | "없음"으로 치지 않는다. 자동 찾기가 6시간 뒤 다시 고른다(이어서 3번 실패하면 그 뒤로는 운영자의 "다시 찾기"만, `failureCount`) |
+
+* **한 번 찾아 본 조직은 다시 찾지 않는다**(`FOUND` · `NONE`). 운영자의 "다시 찾기"만 다시 돈다. 실패한 실행이라도 그 전에 찾은 것이 있으면(제출이 올라감) `FOUND`다(결과가 있으니 다시 찾지 않는다, 실행에는 `FAILED`와 이유가 남는다).
+* **제외의 뜻**(2026-11-24 사용자가 정리한 흐름 "시리즈가 없는 경우 다음 검색에서 제외"): 제외는 **찾기에만** 해당한다. 그 조직은 자동 찾기에서 빠지고(다시 찾지 않음), 어드민의 대상 목록에서 `excluded=true`로 걸러 볼 수 있다. **이미 켜 둔 시리즈 수집은 끄지 않는다**: 후보가 없었다는 것은 그 조직의 이미 있는 시리즈도 이번 검색에서 못 찾았다는 뜻이지만, 운영자가 손으로 켠 수집을 자동으로 끄면 놀랍고, 검색 한 번의 결과로 수집을 끊을 만큼 찾기가 확실하지 않다.
+* 제외 풀기는 표시만 바꾼다(`excluded: false`). 다시 찾으려면 "다시 찾기"를 누른다. 다시 찾아 무언가 나오면 제외가 풀리고, 또 없으면 다시 제외된다.
+
+### 키워드
+
+* 기본값: 대회 · 공모전 · 동아리 · 컨퍼런스 · 해커톤 · 부트캠프 · 교육 과정 · 세미나 · 밋업(V94가 넣음). 운영자가 고친다(`PUT /v1/collection/discovery/keywords {keywords}`, 1~20개, 하나에 1~20자, 앞뒤 공백을 지우고 같은 것은 하나로, 틀리면 400 `keywords`).
+* 실행은 시작할 때의 키워드를 `keywords`로 남긴다. 키워드를 바꿔도 이미 찾은 조직을 다시 찾지 않는다(필요한 조직은 "다시 찾기").
+
+### Claude에게 주는 것
+
+* 시스템 프롬프트: `batch/src/main/resources/prompts/discover-system.md`. 조직이 **직접 열거나 주최하는** 것만(후원 · 협찬 · 상금 · 심사 · 장소 제공 · 참가 · 수상 · 강연자 파견 제외, 공동 주최는 주최 · 주관에 이름이 있을 때만), **되풀이되는 시리즈**만(일회성 행사 제외, 확실하지 않으면 `recurring: false`), **공식 사이트를 `fetch_page`로 받아 확인한 것**만, 채용 공고 · 제품 홍보 · 고객 이벤트 · 투자 · 사업 공고 · 뉴스 기사 자체 · 다른 조직의 것 · 버린 후보 제외, 하위 조직(계열사 · 부서)이 여는 것은 그 조직 차례에(단 이 조직의 브랜드를 달고 여는 것은 냄), 상위 조직의 것 제외, 지역 지부 · 트랙은 시리즈 하나로(따로 운영되는 별개 프로그램이면 각각), 이름은 회차 · 연도를 뺀 공식 표기.
+* 요청(`DiscoveryRunner.request`): `조직: <이름>`, 종류, 홈페이지, 상위 조직, 하위 조직(조직 이름이 든 것 먼저, 30개까지), 키워드, 한도(검색 · 페이지 · 차례), "이미 있는 시리즈"(그 조직의 프로그램, 찾으면 그대로 다시 제출: 서버가 이어 기록), "이미 올라온 후보"(확인 대기 · 만듦), "버린 후보"(내지 않는다).
+* 도구: `WebSearch`(내장), `fetch_page`(수집과 같은 규칙 · SSRF 검사 · 렌더링, 페이지 한도 `COLLECTION_DISCOVER_MAX_PAGES`), `submit_candidate`, `finish`.
+
+### 후보 올리기와 대조
+
+`submit_candidate {name, kind, websiteUrl, description, recurring, evidence: [{url, quote}]}`를 배치(`DiscoveryToolbox`)가 먼저 본다:
+
+1. `name` · `kind` · `websiteUrl` · `evidence`가 없으면 모양 오류.
+2. **공식 사이트 확인**: `websiteUrl`을 이번 실행에서 `fetch_page`로 받지 않았으면(요청 주소 · 리다이렉트 뒤 주소, 끝의 `/` · 조각 무시) 올리지 않고 "받아서 확인한 뒤 다시 제출하라, 받을 수 없으면 내지 않는다"를 돌려준다. 그래서 공식 사이트를 받을 수 없는 후보는 올라오지 않는다(실제 카카오 찾기에서 Claude가 "공식 사이트 주소 접근 불가"로 넷을 내지 않았다).
+3. **근거 구절 대조**: 근거마다 `quote`를 이번 실행에서 받은 페이지 글과 수집의 "근거 구절 대조"와 같은 정리(글자 · 숫자만)로 견준다. 다른 받은 페이지에 있으면 `url`을 그 주소로 고친다. 근거마다 `verified`가 붙는다. 하나라도 맞으면 `evidenceVerified: true`로 올린다. 하나도 맞지 않으면 **처음 한 번은 올리지 않고** 다시 내게 하고, 같은 이름이 또 맞지 않으면 `evidenceVerified: false`(근거 미확인)로 올린다.
+4. 서버(`POST /v1/collector/discoveries/{id}/candidates`)가 값을 확인한다(400 `detail`에 칸 이름: `name` 1~100자, `kind`는 프로그램 종류 값, `websiteUrl` https 500자, `evidence` 1~5개 · 구절 500자로 자름, `description` 200자로 자름). 거절 수는 배치가 세어 닫을 때 올린다.
+
+### 중복
+
+같은 조직 안에서 견준다(`DiscoveryKeys`):
+
+* **이름 열쇠**: 호환 정규화(NFKC) · 소문자, 앞뒤의 회차 · 연도 꼬리("제12회" · "15기" · "3차" · "2026" · "2026년" · "'25" · "시즌 3" · "season 3" · "vol.2" · "3rd", 괄호에 든 것도)를 떼고 글자 · 숫자만. 떼고 남는 것이 없으면 꼬리째. 예: "카카오테크 부트캠프 5기" = "카카오 테크 부트캠프" = "카카오테크부트캠프", "FEConf 2025" = "feconf", "제12회 공개SW 개발자대회" = "공개SW개발자대회".
+* **공식 사이트 열쇠**: 호스트(소문자, 앞의 `www.` 뗌) + 경로(소문자, 끝의 `/` · `index.html|htm|do|php|jsp` 뗌), 질의 · 조각 빼고. 조직 홈페이지 도메인(`homepageDomain`)만 가리키는 열쇠는 견주지 않는다(조직 첫 화면을 공식 사이트로 낸 다른 시리즈가 모두 같아지므로).
+* 판정(먼저 맞는 것):
+    1. 그 조직의 **프로그램**과 이름 열쇠나 공식 사이트 열쇠가 같으면 → `LINKED`: 그 시리즈에 이어 기록한다(찾았다는 사실 · 근거만, 프로그램 · 수집 설정은 건드리지 않음). 그 프로그램을 가리키는 후보 행(만든 후보 `APPROVED`나 이음 `LINKED`)이 있으면 그 행의 `seenCount` · `lastSeenAt` · `lastRunId`를 늘리고, 없으면 `LINKED` 행을 만든다.
+    2. 이미 올라온 **후보**(`LINKED` 밖)와 같으면: 버린 후보(`DISMISSED`)면 → `DISMISSED`(받지 않음, 찾은 수에 세지 않는다, "운영자가 버린 후보와 같다. 다시 내지 않는다"), 아니면 → `KNOWN`(그 후보에 이어 기록, 새 근거는 주소가 다르면 5개까지 더함).
+    3. 아니면 → `NEW`: 새 후보(`PENDING`).
+* 그래서 **버린 후보는 다시 올라오지 않는다**. 같은 조직에서 이름 열쇠는 하나뿐이다(`LINKED` 제외, 유일 색인).
+
+### 후보 확인(운영자)
+
+* 시리즈로 만들기(승인, `POST /v1/collection/candidates/{id}/approve`): 확인 대기(`PENDING`)만(아니면 409 `CANDIDATE_NOT_PENDING`). 본문은 모두 선택이고 빼면 후보 값 · 기본값이다.
+    1. **프로그램 만들기**(`ProgramService.create`, 운영자로): 조직 = 후보의 조직, 이름 · 종류 · 설명 · 공식 사이트 = 후보 값(본문 `name` · `kind` · `description` · `websiteUrl`로 고침), 공개 범위는 조직 프로그램 기본(`PUBLIC`), 태그 · 이미지 없음. 같은 이름의 프로그램이 있으면 409 `PROGRAM_NAME_TAKEN`(후보는 그대로 확인 대기).
+    2. **수집 설정**(`CollectionService.saveSettings`): `enabled` 기본 true, `intervalDays` 기본 7, `sourceUrls` 기본 `[공식 사이트]`, `autoPublish` 기본 false.
+    3. 후보를 `APPROVED`(`programId`, `decidedAt` · `decidedBy`)로.
+    4. `collectNow: true`면 이어서 "지금 수집하기"(`requestNow`, 다음 짧은 확인에 수집).
+    * 프로그램 만들기는 자기 트랜잭션에서 돈다(업로드를 붙이는 쪽). 2 · 3이 실패하면 프로그램은 남는다(드묾: 설정 값이 틀린 경우 400).
+* 버리기(`POST /v1/collection/candidates/{id}/dismiss`): `DISMISSED`. 다시 올라오지 않는다(위 "중복" 2).
+* 근거 미확인(`evidenceVerified: false`) 후보는 어드민이 표시해 운영자가 근거 주소를 열어 보고 판단한다.
+
+### API
+
+운영자(ADMIN):
+
+| 메서드 · 경로 | 요청 | 성공 응답 |
+| --- | --- | --- |
+| GET /v1/collection/discovery/overview | 없음 | 200 전체 현황(아래) |
+| GET /v1/collection/discovery/keywords | 없음 | 200 `{keywords, updatedAt, updatedBy, updatedByUser}` |
+| PUT /v1/collection/discovery/keywords | `{keywords: ["대회", …]}` | 200 같은 모양. 틀리면 400 `keywords` |
+| GET /v1/collection/discovery/organizations?status=&excluded=&q=&page=&size= | 없음 | 200 `{items: [대상 조직], totalCount}` 이름 순. `status`는 위 표의 값(`NOT_SEARCHED` 포함), `excluded` true · false, `q`는 이름에 든 글(100자까지). `size` 1~100(기본 50) |
+| GET /v1/collection/discovery/organizations/{id} | 없음 | 200 조직 하나(아래). 없는 조직 404 |
+| POST /v1/collection/discovery/organizations/{id}/requests | 없음 | 200 조직 하나(`status: QUEUED`). 다시 찾기 = 지금 찾기. 찾는 중이면 409 `DISCOVERY_IN_PROGRESS`, 미확인 조직 409 `ORGANIZATION_UNVERIFIED`. 이미 대기면 그대로 200 |
+| DELETE /v1/collection/discovery/organizations/{id}/exclusion | 없음 | 200 조직 하나. 제외되지 않은 조직 409 `NOT_EXCLUDED` |
+| GET /v1/collection/discovery/runs?organizationId=&page=&size= | 없음 | 200 `{items: [찾기 실행], totalCount}` 최신순 |
+| GET /v1/collection/discovery/runs/{id} | 없음 | 200 찾기 실행. 없으면 404 `DISCOVERY_NOT_FOUND` |
+| GET /v1/collection/candidates?organizationId=&status=&page=&size= | 없음 | 200 `{items: [후보], totalCount}` 최신순. `status`: `PENDING` · `APPROVED` · `DISMISSED` · `LINKED` |
+| GET /v1/collection/candidates/{id} | 없음 | 200 후보. 없으면 404 `CANDIDATE_NOT_FOUND` |
+| POST /v1/collection/candidates/{id}/approve | 선택 `{name, kind, websiteUrl, description, enabled, intervalDays, sourceUrls, autoPublish, collectNow}` | 200 후보(`APPROVED`, `programId` · `programName`) |
+| POST /v1/collection/candidates/{id}/dismiss | 없음 | 200 후보(`DISMISSED`) |
+
+전체 현황:
+
+```json
+{
+  "targetCount": 41,                  // 찾기 대상 조직 수(위 "찾기 대상")
+  "searchedCount": 12,                // 찾아 본 수(FOUND + NONE)
+  "excludedCount": 4,                 // 제외된 수(excluded)
+  "statusCounts": {"NOT_SEARCHED": 27, "QUEUED": 1, "RUNNING": 0, "FOUND": 8, "NONE": 4, "FAILED": 1},
+  "candidateCounts": {"PENDING": 5, "APPROVED": 2, "DISMISSED": 1, "LINKED": 9},
+  "keywords": ["대회", "공모전", "동아리", "컨퍼런스", "해커톤", "부트캠프", "교육 과정", "세미나", "밋업"]
+}
+```
+
+대상 조직(목록의 한 줄, 조직 하나의 `target`):
+
+```json
+{
+  "organizationId": "92c53351-…", "organizationName": "카카오", "organizationKind": "COMPANY", "parentName": null,
+  "programCount": 2,
+  "status": "FOUND", "statusLabel": "후보 있음", "excluded": false,
+  "requestedAt": null, "requestedBy": null, "requestedByUser": null,   // 다시 찾기를 누른 운영자(가져가면 requestedAt은 null)
+  "failureCount": 0,                     // 이어서 실패한 수(성공하면 0)
+  "searchedAt": "2026-11-24T01:31:26+09:00",   // 마지막으로 끝까지 찾은 시각
+  "updatedAt": "…",
+  "lastRun": { "…": "찾기 실행(아래)" },
+  "candidateCounts": {"PENDING": 1, "APPROVED": 0, "DISMISSED": 0, "LINKED": 2}
+}
+```
+
+조직 하나: `{target: 대상 조직, runs: [찾기 실행 최근 10개], candidates: [그 조직의 후보 모두(LINKED 포함), 먼저 찾은 것부터]}`.
+
+찾기 실행:
+
+```json
+{
+  "id": "…", "organizationId": "…", "organizationName": "카카오",
+  "trigger": "MANUAL",                  // AUTO(자동 찾기 차례) | MANUAL(운영자의 다시 찾기)
+  "status": "SUCCEEDED",                // RUNNING | SUCCEEDED | FAILED
+  "keywords": ["대회", "…"],
+  "foundCount": 3,                       // candidateCount + linkedCount + knownCount. 0이면 찾아 봤지만 없음
+  "candidateCount": 1, "linkedCount": 2, "knownCount": 0, "rejectedCount": 0,
+  "model": "claude-haiku-5-5",
+  "stats": {"durationMs": 87588, "turns": 34, "costUsd": 0.196, "pages": 12, "renderedPages": 0, "submitted": 3,
+            "outcomes": {"NEW": 1, "LINKED": 2}, "evidence": {"verified": 3, "unverified": 0, "retried": 0},
+            "maxTurnsHit": false, "stopReason": "finish: 검색: 카카오 대회·공모전, … 미제출: …",
+            "usage": {"inputTokens": 22, "outputTokens": 11955, "cacheCreationInputTokens": 63069, "cacheReadInputTokens": 422580, "webSearchRequests": 0},
+            "calls": [{"name": "fetch_page", "url": "https://kakaotechbootcamp.com/", "result": "받음"},
+                      {"name": "submit_candidate", "url": "https://www.kakaoairookiecamp.com/", "result": "받음: 새 후보(운영자 확인 대기)"}]},
+  "error": null,
+  "requestedBy": "…", "requestedByUser": {"id": "…", "handle": "…", "name": "…"},
+  "startedAt": "…", "finishedAt": "…"
+}
+```
+
+* `stats`는 수집 실행 `stats`와 같은 키에 `submitted`(서버에 넘긴 제출) · `outcomes`(서버 판정별 수)를 더한 것이다. `calls[].name`은 `fetch_page` · `submit_candidate` · `finish`. `stopReason`의 `finish:` 뒤는 Claude가 적은 "무엇을 검색했고 무엇을 왜 내지 않았는지"다(화면에 그대로 보이면 운영자가 판단하기 좋다).
+* **검색 횟수는 재지 못한다**: 내장 `WebSearch`는 배치가 보지 못하고, CLI의 `usage.webSearchRequests`도 실제 찾기에서 0이었다(Claude가 검색했는데도). 검색 한도(`COLLECTION_DISCOVER_MAX_SEARCHES`)는 요청에 적어 지키게 하고, 실제로는 차례 · 비용 · 시간 한도가 묶는다. 실제 수는 `stopReason`의 Claude 보고(예: "약 12회")로 본다.
+
+후보:
+
+```json
+{
+  "id": "…", "organizationId": "…", "organizationName": "카카오",
+  "status": "PENDING",                 // PENDING 확인 대기 | APPROVED 시리즈로 만듦 | DISMISSED 버림 | LINKED 이미 있는 시리즈에 이음
+  "name": "카카오 AI 루키 캠프", "kind": "BOOTCAMP", "websiteUrl": "https://www.kakaoairookiecamp.com/",
+  "description": "…", "recurring": true,
+  "evidence": [{"url": "https://www.kakaoairookiecamp.com/", "quote": "카카오 AI 루키 캠프 공식 홈페이지. …", "verified": true}],
+  "evidenceVerified": true,            // false면 "근거 미확인"
+  "programId": null, "programName": null,   // APPROVED · LINKED면 그 시리즈
+  "runId": "…", "lastRunId": "…",      // 처음 찾은 실행 · 마지막으로 찾은 실행
+  "seenCount": 1, "createdAt": "…", "lastSeenAt": "…",
+  "decidedAt": null, "decidedBy": null, "decidedByUser": null
+}
+```
+
+화면 문구(후보 `status`): `PENDING` 확인 대기, `APPROVED` 시리즈로 만듦, `DISMISSED` 버림, `LINKED` 이미 있는 시리즈. 종류(`kind`)의 화면 이름은 [프로그램 API](program.md) "종류".
+
+배치(서비스 토큰):
+
+| 메서드 · 경로 | 요청 | 성공 응답 |
+| --- | --- | --- |
+| POST /v1/collector/discoveries/claim?auto= | 없음 | 200 찾기 데이터(아래) · 204. 운영자가 요청한 조직이 먼저, `auto=true`면 그다음 자동 찾기 차례(아직 안 찾은 대상 조직, 또는 실패가 3번보다 적고 6시간 지난 조직). 한 시간 넘게 `RUNNING`인 실행은 먼저 `FAILED` |
+| POST /v1/collector/discoveries/{id}/candidates | `{name, kind, websiteUrl, description, recurring, evidence: [{url, quote, verified}], evidenceVerified}` | 201 `{candidateId, outcome(NEW · LINKED · KNOWN · DISMISSED), status, programId, programName}`. 닫힌 실행 409 `DISCOVERY_FINISHED`, 값이 틀리면 400 |
+| POST /v1/collector/discoveries/{id}/finish | `{status(SUCCEEDED · FAILED), rejectedCount, error, model, stats}` | 200 찾기 실행. 이미 닫혔으면 그대로 |
+
+```json
+{
+  "discoveryId": "…", "trigger": "MANUAL",
+  "organization": {"id": "…", "name": "카카오", "kind": "COMPANY", "homepageDomain": null, "parentName": null,
+                   "childNames": ["카카오게임즈", "카카오뱅크", "…"]},
+  "keywords": ["대회", "…"],
+  "knownPrograms": [{"id": "…", "name": "카카오테크 부트캠프", "kind": "BOOTCAMP", "websiteUrl": "https://kakaotechbootcamp.com/"}],
+  "candidates": [{"name": "카카오 AI 루키 캠프", "status": "PENDING", "websiteUrl": "https://…", "programId": null}]
+}
+```
+
+### 속도와 한도
+
+* 한 번의 확인에 조직 하나씩: 짧은 확인(15초)마다 운영자 요청 하나, 정기 확인(5분)마다 자동 찾기 `COLLECTION_DISCOVER_PER_POLL`(기본 1)개. 대상 조직 40개면 자동 찾기로 3시간 남짓이다.
+* 조직 하나의 한도: 차례 `COLLECTION_DISCOVER_MAX_TURNS`(25), 페이지 `COLLECTION_DISCOVER_MAX_PAGES`(12), 검색 `COLLECTION_DISCOVER_MAX_SEARCHES`(12, 프롬프트로만), 비용 환산 `COLLECTION_DISCOVER_MAX_BUDGET_USD`(0.50달러), 시간 `COLLECTION_DISCOVER_TIMEOUT`(10분). 모델 `COLLECTION_DISCOVER_MODEL`(비면 수집 모델 `COLLECTION_MODEL`, 기본 haiku).
+* **켜는 값**: `COLLECTION_DISCOVER_ENABLED`(기본 false)는 **자동 찾기만** 켠다. 꺼져 있어도 운영자가 "다시 찾기"를 누른 조직은 돈다(배치 자체 `COLLECTION_ENABLED`가 켜져 있을 때). 운영자가 누른 것은 그 조직 하나에 비용을 쓰겠다는 뜻이고, 자동 찾기를 켜기 전에 몇 조직으로 시험해 볼 수 있어서다("지금 수집하기"가 수집을 켜지 않은 시리즈도 한 번 도는 것과 같다).
+* 실제 찾기 두 번(2026-11-24, 로컬, haiku, 운영 데이터를 본뜬 조직):
+
+| 조직 | 결과 | 차례 | 페이지 | 비용 | 시간 |
+| --- | --- | --- | --- | --- | --- |
+| 카카오(회사, 프로그램 2 · 하위 조직 93) | 새 후보 1(카카오 AI 루키 캠프), 이미 있는 시리즈 2(카카오테크 부트캠프 · if(kakao)), Claude 보고 검색 약 12회, 페이지 한도에 닿음 | 34 | 12 | 0.196달러 | 87.6초 |
+| 코테이토(연합동아리, 프로그램 1) | 이미 있는 시리즈 1(코테이토), 검색 3회, 코커톤은 전용 페이지 · 되풀이 흔적이 없어 내지 않음 | 8 | 2 | 0.041달러 | 24.7초 |
+
+### 저장
+
+V94(`V94__collection_discovery.sql`, 2026-11-24): 표 넷을 더하고 설정 한 행을 넣는다. 이미 있는 표 · 행은 건드리지 않는다.
+
+* `collection_discovery_settings`: 한 행(`id = 1`), `keywords` 글 배열(1~20개).
+* `collection_discovery_runs`: 찾기 실행. 수(`candidate_count` · `linked_count` · `known_count` · `rejected_count`), `keywords`, `stats` jsonb. 조직을 지우면 함께.
+* `collection_org_discoveries`: 조직마다의 찾기 상태(`organization_id` 기본 키). `status`(`QUEUED` · `RUNNING` · `FOUND` · `NONE` · `FAILED`, 행이 없으면 아직 안 찾음), `excluded`, `requested_at` · `requested_by`, `failure_count`, `last_run_id`, `searched_at`.
+* `collection_candidates`: 후보 · 이음. `name_key` · `website_key`(위 "중복"), `evidence` jsonb, `program_id`(프로그램을 지우면 null). 유일 색인: `(organization_id, name_key)`(`LINKED` 밖), `(organization_id, program_id)`(`LINKED`만).
+* 배포 메모: 표만 더한다. 이전 서버로 되돌려도 뜬다(새 표를 모른다).
 
 ## 일치율 추이
 
@@ -438,7 +668,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 | 메서드 · 경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
 | GET /v1/collector/due?manualOnly= | 없음 | 200 `[{programId, name, trigger}]`. `manualOnly=true`면 운영자가 요청한 것(`MANUAL`)만 |
-| GET /v1/collector/programs/{id}/context?feedbackLimit= | 없음 | 200 `{program: {id, name, kind, description, websiteUrl, organizationName}, sourceUrls, commonInstruction, programInstruction, feedback, knownActivities: [{id, activity}], hints: [{field, body}]}` |
+| GET /v1/collector/programs/{id}/context?feedbackLimit= | 없음 | 200 `{program: {id, name, kind, description, websiteUrl, organizationName}, sourceUrls, commonInstruction, programInstruction, feedback, knownActivities: [{id, activity}], hints: [{field, body}], previousResults: [{itemId, name, roundKey, description, eligibility, preferredEligibility, fee, benefits}]}` |
 | POST /v1/collector/runs | `{programId, trigger, model, commonInstructionId, programInstructionId}` | 201 실행. 정기 수집(`SCHEDULE`)인데 오늘 실패하지 않은 정기 실행이 있으면 409 `ALREADY_COLLECTED_TODAY` |
 | POST /v1/collector/learnings/claim | 없음 | 200 방법 알아내기 데이터(아래) · 204 |
 | POST /v1/collector/learnings/{id}/result | `{fields: [{field, found, method, quote, pageUrl, whyWrong, reason}], model, stats, error}` | 200 방법 알아내기(위 모양, 사람 이름 없음). 도는 중이 아니면 409 `LEARNING_NOT_RUNNING` |
@@ -446,6 +676,7 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 | POST /v1/collector/runs/{id}/finish | `{status(SUCCEEDED · FAILED), foundCount, rejectedCount, error, stats}` | 200 실행. 이미 닫혔으면 그대로 |
 | POST /v1/collector/optimizations/claim | 없음 | 200 데이터 · 204 |
 | POST /v1/collector/optimizations/{id}/result | 위 "지침 최적화" 4 | 200 최적화. 도는 중이 아니면 409 `OPTIMIZATION_NOT_RUNNING` |
+| POST /v1/collector/discoveries/claim · …/{id}/candidates · …/{id}/finish | 위 "수집 대상 찾기" › "API" | |
 
 * 모두 `X-Collector-Token`. 없거나 틀리면 401.
 * 돌 시리즈: 운영자가 수집을 요청했고(`requestedAt`) 그 시리즈에 도는 실행 · 기다리거나 도는 방법 알아내기가 없는 것(`MANUAL`), 또는 요청이 없고 켰고 오늘 실행이 아예 없으며(실패한 날은 다음 날 다시) 마지막 성공 실행 날짜 + 주기 ≤ 오늘(서울)인 것(`SCHEDULE`). 3시간 넘게 `RUNNING`인 실행은 먼저 `FAILED`로 닫는다.
@@ -474,12 +705,15 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 * `CollectionScheduler`: `@Scheduled`(앞 확인이 끝난 뒤 `COLLECTION_ACTIVE_POLL_INTERVAL`, 기본 15초). 확인마다 기다리는 방법 알아내기(한 번에 5개까지)를 먼저 돌리고 운영자가 누른 수집(`due?manualOnly=true`)을 돌린다. `COLLECTION_POLL_INTERVAL`(기본 5분)이 지난 확인만 정기 수집까지 보는 `due`와 최적화 하나를 한다(뜬 뒤 첫 확인은 정기 확인). Claude 준비 확인(`claude --version`)은 5분 동안 기억한다. 켜는 값 · 서비스 토큰 · 에이전트 준비(Claude 인증 · CLI)가 갖춰지지 않으면 아무것도 부르지 않고 그 까닭을 바뀔 때 한 번 로그에 남긴다(뜰 때도 한 번: "수집 대기: …" · "수집 배치 준비됨", 이어서 "브라우저 렌더링: 켜짐(…)" · "꺼져 있음" · "브라우저가 없음(…)"). 갖춰지면 `due`의 시리즈를 차례로 수집하고, 기다리는 최적화를 하나 가져가 돌린다. 한 시리즈의 실패는 다음 시리즈를 막지 않는다. 401(토큰을 거둠 등)이면 그 확인을 멈추고 다음 확인 때 다시 본다.
 * **Claude 인증 실패**(2026-11-24): 준비 확인은 `claude --version`만 본다(가벼운 인증 확인 명령이 이 CLI 판에서 확인되지 않아서). 대신 실행 결과가 인증 실패 글("Not logged in", "/login", "Invalid API key", "authentication_error", "OAuth token has expired" 등)이면 그 실행을 `FAILED`(`AgentAuthException: Claude 인증 실패: …`)로 닫고, **그 확인의 남은 시리즈 · 최적화를 열지 않으며**, 60분 동안 "수집 대기: Claude 인증 실패(60분 뒤 다시 봄): …"로 본다(확인마다 `FAILED` 실행이 쌓이지 않게). 60분 뒤 다시 한 시리즈를 열어 본다.
 * `CollectionRunner`(시리즈 하나): `context` → 실행 열기(쓴 지침 판 · 모델) → Claude → 실행 닫기(찾은 수 = 모양이 맞아 넘긴 제출, 거절 수 = 서버가 거절한 것, `stats`: 차례 수 · 비용 · 토큰 · 받은 페이지 수 · 걸린 시간 · 끝난 까닭 · 도구 호출 80개까지). 실행을 연 뒤의 실패는 `FAILED`와 이유로 닫는다. 오늘 이미 돈 시리즈(409 `ALREADY_COLLECTED_TODAY`)는 건너뛴다.
-* 프롬프트: 공통 지침 본문이 시스템 프롬프트(`--system-prompt-file`)이고, 요청(표준 입력)은 시리즈 · 주최 기관 · 시작 주소(설정의 출처 + 공식 사이트) · 한도, "시리즈 지침", "이미 있는 기수"(20개까지), "지난 수집의 실수와 정답"(칸마다 수집한 값 → 정답, 운영자 글; `COLLECTION_FEEDBACK_MAX_CHARS`까지)이다.
+* 프롬프트: 공통 지침 본문이 시스템 프롬프트(`--system-prompt-file`)이고, 요청(표준 입력)은 시리즈 · 주최 기관 · 시작 주소(설정의 출처 + 공식 사이트) · 한도, "시리즈 지침", "이미 있는 기수"(20개까지), "앞 수집 결과의 글 칸", "지난 수집의 실수와 정답"(칸마다 수집한 값 → 정답, 운영자 글; `COLLECTION_FEEDBACK_MAX_CHARS`까지)이다.
+* "앞 수집 결과의 글 칸"(2026-11-24): `context.previousResults`(바로 앞 수집, 곧 결과를 올린 가장 최근 실행의 결과들 가운데 물러나지 않은 것, 30개까지)의 반영할 값(`effective`: 정답 · 같은 실수 보정이 들어간 값)에서 소개 · 자격 · 우대 · 참가비 · 혜택을 기수마다 싣고(4000자까지), "같은 기수를 다시 낼 때 페이지의 뜻이 바뀌지 않았으면 이 표현을 그대로 쓴다"고 지시한다. 다시 수집할 때마다 같은 뜻의 말이 바뀌어 "바뀐 칸"에 늘 뜨던 것을 줄인다.
 * `ClaudeCliAgent`: Claude Code CLI를 하위 프로세스로(`-p --output-format json --model … --max-turns … --max-budget-usd … --strict-mcp-config --setting-sources "" --no-session-persistence`, 내장 도구는 `WebSearch`만). 빈 임시 폴더에서 돌고, 하위 프로세스에는 `HOME` · `PATH` · `LANG` · `LC_ALL` · `TMPDIR` · `USER`와 Claude 인증 변수만 넘긴다(서비스 토큰은 넘기지 않는다). 도구 서버 주소는 소유자만 읽는 `mcp.json`으로 넘긴다.
 * `McpToolServer` + `AgentToolbox`: 실행마다 127.0.0.1 임의 포트 · 비밀 경로로 여는 최소 MCP 서버(streamable HTTP). 도구는 `fetch_page {url}`(https만, 사설 · 내부 주소 금지, HTML 3MB까지, 본문 4만 자 · 링크 200개, 시리즈마다 `COLLECTION_MAX_PAGES`쪽, 본문이 거의 빈 페이지는 위 "브라우저 렌더링"), `submit_activity {roundKey, sourceUrl, evidenceQuote, activity}`(위 "근거 구절 대조"를 지난 뒤 한 번 = 업로드 API 한 번. 받으면 "받음: 새 기수 · 운영자 확인 대기"와 같은 실수로 고친 칸을, 거절이면 서버의 `detail`을 오류 결과로 Claude에게 돌려준다), `finish {reason}`.
 * `OptimizationRunner`: 위 "지침 최적화" 3 · 4. 라벨은 라벨 id 해시 순으로 `COLLECTION_OPTIMIZE_MAX_LABELS`(기본 12)개까지 잰다(라벨마다 Claude 실행이 판마다 한 번). 시험 수집은 같은 도구를 쓰되 `submit_activity`가 올리지 않고 모아 두기만 하고, 요청에 정답 · 지난 피드백을 넣지 않는다(재는 것이 지침이라서. 라벨의 기수 키는 "찾을 기수"로 준다). 공통 지침 최적화는 시스템 프롬프트를, 시리즈 지침 최적화는 "시리즈 지침"을 바꿔 끼운다. 수정안은 도구 없이 한 번 묻고(`COLLECTION_OPTIMIZER_MODEL`) `<instruction>` 안의 글을 새 판으로 쓴다. 학습용이 모두 맞거나 쓸 만한 수정안이 없으면 `NO_IMPROVEMENT`, 측정 · 수정안 실패는 `FAILED`와 이유.
+* `DiscoveryRunner` · `DiscoveryToolbox`(2026-11-24): 위 "수집 대상 찾기". 스케줄러가 짧은 확인마다 운영자가 누른 다시 찾기 하나(`claim?auto=false`), 정기 확인마다 `COLLECTION_DISCOVER_ENABLED`면 자동 찾기 `COLLECTION_DISCOVER_PER_POLL`개(`claim?auto=true`)를 돌린다(차례: 방법 알아내기 → 운영자가 누른 수집 → 다시 찾기 → 정기 수집 → 자동 찾기 → 최적화). 도구 서버(`McpToolServer`)는 도구 묶음(`McpTools`: 수집 `AgentToolbox`, 찾기 `DiscoveryToolbox`)을 받고, CLI `--allowedTools`는 그 묶음의 도구 이름이다. 찾기의 `fetch_page`는 수집과 같은 `AgentToolbox`를 쓴다(같은 SSRF 규칙 · 렌더링 · 대조용 글). 인증 실패는 실행을 `FAILED`로 닫은 뒤 그 확인의 남은 일을 멈춘다(수집과 같다).
 * `LearningRunner`: 위 "방법 알아내기" 3~5. 어떤 실패든 `FAILED`와 이유로 올린다(인증 실패는 올린 뒤 스케줄러에 알린다).
 * 프롬프트의 "운영자 힌트(칸별)" 절: `context.hints`가 있으면 시리즈 지침 뒤에 "- <칸>: <힌트>"로 넣는다("시리즈 지침과 어긋나면 힌트를 따른다").
+* `FixtureAgent`의 찾기(2026-11-24): 고정 결과 파일의 `discovery: [{organization, fetch, candidates, fail}]`에서 요청 첫 줄 `조직: <이름>`과 같은 규칙을 써 `fetch`를 받고 `candidates`를 `submit_candidate`로 낸다("올리지 않음"이면 한 번 다시). `fail`이 있으면 받은 뒤 그 글로 실패한다(실패와 없음을 가르는 확인용). 규칙이 없으면 아무것도 내지 않고 끝난다(찾아 봤지만 없음).
 * `FixtureAgent`(`COLLECTION_AGENT=fixture`): 로컬 확인용. Claude를 부르지 않고 고정 결과 파일(`COLLECTION_FIXTURE_PATH`, 모양은 클래스 주석)의 제출을 이번 실행의 MCP 도구 서버에 `tools/call`로 보낸다. 도구 서버 · 업로드 API · 거절 이유 · 최적화까지 운영과 같은 길을 지난다. 규칙의 `fetch`(주소 목록)는 제출 전에 `fetch_page`로 실제로 받고(근거 구절 대조 · 렌더링 확인용, 인터넷이 필요하다), 제출이 "올리지 않음"으로 돌아오면 같은 입력을 한 번 다시 낸다(Claude처럼). 방법 알아내기는 요청의 칸(`<field name="…">`)마다 고정 결과 파일의 `learning[칸]`(`{found, method, quote, pageUrl, whyWrong}` · `{found: false, reason}`)을 그대로 낸다(근거 구절 대조는 실제로 받은 페이지와 한다).
 
 ### 설정(환경 변수)
@@ -497,6 +731,9 @@ https://kakaotechbootcamp.com/fullstack 페이지 중간의 '풀스택 지원 �
 | `COLLECTION_POLL_INTERVAL` · `COLLECTION_ACTIVE_POLL_INTERVAL` · `COLLECTION_INITIAL_DELAY` | `PT5M` · `PT15S` · `PT30S` | 정기 확인 주기(정기 수집 · 최적화) · 짧은 확인 주기(방법 알아내기 · 운영자가 누른 수집) · 뜬 뒤 첫 확인 |
 | `COLLECTION_LEARN_ENABLED` · `COLLECTION_LEARN_MAX_PAGES` · `COLLECTION_LEARN_MAX_CHARS` · `COLLECTION_LEARN_MAX_BUDGET_USD` | `true` · 4 · 30000 · 0.30 | 방법 알아내기 가져가기 · Claude에게 넣을 페이지 수(다시 받는 것은 그 두 배까지) · 넣을 글 합계 · 한 번의 비용 환산 상한. 모델은 `COLLECTION_OPTIMIZER_MODEL` |
 | `COLLECTION_RENDER_ENABLED` · `COLLECTION_BROWSER_PATH` | `false` · `chrome-headless-shell` | 브라우저 렌더링 켜기 · 브라우저 실행 파일(위 "브라우저 렌더링"). 이미지에 브라우저를 넣는 것은 빌드 인자 `INSTALL_BROWSER`(compose: `.env.production`의 `COLLECTOR_INSTALL_BROWSER`) |
+| `COLLECTION_DISCOVER_ENABLED` · `COLLECTION_DISCOVER_PER_POLL` | `false` · 1 | 자동 찾기 켜기(꺼져 있어도 운영자가 누른 다시 찾기는 돈다) · 정기 확인마다 자동으로 찾을 조직 수 |
+| `COLLECTION_DISCOVER_MODEL` | 비어 있음(= `COLLECTION_MODEL`, haiku) | 찾기 모델 |
+| `COLLECTION_DISCOVER_MAX_TURNS` · `COLLECTION_DISCOVER_MAX_PAGES` · `COLLECTION_DISCOVER_MAX_SEARCHES` · `COLLECTION_DISCOVER_MAX_BUDGET_USD` · `COLLECTION_DISCOVER_TIMEOUT` | 25 · 12 · 12 · 0.50 · 10m | 조직 하나의 차례 · 페이지 · 검색(프롬프트로만 알림) · 비용 환산 · 시간 한도 |
 | `COLLECTION_AGENT` · `COLLECTION_FIXTURE_PATH` · `CLAUDE_CLI_PATH` | `claude` · 없음 · `claude` | 로컬 확인용 |
 
 ### 운영
@@ -525,6 +762,8 @@ V91(`V91__collected_source_links.sql`, 2026-11-24): `activities.collected_source
 
 V92(`V92__collection_common_instruction_v2.sql`, 2026-11-24): 공통 지침 2판(`SEED`)을 넣는다. 1판 끝에 "꼭 지킬 것(2판)" 절(날짜 없는 새 기수는 제출하지 않음, 신청 링크 · 일정 원문 링크 찾기, 근거 구절 그대로 복사)을 더한 본문이다. **1판이 적용 중이면 2판을 적용**하고(1판은 물러남, 적용 기록 남김), 운영자가 다른 판을 적용해 두었으면 후보로만 넣는다. 되돌리기는 어드민에서 1판을 다시 적용한다.
 
+V94(`V94__collection_discovery.sql`, 2026-11-24, 수집 대상 찾기): 위 "수집 대상 찾기" › "저장".
+
 V93(`V93__collection_confirm_loop.sql`, 2026-11-24, 확인하며 되풀이하기 · 힌트):
 
 * `collection_runs_once_a_day`를 지우고 `where status <> 'FAILED' and trigger = 'SCHEDULE'`로 다시 만든다(좁히는 것이라 이미 있는 행이 겹치지 않는다).
@@ -552,3 +791,5 @@ V93(`V93__collection_confirm_loop.sql`, 2026-11-24, 확인하며 되풀이하기
 * 활동마다의 비공개(검토 대기) 칸을 두지 않고 결과 단계에서 막았다. 이미 공개된 활동의 수집 변경도 기본은 확인 대기다.
 * 어드민(확인하며 되풀이하기): 시리즈 화면에 흐름 상태(`loop`)의 단계 표시, 결과마다 `comparison`(바뀐 칸 · 앞 정답이 이번에 맞았는지), "다시 수집" 버튼(정답 저장 뒤 바로 눌러도 됨, 409 `MANUAL_LIMIT_REACHED` · `COLLECTION_IN_PROGRESS` 처리), 방법 알아내기 결과(찾은 방법 · 찾지 못한 까닭), 새 판 본문과 앞 판의 차이(기존 지침 화면), `hintsNeeded` 안내와 힌트 적기 · 고치기 · 지우기 · 건너뛰기.
 * 방법 알아내기는 페이지 글만 본다: 버튼의 링크 주소(`href`)만 있는 값(신청 링크 등)은 글에 없어 찾지 못함으로 끝나기 쉽다(실제 한 번에서도 Claude가 그렇게 답했다). 받은 링크 목록을 함께 넘길지는 뒤에 본다.
+* 어드민(수집 대상 찾기, 위 "수집 대상 찾기"): (1) 현황 카드(`overview`: 대상 · 찾은 · 제외 수, 상태별 수, 후보 상태별 수), (2) 대상 조직 목록(상태 · 제외 거르기, 이름 검색, `statusLabel`, 후보 수, 마지막 실행의 `stopReason` · `error`), (3) 조직 하나(실행 기록과 `stats` · 후보 목록, "다시 찾기"(409 `DISCOVERY_IN_PROGRESS` · `ORGANIZATION_UNVERIFIED`), "제외 풀기"(409 `NOT_EXCLUDED`)), (4) 후보 확인 목록(`status=PENDING`, 근거 주소 · 구절 · `verified`, 근거 미확인 표시, "시리즈로 만들기"(이름 · 종류 · 공식 사이트 · 설명 · 출처 · 주기 · 바로 수집 고치기, 409 `PROGRAM_NAME_TAKEN` · `CANDIDATE_NOT_PENDING`), "버리기"), (5) 키워드 편집. 조직 화면에서 그 조직의 찾기 상태로 넘어가는 길도 있으면 좋다.
+* 찾기 대상의 운영 수는 재지 않았다(운영 DB를 보지 않음). 공개 목록으로 본 프로그램이 있는 조직은 41개, 연합동아리 38개이고, 운영자가 등록한 조직(`import_snapshot` 없음) 수는 어드민 현황(`targetCount`)으로 본다.

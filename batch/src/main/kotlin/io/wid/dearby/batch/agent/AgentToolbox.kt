@@ -16,7 +16,9 @@ class AgentToolbox(
     private val submitter: Submitter,
     private val maxPages: Int,
     private val renderer: BrowserRenderer? = null,
-) {
+) : McpTools {
+
+    override val definitions: List<Map<String, Any>> get() = DEFINITIONS
 
     data class Result(val text: String, val isError: Boolean)
 
@@ -48,7 +50,7 @@ class AgentToolbox(
     private val retried = mutableSetOf<String>() // 근거를 다시 내게 한 기수
 
     @Synchronized
-    fun call(name: String, arguments: JsonNode): Result = when (name) {
+    override fun call(name: String, arguments: JsonNode): Result = when (name) {
         FETCH -> fetch(text(arguments, "url"))
 
         SUBMIT -> submit(arguments)
@@ -169,7 +171,21 @@ class AgentToolbox(
         }
     }
 
-    private fun record(name: String, url: String?, result: String) {
+    // 이번 실행에서 이 주소(요청한 것이나 리다이렉트 뒤)를 받았는지(수집 대상 찾기: 공식 사이트를 확인했는지)
+    @Synchronized
+    fun fetched(url: String): Boolean = texts.containsKey(key(url))
+
+    // 근거 구절이 이번 실행에서 받은 페이지 글 어디에 있는지: url 페이지에 있으면 url, 다른 받은 페이지에 있으면 그 주소, 없거나 너무 짧으면 null
+    @Synchronized
+    fun locate(url: String?, quote: String?): String? {
+        val wanted = quote?.let(::comparable).orEmpty()
+        if (wanted.length < MIN_QUOTE_CHARS) return null
+        if (url != null && texts[key(url)]?.contains(wanted) == true) return url
+        return texts.entries.firstOrNull { wanted in it.value }?.key
+    }
+
+    @Synchronized
+    fun record(name: String, url: String?, result: String) {
         if (calls.size < MAX_RECORDED_CALLS) calls += Call(name, url, result.take(MAX_RECORDED_RESULT))
     }
 

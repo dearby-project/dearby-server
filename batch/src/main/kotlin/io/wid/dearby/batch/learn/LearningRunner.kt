@@ -65,7 +65,10 @@ class LearningRunner(
 
     private fun learn(task: JsonNode, started: Long): Map<String, Any?> {
         val fields = task.path("fields").values().toList()
-        val needles = fields.flatMap { needles(it.path("correct")) }.distinct()
+        // 정답이 없음(비워 둠)인 칸은 지난 수집 값(헷갈리게 한 구절)이 든 페이지를 찾는다
+        val needles = fields.flatMap {
+            needles(if (empty(it.path("correct"))) it.path("collected") else it.path("correct"))
+        }.distinct()
         val urls = task.path("pageUrls").values().map { it.asString() }.take(properties.learnMaxPages * 2)
         val pages = urls.map { fetch(it, needles) }
         val readable = pages.filter { it.text != null }
@@ -137,6 +140,7 @@ class LearningRunner(
                 append("칸: $key (${field.path("label").asString("")})\n")
                 append("지난 수집 값: ${compact(field.path("collected"))}\n")
                 append("정답: ${compact(field.path("correct"))}\n")
+                if (empty(field.path("correct"))) append("(정답이 없음: 이 칸은 비워 둔다. 규칙 6)\n")
                 text(field, "hint")?.let { append("운영자 힌트: $it\n") }
                 append("지금 지침에 적힌 이 칸의 방법: ${text(field, "currentMethod") ?: "없음"}\n")
                 append("</field>\n")
@@ -229,6 +233,15 @@ class LearningRunner(
             )
         },
     )
+
+    // null · 빈 글 · 빈 목록 · 두 끝이 모두 빈 기간
+    private fun empty(node: JsonNode): Boolean = when {
+        node.isMissingNode || node.isNull -> true
+        node.isString -> node.asString().isBlank()
+        node.isArray -> node.isEmpty
+        node.isObject -> node.values().all(::empty)
+        else -> false
+    }
 
     private fun compact(node: JsonNode): String =
         if (node.isMissingNode || node.isNull) "없음" else json.writeValueAsString(node).take(MAX_VALUE)

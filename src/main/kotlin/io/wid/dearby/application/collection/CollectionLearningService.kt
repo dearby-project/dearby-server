@@ -314,7 +314,9 @@ class CollectionLearningService(
         return CollectedField.entries.map { field ->
             val hint = hints[field]
             val wrong = labels.filter { label ->
-                field in label.correctedFields && hint?.countedFrom?.let { label.updatedAt.isAfter(it) } != false
+                // 뜻이 같게 고친 것(공백 · 구두점 · 순서 · 일정 제목만 다름)은 틀린 것으로 세지 않는다
+                field in label.correctedFields && !label.original.sameMeaning(field, label.correct) &&
+                    hint?.countedFrom?.let { label.updatedAt.isAfter(it) } != false
             }
             val lastWrongAt = wrong.maxOfOrNull { it.updatedAt }
             val dismissed = hint?.dismissedAt

@@ -49,6 +49,8 @@ class CollectionService(
         val knownActivities: List<Activity>,
         // 운영자 힌트(칸별, 글이 있는 것만)
         val hints: List<CollectionHint> = emptyList(),
+        // 바로 앞 수집 결과(마지막으로 결과를 올린 실행의 것, 물러난 것 제외). 다시 수집이 글 칸의 표현을 그대로 이어 쓰게 한다
+        val previousItems: List<CollectionItem> = emptyList(),
     )
 
     // 지난 수집의 라벨과 그 결과의 기수 이름
@@ -194,6 +196,12 @@ class CollectionService(
             knownActivities = activityService.listByProgram(programId, 0, KNOWN_ACTIVITIES, CollectionActors.COLLECTOR)
                 .activities.map { it.activity },
             hints = learningStore.findHints(programId).filter { it.body != null }.sortedBy { it.field.ordinal },
+            previousItems = repository.findRuns(programId, 0, PREVIOUS_RUNS)
+                .asSequence()
+                .map { run -> repository.findItemsByRun(run.id).filter { it.status != ItemStatus.SUPERSEDED } }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+                .take(KNOWN_ACTIVITIES),
         )
     }
 
@@ -317,6 +325,7 @@ class CollectionService(
         private val STALE_RUN: Duration = Duration.ofHours(3)
         private const val MAX_FEEDBACK = 30
         private const val KNOWN_ACTIVITIES = 30
+        private const val PREVIOUS_RUNS = 5
         private const val MAX_PAGE_SIZE = 100
         private const val URL_MAX_LENGTH = 500
         private const val MODEL_MAX_LENGTH = 100

@@ -10,8 +10,8 @@ import java.security.SecureRandom
 import java.util.HexFormat
 
 // Claude 실행 한 번 동안만 여는 최소 MCP 서버(streamable HTTP, JSON 응답만, 1세대 McpToolServer). 127.0.0.1의 임의 포트,
-// 실행마다 바뀌는 비밀 경로로만 받는다. initialize · notifications/* · ping · tools/list · tools/call만 구현하고 도구 처리는 AgentToolbox
-class McpToolServer(private val toolbox: AgentToolbox, private val json: JsonMapper) : AutoCloseable {
+// 실행마다 바뀌는 비밀 경로로만 받는다. initialize · notifications/* · ping · tools/list · tools/call만 구현하고 도구 처리는 McpTools(AgentToolbox · DiscoveryToolbox)
+class McpToolServer(private val toolbox: McpTools, private val json: JsonMapper) : AutoCloseable {
 
     private val secret = HexFormat.of().formatHex(ByteArray(SECRET_BYTES).also { SecureRandom().nextBytes(it) })
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -43,7 +43,7 @@ class McpToolServer(private val toolbox: AgentToolbox, private val json: JsonMap
 
             "ping" -> result(id, emptyMap<String, Any>())
 
-            "tools/list" -> result(id, mapOf("tools" to AgentToolbox.DEFINITIONS))
+            "tools/list" -> result(id, mapOf("tools" to toolbox.definitions))
 
             "tools/call" -> {
                 val called = toolbox.call(params.path("name").asString(""), params.path("arguments"))
