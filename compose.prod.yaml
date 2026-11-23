@@ -41,3 +41,17 @@ services:
       - ./secrets:/secrets
     ports:
       - "127.0.0.1:${APP_PORT:-58866}:8080"
+
+  # 수집 배치(docs/api/collection.md "배치"). DB에 닿지 않고 같은 네트워크의 app에 서비스 토큰으로 올린다.
+  # 켜는 값 · 서비스 토큰 · Claude 인증은 배포 폴더의 .env.collector에만 둔다(.env.collector.example). 파일이 없거나 꺼져 있으면 기다리기만 한다
+  collector:
+    build: batch
+    image: dearby-collector:prod
+    restart: unless-stopped
+    depends_on:
+      - app
+    env_file:
+      - path: .env.collector
+        required: false
+    environment:
+      COLLECTOR_API_URL: http://app:8080

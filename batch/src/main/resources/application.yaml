@@ -1,0 +1,32 @@
+# 수집 배치 설정(docs/api/collection.md "배치"). 운영은 배포 폴더의 .env.collector가 이 변수들을 채운다
+spring:
+  application:
+    name: dearby-collector
+  main:
+    web-application-type: none
+  task:
+    scheduling:
+      pool:
+        size: 1
+
+dearby:
+  collection:
+    enabled: ${COLLECTION_ENABLED:false}
+    api-url: ${COLLECTOR_API_URL:http://localhost:8080}
+    token: ${COLLECTOR_TOKEN:}
+    agent: ${COLLECTION_AGENT:claude}
+    fixture-path: ${COLLECTION_FIXTURE_PATH:}
+    model: ${COLLECTION_MODEL:claude-haiku-5-5}
+    optimizer-model: ${COLLECTION_OPTIMIZER_MODEL:claude-sonnet-5-5}
+    cli-path: ${CLAUDE_CLI_PATH:claude}
+    cli-timeout: ${COLLECTION_CLI_TIMEOUT:15m}
+    max-turns: ${COLLECTION_MAX_TURNS:15}
+    max-pages: ${COLLECTION_MAX_PAGES:15}
+    max-budget-usd: ${COLLECTION_MAX_BUDGET_USD:1.00}
+    feedback-limit: ${COLLECTION_FEEDBACK_LIMIT:10}
+    feedback-max-chars: ${COLLECTION_FEEDBACK_MAX_CHARS:6000}
+    optimize-enabled: ${COLLECTION_OPTIMIZE_ENABLED:true}
+    optimize-max-labels: ${COLLECTION_OPTIMIZE_MAX_LABELS:12}
+    # 확인 주기(오늘 돌 시리즈 · 기다리는 최적화). 앞 확인이 끝난 뒤부터 잰다
+    poll-interval: ${COLLECTION_POLL_INTERVAL:PT5M}
+    initial-delay: ${COLLECTION_INITIAL_DELAY:PT30S}
