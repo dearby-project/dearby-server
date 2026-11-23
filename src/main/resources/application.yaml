@@ -85,6 +85,16 @@ dearby:
   # 모집 마감 임박 · 시작 하루 전 알림(docs/api/notification.md "모집 마감 · 시작 알림"). 기본은 매분 45초(서울 시각)
   reminder:
     cron: ${REMINDER_CRON:45 * * * * *}
+  # 맞춤 대기열의 임베딩(docs/api/recommendation.md "임베딩 만들기"). 모델 파일은 운영 이미지의 /app/models/kure-v1(Dockerfile이 받는다).
+  # 파일이 없으면(로컬 등) 색인을 건너뛰고 대기열은 내용 관심 BM25로 매긴다. 서버가 뜬 뒤 initial-delay에 비어 있는 것을 채우고, 그 뒤 refresh-interval마다
+  # 바뀐 활동 · 직무 분류만 다시 임베딩한다. model-id를 바꾸면 모두 다시 만든 뒤 옛 벡터를 지운다(바꾸는 동안 없는 활동은 BM25)
+  embedding:
+    model-id: ${EMBEDDING_MODEL_ID:nlpai-lab/KURE-v1@8b418a5:int8}
+    model-dir: ${EMBEDDING_MODEL_DIR:/app/models/kure-v1}
+    max-tokens: ${EMBEDDING_MAX_TOKENS:8192}
+    threads: ${EMBEDDING_THREADS:4}
+    initial-delay: ${EMBEDDING_INITIAL_DELAY:PT1M}
+    refresh-interval: ${EMBEDDING_REFRESH_INTERVAL:PT3M}
   # 이메일·휴대폰 인증(docs/api/phone-verification.md "설정"). Firebase 프로젝트 id(비밀이 아니다). 비면 두 인증만 503 EMAIL_·PHONE_VERIFICATION_DISABLED
   firebase:
     project-id: ${FIREBASE_PROJECT_ID:}

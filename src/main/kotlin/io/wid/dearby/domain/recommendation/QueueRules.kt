@@ -63,12 +63,14 @@ data class OrganizationNode(
 // 같은 시리즈의 이유로 쓰는 관계(강한 순): 확정된 신청, 신청(확정 전 · 탈락 포함), 찜
 enum class ProgramRelation { CONFIRMED, APPLIED, BOOKMARKED }
 
-// 활동 기록 하나: 그 활동의 사실, 감쇠 전 가중치(부정 신호는 음수), 시각, 같은 시리즈의 이유로 쓸 관계(없으면 null)
+// 활동 기록 하나: 그 활동의 사실, 감쇠 전 가중치(부정 신호는 음수), 시각, 같은 시리즈의 이유로 쓸 관계(없으면 null),
+// 취향 벡터에 넣는지(긍정 찜 · 신청 · 확정과 부정 관심 없어요 · 신청 취소만. 끝까지 봄 · 자세히 봄 · 일찍 넘김은 규칙 점수에만 쓴다)
 data class HistoryEvent(
     val facts: ActivityFacts,
     val weight: Double,
     val at: OffsetDateTime,
     val relation: ProgramRelation?,
+    val taste: Boolean = relation != null,
 )
 
 // 직무 낱말이 나온 곳: 희망 직무인지(아니면 현직업), 회원이 고른 직무 분류의 이름(이유 "희망 직무 '데이터'와 맞아요"에 쓴다)
@@ -78,7 +80,8 @@ data class JobSource(val desired: Boolean, val name: String)
 data class JobTerm(val text: String, val weight: Double, val source: JobSource? = null)
 
 // 한 회원의 추천 재료. lessFields는 "분야 덜 보기"의 (분야, 시각), memberOrganizations는 소속(인증한 소속 · 동아리 · 현직업의 조직),
-// organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디, followedOrganizations · followedPrograms는 팔로우한 조직 · 시리즈
+// organizations는 후보 · 기록 · 소속의 조직 사슬을 잇는 마디, followedOrganizations · followedPrograms는 팔로우한 조직 · 시리즈,
+// embeddings는 취향 유사도 · MMR의 임베딩(없으면 내용 관심 BM25로 내려가고 MMR은 순서를 바꾸지 않는다)
 data class QueueInput(
     val jobTerms: List<JobTerm>,
     val history: List<HistoryEvent>,
@@ -87,6 +90,7 @@ data class QueueInput(
     val organizations: Map<OrganizationId, OrganizationNode>,
     val followedOrganizations: Set<OrganizationId> = emptySet(),
     val followedPrograms: Set<ProgramId> = emptySet(),
+    val embeddings: EmbeddingInput = EmbeddingInput.NONE,
 ) {
     // 프로필과 기록이 모두 비었는지(그러면 마감 순이다)
     val empty: Boolean
@@ -102,7 +106,7 @@ data class QueuePick(val facts: ActivityFacts, val reasons: List<String>, val ac
 
 /**
  * 맞춤 대기열의 점수와 이유(docs/api/recommendation.md "점수"). 예전 dearby-api의 RecommendationRules · 대기열 점수를 옮겼고
- * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다.
+ * 추천 설정(분야 · 종류 · 성격) 대신 프로필의 직무와 활동 기록에서 끌어낸 관심을 쓴다. 취향 유사도(임베딩)와 MMR은 TasteMatch의 계산을 쓴다.
  * now는 감쇠의 기준(UTC), seoulNow는 모집 상태 · 마감 임박의 기준(서울 벽시계, 분까지)이다.
  */
 class QueueRules(
@@ -159,6 +163,13 @@ class QueueRules(
         .groupBy({ it.source!! }, { it.text })
         .mapValues { (_, texts) -> texts.flatMap { text -> ContentTokenizer.tokens(text).map { it.term } }.toSet() }
 
+    // 취향 유사도와 카드 사이의 유사도(임베딩). 취향 벡터에 넣는 기록(HistoryEvent.taste)만 감쇠해 넘긴다
+    private val tasteMatch = TasteMatch(
+        input.embeddings.activities,
+        input.history.filter { it.taste }.map { it.facts.activityId to it.weight * decay(it.at) },
+        input.embeddings.jobs,
+    )
+
     private var contentMatch: ContentMatch? = null
 
     // 말뭉치는 후보(생성자가 받은 것, 비면 pick이 받은 것)와 기록에 쓰인 활동(모집이 끝난 것 포함). 기록은 모두(부정 포함) 감쇠해 넘긴다
@@ -171,27 +182,56 @@ class QueueRules(
     // 후보 활동을 시리즈(프로그램)로 묶어 점수 순으로 size개(시리즈)까지 고른다(2026-11-23 "카드 하나는 시리즈 하나입니다").
     // 시리즈의 점수는 그 시리즈 후보 활동의 점수 가운데 가장 큰 값이고 관심 이유는 그 활동의 것이다(같은 점수면 대표에 가까운 활동).
     // 대표는 representative. 점수가 같으면 대표의 모집 상태 순(byStatus). 프로필과 기록이 비면 점수 없이 대표의 모집 상태 순이다.
-    // shownAt(다음 묶음의 다시 넣기: 시리즈마다 오늘 마지막으로 넣은 때)이 있으면 점수보다 먼저 그때가 이른 순이다(없는 시리즈가 맨 앞, 바로 앞 묶음이 맨 뒤)
+    // shownAt(다음 묶음의 다시 넣기: 시리즈마다 오늘 마지막으로 넣은 때)이 있으면 점수보다 먼저 그때가 이른 순이다(없는 시리즈가 맨 앞, 바로 앞 묶음이 맨 뒤).
+    // 그다음 같은 때끼리 MMR로 다시 줄 세운다(mmr). after는 이번 묶음 바로 앞의 카드(시리즈)로, MMR이 이미 고른 카드로 먼저 넣는다
     fun pick(
         candidates: List<ActivityFacts>,
         size: Int,
         shownAt: Map<ProgramId, OffsetDateTime> = emptyMap(),
+        after: List<ProgramId> = emptyList(),
     ): List<QueuePick> {
         val match = contentMatch(candidates)
         val byStatus = byStatus()
         val series = candidates.groupBy { it.programId }.values.map { activities ->
             val top = activities.map { score(it, match) }
                 .minWith(compareByDescending<Scored> { it.points }.then(compareBy(byStatus) { it.facts }))
-            Series(activities.minWith(byStatus), top.points, top.interests, activities.size)
+            Series(activities.minWith(byStatus), top.points, top.interests, activities.size, activities)
         }
         val byPoints = compareBy<Series, ActivityFacts>(byStatus) { it.representative }
             .let { if (input.empty) it else compareByDescending<Series> { series -> series.points }.then(it) }
-        val byShown = compareBy<Series, Instant?>(nullsFirst()) {
-            shownAt[it.representative.programId]?.toInstant()
+        val shown = { series: Series -> shownAt[series.representative.programId]?.toInstant() }
+        val sorted = series.sortedWith(compareBy(nullsFirst(), shown).then(byPoints))
+        val ordered = if (input.empty) sorted.take(size) else mmr(sorted.groupBy(shown).values, size, after)
+        return ordered.map { QueuePick(it.representative, it.interests, it.activityCount) }
+    }
+
+    /**
+     * MMR 다시 줄 세우기(포스터 RECOMMENDATION ④, docs/api/recommendation.md "MMR"). 묶음마다 앞에서부터 한 장씩
+     * `0.7 × 점수/100 − 0.3 × 최대 유사도`가 가장 큰 시리즈를 고른다. 최대 유사도는 이미 고른 카드(after 포함)의 시리즈 벡터와의 코사인 가운데
+     * 가장 큰 값이고 한 장마다 다시 잰다. 벡터가 없는 시리즈나 고른 카드가 없으면 0이라 점수 순 그대로다(같으면 원래 순서).
+     * groups는 다시 넣기의 때마다 묶은 것(이른 때 먼저)이고 그 안에서만 고른다
+     */
+    private fun mmr(groups: Collection<List<Series>>, size: Int, after: List<ProgramId>): List<Series> {
+        val bySeries = corpus.groupBy { it.programId }
+        val chosen = after.mapNotNull { id -> bySeries[id]?.let(tasteMatch::seriesVector) }.toMutableList()
+        val result = ArrayList<Series>()
+        groups.forEach { group ->
+            val remaining = group.withIndex().toMutableList()
+            while (result.size < size && remaining.isNotEmpty()) {
+                val best = remaining.maxWith(
+                    compareBy<IndexedValue<Series>> { mmrValue(it.value, chosen) }.thenByDescending { it.index },
+                )
+                remaining.remove(best)
+                result += best.value
+                best.value.vector?.let(chosen::add)
+            }
         }
-        return series.sortedWith(byShown.then(byPoints)).take(size).map {
-            QueuePick(it.representative, it.interests, it.activityCount)
-        }
+        return result
+    }
+
+    private fun mmrValue(series: Series, chosen: List<FloatArray>): Double {
+        val redundancy = series.vector?.let { vector -> chosen.maxOfOrNull { Vectors.cosine(vector, it) } } ?: 0.0
+        return MMR_LAMBDA * series.points / SCORE_SCALE - (1 - MMR_LAMBDA) * redundancy
     }
 
     /**
@@ -200,12 +240,16 @@ class QueueRules(
      */
     fun representative(activities: List<ActivityFacts>): ActivityFacts = activities.minWith(byStatus())
 
-    private class Series(
+    // vector는 MMR의 시리즈 벡터(그 시리즈 후보 활동 임베딩의 평균)
+    private inner class Series(
         val representative: ActivityFacts,
         val points: Double,
         val interests: List<String>,
         val activityCount: Int,
-    )
+        activities: List<ActivityFacts>,
+    ) {
+        val vector: FloatArray? by lazy { tasteMatch.seriesVector(activities) }
+    }
 
     private class Scored(val facts: ActivityFacts, val points: Double, val interests: List<String>)
 
@@ -247,26 +291,50 @@ class QueueRules(
     }
 
     // 관심 이유는 둘(조직 · 시리즈 → 분야 → 내용 → 종류 차례, 같은 글은 하나)까지. 모집 상태의 날짜 이유는 따로(statusReason). 덜 보기로 한 분야는 이유에 쓰지 않는다.
-    // 내용 관심은 프로필과 기록이 비면 쓰지 않는다. 이유는 근거(직무 · 기록한 활동)를 보이고, 근거를 정하지 못하면 분야 · 낱말 · 종류 이름이다
+    // 취향 유사도 · 내용 관심은 프로필과 기록이 비면 쓰지 않는다. 이유는 근거(직무 · 기록한 활동)를 보이고, 근거를 정하지 못하면 분야 · 낱말 · 종류 이름이다
     private fun score(facts: ActivityFacts, match: ContentMatch): Scored {
         val fields = facts.tags.map(::fieldInterest).sortedByDescending { it.value }
         val field = fields.firstOrNull()?.value ?: 0.0
         val kind = squash(kindHistory[facts.kind] ?: 0.0)
         val organization = organization(facts)
-        val content = if (input.empty) 0.0 else match.score(facts.activityId)
+        // 취향 유사도(임베딩)가 있으면 25 × 코사인, 그 활동의 임베딩이 아직 없거나 취향을 만들지 못하면 내용 관심(BM25) 15 × 코사인
+        val taste = if (input.empty) null else tasteMatch.score(facts.activityId)
+        val content = if (input.empty || taste != null) 0.0 else match.score(facts.activityId)
         val shownFields = fields.filter { it.value >= REASON_THRESHOLD && it.tag.id !in lessField }
+        val similar = if (taste != null) {
+            tasteReason(facts, taste)
+        } else {
+            contentReason(facts, match, content, shownFields.map { it.tag.name })
+        }
         val interests = (
-            listOfNotNull(organization.reason) + shownFields.map { fieldReason(facts, it) } +
-                listOfNotNull(contentReason(facts, match, content, shownFields.map { it.tag.name })) +
+            listOfNotNull(organization.reason) + shownFields.map { fieldReason(facts, it) } + listOfNotNull(similar) +
                 listOfNotNull(kindReason(facts).takeIf { kind >= REASON_THRESHOLD })
             ).distinct()
         val status = facts.recruitmentStatus(seoulNow)
         val end = deadline(facts, status)
         val less = facts.tags.sumOf { lessField[it.id] ?: 0.0 }.coerceAtMost(1.0)
         val points = FIELD_POINTS * field + KIND_POINTS * kind + ORGANIZATION_POINTS * organization.score +
-            CONTENT_POINTS * content + (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less +
-            STATUS_POINTS.getValue(status)
+            TASTE_POINTS * (taste ?: 0.0) + CONTENT_POINTS * content +
+            (if (end != null) DEADLINE_POINTS else 0.0) - LESS_FIELD_POINTS * less + STATUS_POINTS.getValue(status)
         return Scored(facts, points, interests.take(MAX_INTEREST_REASONS))
+    }
+
+    // 취향 유사도의 근거(문턱 이상일 때): 기록으로 만든 취향이면 기록한 활동(찜 · 신청 · 확정) 가운데 감쇠한 가중치 × cos(그 활동, 후보)가 가장 큰 것
+    // ("찜한 ○○와 비슷해요", 그 코사인이 문턱 이상일 때만). 직무로 만든 취향이면 cos(직무, 후보)가 가장 큰 직무(문턱 이상)("희망 직무 '데이터'와 맞아요")
+    private fun tasteReason(facts: ActivityFacts, taste: Double): String? {
+        if (taste < TASTE_REASON_THRESHOLD) return null
+        if (!tasteMatch.historyBased) {
+            return tasteMatch.jobShares(facts.activityId).filter { it.second >= JOB_REASON_THRESHOLD }
+                .maxByOrNull { it.second }?.first?.let(::jobReason)
+        }
+        return evidence.filter { other(facts, it.facts) }
+            .mapNotNull { past ->
+                tasteMatch.similarity(past.facts.activityId, facts.activityId)
+                    ?.takeIf { it >= SIMILAR_REASON_THRESHOLD }
+                    ?.let { past to past.weight * it }
+            }
+            .maxWithOrNull(compareBy<Pair<Evidence, Double>> { it.second }.thenBy { it.first.facts.activityId })
+            ?.first?.let(::similarReason)
     }
 
     // 내용 관심이 문턱 이상이면 가장 크게 보탠 근거: 기록한 활동 하나("찜한 ○○와 비슷해요")나 직무 하나("희망 직무 '데이터'와 맞아요").
@@ -410,12 +478,29 @@ class QueueRules(
     }
 
     companion object {
-        // 점수(합이 100 근처). 예전의 분야 40 · 종류 30 · 마감 5에 조직 · 시리즈 20을 더했다(예전 대기열의 조직 친화도 0.15와 벡터 0.25 대신)
+        // 점수(규칙 합이 100 근처). 예전의 분야 40 · 종류 30 · 마감 5에 조직 · 시리즈 20(예전 대기열의 조직 친화도 0.15 대신)과
+        // 취향 유사도 25(예전 대기열의 0.25, 2026-11-23 포스터 기준으로 되살림)를 더했다
         const val FIELD_POINTS = 40.0
         const val KIND_POINTS = 30.0
         const val ORGANIZATION_POINTS = 20.0
         const val DEADLINE_POINTS = 5.0
-        const val CONTENT_POINTS = 15.0 // 내용 관심(사용자 벡터와 문서 벡터의 코사인, 0~1)
+
+        // 취향 유사도(임베딩 취향 벡터와 활동 벡터의 코사인, 포스터 RECOMMENDATION ③의 0.25 × 규칙 100점). 예전 내용 관심 15점을 바꿨다
+        const val TASTE_POINTS = 25.0
+
+        // 내용 관심(낱말 BM25 사용자 벡터와 문서 벡터의 코사인, 0~1). 임베딩이 없는 활동만 이것으로 내려간다
+        const val CONTENT_POINTS = 15.0
+
+        // MMR(포스터 RECOMMENDATION ④): λ × 점수/100 − (1 − λ) × 이미 고른 카드와의 최대 유사도
+        const val MMR_LAMBDA = 0.7
+        private const val SCORE_SCALE = 100.0
+
+        // 취향 유사도가 이 값 이상이면 근거형 이유를 찾는다. 근거는 기록한 활동과 후보의 코사인이 0.75(예전 dearby-api와 같다), 직무와 후보의
+        // 코사인이 0.55 이상일 때만 쓴다. KURE-v1로 운영 공개 활동을 재어 정한 시작값이다(시리즈 사이 코사인 0.44~0.78, 같은 분야 0.7대,
+        // 직무 글은 짧아 가장 맞는 활동도 0.55~0.57)
+        private const val TASTE_REASON_THRESHOLD = 0.1
+        private const val SIMILAR_REASON_THRESHOLD = 0.75
+        private const val JOB_REASON_THRESHOLD = 0.55
 
         // 모집 상태(2026-11-23 계약: 모든 공개 활동이 후보, 점수가 비슷하면 모집 중 → 모집 예정 → 모집 마감 · 끝남). 지원할 수 있는 것을 앞에 둔다
         const val OPEN_POINTS = 15.0
