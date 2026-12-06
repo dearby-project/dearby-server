@@ -3,17 +3,17 @@ import org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask
 // Flyway Gradle 플러그인은 DB 지원 모듈을 빌드 스크립트 클래스패스에서만 찾는다
 buildscript {
     dependencies {
-        classpath("org.flywaydb:flyway-database-postgresql:13.12.1")
+        classpath("org.flywaydb:flyway-database-postgresql:13.13.0")
     }
 }
 
 plugins {
-    kotlin("jvm") version "2.4.21"
-    kotlin("plugin.spring") version "2.4.21"
-    id("org.springframework.boot") version "4.1.2"
+    kotlin("jvm") version "2.5.0"
+    kotlin("plugin.spring") version "2.5.0"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
-    id("org.flywaydb.flyway") version "13.12.1"
-    id("org.jooq.jooq-codegen-gradle") version "3.21.9"
+    id("org.flywaydb.flyway") version "13.13.0"
+    id("org.jooq.jooq-codegen-gradle") version "3.21.10"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     id("dev.detekt") version "2.0.0-alpha.6"
 }
@@ -42,7 +42,7 @@ dependencies {
     // 외부 로그인 제공자 호출(공개키·토큰 교환·사용자 조회). 시간 제한은 spring.http.clients
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     // FCM 보내기(adaptor/push/fcm)의 OAuth access token. 서비스 계정 키로 받고 만료 전까지 다시 쓴다(Google 공식 라이브러리)
-    implementation("com.google.auth:google-auth-library-oauth2-http:1.57.0")
+    implementation("com.google.auth:google-auth-library-oauth2-http:1.58.0")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.flywaydb:flyway-database-postgresql")
@@ -51,14 +51,14 @@ dependencies {
     // 저장소 구현이 유일 키 충돌의 제약 이름(PSQLException)을 읽어 도메인 충돌로 바꾼다
     implementation("org.postgresql:postgresql")
     // 파일 저장소(S3 호환, docs/api/uploads.md): 업로드 주소 서명(S3Presigner)과 올린 파일 확인·옮기기(S3Client)
-    implementation(platform("software.amazon.awssdk:bom:2.57.11"))
+    implementation(platform("software.amazon.awssdk:bom:2.59.16"))
     implementation("software.amazon.awssdk:s3")
     // 로고 자동 받기(#176)의 홈페이지 HTML 읽기: 글자 코드 판별(학교 사이트는 EUC-KR이 많다)과 header · nav 안 img 찾기
     implementation("org.jsoup:jsoup:1.24.1")
     // 맞춤 대기열의 취향 유사도(docs/api/recommendation.md "임베딩 만들기"): 서버 JVM 안에서 ONNX 모델(KURE-v1)을 돌린다(외부 API 없음).
     // 토크나이저는 HF tokenizer.json을 DJL로 읽는다. 예전 dearby-api batch와 같은 판이고 모델 파일은 Dockerfile이 받는다
-    implementation("com.microsoft.onnxruntime:onnxruntime:1.22.0")
-    implementation("ai.djl.huggingface:tokenizers:0.33.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
+    implementation("ai.djl.huggingface:tokenizers:0.40.0")
     // 자동 테스트는 권한 판정 · 부여 규칙만 둔다(#136, 2026-11-11 사용자 합의). 그 밖의 테스트는 쓰지 않는다
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
